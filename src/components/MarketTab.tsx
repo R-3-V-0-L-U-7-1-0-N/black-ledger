@@ -1,0 +1,202 @@
+import React, { useState } from 'react';
+import { TrendingDown, TrendingUp } from 'lucide-react';
+import { COMMODITIES } from '../data/commodities';
+import { CommodityCategory, GameState, Lang } from '../engine/types';
+import { getCargoCapacity, getCargoUsed } from '../engine/market';
+
+interface Props {
+  state: GameState;
+  lang: Lang;
+  onBuy: (id: string, qty: number) => void;
+  onSell: (id: string, qty: number) => void;
+}
+
+const CATEGORIES: { id: 'all' | CommodityCategory; ar: string; en: string }[] = [
+  { id: 'all', ar: 'الكل (20)', en: 'All (20)' },
+  { id: 'cannabis', ar: 'قنب', en: 'Cannabis' },
+  { id: 'pharma', ar: 'أدوية', en: 'Pharma' },
+  { id: 'hallucinogens', ar: 'مهلوسات', en: 'Hallucinogens' },
+  { id: 'stimulants', ar: 'منشطات', en: 'Stimulants' },
+  { id: 'depressants', ar: 'مهدئات', en: 'Depressants' },
+];
+
+export const MarketTab: React.FC<Props> = ({ state, lang, onBuy, onSell }) => {
+  const isAr = lang === 'ar';
+  const [filter, setFilter] = useState<'all' | CommodityCategory>('all');
+  const [qtyMode, setQtyMode] = useState<number>(10);
+
+  const totalCash = state.dirtyCash + state.cleanCash;
+  const freeCargo = Math.max(0, getCargoCapacity(state) - getCargoUsed(state.inventory));
+
+  const visible =
+    filter === 'all'
+      ? COMMODITIES
+      : COMMODITIES.filter((c) => c.category === filter);
+
+  return (
+    <div className="space-y-3">
+      {/* Filters & Quick Qty */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-3 rounded-xl">
+        <div className="flex flex-wrap gap-1.5">
+          {CATEGORIES.map((cat) => (
+            <button
+              key={cat.id}
+              onClick={() => setFilter(cat.id)}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer transition ${
+                filter === cat.id
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+              }`}
+            >
+              {isAr ? cat.ar : cat.en}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1.5 text-xs">
+          <span className="text-zinc-400">{isAr ? 'الكمية:' : 'Qty:'}</span>
+          {[1, 5, 10, 50].map((q) => (
+            <button
+              key={q}
+              onClick={() => setQtyMode(q)}
+              className={`px-2 py-1 rounded font-mono cursor-pointer ${
+                qtyMode === q
+                  ? 'bg-amber-500 text-zinc-950 font-bold'
+                  : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+              }`}
+            >
+              {q}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Commodities Table */}
+      <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl overflow-x-auto">
+        <table className="w-full text-xs text-start">
+          <thead className="bg-zinc-950/80 text-zinc-400 border-b border-zinc-800">
+            <tr>
+              <th className="p-3 text-start">{isAr ? 'السلعة' : 'Commodity'}</th>
+              <th className="p-3 text-start">{isAr ? 'السعر' : 'Price'}</th>
+              <th className="p-3 text-start">{isAr ? 'مقابل المتوسط' : 'vs Avg'}</th>
+              <th className="p-3 text-start">{isAr ? 'الوزن' : 'Wt'}</th>
+              <th className="p-3 text-start">{isAr ? 'بحوزتك' : 'Owned'}</th>
+              <th className="p-3 text-end">{isAr ? 'تداول' : 'Trade'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70">
+            {visible.map((c) => {
+              const p = state.prices[c.id];
+              if (!p) return null;
+              const diffPct = Math.round(((p.price - c.basePrice) / c.basePrice) * 100);
+              const inv = state.inventory[c.id];
+              const ownedQty = inv?.qty ?? 0;
+              const unitProfit = inv ? p.price - inv.avgCost : 0;
+
+              const maxAffordable = Math.floor(totalCash / p.price);
+              const maxCargoFit = Math.floor(freeCargo / c.weight);
+              const maxBuy = Math.max(0, Math.min(maxAffordable, maxCargoFit));
+
+              return (
+                <tr key={c.id} className="hover:bg-zinc-800/40 transition">
+                  <td className="p-3">
+                    <div className="font-bold text-zinc-100 flex items-center gap-1.5">
+                      {isAr ? c.nameAr : c.nameEn}
+                      {c.id === 'fentanyl' && (
+                        <span className="text-[10px] bg-rose-500/20 text-rose-400 px-1.5 py-0.5 rounded">
+                          FBI
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-zinc-500">
+                      {isAr ? c.descAr : c.descEn}
+                    </div>
+                  </td>
+
+                  <td className="p-3 font-mono font-bold text-zinc-100">
+                    <div className="flex items-center gap-1">
+                      ${p.price.toLocaleString()}
+                      {p.trend === 'up' && (
+                        <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
+                      )}
+                      {p.trend === 'down' && (
+                        <TrendingDown className="w-3.5 h-3.5 text-rose-400" />
+                      )}
+                    </div>
+                  </td>
+
+                  <td className="p-3 font-mono">
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
+                        diffPct <= -15
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : diffPct >= 20
+                            ? 'bg-amber-500/20 text-amber-300'
+                            : 'text-zinc-400'
+                      }`}
+                    >
+                      {diffPct > 0 ? `+${diffPct}%` : `${diffPct}%`}
+                    </span>
+                  </td>
+
+                  <td className="p-3 font-mono text-zinc-400">{c.weight}w</td>
+
+                  <td className="p-3 font-mono">
+                    {ownedQty > 0 ? (
+                      <div>
+                        <span className="font-bold text-sky-300">{ownedQty}</span>
+                        <span
+                          className={`block text-[10px] ${
+                            unitProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {unitProfit >= 0 ? '+' : ''}
+                          ${unitProfit.toLocaleString()}/u
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-zinc-600">—</span>
+                    )}
+                  </td>
+
+                  <td className="p-3">
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        disabled={maxBuy <= 0}
+                        onClick={() => onBuy(c.id, Math.min(qtyMode, maxBuy))}
+                        className="px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/40 disabled:opacity-30 text-emerald-300 border border-emerald-500/30 font-semibold cursor-pointer"
+                      >
+                        {isAr ? `شراء ${Math.min(qtyMode, maxBuy || qtyMode)}` : `Buy ${Math.min(qtyMode, maxBuy || qtyMode)}`}
+                      </button>
+                      <button
+                        disabled={maxBuy <= 0}
+                        onClick={() => onBuy(c.id, maxBuy)}
+                        className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white font-semibold cursor-pointer"
+                      >
+                        Max
+                      </button>
+                      <button
+                        disabled={ownedQty <= 0}
+                        onClick={() => onSell(c.id, Math.min(qtyMode, ownedQty))}
+                        className="px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/40 disabled:opacity-30 text-amber-300 border border-amber-500/30 font-semibold cursor-pointer"
+                      >
+                        {isAr ? 'بيع' : 'Sell'}
+                      </button>
+                      <button
+                        disabled={ownedQty <= 0}
+                        onClick={() => onSell(c.id, ownedQty)}
+                        className="px-2 py-1 rounded bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 font-bold cursor-pointer"
+                      >
+                        All
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
