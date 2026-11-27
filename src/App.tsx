@@ -18,6 +18,7 @@ import {
   upgradeFront,
 } from './engine/turnProcessor';
 import {
+  castElectionVote,
   createInitialCouncil,
   createInitialRivals,
   issueGodfatherDecree,
@@ -44,8 +45,9 @@ import { TravelTab } from './components/TravelTab';
 import { BankFrontTab } from './components/BankFrontTab';
 import { GangTab } from './components/GangTab';
 import { CouncilTab } from './components/CouncilTab';
-import { LeaderboardEntry, PagerPanel } from './components/PagerPanel';
+import { ChatMessage, LeaderboardEntry, PagerPanel } from './components/PagerPanel';
 import { RaidModal } from './components/RaidModal';
+import { ElectionModal } from './components/ElectionModal';
 import { CodexModal } from './components/CodexModal';
 import { MultiplayerModal } from './components/MultiplayerModal';
 
@@ -60,6 +62,7 @@ interface MpRoomState {
   myReady: boolean;
   myPendingCity: string | null;
   leaderboard: LeaderboardEntry[];
+  chatMessages: ChatMessage[];
   state: GameState;
 }
 
@@ -70,6 +73,7 @@ export default function App() {
   const [mpModalOpen, setMpModalOpen] = useState(false);
   const [mpError, setMpError] = useState('');
   const [mpRoom, setMpRoom] = useState<MpRoomState | null>(null);
+  const [autoEndDay, setAutoEndDay] = useState(false);
   const socketRef = useRef<Socket | null>(null);
 
   const [localState, setLocalState] = useState<GameState>(() => {
@@ -82,7 +86,9 @@ export default function App() {
           difficulty: parsed.difficulty || 'medium',
           hustledToday: parsed.hustledToday ?? false,
           rivals: parsed.rivals?.length ? parsed.rivals : createInitialRivals(),
-          council: parsed.council || createInitialCouncil(),
+          council: parsed.council
+            ? { ...createInitialCouncil(), ...parsed.council }
+            : createInitialCouncil(),
         };
       }
     } catch {
@@ -105,6 +111,60 @@ export default function App() {
     };
   }, []);
 
+  // Auto End Day — Solo Mode
+  useEffect(() => {
+    if (
+      !autoEndDay ||
+      mpRoom ||
+      localState.gameOver ||
+      localState.activeRaid ||
+      localState.council?.electionPending
+    ) {
+      return;
+    }
+    const timer = setInterval(() => {
+      setLocalState((s) => advanceDays(s, 1));
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [
+    autoEndDay,
+    mpRoom,
+    localState.gameOver,
+    localState.activeRaid,
+    localState.council?.electionPending,
+  ]);
+
+  // Auto End Day (Auto-Ready) — Multiplayer Mode
+  useEffect(() => {
+    if (
+      !autoEndDay ||
+      !mpRoom ||
+      mpRoom.myReady ||
+      mpRoom.state.gameOver ||
+      mpRoom.state.activeRaid ||
+      mpRoom.state.council?.electionPending
+    ) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (socketRef.current) {
+        socketRef.current.emit('player_action', {
+          code: mpRoom.code,
+          type: 'toggle_ready',
+        });
+      }
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [
+    autoEndDay,
+    mpRoom?.code,
+    mpRoom?.myReady,
+    mpRoom?.state.day,
+    mpRoom?.state.gameOver,
+    mpRoom?.state.activeRaid,
+    mpRoom?.state.council?.electionPending,
+  ]);
+
   const ensureSocket = (): Socket => {
     if (socketRef.current && socketRef.current.connected) {
       return socketRef.current;
@@ -119,6 +179,7 @@ export default function App() {
         myReady: data.myReady,
         myPendingCity: data.myPendingTravel?.cityId ?? null,
         leaderboard: data.leaderboard,
+        chatMessages: data.chatMessages || [],
         state: data.myState,
       });
     });
@@ -157,12 +218,14 @@ export default function App() {
     socketRef.current?.disconnect();
     socketRef.current = null;
     setMpRoom(null);
+    setAutoEndDay(false);
   };
 
   const handleNewGame = (mode: DurationMode, diff?: DifficultyLevel) => {
     if (mpRoom) handleLeaveRoom();
     const targetDiff = diff || localState.difficulty || 'medium';
     setLocalState(createInitialState(mode, undefined, targetDiff));
+    setAutoEndDay(false);
     setTab('market');
   };
 
@@ -409,6 +472,8 @@ export default function App() {
         <PagerPanel
           state={state}
           lang={lang}
+          autoEndDay={autoEndDay}
+          onToggleAutoEndDay={() => setAutoEndDay((v) => !v)}
           onAdvanceDay={() => {
             SFX.pager();
             setLocalState((s) => advanceDays(s, 1));
@@ -425,9 +490,16 @@ export default function App() {
                   myReady: mpRoom.myReady,
                   myPendingCity: mpRoom.myPendingCity,
                   leaderboard: mpRoom.leaderboard,
+                  chatMessages: mpRoom.chatMessages,
                   onToggleReady: () => {
                     SFX.pager();
                     emitMp('toggle_ready');
+                  },
+                  onSendChat: (text: string) => {
+                    socketRef.current?.emit('send_chat', {
+                      code: mpRoom.code,
+                      text,
+                    });
                   },
                   onLeaveRoom: handleLeaveRoom,
                 }
@@ -437,6 +509,15 @@ export default function App() {
       </main>
 
       <RaidModal state={state} lang={lang} onChoice={handleRaidChoice} />
+      <ElectionModal
+        state={state}
+        lang={lang}
+        onVote={(candidateId) => {
+          SFX.pager();
+          if (mpRoom) emitMp('council_vote', { candidateId });
+          else setLocalState((s) => castElectionVote(s, candidateId));
+        }}
+      />
       <CodexModal open={codexOpen} lang={lang} onClose={() => setCodexOpen(false)} />
       <MultiplayerModal
         open={mpModalOpen}

@@ -533,7 +533,7 @@ export function advanceDays(
   targetCityId?: string,
   withCustomsBribe: boolean = false
 ): GameState {
-  if (state.gameOver || state.activeRaid) return state;
+  if (state.gameOver || state.activeRaid || state.council?.electionPending) return state;
   let current: GameState = {
     ...state,
     rivals: state.rivals?.length ? state.rivals : createInitialRivals(),
@@ -698,6 +698,11 @@ export function advanceDays(
     );
     current.prices = pRes.prices;
     current.prngState = pRes.nextPrng;
+
+    // Pause immediately if Godfather Election Day triggered
+    if (current.council.electionPending) {
+      break;
+    }
 
     if (current.suspicion >= 65) {
       const rAud = nextRand(current.prngState);

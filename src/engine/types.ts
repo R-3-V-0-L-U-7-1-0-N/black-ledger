@@ -172,6 +172,7 @@ export interface CouncilState {
   marketTaxActiveUntil: number;
   lastElectionSummaryAr: string;
   lastElectionSummaryEn: string;
+  electionPending: boolean;
 }
 
 export interface GameState {

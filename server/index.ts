@@ -17,7 +17,11 @@ import {
   upgradeCargo,
   upgradeFront,
 } from '../src/engine/turnProcessor';
-import { issueGodfatherDecree, lobbyRival } from '../src/engine/council';
+import {
+  castElectionVote,
+  issueGodfatherDecree,
+  lobbyRival,
+} from '../src/engine/council';
 import {
   breakCD,
   buyBond,
@@ -41,6 +45,13 @@ const io = new Server(server, {
   cors: { origin: '*', methods: ['GET', 'POST'] },
 });
 
+interface ChatMessage {
+  id: string;
+  sender: string;
+  text: string;
+  time: string;
+}
+
 interface PlayerSlot {
   socketId: string;
   name: string;
@@ -55,6 +66,7 @@ interface Room {
   seed: number;
   day: number;
   sharedSaturation: GameState['saturation'];
+  chatMessages: ChatMessage[];
   players: Record<string, PlayerSlot>;
 }
 
@@ -84,6 +96,7 @@ function broadcastRoom(room: Room) {
       code: room.code,
       day: room.day,
       leaderboard,
+      chatMessages: room.chatMessages,
       myState: p.state,
       myReady: p.ready,
       myPendingTravel: p.pendingTravel,
@@ -121,6 +134,7 @@ io.on('connection', (socket) => {
         seed,
         day: 1,
         sharedSaturation: initial.saturation,
+        chatMessages: [],
         players: {
           [socket.id]: {
             socketId: socket.id,
@@ -169,6 +183,33 @@ io.on('connection', (socket) => {
   );
 
   socket.on(
+    'send_chat',
+    ({ code, text }: { code: string; text: string }) => {
+      const room = rooms[code];
+      const slot = room?.players[socket.id];
+      const cleanText = text?.trim().slice(0, 200);
+      if (!room || !slot || !cleanText) return;
+
+      const now = new Date();
+      const time = `${String(now.getHours()).padStart(2, '0')}:${String(
+        now.getMinutes()
+      ).padStart(2, '0')}`;
+
+      room.chatMessages = [
+        ...room.chatMessages,
+        {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          sender: slot.name,
+          text: cleanText,
+          time,
+        },
+      ].slice(-50);
+
+      broadcastRoom(room);
+    }
+  );
+
+  socket.on(
     'player_action',
     ({ code, type, payload }: { code: string; type: string; payload?: any }) => {
       const room = rooms[code];
@@ -200,6 +241,9 @@ io.on('connection', (socket) => {
           break;
         case 'council_decree':
           s = issueGodfatherDecree(s, payload.decree, payload.targetRivalId);
+          break;
+        case 'council_vote':
+          s = castElectionVote(s, payload.candidateId);
           break;
         case 'launder':
           s = launderMoney(s, payload.amount);

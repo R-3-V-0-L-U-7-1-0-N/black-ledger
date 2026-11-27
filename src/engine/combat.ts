@@ -3,6 +3,43 @@ import { CARGO_UPGRADES, GANG_PRICES } from '../data/upgrades';
 import { GameState, RaidEncounter } from './types';
 import { nextRand } from './prng';
 
+function spendCashOrChecking(
+  state: GameState,
+  cost: number
+): { dirtyCash: number; cleanCash: number; checking: number } | null {
+  const available = state.dirtyCash + state.cleanCash + state.bank.checking;
+  if (available < cost) return null;
+
+  let rem = cost;
+  let dirtyCash = state.dirtyCash;
+  let cleanCash = state.cleanCash;
+  let checking = state.bank.checking;
+
+  if (dirtyCash >= rem) {
+    dirtyCash -= rem;
+    rem = 0;
+  } else {
+    rem -= dirtyCash;
+    dirtyCash = 0;
+  }
+
+  if (rem > 0) {
+    if (cleanCash >= rem) {
+      cleanCash -= rem;
+      rem = 0;
+    } else {
+      rem -= cleanCash;
+      cleanCash = 0;
+    }
+  }
+
+  if (rem > 0) {
+    checking = Math.max(0, checking - rem);
+  }
+
+  return { dirtyCash, cleanCash, checking };
+}
+
 export function getActiveFirepower(state: GameState): number {
   const city = CITY_MAP[state.cityId];
   const canUseHeavy =
@@ -134,27 +171,17 @@ export function resolveRaidChoice(
     return handleCapture(state, rng, raid.agency === 'fbi');
   }
 
-  // 3. Fall Guy + Lawyer Bail
+  // 3. Fall Guy + Lawyer Bail (uses Cash + Bank Checking)
   if (choice === 'fallguy') {
     const hasMember = state.gang.runners > 0 || state.gang.enforcers > 0;
-    const totalCash = state.dirtyCash + state.cleanCash;
-    if (!hasMember || totalCash < raid.bailCost) {
+    const paid = spendCashOrChecking(state, raid.bailCost);
+    if (!hasMember || !paid) {
       return {
         nextState: state,
         logType: 'warn',
-        ar: 'تحتاج لفرد عصابة على الأقل وكاش كافٍ لدفع الكفالة.',
-        en: 'You need at least one gang member and enough cash for bail.',
+        ar: 'تحتاج لفرد عصابة على الأقل ورصيد كافٍ (كاش أو بنك جاري) لدفع الكفالة.',
+        en: 'You need at least one gang member and enough funds (cash or checking) for bail.',
       };
-    }
-
-    let dirtyCash = state.dirtyCash;
-    let cleanCash = state.cleanCash;
-    if (dirtyCash >= raid.bailCost) {
-      dirtyCash -= raid.bailCost;
-    } else {
-      const rem = raid.bailCost - dirtyCash;
-      dirtyCash = 0;
-      cleanCash = Math.max(0, cleanCash - rem);
     }
 
     const nextRunners =
@@ -168,8 +195,9 @@ export function resolveRaidChoice(
       nextState: {
         ...state,
         prngState: rng,
-        dirtyCash,
-        cleanCash,
+        dirtyCash: paid.dirtyCash,
+        cleanCash: paid.cleanCash,
+        bank: { ...state.bank, checking: paid.checking },
         heat: Math.max(15, state.heat - 35),
         gang: {
           ...state.gang,
@@ -185,25 +213,15 @@ export function resolveRaidChoice(
     };
   }
 
-  // 4. Emergency Bribe
-  const totalCash = state.dirtyCash + state.cleanCash;
-  if (totalCash < raid.bribeCost) {
+  // 4. Emergency Bribe (uses Cash + Bank Checking)
+  const paid = spendCashOrChecking(state, raid.bribeCost);
+  if (!paid) {
     return {
       nextState: state,
       logType: 'warn',
-      ar: 'لا تملك كاش كافٍ لدفع الرشوة الطارئة.',
-      en: 'Not enough cash for the emergency bribe.',
+      ar: 'لا تملك رصيدًا كافيًا (كاش أو بنك جاري) لدفع الرشوة الطارئة.',
+      en: 'Not enough funds (cash or checking) for the emergency bribe.',
     };
-  }
-
-  let dirtyCash = state.dirtyCash;
-  let cleanCash = state.cleanCash;
-  if (dirtyCash >= raid.bribeCost) {
-    dirtyCash -= raid.bribeCost;
-  } else {
-    const rem = raid.bribeCost - dirtyCash;
-    dirtyCash = 0;
-    cleanCash = Math.max(0, cleanCash - rem);
   }
 
   const acceptChance = raid.agency === 'fbi' ? 60 : 88;
@@ -212,8 +230,9 @@ export function resolveRaidChoice(
       nextState: {
         ...state,
         prngState: rng,
-        dirtyCash,
-        cleanCash,
+        dirtyCash: paid.dirtyCash,
+        cleanCash: paid.cleanCash,
+        bank: { ...state.bank, checking: paid.checking },
         heat: Math.max(10, state.heat - 40),
         activeRaid: null,
       },
@@ -224,7 +243,12 @@ export function resolveRaidChoice(
   }
 
   return handleCapture(
-    { ...state, dirtyCash, cleanCash },
+    {
+      ...state,
+      dirtyCash: paid.dirtyCash,
+      cleanCash: paid.cleanCash,
+      bank: { ...state.bank, checking: paid.checking },
+    },
     rng,
     raid.agency === 'fbi'
   );
@@ -240,7 +264,6 @@ function handleCapture(
   ar: string;
   en: string;
 } {
-  // If player has Offshore backup, they survive after prison/freeze instead of instant game over
   if (state.bank.offshore >= 10000) {
     const frozenChecking = state.bank.checking;
     return {

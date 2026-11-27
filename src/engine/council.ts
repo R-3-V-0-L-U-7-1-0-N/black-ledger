@@ -122,6 +122,7 @@ export function createInitialCouncil(): CouncilState {
     godfatherNameEn: 'Don Carlo',
     nextElectionDay: 15,
     electionInterval: 15,
+    electionPending: false,
     decreeCooldownUntil: 1,
     marketTaxActiveUntil: 0,
     lastElectionSummaryAr: 'دون كارلو يترأس المجلس حاليًا. أول انتخابات في اليوم 15.',
@@ -152,7 +153,6 @@ export function processRivalsAndCouncilTurn(state: GameState): {
     const r3 = nextRand(rng);
     rng = r3.nextState;
 
-    // Each rival acts ~40% of days to keep market lively without chaos
     if (r1.value > 0.42) {
       const passive = Math.round(rival.netWorth * 0.006 + 200);
       return { ...rival, netWorth: rival.netWorth + passive };
@@ -200,7 +200,6 @@ export function processRivalsAndCouncilTurn(state: GameState): {
       });
     }
 
-    // Raven the Snitch occasionally tips off cops if player is rich
     if (rival.archetype === 'snitch' && r2.value < 0.08 && calculateNetWorth(state) > 100000) {
       heatDelta += 6;
       logs.push({
@@ -219,7 +218,6 @@ export function processRivalsAndCouncilTurn(state: GameState): {
     };
   });
 
-  // Godfather Market Tax tribute if player is Godfather and decree is active
   let nextCouncil = { ...state.council };
   if (
     nextCouncil.godfatherId === 'player' &&
@@ -230,57 +228,13 @@ export function processRivalsAndCouncilTurn(state: GameState): {
     dirtyCashDelta += tribute;
   }
 
-  // Godfather Election Day!
-  if (state.day >= nextCouncil.nextElectionDay) {
-    const playerNet = calculateNetWorth(state);
-    const candidates = [
-      {
-        id: 'player',
-        nameAr: 'أنت (الزعيم)',
-        nameEn: 'You (Boss)',
-        score: playerNet / 25000 + state.frontLevel * 8,
-        votes: 1, // Player votes for self
-      },
-      ...nextRivals.map((r) => ({
-        id: r.id,
-        nameAr: r.nameAr,
-        nameEn: r.nameEn,
-        score: r.netWorth / 25000 + r.influence * 0.6,
-        votes: 0,
-      })),
-    ];
-
-    // Each of the 7 rivals casts 1 vote
-    for (const voter of nextRivals) {
-      if (voter.bribedForElection || voter.relation >= 45) {
-        candidates[0].votes += 1;
-      } else {
-        // Vote for highest-scoring rival (or self)
-        const bestRival = candidates
-          .slice(1)
-          .sort((a, b) => b.score - a.score)[0];
-        if (bestRival) bestRival.votes += 1;
-      }
-      voter.bribedForElection = false;
-    }
-
-    candidates.sort((a, b) => b.votes - a.votes || b.score - a.score);
-    const winner = candidates[0];
-
-    nextCouncil = {
-      ...nextCouncil,
-      godfatherId: winner.id,
-      godfatherNameAr: winner.nameAr,
-      godfatherNameEn: winner.nameEn,
-      nextElectionDay: state.day + nextCouncil.electionInterval,
-      lastElectionSummaryAr: `فاز ${winner.nameAr} بانتخابات العرّاب (${winner.votes} أصوات)!`,
-      lastElectionSummaryEn: `${winner.nameEn} won the Godfather Election (${winner.votes} votes)!`,
-    };
-
+  // Trigger Manual Election Modal on Election Day
+  if (state.day >= nextCouncil.nextElectionDay && !nextCouncil.electionPending) {
+    nextCouncil.electionPending = true;
     logs.push({
-      type: winner.id === 'player' ? 'success' : 'rival',
-      ar: `انتخابات مجلس العرّاب: ${nextCouncil.lastElectionSummaryAr}`,
-      en: `Godfather Council Election: ${nextCouncil.lastElectionSummaryEn}`,
+      type: 'info',
+      ar: 'حان موعد انتخابات مجلس العرّاب! أدلِ بصوتك الآن.',
+      en: 'Godfather Council Election Day! Cast your vote now.',
     });
   }
 
@@ -293,6 +247,92 @@ export function processRivalsAndCouncilTurn(state: GameState): {
     heatDelta,
     logs,
   };
+}
+
+export function castElectionVote(state: GameState, candidateId: string): GameState {
+  if (!state.council.electionPending || state.gameOver) return state;
+
+  let rng = state.prngState;
+  const playerNet = calculateNetWorth(state);
+
+  const candidates = [
+    {
+      id: 'player',
+      nameAr: 'أنت (الزعيم)',
+      nameEn: 'You (Boss)',
+      score: playerNet / 25000 + state.frontLevel * 8,
+      votes: 0,
+    },
+    ...state.rivals.map((r) => ({
+      id: r.id,
+      nameAr: r.nameAr,
+      nameEn: r.nameEn,
+      score: r.netWorth / 25000 + r.influence * 0.5,
+      votes: 0,
+    })),
+  ];
+
+  // 1. Player casts manual vote
+  const playerChoice = candidates.find((c) => c.id === candidateId) || candidates[0];
+  playerChoice.votes += 1;
+
+  // 2. Each of the 7 rivals votes realistically (no more Carlo sweep!)
+  const nextRivals = state.rivals.map((voter) => {
+    const r = nextRand(rng);
+    rng = r.nextState;
+
+    if (voter.bribedForElection || voter.relation >= 45) {
+      candidates[0].votes += 1;
+    } else if (r.value < 0.45) {
+      // 45% chance rival votes for themselves
+      const selfCand = candidates.find((c) => c.id === voter.id);
+      if (selfCand) selfCand.votes += 1;
+    } else if (r.value < 0.8) {
+      // 35% chance rival forms a random coalition
+      const rIdx = nextRand(rng);
+      rng = rIdx.nextState;
+      const randomRival =
+        candidates[1 + Math.floor(rIdx.value * (candidates.length - 1))];
+      if (randomRival) randomRival.votes += 1;
+    } else {
+      // 20% chance rival votes for highest-scoring rival
+      const topRival = candidates.slice(1).sort((a, b) => b.score - a.score)[0];
+      if (topRival) topRival.votes += 1;
+    }
+
+    return {
+      ...voter,
+      bribedForElection: false,
+      relation:
+        voter.id === candidateId ? Math.min(100, voter.relation + 25) : voter.relation,
+    };
+  });
+
+  candidates.sort((a, b) => b.votes - a.votes || b.score - a.score);
+  const winner = candidates[0];
+
+  const nextCouncil: CouncilState = {
+    ...state.council,
+    godfatherId: winner.id,
+    godfatherNameAr: winner.nameAr,
+    godfatherNameEn: winner.nameEn,
+    electionPending: false,
+    nextElectionDay: state.day + state.council.electionInterval,
+    lastElectionSummaryAr: `فاز ${winner.nameAr} بانتخابات العرّاب (${winner.votes} أصوات من 8)!`,
+    lastElectionSummaryEn: `${winner.nameEn} won the Godfather Election (${winner.votes}/8 votes)!`,
+  };
+
+  return appendLog(
+    {
+      ...state,
+      prngState: rng,
+      rivals: nextRivals,
+      council: nextCouncil,
+    },
+    winner.id === 'player' ? 'success' : 'rival',
+    `نتيجة الانتخابات: ${nextCouncil.lastElectionSummaryAr}`,
+    `Election Result: ${nextCouncil.lastElectionSummaryEn}`
+  );
 }
 
 export function lobbyRival(state: GameState, rivalId: string): GameState {
