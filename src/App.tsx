@@ -1,19 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
-import { Landmark, Plane, ShoppingBag, Users, Wifi } from 'lucide-react';
-import { DurationMode, GameState, Lang } from './engine/types';
+import { Crown, Landmark, Plane, ShieldAlert, ShoppingBag, Users, Wifi } from 'lucide-react';
+import { DifficultyLevel, DurationMode, GameState, Lang } from './engine/types';
+import { DIFFICULTY_CONFIGS } from './data/difficulty';
 import {
   advanceDays,
   appendLog,
   buyCommodity,
   createInitialState,
+  doStreetHustle,
   gangAction,
   launderMoney,
   payDebt,
   sellCommodity,
+  takeEmergencyLoan,
   upgradeCargo,
   upgradeFront,
 } from './engine/turnProcessor';
+import {
+  createInitialCouncil,
+  createInitialRivals,
+  issueGodfatherDecree,
+  lobbyRival,
+} from './engine/council';
 import {
   breakCD,
   buyBond,
@@ -34,6 +43,7 @@ import { MarketTab } from './components/MarketTab';
 import { TravelTab } from './components/TravelTab';
 import { BankFrontTab } from './components/BankFrontTab';
 import { GangTab } from './components/GangTab';
+import { CouncilTab } from './components/CouncilTab';
 import { LeaderboardEntry, PagerPanel } from './components/PagerPanel';
 import { RaidModal } from './components/RaidModal';
 import { CodexModal } from './components/CodexModal';
@@ -42,7 +52,7 @@ import { MultiplayerModal } from './components/MultiplayerModal';
 const SAVE_KEY = 'black_ledger_v03_save';
 const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:3001';
 
-type TabId = 'market' | 'travel' | 'bank' | 'gang';
+type TabId = 'market' | 'travel' | 'bank' | 'gang' | 'council';
 
 interface MpRoomState {
   code: string;
@@ -65,11 +75,20 @@ export default function App() {
   const [localState, setLocalState] = useState<GameState>(() => {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
-      if (raw) return JSON.parse(raw) as GameState;
+      if (raw) {
+        const parsed = JSON.parse(raw) as GameState;
+        return {
+          ...parsed,
+          difficulty: parsed.difficulty || 'medium',
+          hustledToday: parsed.hustledToday ?? false,
+          rivals: parsed.rivals?.length ? parsed.rivals : createInitialRivals(),
+          council: parsed.council || createInitialCouncil(),
+        };
+      }
     } catch {
       // ignore corrupted save
     }
-    return createInitialState('90d');
+    return createInitialState('90d', undefined, 'medium');
   });
 
   useEffect(() => {
@@ -140,10 +159,16 @@ export default function App() {
     setMpRoom(null);
   };
 
-  const handleNewGame = (mode: DurationMode) => {
+  const handleNewGame = (mode: DurationMode, diff?: DifficultyLevel) => {
     if (mpRoom) handleLeaveRoom();
-    setLocalState(createInitialState(mode));
+    const targetDiff = diff || localState.difficulty || 'medium';
+    setLocalState(createInitialState(mode, undefined, targetDiff));
     setTab('market');
+  };
+
+  const handleChangeDifficulty = (newDiff: DifficultyLevel) => {
+    if (mpRoom) return;
+    setLocalState((s) => ({ ...s, difficulty: newDiff }));
   };
 
   const handleTravel = (cityId: string, withBribe: boolean) => {
@@ -182,7 +207,7 @@ export default function App() {
         lang={lang}
         onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
         onOpenCodex={() => setCodexOpen(true)}
-        onNewGame={handleNewGame}
+        onNewGame={(mode) => handleNewGame(mode)}
         onPayDebt={(amt) => {
           SFX.cash();
           if (mpRoom) emitMp('pay_debt', { amount: amt });
@@ -191,17 +216,16 @@ export default function App() {
       />
 
       <main className="max-w-7xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-4 gap-4">
-        {/* Main Workspace (3 cols) */}
         <section className="lg:col-span-3 space-y-4">
-          {/* Tabs + Multiplayer Button */}
           <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-1.5 rounded-xl">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {(
                 [
                   { id: 'market', icon: ShoppingBag, ar: 'السوق (20)', en: 'Market (20)' },
-                  { id: 'travel', icon: Plane, ar: 'السفر والخريطة (16)', en: 'World Map (16)' },
-                  { id: 'bank', icon: Landmark, ar: 'البنك والغسيل', en: 'Bank & Fronts' },
-                  { id: 'gang', icon: Users, ar: 'العصابة والسلاح', en: 'Gang & Arsenal' },
+                  { id: 'travel', icon: Plane, ar: 'السفر (16)', en: 'Map (16)' },
+                  { id: 'bank', icon: Landmark, ar: 'البنك', en: 'Bank' },
+                  { id: 'gang', icon: Users, ar: 'العصابة', en: 'Gang' },
+                  { id: 'council', icon: Crown, ar: 'مجلس العرّاب', en: 'Council' },
                 ] as const
               ).map((t) => {
                 const Icon = t.icon;
@@ -209,7 +233,7 @@ export default function App() {
                   <button
                     key={t.id}
                     onClick={() => setTab(t.id)}
-                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer transition ${
+                    className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold cursor-pointer transition ${
                       tab === t.id
                         ? 'bg-emerald-600 text-white shadow'
                         : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
@@ -222,15 +246,36 @@ export default function App() {
               })}
             </div>
 
-            {!mpRoom && (
-              <button
-                onClick={() => setMpModalOpen(true)}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 cursor-pointer"
-              >
-                <Wifi className="w-4 h-4" />
-                {isAr ? 'أونلاين (Multiplayer)' : 'Multiplayer'}
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              {!mpRoom && (
+                <div className="flex items-center gap-1.5 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1">
+                  <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
+                  <select
+                    value={state.difficulty || 'medium'}
+                    onChange={(e) =>
+                      handleChangeDifficulty(e.target.value as DifficultyLevel)
+                    }
+                    className="bg-transparent text-xs font-bold text-zinc-200 focus:outline-none cursor-pointer"
+                  >
+                    {(Object.keys(DIFFICULTY_CONFIGS) as DifficultyLevel[]).map((d) => (
+                      <option key={d} value={d} className="bg-zinc-900 text-zinc-100">
+                        {isAr ? DIFFICULTY_CONFIGS[d].nameAr : DIFFICULTY_CONFIGS[d].nameEn}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {!mpRoom && (
+                <button
+                  onClick={() => setMpModalOpen(true)}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 cursor-pointer"
+                >
+                  <Wifi className="w-4 h-4" />
+                  {isAr ? 'أونلاين' : 'Online'}
+                </button>
+              )}
+            </div>
           </div>
 
           {tab === 'market' && (
@@ -318,6 +363,16 @@ export default function App() {
                   ? emitMp('bank_withdraw_offshore', { amount: amt })
                   : setLocalState((s) => withdrawOffshore(s, amt))
               }
+              onEmergencyLoan={() => {
+                SFX.cash();
+                if (mpRoom) emitMp('emergency_loan');
+                else setLocalState((s) => takeEmergencyLoan(s));
+              }}
+              onStreetHustle={() => {
+                SFX.cash();
+                if (mpRoom) emitMp('street_hustle');
+                else setLocalState((s) => doStreetHustle(s));
+              }}
             />
           )}
 
@@ -332,9 +387,25 @@ export default function App() {
               }}
             />
           )}
+
+          {tab === 'council' && (
+            <CouncilTab
+              state={state}
+              lang={lang}
+              onLobby={(rivalId) => {
+                SFX.cash();
+                if (mpRoom) emitMp('council_lobby', { rivalId });
+                else setLocalState((s) => lobbyRival(s, rivalId));
+              }}
+              onDecree={(decree, targetRivalId) => {
+                SFX.pager();
+                if (mpRoom) emitMp('council_decree', { decree, targetRivalId });
+                else setLocalState((s) => issueGodfatherDecree(s, decree, targetRivalId));
+              }}
+            />
+          )}
         </section>
 
-        {/* Pager & Time / MP Controls (1 col) */}
         <PagerPanel
           state={state}
           lang={lang}
@@ -365,7 +436,6 @@ export default function App() {
         />
       </main>
 
-      {/* Modals */}
       <RaidModal state={state} lang={lang} onChoice={handleRaidChoice} />
       <CodexModal open={codexOpen} lang={lang} onClose={() => setCodexOpen(false)} />
       <MultiplayerModal
@@ -377,7 +447,6 @@ export default function App() {
         onJoinRoom={handleJoinRoom}
       />
 
-      {/* Game Over / Victory Overlay */}
       {state.gameOver && (
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
           <div className="bg-zinc-950 border border-zinc-700 rounded-2xl max-w-md w-full p-6 text-center space-y-4">
@@ -391,8 +460,8 @@ export default function App() {
                   ? 'انتهت الجولة بنجاح!'
                   : 'RUN COMPLETED!'
                 : isAr
-                  ? 'انتهت اللعبة'
-                  : 'GAME OVER'}
+                ? 'انتهت اللعبة'
+                : 'GAME OVER'}
             </h2>
             <p className="text-sm text-zinc-300">
               {isAr ? state.endReasonAr : state.endReasonEn}

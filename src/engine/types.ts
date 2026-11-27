@@ -2,6 +2,8 @@ export type Lang = 'ar' | 'en';
 
 export type DurationMode = '30d' | '90d' | '180d' | '1y' | '5y' | '10y' | 'endless';
 
+export type DifficultyLevel = 'easy' | 'medium' | 'hard' | 'legendary';
+
 export type CommodityCategory =
   | 'cannabis'
   | 'pharma'
@@ -15,10 +17,10 @@ export interface Commodity {
   nameAr: string;
   category: CommodityCategory;
   basePrice: number;
-  weight: number; // Cargo units per item
-  heatFactor: number; // Multiplier on Heat generated when trading
-  customsFactor: number; // Multiplier on customs detection risk
-  volatility: number; // Daily price swing factor (0.06 - 0.16)
+  weight: number;
+  heatFactor: number;
+  customsFactor: number;
+  volatility: number;
   descAr: string;
   descEn: string;
 }
@@ -35,16 +37,16 @@ export interface City {
   isInternational: boolean;
   travelCost: number;
   travelDays: number;
-  basePriceMult: number; // Overall price level
-  policeMult: number; // Heat multiplier
-  customsBaseRisk: number; // 0 to 1
-  marketCapacity: number; // How fast saturation hits
-  specialties: Record<string, number>; // Specific commodity price multipliers
+  basePriceMult: number;
+  policeMult: number;
+  customsBaseRisk: number;
+  marketCapacity: number;
+  specialties: Record<string, number>;
   prosAr: string;
   prosEn: string;
   consAr: string;
   consEn: string;
-  unlockMinNetWorth: number; // Progressive unlocking (0 = unlocked at start)
+  unlockMinNetWorth: number;
 }
 
 export interface InventoryItem {
@@ -55,7 +57,7 @@ export interface InventoryItem {
 export interface CDAccount {
   id: string;
   principal: number;
-  rate: number; // Total return rate at maturity (e.g. 0.03, 0.06, 0.10, 0.18)
+  rate: number;
   termDays: number;
   startDay: number;
   maturityDay: number;
@@ -84,10 +86,10 @@ export interface GangState {
   enforcers: number;
   hasDriver: boolean;
   hasLawyer: boolean;
-  loyalty: number; // 0 - 100
-  lightWeapons: number; // Portable (9mm)
-  mediumWeapons: number; // SMG / Shotguns (HQ)
-  heavyWeapons: number; // Rifles + Kevlar (HQ)
+  loyalty: number;
+  lightWeapons: number;
+  mediumWeapons: number;
+  heavyWeapons: number;
   hasSafeHouse: boolean;
   hasFakePassport: boolean;
   hasEscapeVehicle: boolean;
@@ -96,18 +98,18 @@ export interface GangState {
 export interface MarketPriceEntry {
   price: number;
   prevPrice: number;
-  saturation: number; // -0.45 to +0.45
+  saturation: number;
   trend: 'up' | 'down' | 'flat';
 }
 
 export interface RaidEncounter {
   agency: 'police' | 'fbi';
-  severity: number; // 1 to 10
+  severity: number;
   requiredFirepower: number;
   bribeCost: number;
   bailCost: number;
-  escapeChance: number; // 0 to 100
-  firefightChance: number; // 0 to 100
+  escapeChance: number;
+  firefightChance: number;
   reasonAr: string;
   reasonEn: string;
 }
@@ -129,12 +131,56 @@ export interface RivalState {
   lastActionEn: string;
 }
 
+export type RivalArchetype =
+  | 'whale'
+  | 'ghost'
+  | 'chemist'
+  | 'smuggler'
+  | 'enforcer'
+  | 'snitch'
+  | 'shark';
+
+export interface CouncilRival {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  roleAr: string;
+  roleEn: string;
+  archetype: RivalArchetype;
+  cityId: string;
+  netWorth: number;
+  influence: number; // Political weight
+  relation: number; // -100 to +100 with player
+  bribedForElection: boolean;
+  lastActionAr: string;
+  lastActionEn: string;
+}
+
+export type GodfatherDecree =
+  | 'market_tax'
+  | 'fbi_tipoff'
+  | 'bribe_precinct'
+  | 'martial_law';
+
+export interface CouncilState {
+  godfatherId: string; // 'player' or rival.id
+  godfatherNameAr: string;
+  godfatherNameEn: string;
+  nextElectionDay: number;
+  electionInterval: number;
+  decreeCooldownUntil: number;
+  marketTaxActiveUntil: number;
+  lastElectionSummaryAr: string;
+  lastElectionSummaryEn: string;
+}
+
 export interface GameState {
   seed: number;
   prngState: number;
   day: number;
-  maxDays: number | null; // null = endless
+  maxDays: number | null;
   durationMode: DurationMode;
+  difficulty: DifficultyLevel;
   cityId: string;
 
   dirtyCash: number;
@@ -142,22 +188,23 @@ export interface GameState {
   debt: number;
   debtInterestRate: number;
 
-  heat: number; // 0 - 100
-  suspicion: number; // 0 - 100 (Front audit risk)
+  heat: number;
+  suspicion: number;
   launderedToday: number;
+  hustledToday: boolean;
 
-  frontLevel: number; // 0 to 5 (6 levels)
-  cargoLevel: number; // 0 to 5 (6 levels)
+  frontLevel: number;
+  cargoLevel: number;
 
   inventory: Record<string, InventoryItem>;
-  // saturation[cityId][commodityId]
   saturation: Record<string, Record<string, number>>;
-  // current prices for current city
   prices: Record<string, MarketPriceEntry>;
 
   bank: BankState;
   gang: GangState;
   rival: RivalState;
+  rivals: CouncilRival[];
+  council: CouncilState;
 
   activeRaid: RaidEncounter | null;
   gameOver: boolean;

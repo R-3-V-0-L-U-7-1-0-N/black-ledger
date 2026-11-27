@@ -1,12 +1,13 @@
 import { CITY_MAP } from '../data/cities';
 import { COMMODITY_MAP } from '../data/commodities';
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import {
   CARGO_UPGRADES,
   DURATION_CONFIGS,
   FRONT_UPGRADES,
   GANG_PRICES,
 } from '../data/upgrades';
-import { DurationMode, GameState, PagerMessage } from './types';
+import { DifficultyLevel, DurationMode, GameState, PagerMessage } from './types';
 import { nextRand } from './prng';
 import {
   applyTradeSaturation,
@@ -19,7 +20,11 @@ import {
 } from './market';
 import { processDailyBankTick } from './bank';
 import { createRaidEncounter } from './combat';
-import { processRivalTurn } from './bot';
+import {
+  createInitialCouncil,
+  createInitialRivals,
+  processRivalsAndCouncilTurn,
+} from './council';
 
 export function appendLog(
   state: GameState,
@@ -44,10 +49,14 @@ export function appendLog(
 
 export function createInitialState(
   durationMode: DurationMode = '90d',
-  seed: number = Math.floor(Date.now() % 1000000)
+  seed: number = Math.floor(Date.now() % 1000000),
+  difficulty: DifficultyLevel = 'medium'
 ): GameState {
   const cfg = DURATION_CONFIGS[durationMode];
+  const diff = DIFFICULTY_CONFIGS[difficulty];
   const { prices, nextPrng } = generateCityPrices('bronx', {}, null, seed);
+  const rivals = createInitialRivals();
+  const council = createInitialCouncil();
 
   const initial: GameState = {
     seed,
@@ -55,16 +64,18 @@ export function createInitialState(
     day: 1,
     maxDays: cfg.days,
     durationMode,
+    difficulty,
     cityId: 'bronx',
 
-    dirtyCash: 3500,
-    cleanCash: 500,
-    debt: 5000,
-    debtInterestRate: cfg.debtInterest,
+    dirtyCash: diff.startDirtyCash,
+    cleanCash: diff.startCleanCash,
+    debt: diff.startDebt,
+    debtInterestRate: Number((cfg.debtInterest * diff.debtInterestMult).toFixed(4)),
 
     heat: 5,
     suspicion: 0,
     launderedToday: 0,
+    hustledToday: false,
 
     frontLevel: 0,
     cargoLevel: 0,
@@ -94,13 +105,15 @@ export function createInitialState(
       hasEscapeVehicle: false,
     },
     rival: {
-      name: 'Marco the Whale',
-      cityId: 'local_docks',
-      netWorth: 12000,
+      name: rivals[0].nameEn,
+      cityId: rivals[0].cityId,
+      netWorth: rivals[0].netWorth,
       truceDaysLeft: 0,
-      lastActionAr: 'يتحرك في الميناء المحلي.',
-      lastActionEn: 'Operating at the Local Docks.',
+      lastActionAr: rivals[0].lastActionAr,
+      lastActionEn: rivals[0].lastActionEn,
     },
+    rivals,
+    council,
 
     activeRaid: null,
     gameOver: false,
@@ -114,13 +127,32 @@ export function createInitialState(
         id: 'log-1-1',
         day: 1,
         type: 'info',
-        textAr: 'أهلاً بك في Black Ledger. ابدأ بالتجارة في البرونكس، اغسل أرباحك، وابنِ إمبراطوريتك.',
-        textEn: 'Welcome to Black Ledger. Start trading in The Bronx, launder profits, and build your empire.',
+        textAr: 'أهلاً بك في Black Ledger. نافس العصابات الـ 7 واكسب كرسي العرّاب!',
+        textEn: 'Welcome to Black Ledger. Outsmart the 7 syndicates and claim the Godfather seat!',
       },
     ],
   };
 
   return initial;
+}
+
+export function calculateNetWorth(state: GameState): number {
+  const invValue = Object.entries(state.inventory).reduce((sum, [id, item]) => {
+    const p = state.prices[id]?.price ?? item.avgCost;
+    return sum + item.qty * p;
+  }, 0);
+  const cdsVal = state.bank.cds.reduce((s, c) => s + c.principal, 0);
+  const bondsVal = state.bank.bonds.reduce((s, b) => s + b.principal, 0);
+  return (
+    state.dirtyCash +
+    state.cleanCash +
+    state.bank.checking +
+    state.bank.offshore +
+    cdsVal +
+    bondsVal +
+    invValue -
+    state.debt
+  );
 }
 
 export function buyCommodity(
@@ -138,7 +170,6 @@ export function buyCommodity(
   const used = getCargoUsed(state.inventory);
   if (used + qty * item.weight > cap + 0.001) return state;
 
-  // Spend Dirty Cash first, then Clean Cash if needed
   if (state.dirtyCash + state.cleanCash < cost) return state;
   let dirtyCash = state.dirtyCash;
   let cleanCash = state.cleanCash;
@@ -155,9 +186,13 @@ export function buyCommodity(
   const newAvg = Math.round((prev.qty * prev.avgCost + cost) / newQty);
 
   const city = CITY_MAP[state.cityId];
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const heatGain = Math.min(
-    18,
-    (qty * item.weight * 0.06 + (cost / 30000)) * item.heatFactor * city.policeMult
+    22,
+    (qty * item.weight * 0.06 + cost / 30000) *
+      item.heatFactor *
+      city.policeMult *
+      diff.heatGainMult
   );
 
   const nextSat = applyTradeSaturation(state.saturation, state.cityId, commodityId, -qty);
@@ -196,9 +231,13 @@ export function sellCommodity(
   }
 
   const city = CITY_MAP[state.cityId];
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const heatGain = Math.min(
-    22,
-    (qty * item.weight * 0.08 + revenue / 25000) * item.heatFactor * city.policeMult
+    25,
+    (qty * item.weight * 0.08 + revenue / 25000) *
+      item.heatFactor *
+      city.policeMult *
+      diff.heatGainMult
   );
 
   const nextSat = applyTradeSaturation(state.saturation, state.cityId, commodityId, qty);
@@ -232,6 +271,48 @@ export function payDebt(state: GameState, amount: number): GameState {
     'success',
     `سددت $${amt.toLocaleString()} من الدين.`,
     `Paid $${amt.toLocaleString()} toward your debt.`
+  );
+}
+
+export function takeEmergencyLoan(state: GameState): GameState {
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+  if (!diff.allowLoanShark || state.gameOver || state.activeRaid) return state;
+
+  const loanAmount = 3000;
+  const debtAdded = Math.round(loanAmount * 1.15);
+  return appendLog(
+    {
+      ...state,
+      dirtyCash: state.dirtyCash + loanAmount,
+      debt: state.debt + debtAdded,
+      heat: Math.min(100, state.heat + 5),
+    },
+    'warn',
+    `اقترضت $${loanAmount.toLocaleString()} من المرابي (+$${debtAdded.toLocaleString()} للدين).`,
+    `Borrowed $${loanAmount.toLocaleString()} from Loan Shark (+$${debtAdded.toLocaleString()} debt).`
+  );
+}
+
+export function doStreetHustle(state: GameState): GameState {
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+  if (!diff.allowStreetHustle || state.hustledToday || state.gameOver || state.activeRaid) {
+    return state;
+  }
+  const totalCash = state.dirtyCash + state.cleanCash;
+  const invCount = Object.keys(state.inventory).length;
+  if (totalCash >= 500 || invCount > 0) return state;
+
+  const payout = 1000;
+  return appendLog(
+    {
+      ...state,
+      dirtyCash: state.dirtyCash + payout,
+      heat: Math.min(100, Math.round((state.heat + 15) * 10) / 10),
+      hustledToday: true,
+    },
+    'warn',
+    `نفذت شغلانة شارع سريعة وكسبت $${payout.toLocaleString()} (+15% Heat).`,
+    `Pulled a quick Street Hustle for $${payout.toLocaleString()} (+15% Heat).`
   );
 }
 
@@ -453,9 +534,12 @@ export function advanceDays(
   withCustomsBribe: boolean = false
 ): GameState {
   if (state.gameOver || state.activeRaid) return state;
-  let current = { ...state };
+  let current: GameState = {
+    ...state,
+    rivals: state.rivals?.length ? state.rivals : createInitialRivals(),
+    council: state.council || createInitialCouncil(),
+  };
 
-  // Handle travel cost & customs check once before ticking days
   if (targetCityId && targetCityId !== current.cityId) {
     const target = CITY_MAP[targetCityId];
     const bribe = withCustomsBribe ? getCustomsBribeCost(current, targetCityId) : 0;
@@ -497,13 +581,13 @@ export function advanceDays(
   for (let i = 0; i < days; i++) {
     current.day += 1;
     current.launderedToday = 0;
+    current.hustledToday = false;
+    const diff = DIFFICULTY_CONFIGS[current.difficulty || 'medium'];
 
-    // 1. Debt interest
     if (current.debt > 0) {
       current.debt = Math.round(current.debt * (1 + current.debtInterestRate));
     }
 
-    // 2. Front passive income & daily upkeep (Front + Cargo + Gang wages)
     const front = FRONT_UPGRADES[current.frontLevel];
     const cargo = CARGO_UPGRADES[current.cargoLevel];
     const gangWages =
@@ -533,7 +617,6 @@ export function advanceDays(
       }
     }
 
-    // 3. Bank tick
     const bankTick = processDailyBankTick(current);
     current.bank = bankTick.nextBank;
     current.cleanCash += bankTick.cleanCashAdded;
@@ -542,23 +625,71 @@ export function advanceDays(
       current = appendLog(current, l.type, l.ar, l.en);
     }
 
-    // 4. Heat & Suspicion natural decay
+    const netWorth = calculateNetWorth(current);
+    const heatFloor =
+      netWorth >= 10_000_000
+        ? diff.heatFloorTenMil
+        : netWorth >= 1_000_000
+        ? diff.heatFloorMillion
+        : 0;
+
     const lawyerCool = current.gang.hasLawyer ? 1.5 : 0;
-    const heatDecay = 2.2 + front.heatDecayBonus + lawyerCool;
-    current.heat = Math.max(0, Math.round((current.heat - heatDecay) * 10) / 10);
+    const godfatherCool = current.council.godfatherId === 'player' ? 1.2 : 0;
+    const heatDecay = 2.2 + front.heatDecayBonus + lawyerCool + godfatherCool;
+    current.heat = Math.max(
+      heatFloor,
+      Math.round((current.heat - heatDecay) * 10) / 10
+    );
     current.suspicion = Math.max(0, current.suspicion - 3);
 
-    // 5. Saturation decay & Rival Marco turn
-    current.saturation = decayAllSaturation(current.saturation, 1);
-    const rivalRes = processRivalTurn(current);
-    current.rival = rivalRes.nextRival;
-    current.saturation = rivalRes.nextSaturation;
-    current.prngState = rivalRes.nextPrng;
-    if (rivalRes.log) {
-      current = appendLog(current, 'rival', rivalRes.log.ar, rivalRes.log.en);
+    if (netWorth > diff.upkeepThreshold) {
+      const excess = netWorth - diff.upkeepThreshold;
+      const empireTax = Math.round(excess * diff.upkeepRate);
+      if (empireTax > 0) {
+        if (current.dirtyCash >= empireTax) {
+          current.dirtyCash -= empireTax;
+        } else {
+          const rem = empireTax - current.dirtyCash;
+          current.dirtyCash = 0;
+          current.cleanCash = Math.max(0, current.cleanCash - rem);
+        }
+        if (current.day % 5 === 0) {
+          current = appendLog(
+            current,
+            'warn',
+            `مصاريف حماية الإمبراطورية اليومية: -$${empireTax.toLocaleString()}`,
+            `Daily Empire Protection Upkeep: -$${empireTax.toLocaleString()}`
+          );
+        }
+      }
     }
 
-    // 6. Regenerate prices for current city
+    // 5. Saturation decay & 7 Rivals + Godfather Council turn
+    current.saturation = decayAllSaturation(current.saturation, 1);
+    const councilRes = processRivalsAndCouncilTurn(current);
+    current.rivals = councilRes.nextRivals;
+    current.council = councilRes.nextCouncil;
+    current.saturation = councilRes.nextSaturation;
+    current.prngState = councilRes.nextPrng;
+    current.dirtyCash += councilRes.dirtyCashDelta;
+    current.heat = Math.min(100, current.heat + councilRes.heatDelta);
+
+    // Keep legacy `rival` synced with Marco
+    const marco = current.rivals[0];
+    if (marco) {
+      current.rival = {
+        ...current.rival,
+        cityId: marco.cityId,
+        netWorth: marco.netWorth,
+        lastActionAr: marco.lastActionAr,
+        lastActionEn: marco.lastActionEn,
+      };
+    }
+
+    for (const l of councilRes.logs) {
+      current = appendLog(current, l.type, l.ar, l.en);
+    }
+
     const pRes = generateCityPrices(
       current.cityId,
       current.saturation,
@@ -568,7 +699,6 @@ export function advanceDays(
     current.prices = pRes.prices;
     current.prngState = pRes.nextPrng;
 
-    // 7. Audit check if Suspicion is high
     if (current.suspicion >= 65) {
       const rAud = nextRand(current.prngState);
       current.prngState = rAud.nextState;
@@ -587,7 +717,6 @@ export function advanceDays(
       }
     }
 
-    // 8. Raid trigger if Heat is high
     if (current.heat >= 55) {
       const rRaid = nextRand(current.prngState);
       current.prngState = rRaid.nextState;
@@ -610,11 +739,10 @@ export function advanceDays(
           isFBI ? 'مداهمة FBI فورية! اختر خطة النجاة.' : 'كبسة شرطة! اختر خطتك.',
           isFBI ? 'IMMEDIATE FBI RAID! Choose your survival plan.' : 'Police raid! Choose your move.'
         );
-        break; // Stop week skip on urgent encounter
+        break;
       }
     }
 
-    // 9. Check end of duration
     if (current.maxDays !== null && current.day >= current.maxDays) {
       current.gameOver = true;
       current.victory = true;

@@ -8,13 +8,16 @@ import {
   appendLog,
   buyCommodity,
   createInitialState,
+  doStreetHustle,
   gangAction,
   launderMoney,
   payDebt,
   sellCommodity,
+  takeEmergencyLoan,
   upgradeCargo,
   upgradeFront,
 } from '../src/engine/turnProcessor';
+import { issueGodfatherDecree, lobbyRival } from '../src/engine/council';
 import {
   breakCD,
   buyBond,
@@ -145,7 +148,10 @@ io.on('connection', (socket) => {
         return;
       }
 
-      const initial = createInitialState(room.durationMode, room.seed + Object.keys(room.players).length * 17);
+      const initial = createInitialState(
+        room.durationMode,
+        room.seed + Object.keys(room.players).length * 17
+      );
       initial.day = room.day;
       initial.saturation = room.sharedSaturation;
 
@@ -182,6 +188,18 @@ io.on('connection', (socket) => {
           break;
         case 'pay_debt':
           s = payDebt(s, payload.amount);
+          break;
+        case 'emergency_loan':
+          s = takeEmergencyLoan(s);
+          break;
+        case 'street_hustle':
+          s = doStreetHustle(s);
+          break;
+        case 'council_lobby':
+          s = lobbyRival(s, payload.rivalId);
+          break;
+        case 'council_decree':
+          s = issueGodfatherDecree(s, payload.decree, payload.targetRivalId);
           break;
         case 'launder':
           s = launderMoney(s, payload.amount);
@@ -241,7 +259,6 @@ io.on('connection', (socket) => {
 
       slot.state = s;
 
-      // Check if all players are ready -> Resolve WeGo Day!
       const allPlayers = Object.values(room.players);
       const everyoneReady = allPlayers.length > 0 && allPlayers.every((p) => p.ready);
 

@@ -23,6 +23,8 @@ interface Props {
   onUnlockOffshore: () => void;
   onDepositOffshore: (amount: number) => void;
   onWithdrawOffshore: (amount: number) => void;
+  onEmergencyLoan: () => void;
+  onStreetHustle: () => void;
 }
 
 export const BankFrontTab: React.FC<Props> = ({
@@ -40,6 +42,8 @@ export const BankFrontTab: React.FC<Props> = ({
   onUnlockOffshore,
   onDepositOffshore,
   onWithdrawOffshore,
+  onEmergencyLoan,
+  onStreetHustle,
 }) => {
   const isAr = lang === 'ar';
   const [launderAmt, setLaunderAmt] = useState(5000);
@@ -54,6 +58,42 @@ export const BankFrontTab: React.FC<Props> = ({
 
   return (
     <div className="space-y-4 text-xs">
+      {/* Emergency Survival (Loan Shark & Street Hustle) */}
+      <div className="bg-rose-950/30 border border-rose-500/30 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="font-bold text-sm text-rose-400">
+            {isAr ? 'طوارئ السيولة (المرابي وشغلانة الشارع)' : 'Emergency Cash (Loan Shark & Hustle)'}
+          </h3>
+          <p className="text-zinc-400 text-[11px]">
+            {isAr
+              ? `الدين الحالي: $${state.debt.toLocaleString()} • لو فلوسك صفّرت تقدر ترجع للسوق من هنا.`
+              : `Current Debt: $${state.debt.toLocaleString()} • Never get soft-locked at $0.`}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            disabled={state.difficulty === 'legendary'}
+            onClick={onEmergencyLoan}
+            className="bg-rose-600 hover:bg-rose-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer"
+          >
+            {isAr ? 'قرض طوارئ (+$3,000)' : 'Loan Shark (+$3,000)'}
+          </button>
+          <button
+            disabled={
+              state.difficulty === 'hard' ||
+              state.difficulty === 'legendary' ||
+              state.hustledToday ||
+              totalCash >= 500 ||
+              Object.keys(state.inventory).length > 0
+            }
+            onClick={onStreetHustle}
+            className="bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 px-3 py-1.5 rounded-lg font-bold cursor-pointer"
+          >
+            {isAr ? 'شغلانة شارع (+$1,000 / +15% Heat)' : 'Street Hustle (+$1,000 / +15% Heat)'}
+          </button>
+        </div>
+      </div>
+
       {/* Laundering & Front Empire */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 space-y-3">
@@ -129,7 +169,9 @@ export const BankFrontTab: React.FC<Props> = ({
                   {isAr ? `الترقية: ${nextFront.nameAr}` : `Next: ${nextFront.nameEn}`}
                 </div>
                 <div className="text-[11px] text-zinc-500">
-                  {isAr ? `حد $${nextFront.dailyCap.toLocaleString()} • عمولة ${Math.round(nextFront.feeRate * 100)}%` : `Cap $${nextFront.dailyCap.toLocaleString()} • Fee ${Math.round(nextFront.feeRate * 100)}%`}
+                  {isAr
+                    ? `حد $${nextFront.dailyCap.toLocaleString()} • عمولة ${Math.round(nextFront.feeRate * 100)}%`
+                    : `Cap $${nextFront.dailyCap.toLocaleString()} • Fee ${Math.round(nextFront.feeRate * 100)}%`}
                 </div>
               </div>
               <button
