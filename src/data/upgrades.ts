@@ -4,13 +4,13 @@ export interface FrontUpgrade {
   level: number;
   nameAr: string;
   nameEn: string;
-  cost: number; // Clean or Dirty cash to buy/upgrade
-  dailyCap: number; // Safe daily laundering limit
-  feeRate: number; // 0.15 = 15% laundering fee
+  cost: number;
+  dailyCap: number;
+  feeRate: number;
   dailyUpkeep: number;
-  passiveIncome: number; // Clean cash per day
-  customsReduction: number; // 0 to 0.35
-  heatDecayBonus: number; // Extra daily heat decay
+  passiveIncome: number;
+  customsReduction: number;
+  heatDecayBonus: number;
   descAr: string;
   descEn: string;
 }
@@ -133,60 +133,60 @@ export const CARGO_UPGRADES: CargoUpgrade[] = [
     nameAr: 'فان معدّلة بمخابئ سرية',
     nameEn: 'Modified Stash Van',
     cost: 12000,
-    capacity: 300,
+    capacity: 260,
     dailyUpkeep: 120,
     customsReduction: 0.05,
     allowsHeavyWeaponTransit: false,
-    descAr: 'سعة 300 وحدة ومخابئ تقلل خطر التفتيش 5%.',
-    descEn: '300 capacity with hidden compartments (-5% customs risk).',
+    descAr: 'سعة 260 وحدة ومخابئ تقلل خطر التفتيش 5%.',
+    descEn: '260 capacity with hidden compartments (-5% customs risk).',
   },
   {
     level: 2,
     nameAr: 'مخزن سري وشاحنة نقل',
     nameEn: 'Secret Warehouse & Truck',
     cost: 55000,
-    capacity: 900,
+    capacity: 650,
     dailyUpkeep: 450,
     customsReduction: 0.1,
     allowsHeavyWeaponTransit: false,
-    descAr: 'سعة 900 وحدة لصفقات الجملة الكبرى.',
-    descEn: '900 capacity built for serious wholesale runs.',
+    descAr: 'سعة 650 وحدة لصفقات الجملة الكبرى.',
+    descEn: '650 capacity built for serious wholesale runs.',
   },
   {
     level: 3,
     nameAr: 'حاويات شحن بحري',
     nameEn: 'Maritime Shipping Containers',
     cost: 220000,
-    capacity: 2500,
+    capacity: 1600,
     dailyUpkeep: 1500,
-    customsReduction: 0.2,
+    customsReduction: 0.18,
     allowsHeavyWeaponTransit: true,
-    descAr: 'سعة 2,500 وحدة وتسمح بنقل الأسلحة الثقيلة دوليًا.',
-    descEn: '2,500 capacity and unlocks international heavy weapon transit.',
+    descAr: 'سعة 1,600 وحدة وتسمح بنقل الأسلحة الثقيلة دوليًا.',
+    descEn: '1,600 capacity and unlocks international heavy weapon transit.',
   },
   {
     level: 4,
     nameAr: 'طائرة شحن خاصة وقوارب سريعة',
     nameEn: 'Private Cargo Jet & Speedboats',
     cost: 900000,
-    capacity: 7000,
+    capacity: 3800,
     dailyUpkeep: 5000,
-    customsReduction: 0.3,
+    customsReduction: 0.28,
     allowsHeavyWeaponTransit: true,
-    descAr: 'سعة 7,000 وحدة وتخفيض 30% في خطر الجمارك.',
-    descEn: '7,000 capacity and 30% customs risk reduction.',
+    descAr: 'سعة 3,800 وحدة وتخفيض 28% في خطر الجمارك.',
+    descEn: '3,800 capacity and 28% customs risk reduction.',
   },
   {
     level: 5,
     nameAr: 'أسطول لوجستي وغواصات تهريب',
     nameEn: 'Logistics Fleet & Narco-Subs',
     cost: 3000000,
-    capacity: 18000,
+    capacity: 8000,
     dailyUpkeep: 15000,
-    customsReduction: 0.45,
+    customsReduction: 0.4,
     allowsHeavyWeaponTransit: true,
-    descAr: 'أقصى سعة شحن في اللعبة (18,000) وتقليل الجمارك 45%.',
-    descEn: 'Ultimate 18,000 capacity and 45% customs risk reduction.',
+    descAr: 'أقصى سعة شحن في اللعبة (8,000) وتقليل الجمارك 40%.',
+    descEn: 'Ultimate 8,000 capacity and 40% customs risk reduction.',
   },
 ];
 
@@ -211,37 +211,155 @@ export const CD_OPTIONS = [
 ];
 
 export const BANK_CONSTANTS = {
-  cdEarlyPenalty: 0.1, // 10% principal loss on early break
-  bondEarlyPenalty: 0.12, // 12% principal loss on early sale
-  govBondMonthlyCoupon: 0.012, // 1.2% monthly
-  corpBondMonthlyCoupon: 0.028, // 2.8% monthly (higher risk)
-  corpBondDefaultChance: 0.04, // 4% chance per 30 days
+  cdEarlyPenalty: 0.1,
+  bondEarlyPenalty: 0.12,
+  govBondMonthlyCoupon: 0.012,
+  corpBondMonthlyCoupon: 0.028,
+  corpBondDefaultChance: 0.04,
   offshoreUnlockCost: 50000,
-  offshoreDepositFee: 0.15, // 15% transfer fee
-  offshoreMonthlyRate: 0.002, // 0.2% monthly
+  offshoreDepositFee: 0.15,
+  offshoreMonthlyRate: 0.002,
 };
 
 export const GANG_PRICES = {
-  runnerHire: 4000,
-  runnerDailyWage: 150,
+  runnerHire: 4500,
+  runnerDailyWage: 180,
   runnerCargoBonus: 40,
-  enforcerHire: 9500,
-  enforcerDailyWage: 400,
-  enforcerFirepower: 12,
+  enforcerHire: 10000,
+  enforcerDailyWage: 450,
+  enforcerFirepower: 14,
   driverHire: 25000,
   driverDailyWage: 600,
   lawyerHire: 45000,
   lawyerDailyWage: 900,
   bonusCostPerMember: 1500,
 
-  lightWeaponCost: 1800, // 9mm pistol (+4 firepower, portable)
-  lightWeaponPower: 4,
-  mediumWeaponCost: 6500, // SMG / Shotgun (+12 firepower, HQ)
-  mediumWeaponPower: 12,
-  heavyWeaponCost: 18000, // Assault Rifle + Kevlar (+28 firepower, HQ)
-  heavyWeaponPower: 28,
+  lightWeaponCost: 1800,
+  lightWeaponPower: 5,
+  mediumWeaponCost: 6500,
+  mediumWeaponPower: 14,
+  heavyWeaponCost: 18000,
+  heavyWeaponPower: 30,
 
   safeHouseCost: 40000,
   fakePassportCost: 22000,
   escapeVehicleCost: 75000,
 };
+
+export interface GangTierUpgrade {
+  tier: number;
+  nameAr: string;
+  nameEn: string;
+  cost: number;
+  multiplier: number;
+  heatReduction: number; // Used by Runner tiers
+  extraWagePerMember: number;
+  descAr: string;
+  descEn: string;
+}
+
+export const RUNNER_TIERS: GangTierUpgrade[] = [
+  {
+    tier: 1,
+    nameAr: 'موزّعو شوارع',
+    nameEn: 'Street Runners',
+    cost: 0,
+    multiplier: 1.0,
+    heatReduction: 0,
+    extraWagePerMember: 0,
+    descAr: 'كفاءة قياسية (1.0x سعة شحن).',
+    descEn: 'Standard efficiency (1.0x cargo bonus).',
+  },
+  {
+    tier: 2,
+    nameAr: 'سعاة سريعون',
+    nameEn: 'Fast Couriers',
+    cost: 20000,
+    multiplier: 1.4,
+    heatReduction: 0.06,
+    extraWagePerMember: 90,
+    descAr: 'سعة +40% لكل موزّع وتقليل 6% من Heat الصفقات.',
+    descEn: '+40% cargo per runner & -6% deal Heat.',
+  },
+  {
+    tier: 3,
+    nameAr: 'مهربون محترفون',
+    nameEn: 'Pro Smugglers',
+    cost: 85000,
+    multiplier: 1.9,
+    heatReduction: 0.14,
+    extraWagePerMember: 220,
+    descAr: 'سعة +90% وتقليل 14% من Heat الصفقات.',
+    descEn: '+90% cargo per runner & -14% deal Heat.',
+  },
+  {
+    tier: 4,
+    nameAr: 'شبكة شبحية (Ghost Network)',
+    nameEn: 'Ghost Network',
+    cost: 280000,
+    multiplier: 2.6,
+    heatReduction: 0.22,
+    extraWagePerMember: 450,
+    descAr: 'سعة 2.6x لكل موزّع وتقليل 22% من Heat الصفقات.',
+    descEn: '2.6x cargo per runner & -22% deal Heat.',
+  },
+];
+
+export const ENFORCER_TIERS: GangTierUpgrade[] = [
+  {
+    tier: 1,
+    nameAr: 'حراس أحياء',
+    nameEn: 'Street Enforcers',
+    cost: 0,
+    multiplier: 1.0,
+    heatReduction: 0,
+    extraWagePerMember: 0,
+    descAr: 'قوة نارية قياسية (1.0x).',
+    descEn: 'Standard combat firepower (1.0x).',
+  },
+  {
+    tier: 2,
+    nameAr: 'فرقة تكتيكية',
+    nameEn: 'Tactical Squad',
+    cost: 30000,
+    multiplier: 1.4,
+    heatReduction: 0,
+    extraWagePerMember: 160,
+    descAr: 'قوة نارية +40% لكل الحراس والأسلحة.',
+    descEn: '+40% total squad & weapon firepower.',
+  },
+  {
+    tier: 3,
+    nameAr: 'مرتزقة سابقون',
+    nameEn: 'Ex-Mercenaries',
+    cost: 120000,
+    multiplier: 1.9,
+    heatReduction: 0,
+    extraWagePerMember: 360,
+    descAr: 'قوة نارية +90% وخسائر أقل في الاشتباكات.',
+    descEn: '+90% firepower & lower combat casualties.',
+  },
+  {
+    tier: 4,
+    nameAr: 'قوات نخبة (Black Ops)',
+    nameEn: 'Black Ops Unit',
+    cost: 380000,
+    multiplier: 2.6,
+    heatReduction: 0,
+    extraWagePerMember: 720,
+    descAr: 'قوة نارية 2.6x وهيمنة تكتيكية ضد الـ FBI.',
+    descEn: '2.6x firepower & elite anti-FBI combat dominance.',
+  },
+];
+
+export function getMaxRunners(cargoLevel: number): number {
+  return 2 + cargoLevel * 2; // 2 at Lvl 0 -> 12 at Lvl 5
+}
+
+export function getMaxEnforcers(frontLevel: number): number {
+  return 2 + frontLevel * 2; // 2 at Lvl 0 -> 12 at Lvl 5
+}
+
+export function getMaxWeaponsPerCategory(enforcers: number): number {
+  return Math.max(2, enforcers); // Weapons tied realistically to squad size
+}

@@ -84,6 +84,8 @@ export interface BankState {
 export interface GangState {
   runners: number;
   enforcers: number;
+  runnerTier: number; // 1 to 4
+  enforcerTier: number; // 1 to 4
   hasDriver: boolean;
   hasLawyer: boolean;
   loyalty: number;
@@ -95,11 +97,18 @@ export interface GangState {
   hasEscapeVehicle: boolean;
 }
 
+export type MarketItemStatus = 'normal' | 'shortage' | 'crackdown' | 'surplus';
+
 export interface MarketPriceEntry {
   price: number;
   prevPrice: number;
   saturation: number;
   trend: 'up' | 'down' | 'flat';
+  stock: number; // Remaining units available to BUY today (0 = crackdown/sold out)
+  maxStock: number;
+  demand: number; // Remaining units city will BUY from player today
+  maxDemand: number;
+  status: MarketItemStatus;
 }
 
 export interface RaidEncounter {
@@ -107,9 +116,24 @@ export interface RaidEncounter {
   severity: number;
   requiredFirepower: number;
   bribeCost: number;
+  bribeChance: number;
   bailCost: number;
   escapeChance: number;
   firefightChance: number;
+  reasonAr: string;
+  reasonEn: string;
+}
+
+export interface LegalCase {
+  agency: 'police' | 'fbi';
+  caseStrength: number; // 10 to 98
+  bailCost: number;
+  pleaFine: number;
+  defenseLegalFee: number;
+  acquittalChance: number; // Police custody dismissal odds
+  defenseWinChance: number; // FBI trial defense odds
+  seizedCargoValue: number;
+  seizedDirtyCash: number;
   reasonAr: string;
   reasonEn: string;
 }
@@ -149,11 +173,20 @@ export interface CouncilRival {
   archetype: RivalArchetype;
   cityId: string;
   netWorth: number;
-  influence: number; // Political weight
-  relation: number; // -100 to +100 with player
+  influence: number;
+  relation: number; // -100 to +100
   bribedForElection: boolean;
   lastActionAr: string;
   lastActionEn: string;
+}
+
+export interface ElectionCandidate {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  isHuman: boolean;
+  netWorth: number;
+  influence: number;
 }
 
 export type GodfatherDecree =
@@ -163,7 +196,7 @@ export type GodfatherDecree =
   | 'martial_law';
 
 export interface CouncilState {
-  godfatherId: string; // 'player' or rival.id
+  godfatherId: string;
   godfatherNameAr: string;
   godfatherNameEn: string;
   nextElectionDay: number;
@@ -173,6 +206,7 @@ export interface CouncilState {
   lastElectionSummaryAr: string;
   lastElectionSummaryEn: string;
   electionPending: boolean;
+  candidates?: ElectionCandidate[]; // Populated in multiplayer shared elections
 }
 
 export interface GameState {
@@ -199,6 +233,7 @@ export interface GameState {
 
   inventory: Record<string, InventoryItem>;
   saturation: Record<string, Record<string, number>>;
+  routeHeat: Record<string, number>;
   prices: Record<string, MarketPriceEntry>;
 
   bank: BankState;
@@ -208,6 +243,7 @@ export interface GameState {
   council: CouncilState;
 
   activeRaid: RaidEncounter | null;
+  activeTrial: LegalCase | null;
   gameOver: boolean;
   victory: boolean;
   endReasonAr: string;

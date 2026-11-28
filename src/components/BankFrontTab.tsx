@@ -54,7 +54,10 @@ export const BankFrontTab: React.FC<Props> = ({
   const nextFront = FRONT_UPGRADES[state.frontLevel + 1];
   const cargo = CARGO_UPGRADES[state.cargoLevel];
   const nextCargo = CARGO_UPGRADES[state.cargoLevel + 1];
-  const totalCash = state.dirtyCash + state.cleanCash;
+
+  const pocketCash = state.dirtyCash + state.cleanCash;
+  const upgradeFunds = pocketCash + state.bank.checking;
+  const bankInvestable = state.cleanCash + state.bank.checking;
 
   return (
     <div className="space-y-4 text-xs">
@@ -62,7 +65,9 @@ export const BankFrontTab: React.FC<Props> = ({
       <div className="bg-rose-950/30 border border-rose-500/30 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="font-bold text-sm text-rose-400">
-            {isAr ? 'طوارئ السيولة (المرابي وشغلانة الشارع)' : 'Emergency Cash (Loan Shark & Hustle)'}
+            {isAr
+              ? 'طوارئ السيولة (المرابي وشغلانة الشارع)'
+              : 'Emergency Cash (Loan Shark & Hustle)'}
           </h3>
           <p className="text-zinc-400 text-[11px]">
             {isAr
@@ -83,13 +88,15 @@ export const BankFrontTab: React.FC<Props> = ({
               state.difficulty === 'hard' ||
               state.difficulty === 'legendary' ||
               state.hustledToday ||
-              totalCash >= 500 ||
+              pocketCash >= 500 ||
               Object.keys(state.inventory).length > 0
             }
             onClick={onStreetHustle}
             className="bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 px-3 py-1.5 rounded-lg font-bold cursor-pointer"
           >
-            {isAr ? 'شغلانة شارع (+$1,000 / +15% Heat)' : 'Street Hustle (+$1,000 / +15% Heat)'}
+            {isAr
+              ? 'شغلانة شارع (+$1,000 / +15% Heat)'
+              : 'Street Hustle (+$1,000 / +15% Heat)'}
           </button>
         </div>
       </div>
@@ -102,18 +109,14 @@ export const BankFrontTab: React.FC<Props> = ({
               <Building2 className="w-4 h-4" />
               {isAr ? 'غسيل الأموال والواجهة الشرعية' : 'Money Laundering & Front'}
             </h3>
-            <span className="font-mono text-zinc-400">
-              Lv.{front.level + 1}/6
-            </span>
+            <span className="font-mono text-zinc-400">Lv.{front.level + 1}/6</span>
           </div>
 
           <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-3 space-y-1">
             <div className="font-bold text-zinc-100">
               {isAr ? front.nameAr : front.nameEn}
             </div>
-            <div className="text-zinc-400">
-              {isAr ? front.descAr : front.descEn}
-            </div>
+            <div className="text-zinc-400">{isAr ? front.descAr : front.descEn}</div>
             <div className="flex flex-wrap gap-3 pt-1 font-mono text-[11px] text-zinc-300">
               <span>
                 {isAr ? 'الحد الآمن اليومي:' : 'Safe Cap:'} $
@@ -170,12 +173,16 @@ export const BankFrontTab: React.FC<Props> = ({
                 </div>
                 <div className="text-[11px] text-zinc-500">
                   {isAr
-                    ? `حد $${nextFront.dailyCap.toLocaleString()} • عمولة ${Math.round(nextFront.feeRate * 100)}%`
-                    : `Cap $${nextFront.dailyCap.toLocaleString()} • Fee ${Math.round(nextFront.feeRate * 100)}%`}
+                    ? `حد $${nextFront.dailyCap.toLocaleString()} • عمولة ${Math.round(
+                        nextFront.feeRate * 100
+                      )}%`
+                    : `Cap $${nextFront.dailyCap.toLocaleString()} • Fee ${Math.round(
+                        nextFront.feeRate * 100
+                      )}%`}
                 </div>
               </div>
               <button
-                disabled={totalCash < nextFront.cost}
+                disabled={upgradeFunds < nextFront.cost}
                 onClick={onUpgradeFront}
                 className="bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
               >
@@ -196,18 +203,14 @@ export const BankFrontTab: React.FC<Props> = ({
               <Package className="w-4 h-4" />
               {isAr ? 'اللوجستيات وسعة الشحن (Cargo)' : 'Logistics & Cargo Fleet'}
             </h3>
-            <span className="font-mono text-zinc-400">
-              Lv.{cargo.level + 1}/6
-            </span>
+            <span className="font-mono text-zinc-400">Lv.{cargo.level + 1}/6</span>
           </div>
 
           <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-3 space-y-1">
             <div className="font-bold text-zinc-100">
               {isAr ? cargo.nameAr : cargo.nameEn}
             </div>
-            <div className="text-zinc-400">
-              {isAr ? cargo.descAr : cargo.descEn}
-            </div>
+            <div className="text-zinc-400">{isAr ? cargo.descAr : cargo.descEn}</div>
             <div className="flex flex-wrap gap-3 pt-1 font-mono text-[11px] text-zinc-300">
               <span>
                 {isAr ? 'السعة:' : 'Cap:'} {cargo.capacity.toLocaleString()}w
@@ -217,8 +220,7 @@ export const BankFrontTab: React.FC<Props> = ({
                 {Math.round(cargo.customsReduction * 100)}%
               </span>
               <span>
-                {isAr ? 'مصاريف:' : 'Upkeep:'} $
-                {cargo.dailyUpkeep.toLocaleString()}/d
+                {isAr ? 'مصاريف:' : 'Upkeep:'} ${cargo.dailyUpkeep.toLocaleString()}/d
               </span>
             </div>
           </div>
@@ -231,12 +233,16 @@ export const BankFrontTab: React.FC<Props> = ({
                 </div>
                 <div className="text-[11px] text-zinc-500">
                   {isAr
-                    ? `سعة ${nextCargo.capacity.toLocaleString()}w • جمارك -${Math.round(nextCargo.customsReduction * 100)}%`
-                    : `${nextCargo.capacity.toLocaleString()}w • -${Math.round(nextCargo.customsReduction * 100)}% customs`}
+                    ? `سعة ${nextCargo.capacity.toLocaleString()}w • جمارك -${Math.round(
+                        nextCargo.customsReduction * 100
+                      )}%`
+                    : `${nextCargo.capacity.toLocaleString()}w • -${Math.round(
+                        nextCargo.customsReduction * 100
+                      )}% customs`}
                 </div>
               </div>
               <button
-                disabled={totalCash < nextCargo.cost}
+                disabled={upgradeFunds < nextCargo.cost}
                 onClick={onUpgradeCargo}
                 className="bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
               >
@@ -251,20 +257,20 @@ export const BankFrontTab: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Bank Section (Clean Cash Only) */}
+      {/* Bank Section */}
       <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
           <div>
             <h3 className="font-bold text-sm text-sky-400 flex items-center gap-1.5">
               <Landmark className="w-4 h-4" />
               {isAr
-                ? 'البنك والاستثمار (يتعامل بالكاش النضيف فقط)'
-                : 'Bank & Investments (Clean Cash Only)'}
+                ? 'البنك والاستثمار (العوائد تُودَع تلقائيًا في حسابك الجاري)'
+                : 'Bank & Investments (Payouts deposit safely into Checking)'}
             </h3>
             <p className="text-zinc-400 text-[11px]">
               {isAr
-                ? `الكاش النضيف المتاح: $${state.cleanCash.toLocaleString()}`
-                : `Available Clean Cash: $${state.cleanCash.toLocaleString()}`}
+                ? `المتاح للاستثمار (نضيف + جاري): $${bankInvestable.toLocaleString()}`
+                : `Investable (Clean + Checking): $${bankInvestable.toLocaleString()}`}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -286,7 +292,7 @@ export const BankFrontTab: React.FC<Props> = ({
             <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-3 space-y-2">
               <div className="flex justify-between font-bold">
                 <span className="text-zinc-200">
-                  {isAr ? 'الحساب الجاري' : 'Checking Account'}
+                  {isAr ? 'الحساب الجاري (يُستخدم للكفالات والترقيات)' : 'Checking Account'}
                 </span>
                 <span className="font-mono text-sky-300">
                   ${state.bank.checking.toLocaleString()}
@@ -322,19 +328,19 @@ export const BankFrontTab: React.FC<Props> = ({
               </div>
               {!state.bank.offshoreUnlocked ? (
                 <button
-                  disabled={state.cleanCash < BANK_CONSTANTS.offshoreUnlockCost}
+                  disabled={bankInvestable < BANK_CONSTANTS.offshoreUnlockCost}
                   onClick={onUnlockOffshore}
                   className="w-full flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white py-1.5 rounded-lg font-semibold cursor-pointer"
                 >
                   <Unlock className="w-3.5 h-3.5" />
                   {isAr
-                    ? `فتح حساب أوفشور ($${BANK_CONSTANTS.offshoreUnlockCost.toLocaleString()} نضيف)`
-                    : `Unlock Offshore ($${BANK_CONSTANTS.offshoreUnlockCost.toLocaleString()} Clean)`}
+                    ? `فتح حساب أوفشور ($${BANK_CONSTANTS.offshoreUnlockCost.toLocaleString()})`
+                    : `Unlock Offshore ($${BANK_CONSTANTS.offshoreUnlockCost.toLocaleString()})`}
                 </button>
               ) : (
                 <div className="flex gap-2">
                   <button
-                    disabled={state.cleanCash < 1000}
+                    disabled={bankInvestable < 1000}
                     onClick={() => onDepositOffshore(bankAmt)}
                     className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white px-3 py-1 rounded-lg cursor-pointer"
                   >
@@ -371,7 +377,7 @@ export const BankFrontTab: React.FC<Props> = ({
                   ))}
                 </select>
                 <button
-                  disabled={state.cleanCash < 1000}
+                  disabled={bankInvestable < 1000}
                   onClick={() => onOpenCD(bankAmt, cdTerm)}
                   className="bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3 py-1 rounded-lg font-semibold cursor-pointer"
                 >
@@ -404,18 +410,20 @@ export const BankFrontTab: React.FC<Props> = ({
             <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-3 space-y-2">
               <div className="font-bold text-zinc-200 flex items-center gap-1">
                 <Lock className="w-3.5 h-3.5 text-amber-400" />
-                {isAr ? 'السندات (عائد شهري • بيع مبكر -12%)' : 'Bonds (Monthly Coupon • Early -12%)'}
+                {isAr
+                  ? 'السندات (عائد شهري • بيع مبكر -12%)'
+                  : 'Bonds (Monthly Coupon • Early -12%)'}
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
-                  disabled={state.cleanCash < 2500}
+                  disabled={bankInvestable < 2500}
                   onClick={() => onBuyBond('gov', bankAmt)}
                   className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-emerald-300 border border-emerald-500/30 px-2.5 py-1 rounded-lg cursor-pointer"
                 >
                   {isAr ? 'سند حكومي (1.2%/شهر)' : 'Gov Bond (1.2%/mo)'}
                 </button>
                 <button
-                  disabled={state.cleanCash < 2500}
+                  disabled={bankInvestable < 2500}
                   onClick={() => onBuyBond('corp', bankAmt)}
                   className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-amber-300 border border-amber-500/30 px-2.5 py-1 rounded-lg cursor-pointer"
                 >
@@ -430,8 +438,14 @@ export const BankFrontTab: React.FC<Props> = ({
                       className="flex items-center justify-between bg-zinc-900 px-2 py-1 rounded text-[11px]"
                     >
                       <span className="font-mono">
-                        {b.kind === 'gov' ? (isAr ? 'حكومي' : 'Gov') : isAr ? 'شركات' : 'Corp'} $
-                        {b.principal.toLocaleString()} • D{b.maturityDay}
+                        {b.kind === 'gov'
+                          ? isAr
+                            ? 'حكومي'
+                            : 'Gov'
+                          : isAr
+                          ? 'شركات'
+                          : 'Corp'}{' '}
+                        ${b.principal.toLocaleString()} • D{b.maturityDay}
                       </span>
                       <button
                         onClick={() => onSellBond(b.id)}

@@ -1,6 +1,12 @@
 import { CITIES, CITY_MAP } from '../data/cities';
 import { COMMODITIES } from '../data/commodities';
-import { CouncilRival, CouncilState, GameState, GodfatherDecree } from './types';
+import {
+  CouncilRival,
+  CouncilState,
+  ElectionCandidate,
+  GameState,
+  GodfatherDecree,
+} from './types';
 import { nextRand } from './prng';
 import { applyTradeSaturation } from './market';
 import { appendLog, calculateNetWorth, spendCash } from './turnProcessor';
@@ -76,11 +82,11 @@ export function createInitialRivals(): CouncilRival[] {
       archetype: 'enforcer',
       cityId: 'brooklyn',
       netWorth: 25000,
-      influence: 40,
+      influence: 35,
       relation: -10,
       bribedForElection: false,
-      lastActionAr: 'يحشد الأصوات في بروكلين.',
-      lastActionEn: 'Rallying council votes in Brooklyn.',
+      lastActionAr: 'يحشد الأصوات في السوق.',
+      lastActionEn: 'Rallying council votes.',
     },
     {
       id: 'raven',
@@ -167,8 +173,8 @@ export function processRivalsAndCouncilTurn(state: GameState): {
       COMMODITIES[Math.floor(r3.value * COMMODITIES.length)];
 
     const isDumping = r3.value > 0.48;
-    const baseQty = rival.archetype === 'whale' ? 45 : 20;
-    const qty = Math.round(baseQty + r2.value * 30);
+    const baseQty = rival.archetype === 'whale' ? 40 : 18;
+    const qty = Math.round(baseQty + r2.value * 25);
     const delta = isDumping ? qty : -qty;
 
     nextSaturation = applyTradeSaturation(
@@ -228,7 +234,6 @@ export function processRivalsAndCouncilTurn(state: GameState): {
     dirtyCashDelta += tribute;
   }
 
-  // Trigger Manual Election Modal on Election Day
   if (state.day >= nextCouncil.nextElectionDay && !nextCouncil.electionPending) {
     nextCouncil.electionPending = true;
     logs.push({
@@ -249,6 +254,46 @@ export function processRivalsAndCouncilTurn(state: GameState): {
   };
 }
 
+/**
+ * Helper: Weighted random pick for a bot voter so bots organically vote for
+ * wealthy/influential human players OR rivals instead of ignoring players.
+ */
+function pickBotVoteTarget(
+  voter: CouncilRival,
+  candidates: { id: string; isHuman: boolean; score: number }[],
+  rngState: number
+): { targetId: string; nextPrng: number } {
+  let rng = rngState;
+
+  // Build positive weights for each candidate
+  const weighted = candidates.map((c) => {
+    let w = Math.max(2, c.score);
+    if (c.id === voter.id) {
+      // Bots have ambition to vote for themselves, moderated so coalitions form
+      w *= 1.35;
+    } else if (c.isHuman) {
+      // Factor in voter's relation with humans
+      if (voter.relation < -35) w *= 0.15;
+      else if (voter.relation >= 15) w *= 1.65;
+      else w *= 1.1;
+    }
+    return { id: c.id, weight: w };
+  });
+
+  const totalWeight = weighted.reduce((s, x) => s + x.weight, 0);
+  const r = nextRand(rng);
+  rng = r.nextState;
+  let roll = r.value * totalWeight;
+
+  for (const entry of weighted) {
+    roll -= entry.weight;
+    if (roll <= 0) {
+      return { targetId: entry.id, nextPrng: rng };
+    }
+  }
+  return { targetId: weighted[0].id, nextPrng: rng };
+}
+
 export function castElectionVote(state: GameState, candidateId: string): GameState {
   if (!state.council.electionPending || state.gameOver) return state;
 
@@ -260,14 +305,16 @@ export function castElectionVote(state: GameState, candidateId: string): GameSta
       id: 'player',
       nameAr: 'أنت (الزعيم)',
       nameEn: 'You (Boss)',
-      score: playerNet / 25000 + state.frontLevel * 8,
+      isHuman: true,
+      score: Math.max(5, Math.sqrt(Math.max(0, playerNet)) / 8 + state.frontLevel * 12),
       votes: 0,
     },
     ...state.rivals.map((r) => ({
       id: r.id,
       nameAr: r.nameAr,
       nameEn: r.nameEn,
-      score: r.netWorth / 25000 + r.influence * 0.5,
+      isHuman: false,
+      score: Math.max(5, Math.sqrt(Math.max(0, r.netWorth)) / 8 + r.influence * 0.55),
       votes: 0,
     })),
   ];
@@ -276,28 +323,15 @@ export function castElectionVote(state: GameState, candidateId: string): GameSta
   const playerChoice = candidates.find((c) => c.id === candidateId) || candidates[0];
   playerChoice.votes += 1;
 
-  // 2. Each of the 7 rivals votes realistically (no more Carlo sweep!)
+  // 2. Each of the 7 rivals votes organically (can vote for player even without bribe!)
   const nextRivals = state.rivals.map((voter) => {
-    const r = nextRand(rng);
-    rng = r.nextState;
-
     if (voter.bribedForElection || voter.relation >= 45) {
       candidates[0].votes += 1;
-    } else if (r.value < 0.45) {
-      // 45% chance rival votes for themselves
-      const selfCand = candidates.find((c) => c.id === voter.id);
-      if (selfCand) selfCand.votes += 1;
-    } else if (r.value < 0.8) {
-      // 35% chance rival forms a random coalition
-      const rIdx = nextRand(rng);
-      rng = rIdx.nextState;
-      const randomRival =
-        candidates[1 + Math.floor(rIdx.value * (candidates.length - 1))];
-      if (randomRival) randomRival.votes += 1;
     } else {
-      // 20% chance rival votes for highest-scoring rival
-      const topRival = candidates.slice(1).sort((a, b) => b.score - a.score)[0];
-      if (topRival) topRival.votes += 1;
+      const pick = pickBotVoteTarget(voter, candidates, rng);
+      rng = pick.nextPrng;
+      const chosen = candidates.find((c) => c.id === pick.targetId);
+      if (chosen) chosen.votes += 1;
     }
 
     return {
@@ -310,6 +344,7 @@ export function castElectionVote(state: GameState, candidateId: string): GameSta
 
   candidates.sort((a, b) => b.votes - a.votes || b.score - a.score);
   const winner = candidates[0];
+  const totalVoters = 1 + state.rivals.length;
 
   const nextCouncil: CouncilState = {
     ...state.council,
@@ -318,8 +353,8 @@ export function castElectionVote(state: GameState, candidateId: string): GameSta
     godfatherNameEn: winner.nameEn,
     electionPending: false,
     nextElectionDay: state.day + state.council.electionInterval,
-    lastElectionSummaryAr: `فاز ${winner.nameAr} بانتخابات العرّاب (${winner.votes} أصوات من 8)!`,
-    lastElectionSummaryEn: `${winner.nameEn} won the Godfather Election (${winner.votes}/8 votes)!`,
+    lastElectionSummaryAr: `فاز ${winner.nameAr} بانتخابات العرّاب (${winner.votes} أصوات من ${totalVoters})!`,
+    lastElectionSummaryEn: `${winner.nameEn} won the Godfather Election (${winner.votes}/${totalVoters} votes)!`,
   };
 
   return appendLog(
@@ -335,9 +370,108 @@ export function castElectionVote(state: GameState, candidateId: string): GameSta
   );
 }
 
+/**
+ * Shared Multiplayer Election Resolver (for server/index.ts):
+ * Combines all human votes (can vote for themselves, each other, or bots)
+ * with organic + bribed votes from the 7 Council bots.
+ */
+export function resolveMultiplayerElection(
+  rivals: CouncilRival[],
+  council: CouncilState,
+  day: number,
+  humanPlayers: {
+    socketId: string;
+    name: string;
+    netWorth: number;
+    frontLevel: number;
+    bribedRivalIds: string[];
+  }[],
+  humanVotes: Record<string, string>, // voterSocketId -> candidateId
+  prngState: number
+): {
+  nextRivals: CouncilRival[];
+  nextCouncil: CouncilState;
+  nextPrng: number;
+} {
+  let rng = prngState;
+
+  const candidates: (ElectionCandidate & { score: number; votes: number })[] = [
+    ...humanPlayers.map((p) => ({
+      id: p.socketId,
+      nameAr: p.name,
+      nameEn: p.name,
+      isHuman: true,
+      netWorth: p.netWorth,
+      influence: 15 + p.frontLevel * 10,
+      score: Math.max(6, Math.sqrt(Math.max(0, p.netWorth)) / 8 + p.frontLevel * 12),
+      votes: 0,
+    })),
+    ...rivals.map((r) => ({
+      id: r.id,
+      nameAr: r.nameAr,
+      nameEn: r.nameEn,
+      isHuman: false,
+      netWorth: r.netWorth,
+      influence: r.influence,
+      score: Math.max(5, Math.sqrt(Math.max(0, r.netWorth)) / 8 + r.influence * 0.55),
+      votes: 0,
+    })),
+  ];
+
+  // 1. Tally human votes
+  for (const p of humanPlayers) {
+    const chosenId = humanVotes[p.socketId] || p.socketId;
+    const target = candidates.find((c) => c.id === chosenId) || candidates[0];
+    if (target) target.votes += 1;
+  }
+
+  // 2. Tally bot votes (check if any human bribed this bot, else organic weighted vote)
+  const nextRivals = rivals.map((bot) => {
+    const bribers = humanPlayers.filter((p) => p.bribedRivalIds.includes(bot.id));
+    if (bribers.length > 0) {
+      // If multiple humans bribed same bot, bot sides with wealthiest briber
+      const topBriber = [...bribers].sort((a, b) => b.netWorth - a.netWorth)[0];
+      const chosen = candidates.find((c) => c.id === topBriber.socketId);
+      if (chosen) chosen.votes += 1;
+    } else {
+      const pick = pickBotVoteTarget(bot, candidates, rng);
+      rng = pick.nextPrng;
+      const chosen = candidates.find((c) => c.id === pick.targetId);
+      if (chosen) chosen.votes += 1;
+    }
+
+    return { ...bot, bribedForElection: false };
+  });
+
+  candidates.sort((a, b) => b.votes - a.votes || b.score - a.score);
+  const winner = candidates[0];
+  const totalVoters = humanPlayers.length + rivals.length;
+
+  const nextCouncil: CouncilState = {
+    ...council,
+    godfatherId: winner.id,
+    godfatherNameAr: winner.nameAr,
+    godfatherNameEn: winner.nameEn,
+    electionPending: false,
+    nextElectionDay: day + council.electionInterval,
+    candidates: candidates.map(({ id, nameAr, nameEn, isHuman, netWorth, influence }) => ({
+      id,
+      nameAr,
+      nameEn,
+      isHuman,
+      netWorth,
+      influence,
+    })),
+    lastElectionSummaryAr: `فاز ${winner.nameAr} بانتخابات العرّاب المشتركة (${winner.votes} أصوات من ${totalVoters})!`,
+    lastElectionSummaryEn: `${winner.nameEn} won the shared Godfather Election (${winner.votes}/${totalVoters} votes)!`,
+  };
+
+  return { nextRivals, nextCouncil, nextPrng: rng };
+}
+
 export function lobbyRival(state: GameState, rivalId: string): GameState {
   const rival = state.rivals.find((r) => r.id === rivalId);
-  if (!rival || state.gameOver || state.activeRaid) return state;
+  if (!rival || state.gameOver || state.activeRaid || state.activeTrial) return state;
 
   const cost = Math.max(3000, Math.round(rival.netWorth * 0.12));
   const paid = spendCash(state, cost);
@@ -364,13 +498,15 @@ export function lobbyRival(state: GameState, rivalId: string): GameState {
 export function issueGodfatherDecree(
   state: GameState,
   decree: GodfatherDecree,
-  targetRivalId?: string
+  targetRivalId?: string,
+  myActorId: string = 'player'
 ): GameState {
   if (
-    state.council.godfatherId !== 'player' ||
+    state.council.godfatherId !== myActorId ||
     state.day < state.council.decreeCooldownUntil ||
     state.gameOver ||
-    state.activeRaid
+    state.activeRaid ||
+    state.activeTrial
   ) {
     return state;
   }

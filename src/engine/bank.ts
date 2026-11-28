@@ -2,6 +2,28 @@ import { BANK_CONSTANTS, CD_OPTIONS } from '../data/upgrades';
 import { GameState } from './types';
 import { nextRand } from './prng';
 
+/**
+ * Helper: spends Clean Cash first, then falls back to Bank Checking.
+ * Prevents UX friction now that matured CDs/Bonds deposit safely into Checking.
+ */
+function spendCleanOrChecking(
+  state: GameState,
+  amount: number
+): { cleanCash: number; checking: number } | null {
+  const available = state.cleanCash + state.bank.checking;
+  if (available < amount) return null;
+  let cleanCash = state.cleanCash;
+  let checking = state.bank.checking;
+  if (cleanCash >= amount) {
+    cleanCash -= amount;
+  } else {
+    const rem = amount - cleanCash;
+    cleanCash = 0;
+    checking = Math.max(0, checking - rem);
+  }
+  return { cleanCash, checking };
+}
+
 export function depositChecking(state: GameState, amount: number): GameState {
   const amt = Math.floor(Math.min(amount, state.cleanCash));
   if (amt <= 0) return state;
@@ -15,9 +37,12 @@ export function depositChecking(state: GameState, amount: number): GameState {
 export function withdrawChecking(state: GameState, amount: number): GameState {
   const amt = Math.floor(Math.min(amount, state.bank.checking));
   if (amt <= 0) return state;
+  // High Heat large bank withdrawals raise minor suspicion
+  const suspicionBump = state.heat >= 80 && amt >= 10000 ? 4 : 0;
   return {
     ...state,
     cleanCash: state.cleanCash + amt,
+    suspicion: Math.min(100, state.suspicion + suspicionBump),
     bank: { ...state.bank, checking: state.bank.checking - amt },
   };
 }
@@ -28,16 +53,21 @@ export function openCD(
   termDays: number
 ): GameState {
   const opt = CD_OPTIONS.find((o) => o.termDays === termDays);
-  const amt = Math.floor(Math.min(amount, state.cleanCash));
+  const available = state.cleanCash + state.bank.checking;
+  const amt = Math.floor(Math.min(amount, available));
   if (!opt || amt < 1000) return state;
+
+  const paid = spendCleanOrChecking(state, amt);
+  if (!paid) return state;
 
   const id = `cd-${state.day}-${state.logSeq + 1}`;
   return {
     ...state,
-    cleanCash: state.cleanCash - amt,
+    cleanCash: paid.cleanCash,
     logSeq: state.logSeq + 1,
     bank: {
       ...state.bank,
+      checking: paid.checking,
       cds: [
         ...state.bank.cds,
         {
@@ -60,9 +90,9 @@ export function breakCD(state: GameState, cdId: string): GameState {
   const returned = Math.round(cd.principal * (1 - BANK_CONSTANTS.cdEarlyPenalty));
   return {
     ...state,
-    cleanCash: state.cleanCash + returned,
     bank: {
       ...state.bank,
+      checking: state.bank.checking + returned,
       cds: state.bank.cds.filter((c) => c.id !== cdId),
     },
   };
@@ -73,8 +103,12 @@ export function buyBond(
   kind: 'gov' | 'corp',
   amount: number
 ): GameState {
-  const amt = Math.floor(Math.min(amount, state.cleanCash));
+  const available = state.cleanCash + state.bank.checking;
+  const amt = Math.floor(Math.min(amount, available));
   if (amt < 2500) return state;
+
+  const paid = spendCleanOrChecking(state, amt);
+  if (!paid) return state;
 
   const id = `bond-${kind}-${state.day}-${state.logSeq + 1}`;
   const rate =
@@ -84,10 +118,11 @@ export function buyBond(
 
   return {
     ...state,
-    cleanCash: state.cleanCash - amt,
+    cleanCash: paid.cleanCash,
     logSeq: state.logSeq + 1,
     bank: {
       ...state.bank,
+      checking: paid.checking,
       bonds: [
         ...state.bank.bonds,
         {
@@ -113,35 +148,43 @@ export function sellBondEarly(state: GameState, bondId: string): GameState {
   );
   return {
     ...state,
-    cleanCash: state.cleanCash + returned,
     bank: {
       ...state.bank,
+      checking: state.bank.checking + returned,
       bonds: state.bank.bonds.filter((b) => b.id !== bondId),
     },
   };
 }
 
 export function unlockOffshore(state: GameState): GameState {
-  if (state.bank.offshoreUnlocked || state.cleanCash < BANK_CONSTANTS.offshoreUnlockCost) {
-    return state;
-  }
+  if (state.bank.offshoreUnlocked) return state;
+  const paid = spendCleanOrChecking(state, BANK_CONSTANTS.offshoreUnlockCost);
+  if (!paid) return state;
   return {
     ...state,
-    cleanCash: state.cleanCash - BANK_CONSTANTS.offshoreUnlockCost,
-    bank: { ...state.bank, offshoreUnlocked: true },
+    cleanCash: paid.cleanCash,
+    bank: { ...state.bank, checking: paid.checking, offshoreUnlocked: true },
   };
 }
 
 export function depositOffshore(state: GameState, amount: number): GameState {
   if (!state.bank.offshoreUnlocked) return state;
-  const amt = Math.floor(Math.min(amount, state.cleanCash));
+  const available = state.cleanCash + state.bank.checking;
+  const amt = Math.floor(Math.min(amount, available));
   if (amt < 1000) return state;
+
+  const paid = spendCleanOrChecking(state, amt);
+  if (!paid) return state;
 
   const net = Math.round(amt * (1 - BANK_CONSTANTS.offshoreDepositFee));
   return {
     ...state,
-    cleanCash: state.cleanCash - amt,
-    bank: { ...state.bank, offshore: state.bank.offshore + net },
+    cleanCash: paid.cleanCash,
+    bank: {
+      ...state.bank,
+      checking: paid.checking,
+      offshore: state.bank.offshore + net,
+    },
   };
 }
 
@@ -163,27 +206,27 @@ export function processDailyBankTick(
   nextPrng: number;
   logs: { type: 'success' | 'warn'; ar: string; en: string }[];
 } {
-  let cleanCashAdded = 0;
+  let checkingAdded = 0;
   let rng = state.prngState;
   const logs: { type: 'success' | 'warn'; ar: string; en: string }[] = [];
 
-  // 1. Matured CDs
+  // 1. Matured CDs -> deposited safely into Bank Checking
   const remainingCDs = [];
   for (const cd of state.bank.cds) {
     if (state.day >= cd.maturityDay) {
       const payout = Math.round(cd.principal * (1 + cd.rate));
-      cleanCashAdded += payout;
+      checkingAdded += payout;
       logs.push({
         type: 'success',
-        ar: `استحقت وديعة بنكية! تم إضافة $${payout.toLocaleString()} للكاش النضيف.`,
-        en: `CD matured! $${payout.toLocaleString()} added to Clean Cash.`,
+        ar: `استحقت وديعة بنكية! تم إيداع $${payout.toLocaleString()} في حسابك الجاري بالبنك.`,
+        en: `CD matured! $${payout.toLocaleString()} deposited safely into your Checking account.`,
       });
     } else {
       remainingCDs.push(cd);
     }
   }
 
-  // 2. Bonds (monthly coupons & maturity & corporate default check)
+  // 2. Bonds -> coupons & maturities deposited into Bank Checking
   const remainingBonds = [];
   for (const bond of state.bank.bonds) {
     let updated = { ...bond };
@@ -196,34 +239,34 @@ export function processDailyBankTick(
         if (r.value < BANK_CONSTANTS.corpBondDefaultChance) {
           defaulted = true;
           const recovery = Math.round(updated.principal * 0.35);
-          cleanCashAdded += recovery;
+          checkingAdded += recovery;
           logs.push({
             type: 'warn',
-            ar: `تعثرت شركة سندات! استرجعت $${recovery.toLocaleString()} فقط من أصل $${updated.principal.toLocaleString()}.`,
-            en: `Corporate bond defaulted! Recovered only $${recovery.toLocaleString()} of $${updated.principal.toLocaleString()}.`,
+            ar: `تعثرت شركة سندات! تم استرداد $${recovery.toLocaleString()} وإيداعها في حسابك الجاري (من أصل $${updated.principal.toLocaleString()}).`,
+            en: `Corporate bond defaulted! Recovered $${recovery.toLocaleString()} into Checking (of $${updated.principal.toLocaleString()}).`,
           });
         }
       }
 
       if (!defaulted) {
         const coupon = Math.round(updated.principal * updated.monthlyCouponRate);
-        cleanCashAdded += coupon;
+        checkingAdded += coupon;
         updated.lastCouponDay = state.day;
         logs.push({
           type: 'success',
-          ar: `صُرف عائد سندات شهري بقيمة $${coupon.toLocaleString()}.`,
-          en: `Monthly bond coupon paid: $${coupon.toLocaleString()}.`,
+          ar: `صُرف عائد سندات شهري ($${coupon.toLocaleString()}) في حسابك الجاري بالبنك.`,
+          en: `Monthly bond coupon ($${coupon.toLocaleString()}) deposited into Checking.`,
         });
       }
     }
 
     if (!defaulted) {
       if (state.day >= updated.maturityDay) {
-        cleanCashAdded += updated.principal;
+        checkingAdded += updated.principal;
         logs.push({
           type: 'success',
-          ar: `استحق أصل سند بقيمة $${updated.principal.toLocaleString()}.`,
-          en: `Bond matured: $${updated.principal.toLocaleString()} principal returned.`,
+          ar: `استحق أصل سند بقيمة $${updated.principal.toLocaleString()} وتم إيداعه في حسابك الجاري.`,
+          en: `Bond matured: $${updated.principal.toLocaleString()} principal deposited into Checking.`,
         });
       } else {
         remainingBonds.push(updated);
@@ -231,20 +274,29 @@ export function processDailyBankTick(
     }
   }
 
-  // 3. Offshore monthly interest (every 30 days)
+  // 3. Offshore monthly interest
   let offshore = state.bank.offshore;
   if (offshore > 0 && state.day % 30 === 0) {
-    offshore = Math.round(offshore * (1 + BANK_CONSTANTS.offshoreMonthlyRate));
+    const interest = Math.round(offshore * BANK_CONSTANTS.offshoreMonthlyRate);
+    if (interest > 0) {
+      offshore += interest;
+      logs.push({
+        type: 'success',
+        ar: `أرباح حساب الأوفشور الشهرية: +$${interest.toLocaleString()}.`,
+        en: `Monthly Offshore account interest: +$${interest.toLocaleString()}.`,
+      });
+    }
   }
 
   return {
     nextBank: {
       ...state.bank,
+      checking: state.bank.checking + checkingAdded,
       offshore,
       cds: remainingCDs,
       bonds: remainingBonds,
     },
-    cleanCashAdded,
+    cleanCashAdded: 0,
     nextPrng: rng,
     logs,
   };

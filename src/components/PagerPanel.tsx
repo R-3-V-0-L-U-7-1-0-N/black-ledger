@@ -60,6 +60,12 @@ export const PagerPanel: React.FC<Props> = ({
   const isAr = lang === 'ar';
   const [chatInput, setChatInput] = useState('');
 
+  const turnBlocked =
+    state.gameOver ||
+    !!state.activeRaid ||
+    !!state.activeTrial ||
+    !!state.council?.electionPending;
+
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!mp || !chatInput.trim()) return;
@@ -97,7 +103,7 @@ export const PagerPanel: React.FC<Props> = ({
 
             <button
               onClick={mp.onToggleReady}
-              disabled={state.gameOver || !!state.activeRaid || !!state.council?.electionPending}
+              disabled={turnBlocked}
               className={`w-full py-2.5 rounded-xl font-bold flex items-center justify-center gap-1.5 cursor-pointer transition disabled:opacity-35 ${
                 mp.myReady
                   ? 'bg-amber-600 hover:bg-amber-500 text-zinc-950'
@@ -176,7 +182,7 @@ export const PagerPanel: React.FC<Props> = ({
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={onAdvanceDay}
-                disabled={state.gameOver || !!state.activeRaid || !!state.council?.electionPending}
+                disabled={turnBlocked}
                 className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white py-2.5 rounded-xl font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Play className="w-3.5 h-3.5" />
@@ -184,7 +190,7 @@ export const PagerPanel: React.FC<Props> = ({
               </button>
               <button
                 onClick={onAdvanceWeek}
-                disabled={state.gameOver || !!state.activeRaid || !!state.council?.electionPending}
+                disabled={turnBlocked}
                 className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 text-zinc-100 py-2.5 rounded-xl font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <FastForward className="w-3.5 h-3.5" />

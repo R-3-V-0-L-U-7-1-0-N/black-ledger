@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { Lock, Plane, ShieldCheck } from 'lucide-react';
+import { Flame, Lock, Plane, ShieldCheck } from 'lucide-react';
 import { CITIES } from '../data/cities';
 import { CityType, GameState, Lang } from '../engine/types';
 import {
   calculateCustomsRisk,
   getCustomsBribeCost,
+  getHeatEffects,
   getNetWorth,
+  getRouteKey,
 } from '../engine/market';
 
 interface Props {
@@ -25,15 +27,25 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel }) => {
   const isAr = lang === 'ar';
   const [useBribe, setUseBribe] = useState(false);
   const netWorth = getNetWorth(state);
-  const totalCash = state.dirtyCash + state.cleanCash;
+  const totalFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
+  const heatFx = getHeatEffects(state.heat);
 
   return (
     <div className="space-y-4">
       <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="text-zinc-300">
-          {isAr
-            ? 'اختر وجهتك التالية. السفر الدولي ببضاعة يعرضك لتفتيش الجمارك.'
-            : 'Choose your next destination. International travel with cargo risks customs inspection.'}
+        <div className="text-zinc-300 space-y-0.5">
+          <div>
+            {isAr
+              ? 'تكرار نفس خط التهريب يرفع سخونة المسار (Route Heat) ويزيد خطر الجمارك وتكلفة الرشوة.'
+              : 'Repeating the same smuggling route builds Route Heat, increasing customs danger & bribe costs.'}
+          </div>
+          {heatFx.internationalBlocked && !state.gang.hasFakePassport && (
+            <div className="text-rose-400 font-bold">
+              {isAr
+                ? '⚠ قائمة الترقب (Heat 80%+): السفر الدولي يتطلب جواز سفر مزور أو دفع رشوة جمارك!'
+                : '⚠ No-Fly Alert (Heat 80%+): International travel requires Fake Passport or Customs Bribe!'}
+            </div>
+          )}
         </div>
         <label className="flex items-center gap-2 cursor-pointer bg-zinc-950 border border-zinc-700 px-3 py-1.5 rounded-lg">
           <input
@@ -44,7 +56,7 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel }) => {
           />
           <ShieldCheck className="w-4 h-4 text-emerald-400" />
           <span className="text-emerald-300 font-semibold">
-            {isAr ? 'دفع رشوة جمارك (-60% خطر)' : 'Pay Customs Bribe (-60% risk)'}
+            {isAr ? 'دفع رشوة جمارك (-55% خطر)' : 'Pay Customs Bribe (-55% risk)'}
           </span>
         </label>
       </div>
@@ -59,11 +71,24 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel }) => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {list.map((city) => {
                 const isHere = state.cityId === city.id;
-                const unlocked = city.unlockMinNetWorth === 0 || netWorth >= city.unlockMinNetWorth;
+                const unlocked =
+                  city.unlockMinNetWorth === 0 || netWorth >= city.unlockMinNetWorth;
                 const risk = calculateCustomsRisk(state, city.id, useBribe);
-                const bribeCost = useBribe && city.isInternational ? getCustomsBribeCost(state, city.id) : 0;
+                const bribeCost =
+                  useBribe && city.isInternational
+                    ? getCustomsBribeCost(state, city.id)
+                    : 0;
                 const totalCost = city.travelCost + bribeCost;
-                const canAfford = totalCash >= totalCost;
+                const canAfford = totalFunds >= totalCost;
+
+                const rKey = getRouteKey(state.cityId, city.id);
+                const rHeat = state.routeHeat?.[rKey] ?? 0;
+
+                const blockedByHeat =
+                  city.isInternational &&
+                  heatFx.internationalBlocked &&
+                  !state.gang.hasFakePassport &&
+                  !useBribe;
 
                 return (
                   <div
@@ -72,8 +97,8 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel }) => {
                       isHere
                         ? 'bg-emerald-950/30 border-emerald-500/50'
                         : unlocked
-                          ? 'bg-zinc-900/80 border-zinc-800'
-                          : 'bg-zinc-950/60 border-zinc-800/60 opacity-60'
+                        ? 'bg-zinc-900/80 border-zinc-800'
+                        : 'bg-zinc-950/60 border-zinc-800/60 opacity-60'
                     }`}
                   >
                     <div>
@@ -99,24 +124,32 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel }) => {
                       </p>
                     </div>
 
-                    <div className="flex items-center justify-between pt-2 border-t border-zinc-800/80 text-xs">
-                      {city.isInternational ? (
-                        <span
-                          className={`font-mono ${
-                            risk >= 0.35
-                              ? 'text-rose-400'
-                              : risk >= 0.15
+                    <div className="flex items-center justify-between pt-2 border-t border-zinc-800/80 text-xs gap-2">
+                      <div className="flex items-center gap-2 font-mono">
+                        {city.isInternational ? (
+                          <span
+                            className={
+                              risk >= 0.35
+                                ? 'text-rose-400'
+                                : risk >= 0.15
                                 ? 'text-amber-300'
                                 : 'text-emerald-400'
-                          }`}
-                        >
-                          {isAr ? 'جمارك:' : 'Customs:'} {Math.round(risk * 100)}%
-                        </span>
-                      ) : (
-                        <span className="text-zinc-500">
-                          {isAr ? 'بدون جمارك' : 'No customs'}
-                        </span>
-                      )}
+                            }
+                          >
+                            {isAr ? 'جمارك:' : 'Customs:'} {Math.round(risk * 100)}%
+                          </span>
+                        ) : (
+                          <span className="text-zinc-500">
+                            {isAr ? 'بدون جمارك' : 'No customs'}
+                          </span>
+                        )}
+                        {!isHere && rHeat > 0 && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] bg-rose-950/60 text-rose-300 border border-rose-500/40 px-1.5 py-0.5 rounded">
+                            <Flame className="w-3 h-3" />
+                            {isAr ? `مسار ${rHeat}%` : `Route ${rHeat}%`}
+                          </span>
+                        )}
+                      </div>
 
                       {isHere ? (
                         <span className="text-emerald-400 font-bold">
@@ -129,13 +162,19 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel }) => {
                         </span>
                       ) : (
                         <button
-                          disabled={!canAfford}
+                          disabled={!canAfford || blockedByHeat}
                           onClick={() => onTravel(city.id, useBribe)}
                           className="flex items-center gap-1.5 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3 py-1 rounded-lg font-semibold cursor-pointer"
                         >
                           <Plane className="w-3.5 h-3.5" />
-                          {isAr ? 'سفر' : 'Travel'}
-                          {totalCost > 0 && ` ($${totalCost.toLocaleString()})`}
+                          {blockedByHeat
+                            ? isAr
+                              ? 'ممنوع (Heat)'
+                              : 'Blocked'
+                            : isAr
+                            ? 'سفر'
+                            : 'Travel'}
+                          {!blockedByHeat && totalCost > 0 && ` ($${totalCost.toLocaleString()})`}
                         </button>
                       )}
                     </div>

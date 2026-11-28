@@ -4,8 +4,13 @@ import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import {
   CARGO_UPGRADES,
   DURATION_CONFIGS,
+  ENFORCER_TIERS,
   FRONT_UPGRADES,
   GANG_PRICES,
+  RUNNER_TIERS,
+  getMaxEnforcers,
+  getMaxRunners,
+  getMaxWeaponsPerCategory,
 } from '../data/upgrades';
 import { DifficultyLevel, DurationMode, GameState, PagerMessage } from './types';
 import { nextRand } from './prng';
@@ -13,10 +18,13 @@ import {
   applyTradeSaturation,
   calculateCustomsRisk,
   decayAllSaturation,
+  decayRouteHeat,
   generateCityPrices,
   getCargoCapacity,
   getCargoUsed,
   getCustomsBribeCost,
+  getHeatEffects,
+  getRouteKey,
 } from './market';
 import { processDailyBankTick } from './bank';
 import { createRaidEncounter } from './combat';
@@ -54,11 +62,18 @@ export function createInitialState(
 ): GameState {
   const cfg = DURATION_CONFIGS[durationMode];
   const diff = DIFFICULTY_CONFIGS[difficulty];
-  const { prices, nextPrng } = generateCityPrices('bronx', {}, null, seed);
+  const { prices, nextPrng } = generateCityPrices(
+    'bronx',
+    {},
+    null,
+    seed,
+    difficulty,
+    true
+  );
   const rivals = createInitialRivals();
   const council = createInitialCouncil();
 
-  const initial: GameState = {
+  return {
     seed,
     prngState: nextPrng,
     day: 1,
@@ -82,6 +97,7 @@ export function createInitialState(
 
     inventory: {},
     saturation: {},
+    routeHeat: {},
     prices,
 
     bank: {
@@ -94,6 +110,8 @@ export function createInitialState(
     gang: {
       runners: 0,
       enforcers: 0,
+      runnerTier: 1,
+      enforcerTier: 1,
       hasDriver: false,
       hasLawyer: false,
       loyalty: 80,
@@ -116,6 +134,7 @@ export function createInitialState(
     council,
 
     activeRaid: null,
+    activeTrial: null,
     gameOver: false,
     victory: false,
     endReasonAr: '',
@@ -132,8 +151,6 @@ export function createInitialState(
       },
     ],
   };
-
-  return initial;
 }
 
 export function calculateNetWorth(state: GameState): number {
@@ -160,15 +177,23 @@ export function buyCommodity(
   commodityId: string,
   qty: number
 ): GameState {
-  if (qty <= 0 || state.activeRaid || state.gameOver) return state;
+  if (qty <= 0 || state.activeRaid || state.activeTrial || state.gameOver) return state;
   const item = COMMODITY_MAP[commodityId];
-  const price = state.prices[commodityId]?.price;
-  if (!item || !price) return state;
+  const entry = state.prices[commodityId];
+  if (!item || !entry) return state;
 
-  const cost = price * qty;
+  // Enforce dynamic city stock cap
+  const availableStock = entry.stock ?? 9999;
+  const actualQty = Math.min(qty, availableStock);
+  if (actualQty <= 0) return state;
+
+  const heatFx = getHeatEffects(state.heat);
+  const effectiveUnitPrice = Math.round(entry.price * (1 + heatFx.brokerTax));
+  const cost = effectiveUnitPrice * actualQty;
+
   const cap = getCargoCapacity(state);
   const used = getCargoUsed(state.inventory);
-  if (used + qty * item.weight > cap + 0.001) return state;
+  if (used + actualQty * item.weight > cap + 0.001) return state;
 
   if (state.dirtyCash + state.cleanCash < cost) return state;
   let dirtyCash = state.dirtyCash;
@@ -182,20 +207,30 @@ export function buyCommodity(
   }
 
   const prev = state.inventory[commodityId] || { qty: 0, avgCost: 0 };
-  const newQty = prev.qty + qty;
+  const newQty = prev.qty + actualQty;
   const newAvg = Math.round((prev.qty * prev.avgCost + cost) / newQty);
 
   const city = CITY_MAP[state.cityId];
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
-  const heatGain = Math.min(
-    22,
-    (qty * item.weight * 0.06 + cost / 30000) *
-      item.heatFactor *
-      city.policeMult *
-      diff.heatGainMult
-  );
+  const runnerTier = RUNNER_TIERS[Math.max(0, (state.gang.runnerTier || 1) - 1)];
+  const stealthMult = 1 - (runnerTier?.heatReduction ?? 0);
 
-  const nextSat = applyTradeSaturation(state.saturation, state.cityId, commodityId, -qty);
+  // Uncapped progressive Heat scaling (huge deals trigger real Heat!)
+  const volumeHeat = actualQty * item.weight * 0.08;
+  const valueHeat = Math.pow(cost / 12000, 0.78) * 3.2;
+  const heatGain =
+    (volumeHeat + valueHeat) *
+    item.heatFactor *
+    city.policeMult *
+    diff.heatGainMult *
+    stealthMult;
+
+  const nextSat = applyTradeSaturation(
+    state.saturation,
+    state.cityId,
+    commodityId,
+    -actualQty
+  );
 
   return {
     ...state,
@@ -206,6 +241,13 @@ export function buyCommodity(
       ...state.inventory,
       [commodityId]: { qty: newQty, avgCost: newAvg },
     },
+    prices: {
+      ...state.prices,
+      [commodityId]: {
+        ...entry,
+        stock: Math.max(0, availableStock - actualQty),
+      },
+    },
     saturation: nextSat,
   };
 }
@@ -215,14 +257,22 @@ export function sellCommodity(
   commodityId: string,
   qty: number
 ): GameState {
-  if (qty <= 0 || state.activeRaid || state.gameOver) return state;
+  if (qty <= 0 || state.activeRaid || state.activeTrial || state.gameOver) return state;
   const item = COMMODITY_MAP[commodityId];
   const owned = state.inventory[commodityId];
-  const price = state.prices[commodityId]?.price;
-  if (!item || !owned || owned.qty < qty || !price) return state;
+  const entry = state.prices[commodityId];
+  if (!item || !owned || !entry) return state;
 
-  const revenue = price * qty;
-  const remaining = owned.qty - qty;
+  // Enforce city daily demand cap
+  const availableDemand = entry.demand ?? 9999;
+  const actualQty = Math.min(qty, owned.qty, availableDemand);
+  if (actualQty <= 0) return state;
+
+  const heatFx = getHeatEffects(state.heat);
+  const effectiveUnitPrice = Math.max(1, Math.round(entry.price * (1 - heatFx.brokerTax)));
+  const revenue = effectiveUnitPrice * actualQty;
+
+  const remaining = owned.qty - actualQty;
   const nextInv = { ...state.inventory };
   if (remaining <= 0) {
     delete nextInv[commodityId];
@@ -232,21 +282,38 @@ export function sellCommodity(
 
   const city = CITY_MAP[state.cityId];
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
-  const heatGain = Math.min(
-    25,
-    (qty * item.weight * 0.08 + revenue / 25000) *
-      item.heatFactor *
-      city.policeMult *
-      diff.heatGainMult
-  );
+  const runnerTier = RUNNER_TIERS[Math.max(0, (state.gang.runnerTier || 1) - 1)];
+  const stealthMult = 1 - (runnerTier?.heatReduction ?? 0);
 
-  const nextSat = applyTradeSaturation(state.saturation, state.cityId, commodityId, qty);
+  // Uncapped progressive Heat scaling for large street dumps
+  const volumeHeat = actualQty * item.weight * 0.1;
+  const valueHeat = Math.pow(revenue / 10000, 0.8) * 3.8;
+  const heatGain =
+    (volumeHeat + valueHeat) *
+    item.heatFactor *
+    city.policeMult *
+    diff.heatGainMult *
+    stealthMult;
+
+  const nextSat = applyTradeSaturation(
+    state.saturation,
+    state.cityId,
+    commodityId,
+    actualQty
+  );
 
   return {
     ...state,
     dirtyCash: state.dirtyCash + revenue,
     heat: Math.min(100, Math.round((state.heat + heatGain) * 10) / 10),
     inventory: nextInv,
+    prices: {
+      ...state.prices,
+      [commodityId]: {
+        ...entry,
+        demand: Math.max(0, availableDemand - actualQty),
+      },
+    },
     saturation: nextSat,
   };
 }
@@ -276,7 +343,9 @@ export function payDebt(state: GameState, amount: number): GameState {
 
 export function takeEmergencyLoan(state: GameState): GameState {
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
-  if (!diff.allowLoanShark || state.gameOver || state.activeRaid) return state;
+  if (!diff.allowLoanShark || state.gameOver || state.activeRaid || state.activeTrial) {
+    return state;
+  }
 
   const loanAmount = 3000;
   const debtAdded = Math.round(loanAmount * 1.15);
@@ -295,7 +364,13 @@ export function takeEmergencyLoan(state: GameState): GameState {
 
 export function doStreetHustle(state: GameState): GameState {
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
-  if (!diff.allowStreetHustle || state.hustledToday || state.gameOver || state.activeRaid) {
+  if (
+    !diff.allowStreetHustle ||
+    state.hustledToday ||
+    state.gameOver ||
+    state.activeRaid ||
+    state.activeTrial
+  ) {
     return state;
   }
   const totalCash = state.dirtyCash + state.cleanCash;
@@ -354,21 +429,11 @@ export function upgradeFront(state: GameState): GameState {
   const target = FRONT_UPGRADES[nextLvl];
   if (!target) return state;
 
-  const totalCash = state.cleanCash + state.dirtyCash;
-  if (totalCash < target.cost) return state;
-
-  let cleanCash = state.cleanCash;
-  let dirtyCash = state.dirtyCash;
-  if (cleanCash >= target.cost) {
-    cleanCash -= target.cost;
-  } else {
-    const rem = target.cost - cleanCash;
-    cleanCash = 0;
-    dirtyCash -= rem;
-  }
+  const paid = spendCash(state, target.cost, true);
+  if (!paid) return state;
 
   return appendLog(
-    { ...state, cleanCash, dirtyCash, frontLevel: nextLvl },
+    { ...paid, frontLevel: nextLvl },
     'success',
     `تم تطوير الواجهة الشرعية إلى: ${target.nameAr}!`,
     `Upgraded Legal Front to: ${target.nameEn}!`
@@ -380,100 +445,161 @@ export function upgradeCargo(state: GameState): GameState {
   const target = CARGO_UPGRADES[nextLvl];
   if (!target) return state;
 
-  const totalCash = state.dirtyCash + state.cleanCash;
-  if (totalCash < target.cost) return state;
-
-  let dirtyCash = state.dirtyCash;
-  let cleanCash = state.cleanCash;
-  if (dirtyCash >= target.cost) {
-    dirtyCash -= target.cost;
-  } else {
-    const rem = target.cost - dirtyCash;
-    dirtyCash = 0;
-    cleanCash -= rem;
-  }
+  const paid = spendCash(state, target.cost, true);
+  if (!paid) return state;
 
   return appendLog(
-    { ...state, dirtyCash, cleanCash, cargoLevel: nextLvl },
+    { ...paid, cargoLevel: nextLvl },
     'success',
     `تم تطوير اللوجستيات إلى: ${target.nameAr} (سعة ${target.capacity}).`,
     `Upgraded Logistics to: ${target.nameEn} (${target.capacity} capacity).`
   );
 }
 
-export function spendCash(state: GameState, cost: number): GameState | null {
-  if (state.dirtyCash + state.cleanCash < cost) return null;
+export function spendCash(
+  state: GameState,
+  cost: number,
+  allowChecking: boolean = false
+): GameState | null {
+  const available =
+    state.dirtyCash + state.cleanCash + (allowChecking ? state.bank.checking : 0);
+  if (available < cost) return null;
+
+  let rem = cost;
   let dirtyCash = state.dirtyCash;
   let cleanCash = state.cleanCash;
-  if (dirtyCash >= cost) {
-    dirtyCash -= cost;
+  let checking = state.bank.checking;
+
+  if (dirtyCash >= rem) {
+    dirtyCash -= rem;
+    rem = 0;
   } else {
-    const rem = cost - dirtyCash;
+    rem -= dirtyCash;
     dirtyCash = 0;
-    cleanCash -= rem;
   }
-  return { ...state, dirtyCash, cleanCash };
+
+  if (rem > 0) {
+    if (cleanCash >= rem) {
+      cleanCash -= rem;
+      rem = 0;
+    } else {
+      rem -= cleanCash;
+      cleanCash = 0;
+    }
+  }
+
+  if (rem > 0 && allowChecking) {
+    checking = Math.max(0, checking - rem);
+  }
+
+  return {
+    ...state,
+    dirtyCash,
+    cleanCash,
+    bank: { ...state.bank, checking },
+  };
 }
 
-export function gangAction(
-  state: GameState,
-  action:
-    | 'hire_runner'
-    | 'hire_enforcer'
-    | 'hire_driver'
-    | 'hire_lawyer'
-    | 'pay_bonus'
-    | 'buy_light'
-    | 'buy_medium'
-    | 'buy_heavy'
-    | 'buy_safehouse'
-    | 'buy_passport'
-    | 'buy_vehicle'
-): GameState {
+export type GangActionType =
+  | 'hire_runner'
+  | 'hire_enforcer'
+  | 'upgrade_runner_tier'
+  | 'upgrade_enforcer_tier'
+  | 'hire_driver'
+  | 'hire_lawyer'
+  | 'pay_bonus'
+  | 'buy_light'
+  | 'buy_medium'
+  | 'buy_heavy'
+  | 'buy_safehouse'
+  | 'buy_passport'
+  | 'buy_vehicle';
+
+export function gangAction(state: GameState, action: GangActionType): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+
+  const maxRunners = getMaxRunners(state.cargoLevel);
+  const maxEnforcers = getMaxEnforcers(state.frontLevel);
+  const maxWeapons = getMaxWeaponsPerCategory(state.gang.enforcers);
+
   if (action === 'hire_runner') {
-    const paid = spendCash(state, GANG_PRICES.runnerHire);
+    if (state.gang.runners >= maxRunners) return state;
+    const paid = spendCash(state, GANG_PRICES.runnerHire, true);
     if (!paid) return state;
     return appendLog(
       { ...paid, gang: { ...paid.gang, runners: paid.gang.runners + 1 } },
       'success',
-      'تم تجنيد موزّع جديد (+40 سعة شحن).',
-      'Hired a new Runner (+40 cargo capacity).'
+      `تم تجنيد موزّع جديد (${paid.gang.runners + 1}/${maxRunners}).`,
+      `Hired a new Runner (${paid.gang.runners + 1}/${maxRunners}).`
     );
   }
+
   if (action === 'hire_enforcer') {
-    const paid = spendCash(state, GANG_PRICES.enforcerHire);
+    if (state.gang.enforcers >= maxEnforcers) return state;
+    const paid = spendCash(state, GANG_PRICES.enforcerHire, true);
     if (!paid) return state;
     return appendLog(
       { ...paid, gang: { ...paid.gang, enforcers: paid.gang.enforcers + 1 } },
       'success',
-      'تم تجنيد حارس مسلح جديد (+12 قوة نارية).',
-      'Hired a new Enforcer (+12 firepower).'
+      `تم تجنيد حارس مسلح جديد (${paid.gang.enforcers + 1}/${maxEnforcers}).`,
+      `Hired a new Enforcer (${paid.gang.enforcers + 1}/${maxEnforcers}).`
     );
   }
+
+  if (action === 'upgrade_runner_tier') {
+    const currentTier = state.gang.runnerTier || 1;
+    const nextTier = RUNNER_TIERS[currentTier]; // 0-indexed: tier 1 is idx 0, next is idx 1
+    if (!nextTier) return state;
+    const paid = spendCash(state, nextTier.cost, true);
+    if (!paid) return state;
+    return appendLog(
+      { ...paid, gang: { ...paid.gang, runnerTier: nextTier.tier } },
+      'success',
+      `تمت ترقية كفاءة الموزعين إلى: ${nextTier.nameAr} (${nextTier.multiplier}x)!`,
+      `Upgraded Runners to Tier ${nextTier.tier}: ${nextTier.nameEn} (${nextTier.multiplier}x)!`
+    );
+  }
+
+  if (action === 'upgrade_enforcer_tier') {
+    const currentTier = state.gang.enforcerTier || 1;
+    const nextTier = ENFORCER_TIERS[currentTier];
+    if (!nextTier) return state;
+    const paid = spendCash(state, nextTier.cost, true);
+    if (!paid) return state;
+    return appendLog(
+      { ...paid, gang: { ...paid.gang, enforcerTier: nextTier.tier } },
+      'success',
+      `تمت ترقية تدريب الحراس إلى: ${nextTier.nameAr} (${nextTier.multiplier}x قوة نارية)!`,
+      `Upgraded Enforcers to Tier ${nextTier.tier}: ${nextTier.nameEn} (${nextTier.multiplier}x firepower)!`
+    );
+  }
+
   if (action === 'hire_driver' && !state.gang.hasDriver) {
-    const paid = spendCash(state, GANG_PRICES.driverHire);
+    const paid = spendCash(state, GANG_PRICES.driverHire, true);
     if (!paid) return state;
     return appendLog(
       { ...paid, gang: { ...paid.gang, hasDriver: true } },
       'success',
-      'تم تعيين سائق هروب محترف (+25% فرصة نجاة).',
-      'Hired a Getaway Driver (+25% escape odds).'
+      'تم تعيين سائق هروب محترف (+24% فرصة نجاة).',
+      'Hired a Getaway Driver (+24% escape odds).'
     );
   }
+
   if (action === 'hire_lawyer' && !state.gang.hasLawyer) {
-    const paid = spendCash(state, GANG_PRICES.lawyerHire);
+    const paid = spendCash(state, GANG_PRICES.lawyerHire, true);
     if (!paid) return state;
     return appendLog(
       { ...paid, gang: { ...paid.gang, hasLawyer: true } },
       'success',
-      'تم التعاقد مع محامي فاسد (يقلل الكفالات والغرامات ويبرّد الـ Heat).',
-      'Retained a Corrupt Lawyer (reduces bail, bribes, and cools Heat).'
+      'تم التعاقد مع محامي فاسد (يقلل الغرامات ويدافع عنك في المحكمة الفيدرالية).',
+      'Retained a Corrupt Lawyer (reduces fines & strengthens Police/FBI legal defense).'
     );
   }
+
   if (action === 'pay_bonus') {
     const members = Math.max(1, state.gang.runners + state.gang.enforcers);
     const cost = members * GANG_PRICES.bonusCostPerMember;
-    const paid = spendCash(state, cost);
+    const paid = spendCash(state, cost, true);
     if (!paid) return state;
     return appendLog(
       {
@@ -485,45 +611,55 @@ export function gangAction(
       `Paid gang bonuses ($${cost.toLocaleString()}); loyalty increased.`
     );
   }
+
   if (action === 'buy_light') {
-    const paid = spendCash(state, GANG_PRICES.lightWeaponCost);
+    if (state.gang.lightWeapons >= maxWeapons) return state;
+    const paid = spendCash(state, GANG_PRICES.lightWeaponCost, true);
     if (!paid) return state;
     return {
       ...paid,
       gang: { ...paid.gang, lightWeapons: paid.gang.lightWeapons + 1 },
     };
   }
+
   if (action === 'buy_medium') {
-    const paid = spendCash(state, GANG_PRICES.mediumWeaponCost);
+    if (state.gang.mediumWeapons >= maxWeapons) return state;
+    const paid = spendCash(state, GANG_PRICES.mediumWeaponCost, true);
     if (!paid) return state;
     return {
       ...paid,
       gang: { ...paid.gang, mediumWeapons: paid.gang.mediumWeapons + 1 },
     };
   }
+
   if (action === 'buy_heavy') {
-    const paid = spendCash(state, GANG_PRICES.heavyWeaponCost);
+    if (state.gang.heavyWeapons >= maxWeapons) return state;
+    const paid = spendCash(state, GANG_PRICES.heavyWeaponCost, true);
     if (!paid) return state;
     return {
       ...paid,
       gang: { ...paid.gang, heavyWeapons: paid.gang.heavyWeapons + 1 },
     };
   }
+
   if (action === 'buy_safehouse' && !state.gang.hasSafeHouse) {
-    const paid = spendCash(state, GANG_PRICES.safeHouseCost);
+    const paid = spendCash(state, GANG_PRICES.safeHouseCost, true);
     if (!paid) return state;
     return { ...paid, gang: { ...paid.gang, hasSafeHouse: true } };
   }
+
   if (action === 'buy_passport' && !state.gang.hasFakePassport) {
-    const paid = spendCash(state, GANG_PRICES.fakePassportCost);
+    const paid = spendCash(state, GANG_PRICES.fakePassportCost, true);
     if (!paid) return state;
     return { ...paid, gang: { ...paid.gang, hasFakePassport: true } };
   }
+
   if (action === 'buy_vehicle' && !state.gang.hasEscapeVehicle) {
-    const paid = spendCash(state, GANG_PRICES.escapeVehicleCost);
+    const paid = spendCash(state, GANG_PRICES.escapeVehicleCost, true);
     if (!paid) return state;
     return { ...paid, gang: { ...paid.gang, hasEscapeVehicle: true } };
   }
+
   return state;
 }
 
@@ -533,22 +669,66 @@ export function advanceDays(
   targetCityId?: string,
   withCustomsBribe: boolean = false
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.council?.electionPending) return state;
+  if (
+    state.gameOver ||
+    state.activeRaid ||
+    state.activeTrial ||
+    state.council?.electionPending
+  ) {
+    return state;
+  }
+
   let current: GameState = {
     ...state,
+    routeHeat: state.routeHeat || {},
+    activeTrial: state.activeTrial ?? null,
+    gang: {
+      ...state.gang,
+      runnerTier: state.gang.runnerTier || 1,
+      enforcerTier: state.gang.enforcerTier || 1,
+    },
     rivals: state.rivals?.length ? state.rivals : createInitialRivals(),
     council: state.council || createInitialCouncil(),
   };
 
   if (targetCityId && targetCityId !== current.cityId) {
     const target = CITY_MAP[targetCityId];
+    const heatFx = getHeatEffects(current.heat);
+
+    // Extreme Heat (80%+) international travel lock unless Fake Passport or Bribe
+    if (
+      target.isInternational &&
+      heatFx.internationalBlocked &&
+      !current.gang.hasFakePassport &&
+      !withCustomsBribe
+    ) {
+      return appendLog(
+        current,
+        'danger',
+        'أنت على قائمة الترقب الدولية (Heat 80%+)! تحتاج لجواز سفر مزور أو رشوة الجمارك للسفر دوليًا.',
+        'International No-Fly Alert (Heat 80%+)! You need a Fake Passport or Customs Bribe to travel abroad.'
+      );
+    }
+
     const bribe = withCustomsBribe ? getCustomsBribeCost(current, targetCityId) : 0;
     const totalTravelCost = target.travelCost + bribe;
-    const paid = spendCash(current, totalTravelCost);
+    const paid = spendCash(current, totalTravelCost, true);
     if (!paid) return state;
     current = paid;
 
+    const cargoUsed = getCargoUsed(current.inventory);
     const customsRisk = calculateCustomsRisk(current, targetCityId, withCustomsBribe);
+
+    // Increase Route Heat whenever moving cargo between two cities
+    if (cargoUsed > 0) {
+      const rKey = getRouteKey(current.cityId, targetCityId);
+      const prevRouteHeat = current.routeHeat[rKey] ?? 0;
+      current.routeHeat = {
+        ...current.routeHeat,
+        [rKey]: Math.min(100, prevRouteHeat + 20),
+      };
+    }
+
     if (customsRisk > 0) {
       const r = nextRand(current.prngState);
       current.prngState = r.nextState;
@@ -556,9 +736,9 @@ export function advanceDays(
         current.cityId = targetCityId;
         current.activeRaid = createRaidEncounter(
           current,
-          customsRisk > 0.35 ? 'fbi' : 'police',
-          `كمين جمارك أثناء العبور إلى ${target.nameAr}!`,
-          `Customs interception while crossing into ${target.nameEn}!`
+          customsRisk > 0.38 || current.heat >= 70 ? 'fbi' : 'police',
+          `كمين جمارك مشدد أثناء العبور إلى ${target.nameAr}!`,
+          `Heavy customs interception while crossing into ${target.nameEn}!`
         );
         return appendLog(
           current,
@@ -588,11 +768,17 @@ export function advanceDays(
       current.debt = Math.round(current.debt * (1 + current.debtInterestRate));
     }
 
+    // Transparent real operating upkeep (NO arbitrary empireTax!)
     const front = FRONT_UPGRADES[current.frontLevel];
     const cargo = CARGO_UPGRADES[current.cargoLevel];
+    const runnerTier = RUNNER_TIERS[Math.max(0, (current.gang.runnerTier || 1) - 1)];
+    const enforcerTier = ENFORCER_TIERS[Math.max(0, (current.gang.enforcerTier || 1) - 1)];
+
     const gangWages =
-      current.gang.runners * GANG_PRICES.runnerDailyWage +
-      current.gang.enforcers * GANG_PRICES.enforcerDailyWage +
+      current.gang.runners *
+        (GANG_PRICES.runnerDailyWage + (runnerTier?.extraWagePerMember ?? 0)) +
+      current.gang.enforcers *
+        (GANG_PRICES.enforcerDailyWage + (enforcerTier?.extraWagePerMember ?? 0)) +
       (current.gang.hasDriver ? GANG_PRICES.driverDailyWage : 0) +
       (current.gang.hasLawyer ? GANG_PRICES.lawyerDailyWage : 0);
 
@@ -617,14 +803,15 @@ export function advanceDays(
       }
     }
 
+    // Bank tick (deposits payouts transparently into bank.checking)
     const bankTick = processDailyBankTick(current);
     current.bank = bankTick.nextBank;
-    current.cleanCash += bankTick.cleanCashAdded;
     current.prngState = bankTick.nextPrng;
     for (const l of bankTick.logs) {
       current = appendLog(current, l.type, l.ar, l.en);
     }
 
+    // Heat cooling & Route Heat decay
     const netWorth = calculateNetWorth(current);
     const heatFloor =
       netWorth >= 10_000_000
@@ -635,36 +822,15 @@ export function advanceDays(
 
     const lawyerCool = current.gang.hasLawyer ? 1.5 : 0;
     const godfatherCool = current.council.godfatherId === 'player' ? 1.2 : 0;
-    const heatDecay = 2.2 + front.heatDecayBonus + lawyerCool + godfatherCool;
+    const heatDecay = 2.0 + front.heatDecayBonus + lawyerCool + godfatherCool;
     current.heat = Math.max(
       heatFloor,
       Math.round((current.heat - heatDecay) * 10) / 10
     );
     current.suspicion = Math.max(0, current.suspicion - 3);
+    current.routeHeat = decayRouteHeat(current.routeHeat, 1);
 
-    if (netWorth > diff.upkeepThreshold) {
-      const excess = netWorth - diff.upkeepThreshold;
-      const empireTax = Math.round(excess * diff.upkeepRate);
-      if (empireTax > 0) {
-        if (current.dirtyCash >= empireTax) {
-          current.dirtyCash -= empireTax;
-        } else {
-          const rem = empireTax - current.dirtyCash;
-          current.dirtyCash = 0;
-          current.cleanCash = Math.max(0, current.cleanCash - rem);
-        }
-        if (current.day % 5 === 0) {
-          current = appendLog(
-            current,
-            'warn',
-            `مصاريف حماية الإمبراطورية اليومية: -$${empireTax.toLocaleString()}`,
-            `Daily Empire Protection Upkeep: -$${empireTax.toLocaleString()}`
-          );
-        }
-      }
-    }
-
-    // 5. Saturation decay & 7 Rivals + Godfather Council turn
+    // Saturation decay & 7 Rivals + Godfather Council turn
     current.saturation = decayAllSaturation(current.saturation, 1);
     const councilRes = processRivalsAndCouncilTurn(current);
     current.rivals = councilRes.nextRivals;
@@ -674,7 +840,6 @@ export function advanceDays(
     current.dirtyCash += councilRes.dirtyCashDelta;
     current.heat = Math.min(100, current.heat + councilRes.heatDelta);
 
-    // Keep legacy `rival` synced with Marco
     const marco = current.rivals[0];
     if (marco) {
       current.rival = {
@@ -690,20 +855,22 @@ export function advanceDays(
       current = appendLog(current, l.type, l.ar, l.en);
     }
 
+    // Refresh city prices, stock, demand & dynamic events
     const pRes = generateCityPrices(
       current.cityId,
       current.saturation,
       current.prices,
-      current.prngState
+      current.prngState,
+      current.difficulty
     );
     current.prices = pRes.prices;
     current.prngState = pRes.nextPrng;
 
-    // Pause immediately if Godfather Election Day triggered
     if (current.council.electionPending) {
       break;
     }
 
+    // Financial Audit check (suspicion >= 65)
     if (current.suspicion >= 65) {
       const rAud = nextRand(current.prngState);
       current.prngState = rAud.nextState;
@@ -715,19 +882,22 @@ export function advanceDays(
         current = appendLog(
           current,
           'danger',
-          `تفتيش ضريبي مفاجئ! غرامة $${fine.toLocaleString()} وارتفاع الـ Heat.`,
-          `Surprise financial audit! Fined $${fine.toLocaleString()} and Heat spiked.`
+          `تفتيش ضريبي مفاجئ! غرامة $${fine.toLocaleString()} من الكاش النضيف وارتفاع الـ Heat.`,
+          `Surprise financial audit! Fined $${fine.toLocaleString()} from Clean Cash and Heat spiked.`
         );
         break;
       }
     }
 
+    // Difficulty-scaled Police / FBI Raid check
     if (current.heat >= 55) {
       const rRaid = nextRand(current.prngState);
       current.prngState = rRaid.nextState;
-      const raidProb = current.heat >= 85 ? 0.35 : 0.14;
+      const baseRaidProb = current.heat >= 85 ? 0.36 : current.heat >= 70 ? 0.22 : 0.13;
+      const raidProb = Math.min(0.65, baseRaidProb * diff.raidProbMult);
+
       if (rRaid.value < raidProb) {
-        const isFBI = current.heat >= 78;
+        const isFBI = current.heat >= 76;
         current.activeRaid = createRaidEncounter(
           current,
           isFBI ? 'fbi' : 'police',

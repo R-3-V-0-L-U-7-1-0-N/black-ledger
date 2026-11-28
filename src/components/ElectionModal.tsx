@@ -1,19 +1,38 @@
 import React from 'react';
-import { Crown, Vote } from 'lucide-react';
+import { Clock, Crown, Users, Vote } from 'lucide-react';
 import { GameState, Lang } from '../engine/types';
 
 interface Props {
   state: GameState;
   lang: Lang;
+  myActorId?: string;
+  myVoteSubmitted?: boolean;
   onVote: (candidateId: string) => void;
 }
 
-export const ElectionModal: React.FC<Props> = ({ state, lang, onVote }) => {
-  if (!state.council?.electionPending || state.gameOver || state.activeRaid) {
+export const ElectionModal: React.FC<Props> = ({
+  state,
+  lang,
+  myActorId = 'player',
+  myVoteSubmitted = false,
+  onVote,
+}) => {
+  if (
+    !state.council?.electionPending ||
+    state.gameOver ||
+    state.activeRaid ||
+    state.activeTrial
+  ) {
     return null;
   }
 
   const isAr = lang === 'ar';
+  const sharedCandidates = state.council.candidates;
+  const isSharedMp = Boolean(sharedCandidates && sharedCandidates.length > 0);
+  const humanCandidates = isSharedMp
+    ? sharedCandidates!.filter((c) => c.isHuman)
+    : [];
+  const totalSeats = isSharedMp ? sharedCandidates!.length : 1 + state.rivals.length;
   const assuredVotes =
     1 + state.rivals.filter((r) => r.bribedForElection || r.relation >= 45).length;
 
@@ -25,66 +44,136 @@ export const ElectionModal: React.FC<Props> = ({ state, lang, onVote }) => {
             <Crown className="w-5 h-5" />
           </div>
           <h2 className="text-lg font-black text-amber-400">
-            {isAr ? 'انتخابات مجلس العرّاب!' : 'Godfather Council Election!'}
+            {isSharedMp
+              ? isAr
+                ? 'انتخابات مجلس العرّاب المشتركة (أونلاين)!'
+                : 'Shared Online Godfather Election!'
+              : isAr
+              ? 'انتخابات مجلس العرّاب!'
+              : 'Godfather Council Election!'}
           </h2>
           <p className="text-xs text-zinc-400">
             {isAr
-              ? `اليوم ${state.day} — اختر مرشحك لمنصب العرّاب (أصواتك المضمونة حاليًا: ${assuredVotes}/8).`
-              : `Day ${state.day} — Cast your vote for Godfather (Your secured votes: ${assuredVotes}/8).`}
+              ? `اليوم ${state.day} — اختر مرشحك لمنصب العرّاب (إجمالي الأصوات: ${totalSeats} • أصواتك المضمونة: ${assuredVotes}).`
+              : `Day ${state.day} — Cast your vote (${totalSeats} total voters • Your secured votes: ${assuredVotes}).`}
           </p>
         </div>
 
-        <div className="space-y-2 text-xs">
-          {/* Vote for Yourself */}
-          <button
-            onClick={() => onVote('player')}
-            className="w-full flex items-center justify-between bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-500/50 rounded-xl p-3 cursor-pointer transition"
-          >
-            <div className="text-start">
-              <div className="font-bold text-emerald-300 text-sm">
-                {isAr ? 'صوّت لنفسك (أنت الزعيم)' : 'Vote for Yourself (You)'}
-              </div>
-              <div className="text-[11px] text-zinc-400">
-                {isAr
-                  ? `أصوات مضمونة: ${assuredVotes} من 8`
-                  : `Secured votes: ${assuredVotes} / 8`}
-              </div>
+        {myVoteSubmitted ? (
+          <div className="bg-sky-950/40 border border-sky-500/40 rounded-xl p-5 text-center space-y-2">
+            <Clock className="w-6 h-6 text-sky-400 mx-auto animate-pulse" />
+            <div className="font-bold text-sky-300 text-sm">
+              {isAr
+                ? 'تم تسجيل صوتك بنجاح!'
+                : 'Your vote has been recorded!'}
             </div>
-            <span className="flex items-center gap-1 bg-emerald-600 text-white px-3 py-1.5 rounded-lg font-bold">
-              <Vote className="w-3.5 h-3.5" />
-              {isAr ? 'تصويت' : 'Vote'}
-            </span>
-          </button>
-
-          {/* Or Vote for a Rival */}
-          <div className="text-[11px] text-zinc-500 pt-1">
-            {isAr
-              ? 'أو صوّت لمنافس آخر (يرفع علاقتك به +25):'
-              : 'Or vote for a rival (+25 relation with them):'}
+            <div className="text-xs text-zinc-400">
+              {isAr
+                ? 'بانتظار تصويت باقي اللاعبين في الغرفة لفرز الأصوات مع البوتات الـ 7...'
+                : 'Waiting for other players in the room to vote before tallying with the 7 bots...'}
+            </div>
           </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {state.rivals.map((r) => (
+        ) : (
+          <div className="space-y-3 text-xs">
+            {/* Human Candidates (Multiplayer: Vote for Yourself OR Friends!) */}
+            {isSharedMp ? (
+              <div className="space-y-2">
+                <div className="text-[11px] text-sky-400 font-bold flex items-center gap-1">
+                  <Users className="w-3.5 h-3.5" />
+                  {isAr
+                    ? 'اللاعبون الحقيقيون في الغرفة (صوّت لنفسك أو لصاحبك):'
+                    : 'Human Players in Room (Vote for yourself or a friend):'}
+                </div>
+                {humanCandidates.map((h) => {
+                  const isMe = h.id === myActorId;
+                  return (
+                    <button
+                      key={h.id}
+                      onClick={() => onVote(h.id)}
+                      className={`w-full flex items-center justify-between rounded-xl p-3 cursor-pointer transition border ${
+                        isMe
+                          ? 'bg-emerald-950/40 hover:bg-emerald-900/50 border-emerald-500/50'
+                          : 'bg-sky-950/35 hover:bg-sky-900/45 border-sky-500/40'
+                      }`}
+                    >
+                      <div className="text-start">
+                        <div
+                          className={`font-bold text-sm ${
+                            isMe ? 'text-emerald-300' : 'text-sky-300'
+                          }`}
+                        >
+                          {h.nameEn}{' '}
+                          {isMe && (isAr ? '(أنت)' : '(You)')}
+                        </div>
+                        <div className="text-[11px] text-zinc-400 font-mono">
+                          ${h.netWorth.toLocaleString()}
+                        </div>
+                      </div>
+                      <span
+                        className={`flex items-center gap-1 text-white px-3 py-1.5 rounded-lg font-bold ${
+                          isMe ? 'bg-emerald-600' : 'bg-sky-600'
+                        }`}
+                      >
+                        <Vote className="w-3.5 h-3.5" />
+                        {isAr ? 'تصويت' : 'Vote'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              /* Solo Mode: Vote for Yourself */
               <button
-                key={r.id}
-                onClick={() => onVote(r.id)}
-                className="flex items-center justify-between bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg p-2.5 text-start cursor-pointer transition"
+                onClick={() => onVote('player')}
+                className="w-full flex items-center justify-between bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-500/50 rounded-xl p-3 cursor-pointer transition"
               >
-                <div>
-                  <div className="font-bold text-zinc-100">
-                    {isAr ? r.nameAr : r.nameEn}
+                <div className="text-start">
+                  <div className="font-bold text-emerald-300 text-sm">
+                    {isAr ? 'صوّت لنفسك (أنت الزعيم)' : 'Vote for Yourself (You)'}
                   </div>
-                  <div className="text-[10px] text-zinc-400 font-mono">
-                    ${r.netWorth.toLocaleString()}
+                  <div className="text-[11px] text-zinc-400">
+                    {isAr
+                      ? `أصوات مضمونة: ${assuredVotes} من ${totalSeats} (+ تصويت عضوي من البوتات)`
+                      : `Secured votes: ${assuredVotes}/${totalSeats} (+ organic bot votes)`}
                   </div>
                 </div>
-                <span className="text-[11px] text-amber-400 font-bold">
-                  {isAr ? 'صوّت' : 'Vote'}
+                <span className="flex items-center gap-1 bg-emerald-600 text-white px-3 py-1.5 rounded-lg font-bold">
+                  <Vote className="w-3.5 h-3.5" />
+                  {isAr ? 'تصويت' : 'Vote'}
                 </span>
               </button>
-            ))}
+            )}
+
+            {/* Vote for any of the 7 Syndicate Bots */}
+            <div className="text-[11px] text-zinc-500 pt-1">
+              {isAr
+                ? 'أو صوّت لأحد زعماء المجلس السبعة (يرفع علاقتك به +25):'
+                : 'Or vote for one of the 7 Council Rivals (+25 relation):'}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {state.rivals.map((r) => (
+                <button
+                  key={r.id}
+                  onClick={() => onVote(r.id)}
+                  className="flex items-center justify-between bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg p-2.5 text-start cursor-pointer transition"
+                >
+                  <div>
+                    <div className="font-bold text-zinc-100">
+                      {isAr ? r.nameAr : r.nameEn}
+                    </div>
+                    <div className="text-[10px] text-zinc-400 font-mono">
+                      ${r.netWorth.toLocaleString()}
+                    </div>
+                  </div>
+                  <span className="text-[11px] text-amber-400 font-bold">
+                    {isAr ? 'صوّت' : 'Vote'}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

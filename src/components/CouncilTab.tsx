@@ -6,19 +6,27 @@ import { GameState, GodfatherDecree, Lang } from '../engine/types';
 interface Props {
   state: GameState;
   lang: Lang;
+  myActorId?: string;
   onLobby: (rivalId: string) => void;
   onDecree: (decree: GodfatherDecree, targetRivalId?: string) => void;
 }
 
-export const CouncilTab: React.FC<Props> = ({ state, lang, onLobby, onDecree }) => {
+export const CouncilTab: React.FC<Props> = ({
+  state,
+  lang,
+  myActorId = 'player',
+  onLobby,
+  onDecree,
+}) => {
   const isAr = lang === 'ar';
   const [targetId, setTargetId] = useState(state.rivals[0]?.id || 'marco');
 
-  const isGodfather = state.council.godfatherId === 'player';
+  const isGodfather = state.council.godfatherId === myActorId;
   const daysToElection = Math.max(0, state.council.nextElectionDay - state.day);
   const cooldownLeft = Math.max(0, state.council.decreeCooldownUntil - state.day);
   const totalCash = state.dirtyCash + state.cleanCash;
 
+  const totalSeats = state.council.candidates?.length || 1 + state.rivals.length;
   const expectedVotes =
     1 + state.rivals.filter((r) => r.bribedForElection || r.relation >= 45).length;
 
@@ -53,9 +61,11 @@ export const CouncilTab: React.FC<Props> = ({ state, lang, onLobby, onDecree }) 
           </div>
           <div className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-center">
             <div className="text-[10px] text-zinc-400">
-              {isAr ? 'أصواتك المضمونة' : 'Your Votes'}
+              {isAr ? 'أصوات مضمونة' : 'Secured Votes'}
             </div>
-            <div className="text-sm font-bold text-emerald-400">{expectedVotes} / 8</div>
+            <div className="text-sm font-bold text-emerald-400">
+              {expectedVotes} / {totalSeats}
+            </div>
           </div>
         </div>
       </div>
@@ -158,9 +168,16 @@ export const CouncilTab: React.FC<Props> = ({ state, lang, onLobby, onDecree }) 
 
       {/* The 7 Syndicates List */}
       <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 space-y-3">
-        <h3 className="font-bold text-sm text-zinc-100">
-          {isAr ? 'أعضاء المجلس السبعة (The 7 Syndicates)' : 'The 7 Syndicates'}
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-bold text-sm text-zinc-100">
+            {isAr ? 'أعضاء المجلس السبعة (The 7 Syndicates)' : 'The 7 Syndicates'}
+          </h3>
+          <span className="text-[11px] text-zinc-400">
+            {isAr
+              ? 'البوتات تصوّت أيضًا تلقائيًا للأقوى ثروةً ونفوذًا حتى بدون رشوة.'
+              : 'Bots also vote organically for wealthier/influential players.'}
+          </span>
+        </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {state.rivals.map((r) => {
             const lobbyCost = Math.max(3000, Math.round(r.netWorth * 0.12));

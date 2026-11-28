@@ -35,8 +35,8 @@ import {
   withdrawChecking,
   withdrawOffshore,
 } from './engine/bank';
-import { resolveRaidChoice } from './engine/combat';
-import { getNetWorth } from './engine/market';
+import { resolveRaidChoice, resolveTrialChoice } from './engine/combat';
+import { generateCityPrices, getNetWorth } from './engine/market';
 import { CITY_MAP } from './data/cities';
 import { SFX } from './utils/sound';
 import { TopBar } from './components/TopBar';
@@ -47,6 +47,7 @@ import { GangTab } from './components/GangTab';
 import { CouncilTab } from './components/CouncilTab';
 import { ChatMessage, LeaderboardEntry, PagerPanel } from './components/PagerPanel';
 import { RaidModal } from './components/RaidModal';
+import { TrialModal } from './components/TrialModal';
 import { ElectionModal } from './components/ElectionModal';
 import { CodexModal } from './components/CodexModal';
 import { MultiplayerModal } from './components/MultiplayerModal';
@@ -61,9 +62,49 @@ interface MpRoomState {
   mySocketId: string;
   myReady: boolean;
   myPendingCity: string | null;
+  myVoteSubmitted: boolean;
   leaderboard: LeaderboardEntry[];
   chatMessages: ChatMessage[];
   state: GameState;
+}
+
+function hydrateSavedState(parsed: GameState): GameState {
+  const diff: DifficultyLevel = parsed.difficulty || 'medium';
+  const firstPrice = Object.values(parsed.prices || {})[0];
+  let prices = parsed.prices;
+  let prngState = parsed.prngState;
+
+  // Seamlessly migrate older saves lacking stock/demand/status fields
+  if (!firstPrice || typeof firstPrice.stock !== 'number') {
+    const gen = generateCityPrices(
+      parsed.cityId || 'bronx',
+      parsed.saturation || {},
+      parsed.prices || null,
+      prngState || 12345,
+      diff
+    );
+    prices = gen.prices;
+    prngState = gen.nextPrng;
+  }
+
+  return {
+    ...parsed,
+    prngState,
+    prices,
+    difficulty: diff,
+    hustledToday: parsed.hustledToday ?? false,
+    routeHeat: parsed.routeHeat || {},
+    activeTrial: parsed.activeTrial ?? null,
+    gang: {
+      ...parsed.gang,
+      runnerTier: parsed.gang?.runnerTier || 1,
+      enforcerTier: parsed.gang?.enforcerTier || 1,
+    },
+    rivals: parsed.rivals?.length ? parsed.rivals : createInitialRivals(),
+    council: parsed.council
+      ? { ...createInitialCouncil(), ...parsed.council }
+      : createInitialCouncil(),
+  };
 }
 
 export default function App() {
@@ -80,16 +121,7 @@ export default function App() {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as GameState;
-        return {
-          ...parsed,
-          difficulty: parsed.difficulty || 'medium',
-          hustledToday: parsed.hustledToday ?? false,
-          rivals: parsed.rivals?.length ? parsed.rivals : createInitialRivals(),
-          council: parsed.council
-            ? { ...createInitialCouncil(), ...parsed.council }
-            : createInitialCouncil(),
-        };
+        return hydrateSavedState(JSON.parse(raw) as GameState);
       }
     } catch {
       // ignore corrupted save
@@ -118,6 +150,7 @@ export default function App() {
       mpRoom ||
       localState.gameOver ||
       localState.activeRaid ||
+      localState.activeTrial ||
       localState.council?.electionPending
     ) {
       return;
@@ -131,6 +164,7 @@ export default function App() {
     mpRoom,
     localState.gameOver,
     localState.activeRaid,
+    localState.activeTrial,
     localState.council?.electionPending,
   ]);
 
@@ -142,6 +176,7 @@ export default function App() {
       mpRoom.myReady ||
       mpRoom.state.gameOver ||
       mpRoom.state.activeRaid ||
+      mpRoom.state.activeTrial ||
       mpRoom.state.council?.electionPending
     ) {
       return;
@@ -162,6 +197,7 @@ export default function App() {
     mpRoom?.state.day,
     mpRoom?.state.gameOver,
     mpRoom?.state.activeRaid,
+    mpRoom?.state.activeTrial,
     mpRoom?.state.council?.electionPending,
   ]);
 
@@ -178,6 +214,7 @@ export default function App() {
         mySocketId: socket.id || '',
         myReady: data.myReady,
         myPendingCity: data.myPendingTravel?.cityId ?? null,
+        myVoteSubmitted: Boolean(data.myVoteSubmitted),
         leaderboard: data.leaderboard,
         chatMessages: data.chatMessages || [],
         state: data.myState,
@@ -201,6 +238,7 @@ export default function App() {
 
   const state = mpRoom ? mpRoom.state : localState;
   const isAr = lang === 'ar';
+  const myActorId = mpRoom ? mpRoom.mySocketId : 'player';
 
   const handleCreateRoom = (playerName: string, durationMode: DurationMode) => {
     setMpError('');
@@ -254,6 +292,23 @@ export default function App() {
     }
     setLocalState((s) => {
       const res = resolveRaidChoice(s, choice);
+      if (res.logType === 'danger') SFX.danger();
+      else SFX.pager();
+      return appendLog(res.nextState, res.logType, res.ar, res.en);
+    });
+  };
+
+  const handleTrialChoice = (
+    choice: 'bail' | 'acquittal' | 'detention' | 'defense' | 'plea' | 'flip',
+    targetRivalId?: string
+  ) => {
+    if (mpRoom) {
+      SFX.pager();
+      emitMp('trial_choice', { choice, targetRivalId });
+      return;
+    }
+    setLocalState((s) => {
+      const res = resolveTrialChoice(s, choice, targetRivalId);
       if (res.logType === 'danger') SFX.danger();
       else SFX.pager();
       return appendLog(res.nextState, res.logType, res.ar, res.en);
@@ -455,6 +510,7 @@ export default function App() {
             <CouncilTab
               state={state}
               lang={lang}
+              myActorId={myActorId}
               onLobby={(rivalId) => {
                 SFX.cash();
                 if (mpRoom) emitMp('council_lobby', { rivalId });
@@ -509,9 +565,12 @@ export default function App() {
       </main>
 
       <RaidModal state={state} lang={lang} onChoice={handleRaidChoice} />
+      <TrialModal state={state} lang={lang} onChoice={handleTrialChoice} />
       <ElectionModal
         state={state}
         lang={lang}
+        myActorId={myActorId}
+        myVoteSubmitted={mpRoom?.myVoteSubmitted ?? false}
         onVote={(candidateId) => {
           SFX.pager();
           if (mpRoom) emitMp('council_vote', { candidateId });

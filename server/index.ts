@@ -2,7 +2,13 @@ import express from 'express';
 import http from 'http';
 import cors from 'cors';
 import { Server } from 'socket.io';
-import { DurationMode, GameState } from '../src/engine/types';
+import {
+  CouncilRival,
+  CouncilState,
+  DurationMode,
+  ElectionCandidate,
+  GameState,
+} from '../src/engine/types';
 import {
   advanceDays,
   appendLog,
@@ -18,9 +24,11 @@ import {
   upgradeFront,
 } from '../src/engine/turnProcessor';
 import {
-  castElectionVote,
+  createInitialCouncil,
+  createInitialRivals,
   issueGodfatherDecree,
   lobbyRival,
+  resolveMultiplayerElection,
 } from '../src/engine/council';
 import {
   breakCD,
@@ -33,7 +41,7 @@ import {
   withdrawChecking,
   withdrawOffshore,
 } from '../src/engine/bank';
-import { resolveRaidChoice } from '../src/engine/combat';
+import { resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
 import { generateCityPrices, getNetWorth } from '../src/engine/market';
 import { CITY_MAP } from '../src/data/cities';
 
@@ -57,6 +65,7 @@ interface PlayerSlot {
   name: string;
   ready: boolean;
   pendingTravel: { cityId: string; withBribe: boolean } | null;
+  bribedRivals: string[];
   state: GameState;
 }
 
@@ -64,8 +73,12 @@ interface Room {
   code: string;
   durationMode: DurationMode;
   seed: number;
+  prngState: number;
   day: number;
   sharedSaturation: GameState['saturation'];
+  rivals: CouncilRival[];
+  council: CouncilState;
+  electionVotes: Record<string, string>; // voterSocketId -> candidateId
   chatMessages: ChatMessage[];
   players: Record<string, PlayerSlot>;
 }
@@ -79,6 +92,38 @@ function generateRoomCode(): string {
     code += chars[Math.floor(Math.random() * chars.length)];
   }
   return code;
+}
+
+function buildElectionCandidates(room: Room): ElectionCandidate[] {
+  const humans: ElectionCandidate[] = Object.values(room.players).map((p) => ({
+    id: p.socketId,
+    nameAr: p.name,
+    nameEn: p.name,
+    isHuman: true,
+    netWorth: getNetWorth(p.state),
+    influence: 15 + p.state.frontLevel * 10,
+  }));
+
+  const bots: ElectionCandidate[] = room.rivals.map((r) => ({
+    id: r.id,
+    nameAr: r.nameAr,
+    nameEn: r.nameEn,
+    isHuman: false,
+    netWorth: r.netWorth,
+    influence: r.influence,
+  }));
+
+  return [...humans, ...bots];
+}
+
+function syncRoomCouncilToPlayers(room: Room) {
+  for (const p of Object.values(room.players)) {
+    p.state.council = { ...room.council };
+    p.state.rivals = room.rivals.map((r) => ({
+      ...r,
+      bribedForElection: p.bribedRivals.includes(r.id),
+    }));
+  }
 }
 
 function broadcastRoom(room: Room) {
@@ -100,6 +145,7 @@ function broadcastRoom(room: Room) {
       myState: p.state,
       myReady: p.ready,
       myPendingTravel: p.pendingTravel,
+      myVoteSubmitted: Boolean(room.electionVotes[p.socketId]),
     });
   }
 }
@@ -111,11 +157,55 @@ function syncSharedSaturationToAll(room: Room) {
       p.state.cityId,
       room.sharedSaturation,
       p.state.prices,
-      p.state.prngState
+      p.state.prngState,
+      p.state.difficulty
     );
     p.state.prices = prices;
     p.state.prngState = nextPrng;
   }
+}
+
+function checkAndFinalizeSharedElection(room: Room) {
+  if (!room.council.electionPending) return;
+  const allPlayers = Object.values(room.players);
+  if (allPlayers.length === 0) return;
+
+  const everyoneVoted = allPlayers.every((p) => Boolean(room.electionVotes[p.socketId]));
+  if (!everyoneVoted) return;
+
+  const humanPlayers = allPlayers.map((p) => ({
+    socketId: p.socketId,
+    name: p.name,
+    netWorth: getNetWorth(p.state),
+    frontLevel: p.state.frontLevel,
+    bribedRivalIds: p.bribedRivals,
+  }));
+
+  const res = resolveMultiplayerElection(
+    room.rivals,
+    room.council,
+    room.day,
+    humanPlayers,
+    room.electionVotes,
+    room.prngState
+  );
+
+  room.rivals = res.nextRivals;
+  room.council = res.nextCouncil;
+  room.prngState = res.nextPrng;
+  room.electionVotes = {};
+
+  for (const p of allPlayers) {
+    p.bribedRivals = [];
+    p.state = appendLog(
+      p.state,
+      room.council.godfatherId === p.socketId ? 'success' : 'rival',
+      `نتيجة الانتخابات: ${room.council.lastElectionSummaryAr}`,
+      `Election Result: ${room.council.lastElectionSummaryEn}`
+    );
+  }
+
+  syncRoomCouncilToPlayers(room);
 }
 
 io.on('connection', (socket) => {
@@ -132,8 +222,12 @@ io.on('connection', (socket) => {
         code,
         durationMode: durationMode || '90d',
         seed,
+        prngState: initial.prngState,
         day: 1,
         sharedSaturation: initial.saturation,
+        rivals: createInitialRivals(),
+        council: createInitialCouncil(),
+        electionVotes: {},
         chatMessages: [],
         players: {
           [socket.id]: {
@@ -141,11 +235,13 @@ io.on('connection', (socket) => {
             name: playerName?.trim() || 'Boss 1',
             ready: false,
             pendingTravel: null,
+            bribedRivals: [],
             state: initial,
           },
         },
       };
 
+      syncRoomCouncilToPlayers(room);
       rooms[code] = room;
       socket.join(code);
       broadcastRoom(room);
@@ -174,40 +270,43 @@ io.on('connection', (socket) => {
         name: playerName?.trim() || `Boss ${Object.keys(room.players).length + 1}`,
         ready: false,
         pendingTravel: null,
+        bribedRivals: [],
         state: initial,
       };
+
+      if (room.council.electionPending) {
+        room.council.candidates = buildElectionCandidates(room);
+      }
+      syncRoomCouncilToPlayers(room);
 
       socket.join(cleanCode);
       broadcastRoom(room);
     }
   );
 
-  socket.on(
-    'send_chat',
-    ({ code, text }: { code: string; text: string }) => {
-      const room = rooms[code];
-      const slot = room?.players[socket.id];
-      const cleanText = text?.trim().slice(0, 200);
-      if (!room || !slot || !cleanText) return;
+  socket.on('send_chat', ({ code, text }: { code: string; text: string }) => {
+    const room = rooms[code];
+    const slot = room?.players[socket.id];
+    const cleanText = text?.trim().slice(0, 200);
+    if (!room || !slot || !cleanText) return;
 
-      const now = new Date();
-      const time = `${String(now.getHours()).padStart(2, '0')}:${String(
-        now.getMinutes()
-      ).padStart(2, '0')}`;
+    const now = new Date();
+    const time = `${String(now.getHours()).padStart(2, '0')}:${String(
+      now.getMinutes()
+    ).padStart(2, '0')}`;
 
-      room.chatMessages = [
-        ...room.chatMessages,
-        {
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          sender: slot.name,
-          text: cleanText,
-          time,
-        },
-      ].slice(-50);
+    room.chatMessages = [
+      ...room.chatMessages,
+      {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        sender: slot.name,
+        text: cleanText,
+        time,
+      },
+    ].slice(-50);
 
-      broadcastRoom(room);
-    }
-  );
+    broadcastRoom(room);
+  });
 
   socket.on(
     'player_action',
@@ -236,15 +335,38 @@ io.on('connection', (socket) => {
         case 'street_hustle':
           s = doStreetHustle(s);
           break;
-        case 'council_lobby':
+        case 'council_lobby': {
+          const prevBribed = slot.bribedRivals.includes(payload.rivalId);
           s = lobbyRival(s, payload.rivalId);
+          const nowBribed = s.rivals.find((r) => r.id === payload.rivalId)?.bribedForElection;
+          if (!prevBribed && nowBribed) {
+            slot.bribedRivals.push(payload.rivalId);
+            room.rivals = room.rivals.map((r) =>
+              r.id === payload.rivalId
+                ? { ...r, relation: Math.min(100, r.relation + 30) }
+                : r
+            );
+            syncRoomCouncilToPlayers(room);
+          }
           break;
-        case 'council_decree':
-          s = issueGodfatherDecree(s, payload.decree, payload.targetRivalId);
+        }
+        case 'council_decree': {
+          const prevCooldown = room.council.decreeCooldownUntil;
+          s = issueGodfatherDecree(s, payload.decree, payload.targetRivalId, socket.id);
+          if (s.council.decreeCooldownUntil !== prevCooldown) {
+            room.council = { ...s.council };
+            room.rivals = s.rivals.map((r) => ({ ...r, bribedForElection: false }));
+            syncRoomCouncilToPlayers(room);
+          }
           break;
-        case 'council_vote':
-          s = castElectionVote(s, payload.candidateId);
+        }
+        case 'council_vote': {
+          if (room.council.electionPending && !room.electionVotes[socket.id]) {
+            room.electionVotes[socket.id] = payload.candidateId;
+            checkAndFinalizeSharedElection(room);
+          }
           break;
+        }
         case 'launder':
           s = launderMoney(s, payload.amount);
           break;
@@ -289,29 +411,48 @@ io.on('connection', (socket) => {
           s = appendLog(res.nextState, res.logType, res.ar, res.en);
           break;
         }
+        case 'trial_choice': {
+          const res = resolveTrialChoice(s, payload.choice, payload.targetRivalId);
+          s = appendLog(res.nextState, res.logType, res.ar, res.en);
+          if (payload.choice === 'flip' && payload.targetRivalId) {
+            room.rivals = s.rivals.map((r) => ({ ...r, bribedForElection: false }));
+            syncRoomCouncilToPlayers(room);
+          }
+          break;
+        }
         case 'queue_travel':
-          slot.pendingTravel = {
-            cityId: payload.cityId,
-            withBribe: !!payload.withBribe,
-          };
-          slot.ready = true;
+          if (!room.council.electionPending && !s.activeRaid && !s.activeTrial && !s.gameOver) {
+            slot.pendingTravel = {
+              cityId: payload.cityId,
+              withBribe: !!payload.withBribe,
+            };
+            slot.ready = true;
+          }
           break;
         case 'toggle_ready':
-          slot.ready = !slot.ready;
+          if (!room.council.electionPending && !s.activeRaid && !s.activeTrial && !s.gameOver) {
+            slot.ready = !slot.ready;
+          }
           break;
       }
 
       slot.state = s;
 
       const allPlayers = Object.values(room.players);
-      const everyoneReady = allPlayers.length > 0 && allPlayers.every((p) => p.ready);
+      const everyoneReady =
+        allPlayers.length > 0 &&
+        !room.council.electionPending &&
+        allPlayers.every((p) => p.ready);
 
       if (everyoneReady) {
         room.day += 1;
+
         for (const p of allPlayers) {
           const travel = p.pendingTravel;
           const daysToStep = travel ? (CITY_MAP[travel.cityId]?.travelDays ?? 1) : 1;
           p.state.saturation = room.sharedSaturation;
+          // Prevent solo election trigger inside player state; room controls shared elections
+          p.state.council = { ...room.council, nextElectionDay: 999999, electionPending: false };
           p.state = advanceDays(
             p.state,
             daysToStep,
@@ -322,7 +463,40 @@ io.on('connection', (socket) => {
           p.ready = false;
           p.pendingTravel = null;
         }
+
+        // Canonical shared rivals from first player's tick
+        if (allPlayers[0]) {
+          room.rivals = allPlayers[0].state.rivals.map((r) => ({
+            ...r,
+            bribedForElection: false,
+          }));
+        }
+
+        // Human Godfather Market Tax tribute
+        const humanGodfather = room.players[room.council.godfatherId];
+        if (humanGodfather && room.day <= room.council.marketTaxActiveUntil) {
+          const totalRivalWealth = room.rivals.reduce((sum, r) => sum + r.netWorth, 0);
+          const tribute = Math.min(25000, Math.round(totalRivalWealth * 0.008));
+          humanGodfather.state.dirtyCash += tribute;
+        }
+
+        // Trigger Shared Multiplayer Election on Election Day
+        if (room.day >= room.council.nextElectionDay && !room.council.electionPending) {
+          room.council.electionPending = true;
+          room.council.candidates = buildElectionCandidates(room);
+          room.electionVotes = {};
+          for (const p of allPlayers) {
+            p.state = appendLog(
+              p.state,
+              'info',
+              'حان موعد انتخابات مجلس العرّاب المشتركة! أدلِ بصوتك الآن.',
+              'Shared Godfather Election Day! Cast your vote now.'
+            );
+          }
+        }
+
         syncSharedSaturationToAll(room);
+        syncRoomCouncilToPlayers(room);
       }
 
       broadcastRoom(room);
@@ -333,9 +507,14 @@ io.on('connection', (socket) => {
     for (const [code, room] of Object.entries(rooms)) {
       if (room.players[socket.id]) {
         delete room.players[socket.id];
+        delete room.electionVotes[socket.id];
         if (Object.keys(room.players).length === 0) {
           delete rooms[code];
         } else {
+          if (room.council.electionPending) {
+            room.council.candidates = buildElectionCandidates(room);
+            checkAndFinalizeSharedElection(room);
+          }
           broadcastRoom(room);
         }
       }
