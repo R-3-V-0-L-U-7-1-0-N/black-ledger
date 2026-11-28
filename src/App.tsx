@@ -48,24 +48,40 @@ import { CouncilTab } from './components/CouncilTab';
 import { ChatMessage, LeaderboardEntry, PagerPanel } from './components/PagerPanel';
 import { RaidModal } from './components/RaidModal';
 import { TrialModal } from './components/TrialModal';
-import { ElectionModal } from './components/ElectionModal';
+import { ElectionModal, ElectionStatus } from './components/ElectionModal';
 import { CodexModal } from './components/CodexModal';
 import { MultiplayerModal } from './components/MultiplayerModal';
 
 const SAVE_KEY = 'black_ledger_v03_save';
+const PLAYER_ID_KEY = 'black_ledger_mp_player_id';
 const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:3001';
 
 type TabId = 'market' | 'travel' | 'bank' | 'gang' | 'council';
 
 interface MpRoomState {
   code: string;
-  mySocketId: string;
+  myPlayerId: string;
   myReady: boolean;
   myPendingCity: string | null;
   myVoteSubmitted: boolean;
+  electionStatus: ElectionStatus | null;
   leaderboard: LeaderboardEntry[];
   chatMessages: ChatMessage[];
   state: GameState;
+}
+
+function getOrCreatePlayerId(): string {
+  try {
+    const existing = sessionStorage.getItem(PLAYER_ID_KEY);
+    if (existing) return existing;
+    const generated = `pl-${Date.now().toString(36)}-${Math.random()
+      .toString(36)
+      .slice(2, 8)}`;
+    sessionStorage.setItem(PLAYER_ID_KEY, generated);
+    return generated;
+  } catch {
+    return `pl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  }
 }
 
 function hydrateSavedState(parsed: GameState): GameState {
@@ -74,7 +90,6 @@ function hydrateSavedState(parsed: GameState): GameState {
   let prices = parsed.prices;
   let prngState = parsed.prngState;
 
-  // Seamlessly migrate older saves lacking stock/demand/status fields
   if (!firstPrice || typeof firstPrice.stock !== 'number') {
     const gen = generateCityPrices(
       parsed.cityId || 'bronx',
@@ -108,14 +123,17 @@ function hydrateSavedState(parsed: GameState): GameState {
 }
 
 export default function App() {
-  const [lang, setLang] = useState<Lang>('en');
+  const [lang, setLang] = useState<Lang>('ar');
   const [tab, setTab] = useState<TabId>('market');
   const [codexOpen, setCodexOpen] = useState(false);
   const [mpModalOpen, setMpModalOpen] = useState(false);
   const [mpError, setMpError] = useState('');
   const [mpRoom, setMpRoom] = useState<MpRoomState | null>(null);
   const [autoEndDay, setAutoEndDay] = useState(false);
+
   const socketRef = useRef<Socket | null>(null);
+  const playerIdRef = useRef<string>(getOrCreatePlayerId());
+  const activeRoomCodeRef = useRef<string | null>(null);
 
   const [localState, setLocalState] = useState<GameState>(() => {
     try {
@@ -136,6 +154,10 @@ export default function App() {
       // ignore storage quota
     }
   }, [localState]);
+
+  useEffect(() => {
+    activeRoomCodeRef.current = mpRoom?.code ?? null;
+  }, [mpRoom?.code]);
 
   useEffect(() => {
     return () => {
@@ -185,6 +207,7 @@ export default function App() {
       if (socketRef.current) {
         socketRef.current.emit('player_action', {
           code: mpRoom.code,
+          playerId: playerIdRef.current,
           type: 'toggle_ready',
         });
       }
@@ -202,27 +225,44 @@ export default function App() {
   ]);
 
   const ensureSocket = (): Socket => {
-    if (socketRef.current && socketRef.current.connected) {
+    if (socketRef.current) {
+      if (!socketRef.current.connected) {
+        socketRef.current.connect();
+      }
       return socketRef.current;
     }
     const socket = io(SERVER_URL);
+
+    // Seamless auto-rejoin if socket reconnects after any brief network drop
+    socket.on('connect', () => {
+      if (activeRoomCodeRef.current) {
+        socket.emit('rejoin_room', {
+          code: activeRoomCodeRef.current,
+          playerId: playerIdRef.current,
+        });
+      }
+    });
+
     socket.on('room_update', (data) => {
       setMpError('');
       setMpModalOpen(false);
       setMpRoom({
         code: data.code,
-        mySocketId: socket.id || '',
+        myPlayerId: data.myPlayerId || playerIdRef.current,
         myReady: data.myReady,
         myPendingCity: data.myPendingTravel?.cityId ?? null,
         myVoteSubmitted: Boolean(data.myVoteSubmitted),
+        electionStatus: data.electionStatus || null,
         leaderboard: data.leaderboard,
         chatMessages: data.chatMessages || [],
         state: data.myState,
       });
     });
+
     socket.on('room_error', (msg: string) => {
       setMpError(msg);
     });
+
     socketRef.current = socket;
     return socket;
   };
@@ -231,6 +271,7 @@ export default function App() {
     if (!mpRoom || !socketRef.current) return;
     socketRef.current.emit('player_action', {
       code: mpRoom.code,
+      playerId: playerIdRef.current,
       type,
       payload,
     });
@@ -238,23 +279,38 @@ export default function App() {
 
   const state = mpRoom ? mpRoom.state : localState;
   const isAr = lang === 'ar';
-  const myActorId = mpRoom ? mpRoom.mySocketId : 'player';
+  const myActorId = mpRoom ? mpRoom.myPlayerId : 'player';
 
   const handleCreateRoom = (playerName: string, durationMode: DurationMode) => {
     setMpError('');
     const s = ensureSocket();
-    s.emit('create_room', { playerName, durationMode });
+    s.emit('create_room', {
+      playerName,
+      durationMode,
+      playerId: playerIdRef.current,
+    });
   };
 
   const handleJoinRoom = (code: string, playerName: string) => {
     setMpError('');
     const s = ensureSocket();
-    s.emit('join_room', { code, playerName });
+    s.emit('join_room', {
+      code,
+      playerName,
+      playerId: playerIdRef.current,
+    });
   };
 
   const handleLeaveRoom = () => {
+    if (mpRoom && socketRef.current) {
+      socketRef.current.emit('leave_room', {
+        code: mpRoom.code,
+        playerId: playerIdRef.current,
+      });
+    }
     socketRef.current?.disconnect();
     socketRef.current = null;
+    activeRoomCodeRef.current = null;
     setMpRoom(null);
     setAutoEndDay(false);
   };
@@ -542,7 +598,7 @@ export default function App() {
             mpRoom
               ? {
                   code: mpRoom.code,
-                  mySocketId: mpRoom.mySocketId,
+                  mySocketId: mpRoom.myPlayerId,
                   myReady: mpRoom.myReady,
                   myPendingCity: mpRoom.myPendingCity,
                   leaderboard: mpRoom.leaderboard,
@@ -554,6 +610,7 @@ export default function App() {
                   onSendChat: (text: string) => {
                     socketRef.current?.emit('send_chat', {
                       code: mpRoom.code,
+                      playerId: playerIdRef.current,
                       text,
                     });
                   },
@@ -571,11 +628,20 @@ export default function App() {
         lang={lang}
         myActorId={myActorId}
         myVoteSubmitted={mpRoom?.myVoteSubmitted ?? false}
+        electionStatus={mpRoom?.electionStatus ?? null}
         onVote={(candidateId) => {
           SFX.pager();
           if (mpRoom) emitMp('council_vote', { candidateId });
           else setLocalState((s) => castElectionVote(s, candidateId));
         }}
+        onForceTally={
+          mpRoom
+            ? () => {
+                SFX.pager();
+                emitMp('force_tally_election');
+              }
+            : undefined
+        }
       />
       <CodexModal open={codexOpen} lang={lang} onClose={() => setCodexOpen(false)} />
       <MultiplayerModal

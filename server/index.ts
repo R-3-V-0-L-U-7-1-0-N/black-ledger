@@ -42,7 +42,7 @@ import {
   withdrawOffshore,
 } from '../src/engine/bank';
 import { resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
-import { generateCityPrices, getNetWorth } from '../src/engine/market';
+import { getNetWorth } from '../src/engine/market';
 import { CITY_MAP } from '../src/data/cities';
 
 const app = express();
@@ -61,7 +61,10 @@ interface ChatMessage {
 }
 
 interface PlayerSlot {
+  playerId: string;
   socketId: string;
+  connected: boolean;
+  disconnectedAt: number | null;
   name: string;
   ready: boolean;
   pendingTravel: { cityId: string; withBribe: boolean } | null;
@@ -78,12 +81,13 @@ interface Room {
   sharedSaturation: GameState['saturation'];
   rivals: CouncilRival[];
   council: CouncilState;
-  electionVotes: Record<string, string>; // voterSocketId -> candidateId
+  electionVotes: Record<string, string>; // voterPlayerId -> candidateId
   chatMessages: ChatMessage[];
-  players: Record<string, PlayerSlot>;
+  players: Record<string, PlayerSlot>; // keyed by persistent playerId
 }
 
 const rooms: Record<string, Room> = {};
+const DISCONNECT_GRACE_MS = 3 * 60 * 1000; // 3 minutes before purging ghost players
 
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -94,9 +98,30 @@ function generateRoomCode(): string {
   return code;
 }
 
+function generateFallbackPlayerId(socketId: string): string {
+  return `p-${socketId}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function findPlayerSlot(
+  room: Room,
+  socketId: string,
+  playerId?: string
+): PlayerSlot | null {
+  if (playerId && room.players[playerId]) {
+    const slot = room.players[playerId];
+    if (slot.socketId !== socketId || !slot.connected) {
+      slot.socketId = socketId;
+      slot.connected = true;
+      slot.disconnectedAt = null;
+    }
+    return slot;
+  }
+  return Object.values(room.players).find((p) => p.socketId === socketId) || null;
+}
+
 function buildElectionCandidates(room: Room): ElectionCandidate[] {
   const humans: ElectionCandidate[] = Object.values(room.players).map((p) => ({
-    id: p.socketId,
+    id: p.playerId,
     nameAr: p.name,
     nameEn: p.name,
     isHuman: true,
@@ -117,64 +142,94 @@ function buildElectionCandidates(room: Room): ElectionCandidate[] {
 }
 
 function syncRoomCouncilToPlayers(room: Room) {
+  const daysToElection = Math.max(0, room.council.nextElectionDay - room.day);
+  const cooldownRemaining = Math.max(0, room.council.decreeCooldownUntil - room.day);
+  const marketTaxRemaining = Math.max(0, room.council.marketTaxActiveUntil - room.day);
+
   for (const p of Object.values(room.players)) {
-    p.state.council = { ...room.council };
-    p.state.rivals = room.rivals.map((r) => ({
-      ...r,
-      bribedForElection: p.bribedRivals.includes(r.id),
-    }));
+    p.state = {
+      ...p.state,
+      council: {
+        ...room.council,
+        nextElectionDay: p.state.day + daysToElection,
+        decreeCooldownUntil: p.state.day + cooldownRemaining,
+        marketTaxActiveUntil:
+          marketTaxRemaining > 0 ? p.state.day + marketTaxRemaining : 0,
+      },
+      rivals: room.rivals.map((r) => ({
+        ...r,
+        bribedForElection: p.bribedRivals.includes(r.id),
+      })),
+    };
   }
 }
 
 function broadcastRoom(room: Room) {
-  const leaderboard = Object.values(room.players).map((p) => ({
-    socketId: p.socketId,
-    name: p.name,
+  const allPlayers = Object.values(room.players);
+
+  const leaderboard = allPlayers.map((p) => ({
+    socketId: p.playerId, // stable playerId so UI highlighting never breaks on reconnect
+    name: p.connected ? p.name : `${p.name} (Offline)`,
     ready: p.ready,
     cityId: p.state.cityId,
     netWorth: getNetWorth(p.state),
     pendingCity: p.pendingTravel?.cityId ?? null,
   }));
 
-  for (const p of Object.values(room.players)) {
+  const votedPlayerIds = allPlayers
+    .filter((p) => Boolean(room.electionVotes[p.playerId]))
+    .map((p) => p.playerId);
+
+  const pendingPlayers = allPlayers.filter((p) => !room.electionVotes[p.playerId]);
+
+  const electionStatus = {
+    pending: room.council.electionPending,
+    votedPlayerIds,
+    totalHumans: allPlayers.length,
+    pendingNames: pendingPlayers.map((p) => p.name),
+    disconnectedPendingNames: pendingPlayers
+      .filter((p) => !p.connected)
+      .map((p) => p.name),
+  };
+
+  for (const p of allPlayers) {
+    if (!p.connected) continue;
     io.to(p.socketId).emit('room_update', {
       code: room.code,
       day: room.day,
+      myPlayerId: p.playerId,
       leaderboard,
       chatMessages: room.chatMessages,
       myState: p.state,
       myReady: p.ready,
       myPendingTravel: p.pendingTravel,
-      myVoteSubmitted: Boolean(room.electionVotes[p.socketId]),
+      myVoteSubmitted: Boolean(room.electionVotes[p.playerId]),
+      electionStatus,
     });
   }
 }
 
-function syncSharedSaturationToAll(room: Room) {
-  for (const p of Object.values(room.players)) {
-    p.state.saturation = room.sharedSaturation;
-    const { prices, nextPrng } = generateCityPrices(
-      p.state.cityId,
-      room.sharedSaturation,
-      p.state.prices,
-      p.state.prngState,
-      p.state.difficulty
-    );
-    p.state.prices = prices;
-    p.state.prngState = nextPrng;
-  }
-}
-
-function checkAndFinalizeSharedElection(room: Room) {
-  if (!room.council.electionPending) return;
+function checkAndFinalizeSharedElection(
+  room: Room,
+  skipDisconnected: boolean = false
+): boolean {
+  if (!room.council.electionPending) return false;
   const allPlayers = Object.values(room.players);
-  if (allPlayers.length === 0) return;
+  if (allPlayers.length === 0) return false;
 
-  const everyoneVoted = allPlayers.every((p) => Boolean(room.electionVotes[p.socketId]));
-  if (!everyoneVoted) return;
+  const requiredVoters = skipDisconnected
+    ? allPlayers.filter((p) => p.connected)
+    : allPlayers;
+
+  if (requiredVoters.length === 0) return false;
+
+  const everyoneVoted = requiredVoters.every((p) =>
+    Boolean(room.electionVotes[p.playerId])
+  );
+  if (!everyoneVoted) return false;
 
   const humanPlayers = allPlayers.map((p) => ({
-    socketId: p.socketId,
+    socketId: p.playerId,
     name: p.name,
     netWorth: getNetWorth(p.state),
     frontLevel: p.state.frontLevel,
@@ -199,22 +254,64 @@ function checkAndFinalizeSharedElection(room: Room) {
     p.bribedRivals = [];
     p.state = appendLog(
       p.state,
-      room.council.godfatherId === p.socketId ? 'success' : 'rival',
+      room.council.godfatherId === p.playerId ? 'success' : 'rival',
       `نتيجة الانتخابات: ${room.council.lastElectionSummaryAr}`,
       `Election Result: ${room.council.lastElectionSummaryEn}`
     );
   }
 
   syncRoomCouncilToPlayers(room);
+  return true;
 }
+
+// Periodically purge players who have been disconnected past the grace window
+setInterval(() => {
+  const now = Date.now();
+  for (const [code, room] of Object.entries(rooms)) {
+    let changed = false;
+    for (const [pid, slot] of Object.entries(room.players)) {
+      if (
+        !slot.connected &&
+        slot.disconnectedAt !== null &&
+        now - slot.disconnectedAt > DISCONNECT_GRACE_MS
+      ) {
+        delete room.players[pid];
+        delete room.electionVotes[pid];
+        changed = true;
+      }
+    }
+
+    if (Object.keys(room.players).length === 0) {
+      delete rooms[code];
+      continue;
+    }
+
+    if (changed) {
+      if (room.council.electionPending) {
+        room.council.candidates = buildElectionCandidates(room);
+        checkAndFinalizeSharedElection(room);
+      }
+      broadcastRoom(room);
+    }
+  }
+}, 30_000);
 
 io.on('connection', (socket) => {
   console.log(`[+] Connected: ${socket.id}`);
 
   socket.on(
     'create_room',
-    ({ playerName, durationMode }: { playerName: string; durationMode: DurationMode }) => {
+    ({
+      playerName,
+      durationMode,
+      playerId,
+    }: {
+      playerName: string;
+      durationMode: DurationMode;
+      playerId?: string;
+    }) => {
       const code = generateRoomCode();
+      const pid = playerId?.trim() || generateFallbackPlayerId(socket.id);
       const seed = Math.floor(Date.now() % 1000000);
       const initial = createInitialState(durationMode || '90d', seed);
 
@@ -230,8 +327,11 @@ io.on('connection', (socket) => {
         electionVotes: {},
         chatMessages: [],
         players: {
-          [socket.id]: {
+          [pid]: {
+            playerId: pid,
             socketId: socket.id,
+            connected: true,
+            disconnectedAt: null,
             name: playerName?.trim() || 'Boss 1',
             ready: false,
             pendingTravel: null,
@@ -250,11 +350,34 @@ io.on('connection', (socket) => {
 
   socket.on(
     'join_room',
-    ({ code, playerName }: { code: string; playerName: string }) => {
+    ({
+      code,
+      playerName,
+      playerId,
+    }: {
+      code: string;
+      playerName: string;
+      playerId?: string;
+    }) => {
       const cleanCode = code?.trim().toUpperCase();
       const room = rooms[cleanCode];
       if (!room) {
         socket.emit('room_error', 'الغرفة غير موجودة / Room not found');
+        return;
+      }
+
+      const pid = playerId?.trim() || generateFallbackPlayerId(socket.id);
+
+      // If this playerId is already in the room, seamlessly reattach them
+      if (room.players[pid]) {
+        const existing = room.players[pid];
+        existing.socketId = socket.id;
+        existing.connected = true;
+        existing.disconnectedAt = null;
+        if (playerName?.trim()) existing.name = playerName.trim();
+        socket.join(cleanCode);
+        syncRoomCouncilToPlayers(room);
+        broadcastRoom(room);
         return;
       }
 
@@ -265,8 +388,11 @@ io.on('connection', (socket) => {
       initial.day = room.day;
       initial.saturation = room.sharedSaturation;
 
-      room.players[socket.id] = {
+      room.players[pid] = {
+        playerId: pid,
         socketId: socket.id,
+        connected: true,
+        disconnectedAt: null,
         name: playerName?.trim() || `Boss ${Object.keys(room.players).length + 1}`,
         ready: false,
         pendingTravel: null,
@@ -284,61 +410,124 @@ io.on('connection', (socket) => {
     }
   );
 
-  socket.on('send_chat', ({ code, text }: { code: string; text: string }) => {
-    const room = rooms[code];
-    const slot = room?.players[socket.id];
-    const cleanText = text?.trim().slice(0, 200);
-    if (!room || !slot || !cleanText) return;
+  socket.on(
+    'rejoin_room',
+    ({ code, playerId }: { code: string; playerId: string }) => {
+      const cleanCode = code?.trim().toUpperCase();
+      const room = rooms[cleanCode];
+      const slot = room?.players[playerId];
+      if (!room || !slot) {
+        socket.emit('room_error', 'انتهت صلاحية الغرفة / Room expired');
+        return;
+      }
 
-    const now = new Date();
-    const time = `${String(now.getHours()).padStart(2, '0')}:${String(
-      now.getMinutes()
-    ).padStart(2, '0')}`;
+      slot.socketId = socket.id;
+      slot.connected = true;
+      slot.disconnectedAt = null;
+      socket.join(cleanCode);
+      syncRoomCouncilToPlayers(room);
+      broadcastRoom(room);
+    }
+  );
 
-    room.chatMessages = [
-      ...room.chatMessages,
-      {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        sender: slot.name,
-        text: cleanText,
-        time,
-      },
-    ].slice(-50);
+  socket.on(
+    'leave_room',
+    ({ code, playerId }: { code: string; playerId?: string }) => {
+      const cleanCode = code?.trim().toUpperCase();
+      const room = rooms[cleanCode];
+      if (!room) return;
 
-    broadcastRoom(room);
-  });
+      const slot = findPlayerSlot(room, socket.id, playerId);
+      if (!slot) return;
+
+      delete room.players[slot.playerId];
+      delete room.electionVotes[slot.playerId];
+      socket.leave(cleanCode);
+
+      if (Object.keys(room.players).length === 0) {
+        delete rooms[cleanCode];
+        return;
+      }
+
+      if (room.council.electionPending) {
+        room.council.candidates = buildElectionCandidates(room);
+        checkAndFinalizeSharedElection(room);
+      }
+      syncRoomCouncilToPlayers(room);
+      broadcastRoom(room);
+    }
+  );
+
+  socket.on(
+    'send_chat',
+    ({ code, text, playerId }: { code: string; text: string; playerId?: string }) => {
+      const room = rooms[code];
+      if (!room) return;
+      const slot = findPlayerSlot(room, socket.id, playerId);
+      const cleanText = text?.trim().slice(0, 200);
+      if (!slot || !cleanText) return;
+
+      const now = new Date();
+      const time = `${String(now.getHours()).padStart(2, '0')}:${String(
+        now.getMinutes()
+      ).padStart(2, '0')}`;
+
+      room.chatMessages = [
+        ...room.chatMessages,
+        {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          sender: slot.name,
+          text: cleanText,
+          time,
+        },
+      ].slice(-50);
+
+      broadcastRoom(room);
+    }
+  );
 
   socket.on(
     'player_action',
-    ({ code, type, payload }: { code: string; type: string; payload?: any }) => {
+    ({
+      code,
+      type,
+      payload,
+      playerId,
+    }: {
+      code: string;
+      type: string;
+      payload?: any;
+      playerId?: string;
+    }) => {
       const room = rooms[code];
-      const slot = room?.players[socket.id];
-      if (!room || !slot) return;
-
-      let s = slot.state;
+      if (!room) return;
+      const slot = findPlayerSlot(room, socket.id, playerId);
+      if (!slot) return;
 
       switch (type) {
         case 'buy':
-          s = buyCommodity(s, payload.id, payload.qty);
-          room.sharedSaturation = s.saturation;
+          slot.state = buyCommodity(slot.state, payload.id, payload.qty);
+          room.sharedSaturation = slot.state.saturation;
           break;
         case 'sell':
-          s = sellCommodity(s, payload.id, payload.qty);
-          room.sharedSaturation = s.saturation;
+          slot.state = sellCommodity(slot.state, payload.id, payload.qty);
+          room.sharedSaturation = slot.state.saturation;
           break;
         case 'pay_debt':
-          s = payDebt(s, payload.amount);
+          slot.state = payDebt(slot.state, payload.amount);
           break;
         case 'emergency_loan':
-          s = takeEmergencyLoan(s);
+          slot.state = takeEmergencyLoan(slot.state);
           break;
         case 'street_hustle':
-          s = doStreetHustle(s);
+          slot.state = doStreetHustle(slot.state);
           break;
         case 'council_lobby': {
           const prevBribed = slot.bribedRivals.includes(payload.rivalId);
-          s = lobbyRival(s, payload.rivalId);
-          const nowBribed = s.rivals.find((r) => r.id === payload.rivalId)?.bribedForElection;
+          slot.state = lobbyRival(slot.state, payload.rivalId);
+          const nowBribed = slot.state.rivals.find(
+            (r) => r.id === payload.rivalId
+          )?.bribedForElection;
           if (!prevBribed && nowBribed) {
             slot.bribedRivals.push(payload.rivalId);
             room.rivals = room.rivals.map((r) =>
@@ -351,77 +540,114 @@ io.on('connection', (socket) => {
           break;
         }
         case 'council_decree': {
-          const prevCooldown = room.council.decreeCooldownUntil;
-          s = issueGodfatherDecree(s, payload.decree, payload.targetRivalId, socket.id);
-          if (s.council.decreeCooldownUntil !== prevCooldown) {
-            room.council = { ...s.council };
-            room.rivals = s.rivals.map((r) => ({ ...r, bribedForElection: false }));
+          const prevCooldown = slot.state.council.decreeCooldownUntil;
+          slot.state = issueGodfatherDecree(
+            slot.state,
+            payload.decree,
+            payload.targetRivalId,
+            slot.playerId
+          );
+          if (slot.state.council.decreeCooldownUntil !== prevCooldown) {
+            room.council = {
+              ...room.council,
+              decreeCooldownUntil: room.day + 3,
+              marketTaxActiveUntil:
+                payload.decree === 'market_tax'
+                  ? room.day + 5
+                  : room.council.marketTaxActiveUntil,
+              nextElectionDay:
+                payload.decree === 'martial_law'
+                  ? room.council.nextElectionDay + 5
+                  : room.council.nextElectionDay,
+            };
+            room.rivals = slot.state.rivals.map((r) => ({
+              ...r,
+              bribedForElection: false,
+            }));
             syncRoomCouncilToPlayers(room);
           }
           break;
         }
         case 'council_vote': {
-          if (room.council.electionPending && !room.electionVotes[socket.id]) {
-            room.electionVotes[socket.id] = payload.candidateId;
-            checkAndFinalizeSharedElection(room);
+          if (room.council.electionPending && !room.electionVotes[slot.playerId]) {
+            room.electionVotes[slot.playerId] = payload.candidateId;
+            checkAndFinalizeSharedElection(room, false);
+          }
+          break;
+        }
+        case 'force_tally_election': {
+          if (room.council.electionPending) {
+            checkAndFinalizeSharedElection(room, true);
           }
           break;
         }
         case 'launder':
-          s = launderMoney(s, payload.amount);
+          slot.state = launderMoney(slot.state, payload.amount);
           break;
         case 'upgrade_front':
-          s = upgradeFront(s);
+          slot.state = upgradeFront(slot.state);
           break;
         case 'upgrade_cargo':
-          s = upgradeCargo(s);
+          slot.state = upgradeCargo(slot.state);
           break;
         case 'gang':
-          s = gangAction(s, payload.action);
+          slot.state = gangAction(slot.state, payload.action);
           break;
         case 'bank_deposit':
-          s = depositChecking(s, payload.amount);
+          slot.state = depositChecking(slot.state, payload.amount);
           break;
         case 'bank_withdraw':
-          s = withdrawChecking(s, payload.amount);
+          slot.state = withdrawChecking(slot.state, payload.amount);
           break;
         case 'bank_open_cd':
-          s = openCD(s, payload.amount, payload.termDays);
+          slot.state = openCD(slot.state, payload.amount, payload.termDays);
           break;
         case 'bank_break_cd':
-          s = breakCD(s, payload.id);
+          slot.state = breakCD(slot.state, payload.id);
           break;
         case 'bank_buy_bond':
-          s = buyBond(s, payload.kind, payload.amount);
+          slot.state = buyBond(slot.state, payload.kind, payload.amount);
           break;
         case 'bank_sell_bond':
-          s = sellBondEarly(s, payload.id);
+          slot.state = sellBondEarly(slot.state, payload.id);
           break;
         case 'bank_unlock_offshore':
-          s = unlockOffshore(s);
+          slot.state = unlockOffshore(slot.state);
           break;
         case 'bank_deposit_offshore':
-          s = depositOffshore(s, payload.amount);
+          slot.state = depositOffshore(slot.state, payload.amount);
           break;
         case 'bank_withdraw_offshore':
-          s = withdrawOffshore(s, payload.amount);
+          slot.state = withdrawOffshore(slot.state, payload.amount);
           break;
         case 'raid_choice': {
-          const res = resolveRaidChoice(s, payload.choice);
-          s = appendLog(res.nextState, res.logType, res.ar, res.en);
+          const res = resolveRaidChoice(slot.state, payload.choice);
+          slot.state = appendLog(res.nextState, res.logType, res.ar, res.en);
           break;
         }
         case 'trial_choice': {
-          const res = resolveTrialChoice(s, payload.choice, payload.targetRivalId);
-          s = appendLog(res.nextState, res.logType, res.ar, res.en);
+          const res = resolveTrialChoice(
+            slot.state,
+            payload.choice,
+            payload.targetRivalId
+          );
+          slot.state = appendLog(res.nextState, res.logType, res.ar, res.en);
           if (payload.choice === 'flip' && payload.targetRivalId) {
-            room.rivals = s.rivals.map((r) => ({ ...r, bribedForElection: false }));
+            room.rivals = slot.state.rivals.map((r) => ({
+              ...r,
+              bribedForElection: false,
+            }));
             syncRoomCouncilToPlayers(room);
           }
           break;
         }
         case 'queue_travel':
-          if (!room.council.electionPending && !s.activeRaid && !s.activeTrial && !s.gameOver) {
+          if (
+            !room.council.electionPending &&
+            !slot.state.activeRaid &&
+            !slot.state.activeTrial &&
+            !slot.state.gameOver
+          ) {
             slot.pendingTravel = {
               cityId: payload.cityId,
               withBribe: !!payload.withBribe,
@@ -430,13 +656,16 @@ io.on('connection', (socket) => {
           }
           break;
         case 'toggle_ready':
-          if (!room.council.electionPending && !s.activeRaid && !s.activeTrial && !s.gameOver) {
+          if (
+            !room.council.electionPending &&
+            !slot.state.activeRaid &&
+            !slot.state.activeTrial &&
+            !slot.state.gameOver
+          ) {
             slot.ready = !slot.ready;
           }
           break;
       }
-
-      slot.state = s;
 
       const allPlayers = Object.values(room.players);
       const everyoneReady =
@@ -449,10 +678,16 @@ io.on('connection', (socket) => {
 
         for (const p of allPlayers) {
           const travel = p.pendingTravel;
-          const daysToStep = travel ? (CITY_MAP[travel.cityId]?.travelDays ?? 1) : 1;
+          const daysToStep = travel
+            ? CITY_MAP[travel.cityId]?.travelDays ?? 1
+            : 1;
           p.state.saturation = room.sharedSaturation;
-          // Prevent solo election trigger inside player state; room controls shared elections
-          p.state.council = { ...room.council, nextElectionDay: 999999, electionPending: false };
+          // Prevent solo election trigger inside advanceDays; room manages shared elections
+          p.state.council = {
+            ...room.council,
+            nextElectionDay: 999999,
+            electionPending: false,
+          };
           p.state = advanceDays(
             p.state,
             daysToStep,
@@ -464,7 +699,11 @@ io.on('connection', (socket) => {
           p.pendingTravel = null;
         }
 
-        // Canonical shared rivals from first player's tick
+        // Keep shared saturation synced without clobbering freshly rolled stock/trends
+        for (const p of allPlayers) {
+          p.state.saturation = room.sharedSaturation;
+        }
+
         if (allPlayers[0]) {
           room.rivals = allPlayers[0].state.rivals.map((r) => ({
             ...r,
@@ -472,7 +711,6 @@ io.on('connection', (socket) => {
           }));
         }
 
-        // Human Godfather Market Tax tribute
         const humanGodfather = room.players[room.council.godfatherId];
         if (humanGodfather && room.day <= room.council.marketTaxActiveUntil) {
           const totalRivalWealth = room.rivals.reduce((sum, r) => sum + r.netWorth, 0);
@@ -495,7 +733,6 @@ io.on('connection', (socket) => {
           }
         }
 
-        syncSharedSaturationToAll(room);
         syncRoomCouncilToPlayers(room);
       }
 
@@ -503,20 +740,14 @@ io.on('connection', (socket) => {
     }
   );
 
+  // Graceful disconnect: NEVER immediately kick players or end elections on brief network blips
   socket.on('disconnect', () => {
-    for (const [code, room] of Object.entries(rooms)) {
-      if (room.players[socket.id]) {
-        delete room.players[socket.id];
-        delete room.electionVotes[socket.id];
-        if (Object.keys(room.players).length === 0) {
-          delete rooms[code];
-        } else {
-          if (room.council.electionPending) {
-            room.council.candidates = buildElectionCandidates(room);
-            checkAndFinalizeSharedElection(room);
-          }
-          broadcastRoom(room);
-        }
+    for (const room of Object.values(rooms)) {
+      const slot = Object.values(room.players).find((p) => p.socketId === socket.id);
+      if (slot) {
+        slot.connected = false;
+        slot.disconnectedAt = Date.now();
+        broadcastRoom(room);
       }
     }
   });

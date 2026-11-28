@@ -1,13 +1,23 @@
 import React from 'react';
-import { Clock, Crown, Users, Vote } from 'lucide-react';
+import { CheckCircle2, Clock, Crown, Users, Vote, WifiOff } from 'lucide-react';
 import { GameState, Lang } from '../engine/types';
+
+export interface ElectionStatus {
+  pending: boolean;
+  votedPlayerIds: string[];
+  totalHumans: number;
+  pendingNames: string[];
+  disconnectedPendingNames: string[];
+}
 
 interface Props {
   state: GameState;
   lang: Lang;
   myActorId?: string;
   myVoteSubmitted?: boolean;
+  electionStatus?: ElectionStatus | null;
   onVote: (candidateId: string) => void;
+  onForceTally?: () => void;
 }
 
 export const ElectionModal: React.FC<Props> = ({
@@ -15,7 +25,9 @@ export const ElectionModal: React.FC<Props> = ({
   lang,
   myActorId = 'player',
   myVoteSubmitted = false,
+  electionStatus = null,
   onVote,
+  onForceTally,
 }) => {
   if (
     !state.council?.electionPending ||
@@ -35,6 +47,11 @@ export const ElectionModal: React.FC<Props> = ({
   const totalSeats = isSharedMp ? sharedCandidates!.length : 1 + state.rivals.length;
   const assuredVotes =
     1 + state.rivals.filter((r) => r.bribedForElection || r.relation >= 45).length;
+
+  const votedCount = electionStatus?.votedPlayerIds.length ?? 0;
+  const totalHumans = electionStatus?.totalHumans ?? humanCandidates.length;
+  const pendingNames = electionStatus?.pendingNames ?? [];
+  const disconnectedNames = electionStatus?.disconnectedPendingNames ?? [];
 
   return (
     <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
@@ -59,19 +76,53 @@ export const ElectionModal: React.FC<Props> = ({
           </p>
         </div>
 
+        {/* Live Multiplayer Vote Progress Bar */}
+        {isSharedMp && electionStatus && (
+          <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-sky-300 font-bold">
+              {isAr
+                ? `تصويت اللاعبين: ${votedCount} / ${totalHumans}`
+                : `Human Votes: ${votedCount} / ${totalHumans}`}
+            </span>
+            {pendingNames.length > 0 && (
+              <span className="text-zinc-400">
+                {isAr ? 'بانتظار:' : 'Waiting on:'}{' '}
+                <strong className="text-amber-300">{pendingNames.join('، ')}</strong>
+              </span>
+            )}
+          </div>
+        )}
+
         {myVoteSubmitted ? (
-          <div className="bg-sky-950/40 border border-sky-500/40 rounded-xl p-5 text-center space-y-2">
+          <div className="bg-sky-950/40 border border-sky-500/40 rounded-xl p-5 text-center space-y-3">
             <Clock className="w-6 h-6 text-sky-400 mx-auto animate-pulse" />
             <div className="font-bold text-sky-300 text-sm">
-              {isAr
-                ? 'تم تسجيل صوتك بنجاح!'
-                : 'Your vote has been recorded!'}
+              {isAr ? 'تم تسجيل صوتك بنجاح!' : 'Your vote has been recorded!'}
             </div>
             <div className="text-xs text-zinc-400">
               {isAr
-                ? 'بانتظار تصويت باقي اللاعبين في الغرفة لفرز الأصوات مع البوتات الـ 7...'
-                : 'Waiting for other players in the room to vote before tallying with the 7 bots...'}
+                ? `بانتظار تصويت: ${pendingNames.join('، ') || 'باقي اللاعبين'} قبل فرز الأصوات مع البوتات الـ 7...`
+                : `Waiting for ${pendingNames.join(', ') || 'other players'} before tallying with the 7 bots...`}
             </div>
+
+            {disconnectedNames.length > 0 && onForceTally && (
+              <div className="pt-2 border-t border-sky-500/30 space-y-2">
+                <div className="text-[11px] text-amber-300 flex items-center justify-center gap-1.5">
+                  <WifiOff className="w-3.5 h-3.5" />
+                  {isAr
+                    ? `غير متصل حاليًا: ${disconnectedNames.join('، ')}`
+                    : `Currently offline: ${disconnectedNames.join(', ')}`}
+                </div>
+                <button
+                  onClick={onForceTally}
+                  className="bg-amber-600 hover:bg-amber-500 text-zinc-950 px-4 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
+                >
+                  {isAr
+                    ? 'تخطي غير المتصلين وفرز الأصوات الآن'
+                    : 'Skip Offline Players & Tally Now'}
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-3 text-xs">
@@ -86,6 +137,7 @@ export const ElectionModal: React.FC<Props> = ({
                 </div>
                 {humanCandidates.map((h) => {
                   const isMe = h.id === myActorId;
+                  const hasVoted = electionStatus?.votedPlayerIds.includes(h.id);
                   return (
                     <button
                       key={h.id}
@@ -98,12 +150,17 @@ export const ElectionModal: React.FC<Props> = ({
                     >
                       <div className="text-start">
                         <div
-                          className={`font-bold text-sm ${
+                          className={`font-bold text-sm flex items-center gap-1.5 ${
                             isMe ? 'text-emerald-300' : 'text-sky-300'
                           }`}
                         >
-                          {h.nameEn}{' '}
-                          {isMe && (isAr ? '(أنت)' : '(You)')}
+                          {h.nameEn} {isMe && (isAr ? '(أنت)' : '(You)')}
+                          {hasVoted && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded font-normal">
+                              <CheckCircle2 className="w-3 h-3" />
+                              {isAr ? 'صوّت' : 'Voted'}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-zinc-400 font-mono">
                           ${h.netWorth.toLocaleString()}
