@@ -108,7 +108,7 @@ function hydrateSavedState(parsed: GameState): GameState {
 }
 
 export default function App() {
-  const [lang, setLang] = useState<Lang>('ar');
+  const [lang, setLang] = useState<Lang>('en');
   const [tab, setTab] = useState<TabId>('market');
   const [codexOpen, setCodexOpen] = useState(false);
   const [mpModalOpen, setMpModalOpen] = useState(false);
