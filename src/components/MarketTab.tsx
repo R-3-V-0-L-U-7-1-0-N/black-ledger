@@ -253,7 +253,7 @@ export const MarketTab: React.FC<Props> = ({ state, lang, onBuy, onSell }) => {
                         onClick={() => onBuy(c.id, maxBuy)}
                         className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white font-semibold cursor-pointer"
                       >
-                        Max
+                        {isAr ? 'الأقصى' : 'Max'}
                       </button>
                       <button
                         disabled={maxSell <= 0}

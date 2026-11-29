@@ -64,6 +64,28 @@ export function getHeatEffects(heat: number): HeatTierEffects {
   };
 }
 
+export function isCrossBorderRoute(
+  fromCityId: string,
+  toCityId: string
+): boolean {
+  const current = CITY_MAP[fromCityId];
+  const target = CITY_MAP[toCityId];
+  if (!current || !target) return false;
+  return Boolean(current.isInternational || target.isInternational);
+}
+
+export function doesCustomsBribeApply(
+  state: GameState,
+  targetCityId: string
+): boolean {
+  if (!isCrossBorderRoute(state.cityId, targetCityId)) return false;
+  const cargoUsed = getCargoUsed(state.inventory);
+  if (cargoUsed > 0) return true;
+  // When empty-handed, only allow bribing if needed to bypass Heat 80%+ no-fly alert
+  const heatFx = getHeatEffects(state.heat);
+  return heatFx.internationalBlocked && !state.gang.hasFakePassport;
+}
+
 export function getCargoUsed(inventory: GameState['inventory']): number {
   let used = 0;
   for (const [id, item] of Object.entries(inventory)) {
@@ -174,10 +196,8 @@ export function generateCityPrices(
     if (status === 'crackdown') {
       rawPrice *= 1.18;
     } else if (status === 'shortage') {
-      // Shortage guarantees a real premium above baseline
       rawPrice = Math.max(rawPrice * 1.22, c.basePrice * 1.15);
     } else if (status === 'surplus') {
-      // Surplus guarantees a genuine discount below global average
       rawPrice = Math.min(rawPrice * 0.78, c.basePrice * 0.82);
     }
 
@@ -299,13 +319,13 @@ export function calculateCustomsRisk(
   targetCityId: string,
   withBribe: boolean
 ): number {
-  const target = CITY_MAP[targetCityId];
-  const current = CITY_MAP[state.cityId];
-  if (!target.isInternational && !current.isInternational) return 0;
+  if (!isCrossBorderRoute(state.cityId, targetCityId)) return 0;
 
   const cargoUsed = getCargoUsed(state.inventory);
   if (cargoUsed <= 0) return 0;
 
+  const target = CITY_MAP[targetCityId];
+  const current = CITY_MAP[state.cityId];
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const heatFx = getHeatEffects(state.heat);
 
@@ -346,6 +366,7 @@ export function calculateCustomsRisk(
 }
 
 export function getCustomsBribeCost(state: GameState, targetCityId: string): number {
+  if (!doesCustomsBribeApply(state, targetCityId)) return 0;
   const target = CITY_MAP[targetCityId];
   const cargoUsed = getCargoUsed(state.inventory);
   const heatFx = getHeatEffects(state.heat);

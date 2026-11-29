@@ -1,11 +1,15 @@
 import React, { useState } from 'react';
-import { Building2, Landmark, Lock, Package, Shield, Unlock } from 'lucide-react';
 import {
-  BANK_CONSTANTS,
-  CARGO_UPGRADES,
-  CD_OPTIONS,
-  FRONT_UPGRADES,
-} from '../data/upgrades';
+  AlertTriangle,
+  Building2,
+  Landmark,
+  Lock,
+  ShieldCheck,
+  Truck,
+  Zap,
+} from 'lucide-react';
+import { CARGO_UPGRADES, FRONT_UPGRADES } from '../data/upgrades';
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { GameState, Lang } from '../engine/types';
 
 interface Props {
@@ -16,7 +20,7 @@ interface Props {
   onUpgradeCargo: () => void;
   onDepositChecking: (amount: number) => void;
   onWithdrawChecking: (amount: number) => void;
-  onOpenCD: (amount: number, termDays: number) => void;
+  onOpenCD: (amount: number, termDays: 30 | 90 | 365) => void;
   onBreakCD: (id: string) => void;
   onBuyBond: (kind: 'gov' | 'corp', amount: number) => void;
   onSellBond: (id: string) => void;
@@ -26,6 +30,11 @@ interface Props {
   onEmergencyLoan: () => void;
   onStreetHustle: () => void;
 }
+
+const MIN_CD_AMOUNT = 1000;
+const MIN_BOND_AMOUNT = 2500;
+const MIN_OFFSHORE_AMOUNT = 1000;
+const OFFSHORE_UNLOCK_COST = 50000;
 
 export const BankFrontTab: React.FC<Props> = ({
   state,
@@ -46,358 +55,400 @@ export const BankFrontTab: React.FC<Props> = ({
   onStreetHustle,
 }) => {
   const isAr = lang === 'ar';
-  const [launderAmt, setLaunderAmt] = useState(5000);
-  const [bankAmt, setBankAmt] = useState(5000);
-  const [cdTerm, setCdTerm] = useState(30);
+  const [launderInput, setLaunderInput] = useState<string>('5000');
+  const [bankInput, setBankInput] = useState<string>('1000');
+  const [cdTerm, setCdTerm] = useState<30 | 90 | 365>(30);
 
   const front = FRONT_UPGRADES[state.frontLevel];
   const nextFront = FRONT_UPGRADES[state.frontLevel + 1];
   const cargo = CARGO_UPGRADES[state.cargoLevel];
   const nextCargo = CARGO_UPGRADES[state.cargoLevel + 1];
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
 
-  const pocketCash = state.dirtyCash + state.cleanCash;
-  const upgradeFunds = pocketCash + state.bank.checking;
+  const totalAllFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
   const bankInvestable = state.cleanCash + state.bank.checking;
+
+  const launderAmt = Math.max(0, Math.floor(Number(launderInput) || 0));
+  const safeRemaining = Math.max(0, front.dailyCap - state.launderedToday);
+  const safeMaxLaunder = Math.min(state.dirtyCash, safeRemaining);
+
+  const bankAmt = Math.max(0, Math.floor(Number(bankInput) || 0));
+  const canDepositChecking = bankAmt > 0 && bankAmt <= state.cleanCash;
+  const canWithdrawChecking = bankAmt > 0 && bankAmt <= state.bank.checking;
+  const canOpenCD = bankAmt >= MIN_CD_AMOUNT && bankAmt <= bankInvestable;
+  const canBuyBond = bankAmt >= MIN_BOND_AMOUNT && bankAmt <= bankInvestable;
+  const canDepositOffshore =
+    state.bank.offshoreUnlocked &&
+    bankAmt >= MIN_OFFSHORE_AMOUNT &&
+    bankAmt <= bankInvestable;
+  const canWithdrawOffshore =
+    state.bank.offshoreUnlocked &&
+    bankAmt > 0 &&
+    bankAmt <= state.bank.offshore;
+
+  const canStreetHustle =
+    diff.allowStreetHustle &&
+    !state.hustledToday &&
+    state.dirtyCash + state.cleanCash < 500 &&
+    Object.keys(state.inventory).length === 0;
 
   return (
     <div className="space-y-4 text-xs">
-      {/* Emergency Survival (Loan Shark & Street Hustle) */}
-      <div className="bg-rose-950/30 border border-rose-500/30 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="font-bold text-sm text-rose-400">
-            {isAr
-              ? 'طوارئ السيولة (المرابي وشغلانة الشارع)'
-              : 'Emergency Cash (Loan Shark & Hustle)'}
-          </h3>
-          <p className="text-zinc-400 text-[11px]">
-            {isAr
-              ? `الدين الحالي: $${state.debt.toLocaleString()} • لو فلوسك صفّرت تقدر ترجع للسوق من هنا.`
-              : `Current Debt: $${state.debt.toLocaleString()} • Never get soft-locked at $0.`}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            disabled={state.difficulty === 'legendary'}
-            onClick={onEmergencyLoan}
-            className="bg-rose-600 hover:bg-rose-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer"
-          >
-            {isAr ? 'قرض طوارئ (+$3,000)' : 'Loan Shark (+$3,000)'}
-          </button>
-          <button
-            disabled={
-              state.difficulty === 'hard' ||
-              state.difficulty === 'legendary' ||
-              state.hustledToday ||
-              pocketCash >= 500 ||
-              Object.keys(state.inventory).length > 0
-            }
-            onClick={onStreetHustle}
-            className="bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 px-3 py-1.5 rounded-lg font-bold cursor-pointer"
-          >
-            {isAr
-              ? 'شغلانة شارع (+$1,000 / +15% Heat)'
-              : 'Street Hustle (+$1,000 / +15% Heat)'}
-          </button>
-        </div>
-      </div>
-
-      {/* Laundering & Front Empire */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {/* Top Row: Front & Cargo Upgrades */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* Money Laundering & Legal Front */}
         <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-sm text-emerald-400 flex items-center gap-1.5">
               <Building2 className="w-4 h-4" />
               {isAr ? 'غسيل الأموال والواجهة الشرعية' : 'Money Laundering & Front'}
             </h3>
-            <span className="font-mono text-zinc-400">Lv.{front.level + 1}/6</span>
+            <span className="font-mono text-zinc-400">
+              Lv.{state.frontLevel + 1}/{FRONT_UPGRADES.length}
+            </span>
           </div>
 
           <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-3 space-y-1">
             <div className="font-bold text-zinc-100">
               {isAr ? front.nameAr : front.nameEn}
             </div>
-            <div className="text-zinc-400">{isAr ? front.descAr : front.descEn}</div>
-            <div className="flex flex-wrap gap-3 pt-1 font-mono text-[11px] text-zinc-300">
+            <div className="text-[11px] font-mono text-zinc-400 flex flex-wrap gap-x-3 gap-y-1">
               <span>
-                {isAr ? 'الحد الآمن اليومي:' : 'Safe Cap:'} $
+                {isAr ? 'السقف الآمن:' : 'Safe Cap:'} $
                 {state.launderedToday.toLocaleString()} / $
                 {front.dailyCap.toLocaleString()}
               </span>
               <span>
                 {isAr ? 'العمولة:' : 'Fee:'} {Math.round(front.feeRate * 100)}%
               </span>
-              <span>
-                {isAr ? 'دخل سلبي:' : 'Passive:'} +$
-                {front.passiveIncome.toLocaleString()}/d
-              </span>
+              {front.passiveIncome > 0 && (
+                <span className="text-emerald-400">
+                  {isAr ? 'دخل سلبي:' : 'Passive:'} +$
+                  {front.passiveIncome.toLocaleString()}/d
+                </span>
+              )}
+              {front.dailyUpkeep > 0 && (
+                <span className="text-amber-300">
+                  {isAr ? 'تشغيل:' : 'Upkeep:'} ${front.dailyUpkeep.toLocaleString()}/d
+                </span>
+              )}
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="number"
-              min={100}
-              step={1000}
-              value={launderAmt}
-              onChange={(e) => setLaunderAmt(Math.max(0, Number(e.target.value)))}
-              className="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 font-mono text-zinc-100 w-32"
+              min={0}
+              value={launderInput}
+              onChange={(e) => setLaunderInput(e.target.value)}
+              className="flex-1 min-w-[100px] bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 font-mono text-zinc-100"
             />
             <button
-              disabled={state.dirtyCash <= 0}
-              onClick={() => onLaunder(Math.min(launderAmt, state.dirtyCash))}
-              className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-semibold cursor-pointer"
+              disabled={launderAmt <= 0 || launderAmt > state.dirtyCash}
+              onClick={() => onLaunder(launderAmt)}
+              className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer"
             >
-              {isAr ? 'غسيل المبلغ' : 'Launder'}
+              {isAr ? 'غسيل' : 'Launder'}
             </button>
             <button
-              disabled={state.dirtyCash <= 0}
-              onClick={() =>
-                onLaunder(
-                  Math.min(
-                    state.dirtyCash,
-                    Math.max(0, front.dailyCap - state.launderedToday)
-                  )
-                )
-              }
-              className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-emerald-300 border border-emerald-500/30 px-2.5 py-1.5 rounded-lg cursor-pointer"
+              disabled={safeMaxLaunder <= 0}
+              onClick={() => onLaunder(safeMaxLaunder)}
+              className="bg-emerald-600/20 hover:bg-emerald-600/40 disabled:opacity-30 text-emerald-300 border border-emerald-500/40 px-2.5 py-1.5 rounded-lg font-bold cursor-pointer"
             >
               {isAr ? 'الحد الآمن' : 'Safe Max'}
             </button>
           </div>
 
           {nextFront ? (
-            <div className="pt-2 border-t border-zinc-800 flex items-center justify-between gap-2">
-              <div>
-                <div className="text-zinc-300 font-semibold">
-                  {isAr ? `الترقية: ${nextFront.nameAr}` : `Next: ${nextFront.nameEn}`}
-                </div>
-                <div className="text-[11px] text-zinc-500">
-                  {isAr
-                    ? `حد $${nextFront.dailyCap.toLocaleString()} • عمولة ${Math.round(
-                        nextFront.feeRate * 100
-                      )}%`
-                    : `Cap $${nextFront.dailyCap.toLocaleString()} • Fee ${Math.round(
-                        nextFront.feeRate * 100
-                      )}%`}
-                </div>
-              </div>
-              <button
-                disabled={upgradeFunds < nextFront.cost}
-                onClick={onUpgradeFront}
-                className="bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
-              >
+            <button
+              disabled={totalAllFunds < nextFront.cost}
+              onClick={onUpgradeFront}
+              className="w-full bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 border border-zinc-700 text-zinc-100 py-2 rounded-lg font-bold cursor-pointer flex items-center justify-between px-3"
+            >
+              <span>
+                {isAr
+                  ? `ترقية إلى: ${nextFront.nameAr}`
+                  : `Upgrade: ${nextFront.nameEn}`}
+              </span>
+              <span className="font-mono text-emerald-400">
                 ${nextFront.cost.toLocaleString()}
-              </button>
-            </div>
+              </span>
+            </button>
           ) : (
-            <div className="text-emerald-400 font-bold pt-1">
-              {isAr ? 'وصلت لأقصى مستوى للواجهات الشرعية!' : 'Max Front Tier Reached!'}
+            <div className="text-center text-emerald-400 font-bold py-1">
+              {isAr ? 'أقصى مستوى واجهة شرعية' : 'Max Legal Front Reached'}
             </div>
           )}
         </div>
 
-        {/* Cargo & Logistics */}
+        {/* Logistics & Cargo Fleet */}
         <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-sm text-amber-400 flex items-center gap-1.5">
-              <Package className="w-4 h-4" />
-              {isAr ? 'اللوجستيات وسعة الشحن (Cargo)' : 'Logistics & Cargo Fleet'}
+              <Truck className="w-4 h-4" />
+              {isAr ? 'اللوجستيات وأسطول الشحن' : 'Logistics & Cargo Fleet'}
             </h3>
-            <span className="font-mono text-zinc-400">Lv.{cargo.level + 1}/6</span>
+            <span className="font-mono text-zinc-400">
+              Lv.{state.cargoLevel + 1}/{CARGO_UPGRADES.length}
+            </span>
           </div>
 
           <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-3 space-y-1">
             <div className="font-bold text-zinc-100">
               {isAr ? cargo.nameAr : cargo.nameEn}
             </div>
-            <div className="text-zinc-400">{isAr ? cargo.descAr : cargo.descEn}</div>
-            <div className="flex flex-wrap gap-3 pt-1 font-mono text-[11px] text-zinc-300">
+            <div className="text-[11px] font-mono text-zinc-400 flex flex-wrap gap-x-3 gap-y-1">
               <span>
-                {isAr ? 'السعة:' : 'Cap:'} {cargo.capacity.toLocaleString()}w
+                {isAr ? 'السعة:' : 'Cap:'} {cargo.capacity}w
               </span>
               <span>
-                {isAr ? 'تخفيض جمارك:' : 'Customs:'} -
+                {isAr ? 'الجمارك:' : 'Customs:'} -
                 {Math.round(cargo.customsReduction * 100)}%
               </span>
               <span>
-                {isAr ? 'مصاريف:' : 'Upkeep:'} ${cargo.dailyUpkeep.toLocaleString()}/d
+                {isAr ? 'تشغيل:' : 'Upkeep:'} ${cargo.dailyUpkeep.toLocaleString()}/d
               </span>
             </div>
           </div>
 
           {nextCargo ? (
-            <div className="pt-2 border-t border-zinc-800 flex items-center justify-between gap-2">
-              <div>
-                <div className="text-zinc-300 font-semibold">
-                  {isAr ? `الترقية: ${nextCargo.nameAr}` : `Next: ${nextCargo.nameEn}`}
-                </div>
-                <div className="text-[11px] text-zinc-500">
-                  {isAr
-                    ? `سعة ${nextCargo.capacity.toLocaleString()}w • جمارك -${Math.round(
-                        nextCargo.customsReduction * 100
-                      )}%`
-                    : `${nextCargo.capacity.toLocaleString()}w • -${Math.round(
-                        nextCargo.customsReduction * 100
-                      )}% customs`}
-                </div>
-              </div>
-              <button
-                disabled={upgradeFunds < nextCargo.cost}
-                onClick={onUpgradeCargo}
-                className="bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
-              >
+            <button
+              disabled={totalAllFunds < nextCargo.cost}
+              onClick={onUpgradeCargo}
+              className="w-full bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 border border-zinc-700 text-zinc-100 py-2 rounded-lg font-bold cursor-pointer flex items-center justify-between px-3"
+            >
+              <span>
+                {isAr
+                  ? `ترقية إلى: ${nextCargo.nameAr} (${nextCargo.capacity}w)`
+                  : `Upgrade: ${nextCargo.nameEn} (${nextCargo.capacity}w)`}
+              </span>
+              <span className="font-mono text-amber-300">
                 ${nextCargo.cost.toLocaleString()}
-              </button>
-            </div>
+              </span>
+            </button>
           ) : (
-            <div className="text-amber-400 font-bold pt-1">
-              {isAr ? 'وصلت لأقصى مستوى للأسطول اللوجستي!' : 'Max Logistics Tier Reached!'}
+            <div className="text-center text-amber-400 font-bold py-1">
+              {isAr ? 'أقصى مستوى شحن' : 'Max Cargo Fleet Reached'}
             </div>
           )}
+
+          {/* Emergency Liquidity Section */}
+          <div className="pt-2 border-t border-zinc-800 space-y-2">
+            <div className="text-[11px] text-zinc-400 font-semibold flex items-center gap-1">
+              <Zap className="w-3.5 h-3.5 text-rose-400" />
+              {isAr ? 'سيولة الطوارئ' : 'Emergency Liquidity'}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                disabled={!diff.allowLoanShark}
+                onClick={onEmergencyLoan}
+                className="bg-rose-950/50 hover:bg-rose-900/60 disabled:opacity-30 border border-rose-500/40 text-rose-200 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
+              >
+                {isAr ? 'قرض مرابي (+$3,000)' : 'Loan Shark (+$3,000)'}
+              </button>
+              <button
+                disabled={!canStreetHustle}
+                onClick={onStreetHustle}
+                className="bg-amber-950/50 hover:bg-amber-900/60 disabled:opacity-30 border border-amber-500/40 text-amber-200 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
+              >
+                {isAr ? 'شغلانة شارع (+$1,000)' : 'Street Hustle (+$1,000)'}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Bank Section */}
+      {/* Bank & Investments Panel */}
       <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-bold text-sm text-sky-400 flex items-center gap-1.5">
               <Landmark className="w-4 h-4" />
               {isAr
-                ? 'البنك والاستثمار (العوائد تُودَع تلقائيًا في حسابك الجاري)'
+                ? 'البنك والاستثمارات (تُودع العوائد بأمان في الحساب الجاري)'
                 : 'Bank & Investments (Payouts deposit safely into Checking)'}
             </h3>
-            <p className="text-zinc-400 text-[11px]">
-              {isAr
-                ? `المتاح للاستثمار (نضيف + جاري): $${bankInvestable.toLocaleString()}`
-                : `Investable (Clean + Checking): $${bankInvestable.toLocaleString()}`}
-            </p>
+            <div className="text-[11px] text-zinc-400 font-mono">
+              {isAr ? 'المتاح للاستثمار (نضيف + جاري):' : 'Investable (Clean + Checking):'}{' '}
+              <strong className="text-sky-300">
+                ${bankInvestable.toLocaleString()}
+              </strong>
+            </div>
           </div>
+
           <div className="flex items-center gap-2">
             <span className="text-zinc-400">{isAr ? 'المبلغ:' : 'Amount:'}</span>
             <input
               type="number"
-              min={500}
-              step={1000}
-              value={bankAmt}
-              onChange={(e) => setBankAmt(Math.max(0, Number(e.target.value)))}
-              className="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1 font-mono text-zinc-100 w-32"
+              min={0}
+              value={bankInput}
+              onChange={(e) => setBankInput(e.target.value)}
+              className="w-32 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 font-mono text-zinc-100"
             />
+            <button
+              onClick={() => setBankInput(String(bankInvestable))}
+              className="px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold cursor-pointer"
+            >
+              {isAr ? 'الأقصى' : 'Max'}
+            </button>
           </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Checking & Offshore */}
+          {/* Left: Checking & Offshore */}
           <div className="space-y-3">
+            {/* Checking Account */}
             <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-3 space-y-2">
-              <div className="flex justify-between font-bold">
-                <span className="text-zinc-200">
-                  {isAr ? 'الحساب الجاري (يُستخدم للكفالات والترقيات)' : 'Checking Account'}
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-zinc-200">
+                  {isAr ? 'الحساب الجاري (Checking)' : 'Checking Account'}
                 </span>
-                <span className="font-mono text-sky-300">
+                <span className="font-mono font-bold text-sky-300">
                   ${state.bank.checking.toLocaleString()}
                 </span>
               </div>
               <div className="flex gap-2">
                 <button
-                  disabled={state.cleanCash <= 0}
+                  disabled={!canDepositChecking}
                   onClick={() => onDepositChecking(bankAmt)}
-                  className="bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3 py-1 rounded-lg cursor-pointer"
+                  className="flex-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white py-1.5 rounded-lg font-bold cursor-pointer"
                 >
                   {isAr ? 'إيداع' : 'Deposit'}
                 </button>
                 <button
-                  disabled={state.bank.checking <= 0}
+                  disabled={!canWithdrawChecking}
                   onClick={() => onWithdrawChecking(bankAmt)}
-                  className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 px-3 py-1 rounded-lg cursor-pointer"
+                  className="flex-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 py-1.5 rounded-lg font-bold cursor-pointer"
                 >
                   {isAr ? 'سحب' : 'Withdraw'}
                 </button>
               </div>
             </div>
 
-            <div className="bg-zinc-950 border border-emerald-900/60 rounded-lg p-3 space-y-2">
-              <div className="flex justify-between items-center font-bold">
-                <span className="text-emerald-400 flex items-center gap-1">
-                  <Shield className="w-3.5 h-3.5" />
-                  {isAr ? 'حساب أوفشور (محصّن ضد الـ FBI)' : 'Offshore Account (FBI-Proof)'}
+            {/* Offshore Account */}
+            <div className="bg-zinc-950 border border-emerald-500/30 rounded-lg p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-emerald-400 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4" />
+                  {isAr ? 'حساب الأوفشور (محمي من FBI)' : 'Offshore Account (FBI-Proof)'}
                 </span>
-                <span className="font-mono text-emerald-300">
+                <span className="font-mono font-bold text-emerald-300">
                   ${state.bank.offshore.toLocaleString()}
                 </span>
               </div>
+
               {!state.bank.offshoreUnlocked ? (
                 <button
-                  disabled={bankInvestable < BANK_CONSTANTS.offshoreUnlockCost}
+                  disabled={bankInvestable < OFFSHORE_UNLOCK_COST}
                   onClick={onUnlockOffshore}
-                  className="w-full flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white py-1.5 rounded-lg font-semibold cursor-pointer"
+                  className="w-full flex items-center justify-center gap-1.5 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-30 text-white py-1.5 rounded-lg font-bold cursor-pointer"
                 >
-                  <Unlock className="w-3.5 h-3.5" />
+                  <Lock className="w-3.5 h-3.5" />
                   {isAr
-                    ? `فتح حساب أوفشور ($${BANK_CONSTANTS.offshoreUnlockCost.toLocaleString()})`
-                    : `Unlock Offshore ($${BANK_CONSTANTS.offshoreUnlockCost.toLocaleString()})`}
+                    ? `فتح حساب أوفشور ($${OFFSHORE_UNLOCK_COST.toLocaleString()})`
+                    : `Unlock Offshore ($${OFFSHORE_UNLOCK_COST.toLocaleString()})`}
                 </button>
               ) : (
-                <div className="flex gap-2">
-                  <button
-                    disabled={bankInvestable < 1000}
-                    onClick={() => onDepositOffshore(bankAmt)}
-                    className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white px-3 py-1 rounded-lg cursor-pointer"
-                  >
-                    {isAr ? 'تحويل (-15% رسوم)' : 'Transfer (-15% fee)'}
-                  </button>
-                  <button
-                    disabled={state.bank.offshore <= 0}
-                    onClick={() => onWithdrawOffshore(bankAmt)}
-                    className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 px-3 py-1 rounded-lg cursor-pointer"
-                  >
-                    {isAr ? 'سحب' : 'Withdraw'}
-                  </button>
-                </div>
+                <>
+                  <div className="text-[10px] text-zinc-400">
+                    {isAr
+                      ? `الحد الأدنى للتحويل: $${MIN_OFFSHORE_AMOUNT.toLocaleString()}`
+                      : `Min deposit: $${MIN_OFFSHORE_AMOUNT.toLocaleString()}`}
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      disabled={!canDepositOffshore}
+                      onClick={() => onDepositOffshore(bankAmt)}
+                      className="flex-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white py-1.5 rounded-lg font-bold cursor-pointer"
+                    >
+                      {isAr ? 'تحويل للأوفشور' : 'Deposit'}
+                    </button>
+                    <button
+                      disabled={!canWithdrawOffshore}
+                      onClick={() => onWithdrawOffshore(bankAmt)}
+                      className="flex-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 py-1.5 rounded-lg font-bold cursor-pointer"
+                    >
+                      {isAr ? 'سحب' : 'Withdraw'}
+                    </button>
+                  </div>
+                  {bankAmt > 0 && bankAmt < MIN_OFFSHORE_AMOUNT && (
+                    <div className="text-[10px] text-amber-400 flex items-center gap-1">
+                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      {isAr
+                        ? `الحد الأدنى للإيداع في الأوفشور $${MIN_OFFSHORE_AMOUNT.toLocaleString()}.`
+                        : `Offshore deposit minimum is $${MIN_OFFSHORE_AMOUNT.toLocaleString()}.`}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>
 
-          {/* CDs & Bonds */}
+          {/* Right: Term CDs & Bonds */}
           <div className="space-y-3">
+            {/* Term CDs */}
             <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-3 space-y-2">
-              <div className="font-bold text-zinc-200">
-                {isAr ? 'ودائع لأجل (CDs) — كسرها يخصم 10%' : 'Term CDs — Early break: -10%'}
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-zinc-200">
+                  {isAr
+                    ? `شهادات الادخار — كسر مبكر: -10%`
+                    : `Term CDs — Early break: -10%`}
+                </span>
+                <span className="text-[10px] font-mono text-amber-300">
+                  {isAr
+                    ? `أدنى $${MIN_CD_AMOUNT.toLocaleString()}`
+                    : `Min $${MIN_CD_AMOUNT.toLocaleString()}`}
+                </span>
               </div>
-              <div className="flex flex-wrap gap-2">
+
+              <div className="flex gap-2">
                 <select
                   value={cdTerm}
-                  onChange={(e) => setCdTerm(Number(e.target.value))}
-                  className="bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-200"
+                  onChange={(e) => setCdTerm(Number(e.target.value) as 30 | 90 | 365)}
+                  className="flex-1 bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-100"
                 >
-                  {CD_OPTIONS.map((o) => (
-                    <option key={o.termDays} value={o.termDays}>
-                      {isAr ? o.labelAr : o.labelEn}
-                    </option>
-                  ))}
+                  <option value={30}>
+                    {isAr ? 'شهادة 30 يوم (3%)' : '30-Day CD (3%)'}
+                  </option>
+                  <option value={90}>
+                    {isAr ? 'شهادة 90 يوم (8%)' : '90-Day CD (8%)'}
+                  </option>
+                  <option value={365}>
+                    {isAr ? 'شهادة سنة (18%)' : '1-Year CD (18%)'}
+                  </option>
                 </select>
                 <button
-                  disabled={bankInvestable < 1000}
+                  disabled={!canOpenCD}
                   onClick={() => onOpenCD(bankAmt, cdTerm)}
-                  className="bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3 py-1 rounded-lg font-semibold cursor-pointer"
+                  className="bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer shrink-0"
                 >
-                  {isAr ? 'ربط وديعة' : 'Open CD'}
+                  {isAr ? 'فتح شهادة' : 'Open CD'}
                 </button>
               </div>
+
+              {bankAmt > 0 && bankAmt < MIN_CD_AMOUNT && (
+                <div className="text-[10px] text-amber-400 flex items-center gap-1">
+                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                  {isAr
+                    ? `الحد الأدنى لفتح شهادة ادخار هو $${MIN_CD_AMOUNT.toLocaleString()}.`
+                    : `Minimum amount to open a CD is $${MIN_CD_AMOUNT.toLocaleString()}.`}
+                </div>
+              )}
+
               {state.bank.cds.length > 0 && (
-                <div className="space-y-1 pt-1">
+                <div className="space-y-1.5 pt-1">
                   {state.bank.cds.map((cd) => (
                     <div
                       key={cd.id}
-                      className="flex items-center justify-between bg-zinc-900 px-2 py-1 rounded text-[11px]"
+                      className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded px-2 py-1 font-mono text-[11px]"
                     >
-                      <span className="font-mono">
+                      <span className="text-zinc-200">
                         ${cd.principal.toLocaleString()} (+{Math.round(cd.rate * 100)}%) •{' '}
-                        {isAr ? `ينتهي يوم ${cd.maturityDay}` : `Due D${cd.maturityDay}`}
+                        {isAr ? `استحقاق ي${cd.maturityDay}` : `Due D${cd.maturityDay}`}
                       </span>
                       <button
                         onClick={() => onBreakCD(cd.id)}
-                        className="text-rose-400 hover:underline cursor-pointer"
+                        className="text-rose-400 hover:text-rose-300 font-semibold cursor-pointer"
                       >
                         {isAr ? 'كسر (-10%)' : 'Break (-10%)'}
                       </button>
@@ -407,37 +458,55 @@ export const BankFrontTab: React.FC<Props> = ({
               )}
             </div>
 
+            {/* Bonds */}
             <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-3 space-y-2">
-              <div className="font-bold text-zinc-200 flex items-center gap-1">
-                <Lock className="w-3.5 h-3.5 text-amber-400" />
-                {isAr
-                  ? 'السندات (عائد شهري • بيع مبكر -12%)'
-                  : 'Bonds (Monthly Coupon • Early -12%)'}
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-zinc-200">
+                  {isAr
+                    ? 'السندات (كوبون شهري • بيع مبكر -12%)'
+                    : 'Bonds (Monthly Coupon • Early -12%)'}
+                </span>
+                <span className="text-[10px] font-mono text-amber-300">
+                  {isAr
+                    ? `أدنى $${MIN_BOND_AMOUNT.toLocaleString()}`
+                    : `Min $${MIN_BOND_AMOUNT.toLocaleString()}`}
+                </span>
               </div>
-              <div className="flex flex-wrap gap-2">
+
+              <div className="grid grid-cols-2 gap-2">
                 <button
-                  disabled={bankInvestable < 2500}
+                  disabled={!canBuyBond}
                   onClick={() => onBuyBond('gov', bankAmt)}
-                  className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-emerald-300 border border-emerald-500/30 px-2.5 py-1 rounded-lg cursor-pointer"
+                  className="bg-emerald-700 hover:bg-emerald-600 disabled:opacity-30 text-white py-1.5 rounded-lg font-bold cursor-pointer"
                 >
-                  {isAr ? 'سند حكومي (1.2%/شهر)' : 'Gov Bond (1.2%/mo)'}
+                  {isAr ? 'سندات حكومية (1.2%/ش)' : 'Gov Bond (1.2%/m)'}
                 </button>
                 <button
-                  disabled={bankInvestable < 2500}
+                  disabled={!canBuyBond}
                   onClick={() => onBuyBond('corp', bankAmt)}
-                  className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-amber-300 border border-amber-500/30 px-2.5 py-1 rounded-lg cursor-pointer"
+                  className="bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 py-1.5 rounded-lg font-bold cursor-pointer"
                 >
-                  {isAr ? 'سند شركات (2.8%/شهر)' : 'Corp Bond (2.8%/mo)'}
+                  {isAr ? 'سندات شركات (2.8%/ش)' : 'Corp Bond (2.8%/m)'}
                 </button>
               </div>
+
+              {bankAmt > 0 && bankAmt < MIN_BOND_AMOUNT && (
+                <div className="text-[10px] text-amber-400 flex items-center gap-1">
+                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                  {isAr
+                    ? `الحد الأدنى لشراء السندات هو $${MIN_BOND_AMOUNT.toLocaleString()}.`
+                    : `Minimum amount to buy Bonds is $${MIN_BOND_AMOUNT.toLocaleString()}.`}
+                </div>
+              )}
+
               {state.bank.bonds.length > 0 && (
-                <div className="space-y-1 pt-1">
+                <div className="space-y-1.5 pt-1">
                   {state.bank.bonds.map((b) => (
                     <div
                       key={b.id}
-                      className="flex items-center justify-between bg-zinc-900 px-2 py-1 rounded text-[11px]"
+                      className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded px-2 py-1 font-mono text-[11px]"
                     >
-                      <span className="font-mono">
+                      <span className="text-zinc-200">
                         {b.kind === 'gov'
                           ? isAr
                             ? 'حكومي'
@@ -445,11 +514,12 @@ export const BankFrontTab: React.FC<Props> = ({
                           : isAr
                           ? 'شركات'
                           : 'Corp'}{' '}
-                        ${b.principal.toLocaleString()} • D{b.maturityDay}
+                        ${b.principal.toLocaleString()} •{' '}
+                        {isAr ? `ي${b.maturityDay}` : `D${b.maturityDay}`}
                       </span>
                       <button
                         onClick={() => onSellBond(b.id)}
-                        className="text-rose-400 hover:underline cursor-pointer"
+                        className="text-rose-400 hover:text-rose-300 font-semibold cursor-pointer"
                       >
                         {isAr ? 'بيع (-12%)' : 'Sell (-12%)'}
                       </button>

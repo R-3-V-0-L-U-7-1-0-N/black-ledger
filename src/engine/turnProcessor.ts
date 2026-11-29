@@ -19,6 +19,7 @@ import {
   calculateCustomsRisk,
   decayAllSaturation,
   decayRouteHeat,
+  doesCustomsBribeApply,
   generateCityPrices,
   getCargoCapacity,
   getCargoUsed,
@@ -26,6 +27,7 @@ import {
   getHeatEffects,
   getNetWorth,
   getRouteKey,
+  isCrossBorderRoute,
 } from './market';
 import { processDailyBankTick } from './bank';
 import { createRaidEncounter } from './combat';
@@ -684,15 +686,21 @@ export function advanceDays(
     council: state.council || createInitialCouncil(),
   };
 
+  let pendingArrival: { nameAr: string; nameEn: string; bribed: boolean } | null =
+    null;
+
   if (targetCityId && targetCityId !== current.cityId) {
     const target = CITY_MAP[targetCityId];
     const heatFx = getHeatEffects(current.heat);
+    const crossBorder = isCrossBorderRoute(current.cityId, targetCityId);
+    const bribeApplicable =
+      withCustomsBribe && doesCustomsBribeApply(current, targetCityId);
 
     if (
-      target.isInternational &&
+      crossBorder &&
       heatFx.internationalBlocked &&
       !current.gang.hasFakePassport &&
-      !withCustomsBribe
+      !bribeApplicable
     ) {
       return appendLog(
         current,
@@ -702,14 +710,14 @@ export function advanceDays(
       );
     }
 
-    const bribe = withCustomsBribe ? getCustomsBribeCost(current, targetCityId) : 0;
+    const bribe = bribeApplicable ? getCustomsBribeCost(current, targetCityId) : 0;
     const totalTravelCost = target.travelCost + bribe;
     const paid = spendCash(current, totalTravelCost, true);
     if (!paid) return state;
     current = paid;
 
     const cargoUsed = getCargoUsed(current.inventory);
-    const customsRisk = calculateCustomsRisk(current, targetCityId, withCustomsBribe);
+    const customsRisk = calculateCustomsRisk(current, targetCityId, bribeApplicable);
 
     if (cargoUsed > 0) {
       const rKey = getRouteKey(current.cityId, targetCityId);
@@ -741,12 +749,11 @@ export function advanceDays(
     }
 
     current.cityId = targetCityId;
-    current = appendLog(
-      current,
-      'info',
-      `وصلت إلى ${target.nameAr}${withCustomsBribe ? ' (بعد رشوة الجمارك)' : ''}.`,
-      `Arrived in ${target.nameEn}${withCustomsBribe ? ' (customs bribed)' : ''}.`
-    );
+    pendingArrival = {
+      nameAr: target.nameAr,
+      nameEn: target.nameEn,
+      bribed: bribeApplicable,
+    };
   }
 
   for (let i = 0; i < days; i++) {
@@ -754,6 +761,21 @@ export function advanceDays(
     current.launderedToday = 0;
     current.hustledToday = false;
     const diff = DIFFICULTY_CONFIGS[current.difficulty || 'medium'];
+
+    // Log arrival on the actual arrival day (BL-04 fix)
+    if (pendingArrival && i === days - 1) {
+      current = appendLog(
+        current,
+        'info',
+        `وصلت إلى ${pendingArrival.nameAr}${
+          pendingArrival.bribed ? ' (بعد رشوة الجمارك)' : ''
+        }.`,
+        `Arrived in ${pendingArrival.nameEn}${
+          pendingArrival.bribed ? ' (customs bribed)' : ''
+        }.`
+      );
+      pendingArrival = null;
+    }
 
     if (current.debt > 0) {
       current.debt = Math.round(current.debt * (1 + current.debtInterestRate));
@@ -810,7 +832,10 @@ export function advanceDays(
         current.gang = {
           ...current.gang,
           enforcers: Math.max(0, current.gang.enforcers - assetRes.enforcersLost),
-          loyalty: Math.max(0, Math.min(100, current.gang.loyalty + assetRes.loyaltyDelta)),
+          loyalty: Math.max(
+            0,
+            Math.min(100, current.gang.loyalty + assetRes.loyaltyDelta)
+          ),
         };
       }
       for (const l of assetRes.logs) {
@@ -940,6 +965,20 @@ export function advanceDays(
       current.endReasonEn = `You completed the ${current.maxDays}-day run!`;
       break;
     }
+  }
+
+  // Fallback if travel loop broke early due to an event on an intermediate day
+  if (pendingArrival) {
+    current = appendLog(
+      current,
+      'info',
+      `وصلت إلى ${pendingArrival.nameAr}${
+        pendingArrival.bribed ? ' (بعد رشوة الجمارك)' : ''
+      }.`,
+      `Arrived in ${pendingArrival.nameEn}${
+        pendingArrival.bribed ? ' (customs bribed)' : ''
+      }.`
+    );
   }
 
   return current;

@@ -5,6 +5,7 @@ import { Server } from 'socket.io';
 import {
   CouncilRival,
   CouncilState,
+  DifficultyLevel,
   DurationMode,
   ElectionCandidate,
   GameState,
@@ -54,7 +55,7 @@ import {
 } from '../src/engine/assets';
 import { resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
 import { getNetWorth } from '../src/engine/market';
-import { CITY_MAP } from '../src/data/cities';
+import { CITY_MAP } from '../data/cities';
 
 const app = express();
 app.use(cors());
@@ -86,6 +87,7 @@ interface PlayerSlot {
 interface Room {
   code: string;
   durationMode: DurationMode;
+  difficulty: DifficultyLevel;
   seed: number;
   prngState: number;
   day: number;
@@ -99,6 +101,16 @@ interface Room {
 
 const rooms: Record<string, Room> = {};
 const DISCONNECT_GRACE_MS = 3 * 60 * 1000;
+const VALID_DIFFICULTIES: DifficultyLevel[] = [
+  'easy',
+  'medium',
+  'hard',
+  'legendary',
+];
+
+function sanitizeDifficulty(val?: DifficultyLevel): DifficultyLevel {
+  return val && VALID_DIFFICULTIES.includes(val) ? val : 'medium';
+}
 
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -131,14 +143,16 @@ function findPlayerSlot(
 }
 
 function buildElectionCandidates(room: Room): ElectionCandidate[] {
-  const humans: ElectionCandidate[] = Object.values(room.players).map((p) => ({
-    id: p.playerId,
-    nameAr: p.name,
-    nameEn: p.name,
-    isHuman: true,
-    netWorth: getNetWorth(p.state),
-    influence: 15 + p.state.frontLevel * 10,
-  }));
+  const humans: ElectionCandidate[] = Object.values(room.players)
+    .filter((p) => !p.state.gameOver)
+    .map((p) => ({
+      id: p.playerId,
+      nameAr: p.name,
+      nameEn: p.name,
+      isHuman: true,
+      netWorth: getNetWorth(p.state),
+      influence: 15 + p.state.frontLevel * 10,
+    }));
 
   const bots: ElectionCandidate[] = room.rivals.map((r) => ({
     id: r.id,
@@ -177,26 +191,30 @@ function syncRoomCouncilToPlayers(room: Room) {
 
 function broadcastRoom(room: Room) {
   const allPlayers = Object.values(room.players);
+  const activePlayers = allPlayers.filter((p) => !p.state.gameOver);
 
   const leaderboard = allPlayers.map((p) => ({
     socketId: p.playerId,
     name: p.connected ? p.name : `${p.name} (Offline)`,
     ready: p.ready,
+    gameOver: p.state.gameOver,
     cityId: p.state.cityId,
     netWorth: getNetWorth(p.state),
     pendingCity: p.pendingTravel?.cityId ?? null,
   }));
 
-  const votedPlayerIds = allPlayers
+  const votedPlayerIds = activePlayers
     .filter((p) => Boolean(room.electionVotes[p.playerId]))
     .map((p) => p.playerId);
 
-  const pendingPlayers = allPlayers.filter((p) => !room.electionVotes[p.playerId]);
+  const pendingPlayers = activePlayers.filter(
+    (p) => !room.electionVotes[p.playerId]
+  );
 
   const electionStatus = {
     pending: room.council.electionPending,
     votedPlayerIds,
-    totalHumans: allPlayers.length,
+    totalHumans: activePlayers.length,
     pendingNames: pendingPlayers.map((p) => p.name),
     disconnectedPendingNames: pendingPlayers
       .filter((p) => !p.connected)
@@ -207,6 +225,7 @@ function broadcastRoom(room: Room) {
     if (!p.connected) continue;
     io.to(p.socketId).emit('room_update', {
       code: room.code,
+      difficulty: room.difficulty,
       day: room.day,
       myPlayerId: p.playerId,
       leaderboard,
@@ -225,12 +244,17 @@ function checkAndFinalizeSharedElection(
   skipDisconnected: boolean = false
 ): boolean {
   if (!room.council.electionPending) return false;
-  const allPlayers = Object.values(room.players);
-  if (allPlayers.length === 0) return false;
+  const activePlayers = Object.values(room.players).filter((p) => !p.state.gameOver);
+  if (activePlayers.length === 0) {
+    room.council.electionPending = false;
+    room.electionVotes = {};
+    syncRoomCouncilToPlayers(room);
+    return true;
+  }
 
   const requiredVoters = skipDisconnected
-    ? allPlayers.filter((p) => p.connected)
-    : allPlayers;
+    ? activePlayers.filter((p) => p.connected)
+    : activePlayers;
 
   if (requiredVoters.length === 0) return false;
 
@@ -239,7 +263,7 @@ function checkAndFinalizeSharedElection(
   );
   if (!everyoneVoted) return false;
 
-  const humanPlayers = allPlayers.map((p) => ({
+  const humanPlayers = activePlayers.map((p) => ({
     socketId: p.playerId,
     name: p.name,
     netWorth: getNetWorth(p.state),
@@ -261,7 +285,7 @@ function checkAndFinalizeSharedElection(
   room.prngState = res.nextPrng;
   room.electionVotes = {};
 
-  for (const p of allPlayers) {
+  for (const p of Object.values(room.players)) {
     p.bribedRivals = [];
     p.state = appendLog(
       p.state,
@@ -269,6 +293,84 @@ function checkAndFinalizeSharedElection(
       `نتيجة الانتخابات: ${room.council.lastElectionSummaryAr}`,
       `Election Result: ${room.council.lastElectionSummaryEn}`
     );
+  }
+
+  syncRoomCouncilToPlayers(room);
+  return true;
+}
+
+function tryAdvanceRoomTurn(room: Room): boolean {
+  const activePlayers = Object.values(room.players).filter(
+    (p) => !p.state.gameOver
+  );
+  const everyoneReady =
+    activePlayers.length > 0 &&
+    !room.council.electionPending &&
+    activePlayers.every((p) => p.ready);
+
+  if (!everyoneReady) return false;
+
+  room.day += 1;
+
+  for (const p of activePlayers) {
+    const travel = p.pendingTravel;
+    const daysToStep = travel ? CITY_MAP[travel.cityId]?.travelDays ?? 1 : 1;
+    p.state.saturation = room.sharedSaturation;
+    p.state.council = {
+      ...room.council,
+      nextElectionDay: 999999,
+      electionPending: false,
+    };
+    p.state = advanceDays(
+      p.state,
+      daysToStep,
+      travel?.cityId,
+      travel?.withBribe ?? false
+    );
+    room.sharedSaturation = p.state.saturation;
+    p.ready = false;
+    p.pendingTravel = null;
+  }
+
+  for (const p of Object.values(room.players)) {
+    p.state.saturation = room.sharedSaturation;
+  }
+
+  if (activePlayers[0]) {
+    room.rivals = activePlayers[0].state.rivals.map((r) => ({
+      ...r,
+      bribedForElection: false,
+    }));
+  }
+
+  const humanGodfather = room.players[room.council.godfatherId];
+  if (
+    humanGodfather &&
+    !humanGodfather.state.gameOver &&
+    room.day <= room.council.marketTaxActiveUntil
+  ) {
+    const totalRivalWealth = room.rivals.reduce((sum, r) => sum + r.netWorth, 0);
+    const tribute = Math.min(25000, Math.round(totalRivalWealth * 0.008));
+    humanGodfather.state.dirtyCash += tribute;
+  }
+
+  const stillActive = Object.values(room.players).filter((p) => !p.state.gameOver);
+  if (
+    stillActive.length > 0 &&
+    room.day >= room.council.nextElectionDay &&
+    !room.council.electionPending
+  ) {
+    room.council.electionPending = true;
+    room.council.candidates = buildElectionCandidates(room);
+    room.electionVotes = {};
+    for (const p of stillActive) {
+      p.state = appendLog(
+        p.state,
+        'info',
+        'حان موعد انتخابات مجلس العرّاب المشتركة! أدلِ بصوتك الآن.',
+        'Shared Godfather Election Day! Cast your vote now.'
+      );
+    }
   }
 
   syncRoomCouncilToPlayers(room);
@@ -301,6 +403,7 @@ setInterval(() => {
         room.council.candidates = buildElectionCandidates(room);
         checkAndFinalizeSharedElection(room);
       }
+      tryAdvanceRoomTurn(room);
       broadcastRoom(room);
     }
   }
@@ -314,20 +417,30 @@ io.on('connection', (socket) => {
     ({
       playerName,
       durationMode,
+      difficulty,
       playerId,
     }: {
       playerName: string;
       durationMode: DurationMode;
+      difficulty?: DifficultyLevel;
       playerId?: string;
     }) => {
+      const cleanName = playerName?.trim().slice(0, 24);
+      if (!cleanName) {
+        socket.emit('room_error', 'يجب إدخال اسم مستعار / Nickname is required');
+        return;
+      }
+
       const code = generateRoomCode();
       const pid = playerId?.trim() || generateFallbackPlayerId(socket.id);
       const seed = Math.floor(Date.now() % 1000000);
-      const initial = createInitialState(durationMode || '90d', seed);
+      const roomDiff = sanitizeDifficulty(difficulty);
+      const initial = createInitialState(durationMode || '90d', seed, roomDiff);
 
       const room: Room = {
         code,
         durationMode: durationMode || '90d',
+        difficulty: roomDiff,
         seed,
         prngState: initial.prngState,
         day: 1,
@@ -342,7 +455,7 @@ io.on('connection', (socket) => {
             socketId: socket.id,
             connected: true,
             disconnectedAt: null,
-            name: playerName?.trim() || 'Boss 1',
+            name: cleanName,
             ready: false,
             pendingTravel: null,
             bribedRivals: [],
@@ -369,6 +482,12 @@ io.on('connection', (socket) => {
       playerName: string;
       playerId?: string;
     }) => {
+      const cleanName = playerName?.trim().slice(0, 24);
+      if (!cleanName) {
+        socket.emit('room_error', 'يجب إدخال اسم مستعار / Nickname is required');
+        return;
+      }
+
       const cleanCode = code?.trim().toUpperCase();
       const room = rooms[cleanCode];
       if (!room) {
@@ -383,7 +502,7 @@ io.on('connection', (socket) => {
         existing.socketId = socket.id;
         existing.connected = true;
         existing.disconnectedAt = null;
-        if (playerName?.trim()) existing.name = playerName.trim();
+        existing.name = cleanName;
         socket.join(cleanCode);
         syncRoomCouncilToPlayers(room);
         broadcastRoom(room);
@@ -392,7 +511,8 @@ io.on('connection', (socket) => {
 
       const initial = createInitialState(
         room.durationMode,
-        room.seed + Object.keys(room.players).length * 17
+        room.seed + Object.keys(room.players).length * 17,
+        room.difficulty
       );
       initial.day = room.day;
       initial.saturation = room.sharedSaturation;
@@ -402,7 +522,7 @@ io.on('connection', (socket) => {
         socketId: socket.id,
         connected: true,
         disconnectedAt: null,
-        name: playerName?.trim() || `Boss ${Object.keys(room.players).length + 1}`,
+        name: cleanName,
         ready: false,
         pendingTravel: null,
         bribedRivals: [],
@@ -462,6 +582,7 @@ io.on('connection', (socket) => {
         room.council.candidates = buildElectionCandidates(room);
         checkAndFinalizeSharedElection(room);
       }
+      tryAdvanceRoomTurn(room);
       syncRoomCouncilToPlayers(room);
       broadcastRoom(room);
     }
@@ -609,7 +730,11 @@ io.on('connection', (socket) => {
           break;
         }
         case 'council_vote': {
-          if (room.council.electionPending && !room.electionVotes[slot.playerId]) {
+          if (
+            room.council.electionPending &&
+            !slot.state.gameOver &&
+            !room.electionVotes[slot.playerId]
+          ) {
             room.electionVotes[slot.playerId] = payload.candidateId;
             checkAndFinalizeSharedElection(room, false);
           }
@@ -707,72 +832,7 @@ io.on('connection', (socket) => {
           break;
       }
 
-      const allPlayers = Object.values(room.players);
-      const everyoneReady =
-        allPlayers.length > 0 &&
-        !room.council.electionPending &&
-        allPlayers.every((p) => p.ready);
-
-      if (everyoneReady) {
-        room.day += 1;
-
-        for (const p of allPlayers) {
-          const travel = p.pendingTravel;
-          const daysToStep = travel
-            ? CITY_MAP[travel.cityId]?.travelDays ?? 1
-            : 1;
-          p.state.saturation = room.sharedSaturation;
-          p.state.council = {
-            ...room.council,
-            nextElectionDay: 999999,
-            electionPending: false,
-          };
-          p.state = advanceDays(
-            p.state,
-            daysToStep,
-            travel?.cityId,
-            travel?.withBribe ?? false
-          );
-          room.sharedSaturation = p.state.saturation;
-          p.ready = false;
-          p.pendingTravel = null;
-        }
-
-        for (const p of allPlayers) {
-          p.state.saturation = room.sharedSaturation;
-        }
-
-        if (allPlayers[0]) {
-          room.rivals = allPlayers[0].state.rivals.map((r) => ({
-            ...r,
-            bribedForElection: false,
-          }));
-        }
-
-        const humanGodfather = room.players[room.council.godfatherId];
-        if (humanGodfather && room.day <= room.council.marketTaxActiveUntil) {
-          const totalRivalWealth = room.rivals.reduce((sum, r) => sum + r.netWorth, 0);
-          const tribute = Math.min(25000, Math.round(totalRivalWealth * 0.008));
-          humanGodfather.state.dirtyCash += tribute;
-        }
-
-        if (room.day >= room.council.nextElectionDay && !room.council.electionPending) {
-          room.council.electionPending = true;
-          room.council.candidates = buildElectionCandidates(room);
-          room.electionVotes = {};
-          for (const p of allPlayers) {
-            p.state = appendLog(
-              p.state,
-              'info',
-              'حان موعد انتخابات مجلس العرّاب المشتركة! أدلِ بصوتك الآن.',
-              'Shared Godfather Election Day! Cast your vote now.'
-            );
-          }
-        }
-
-        syncRoomCouncilToPlayers(room);
-      }
-
+      tryAdvanceRoomTurn(room);
       broadcastRoom(room);
     }
   );

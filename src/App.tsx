@@ -89,6 +89,7 @@ type TabId = 'market' | 'travel' | 'assets' | 'bank' | 'gang' | 'council';
 
 interface MpRoomState {
   code: string;
+  difficulty: DifficultyLevel;
   myPlayerId: string;
   myReady: boolean;
   myPendingCity: string | null;
@@ -159,11 +160,22 @@ export default function App() {
   const [mpModalOpen, setMpModalOpen] = useState(false);
   const [mpError, setMpError] = useState('');
   const [mpRoom, setMpRoom] = useState<MpRoomState | null>(null);
+
+  // Auto End Day state (0 = forever, N > 0 = N days)
   const [autoEndDay, setAutoEndDay] = useState(false);
+  const [autoEndDaysTarget, setAutoEndDaysTarget] = useState<number>(0);
+  const [autoDaysRemaining, setAutoDaysRemaining] = useState<number | null>(null);
 
   const socketRef = useRef<Socket | null>(null);
   const playerIdRef = useRef<string>(getOrCreatePlayerId());
   const activeRoomCodeRef = useRef<string | null>(null);
+
+  // Refs for synchronous tracking in socket handlers
+  const autoEndDayRef = useRef<boolean>(false);
+  const autoDaysRemainingRef = useRef<number | null>(null);
+  const lastMpDayRef = useRef<number | null>(null);
+  const chatInitRoomRef = useRef<string | null>(null);
+  const lastSeenChatIdRef = useRef<string | null>(null);
 
   const [localState, setLocalState] = useState<GameState>(() => {
     try {
@@ -190,10 +202,42 @@ export default function App() {
   }, [mpRoom?.code]);
 
   useEffect(() => {
+    autoEndDayRef.current = autoEndDay;
+  }, [autoEndDay]);
+
+  useEffect(() => {
+    autoDaysRemainingRef.current = autoDaysRemaining;
+  }, [autoDaysRemaining]);
+
+  useEffect(() => {
     return () => {
       socketRef.current?.disconnect();
     };
   }, []);
+
+  const handleToggleAutoEndDay = () => {
+    setAutoEndDay((prev) => {
+      const next = !prev;
+      const nextRem = next && autoEndDaysTarget > 0 ? autoEndDaysTarget : null;
+      autoEndDayRef.current = next;
+      autoDaysRemainingRef.current = nextRem;
+      setAutoDaysRemaining(nextRem);
+      return next;
+    });
+  };
+
+  const handleChangeAutoEndDaysTarget = (raw: number) => {
+    const clean = Math.max(
+      0,
+      Math.min(3650, Math.floor(Number.isFinite(raw) ? raw : 0))
+    );
+    setAutoEndDaysTarget(clean);
+    if (autoEndDayRef.current) {
+      const nextRem = clean > 0 ? clean : null;
+      autoDaysRemainingRef.current = nextRem;
+      setAutoDaysRemaining(nextRem);
+    }
+  };
 
   // Auto End Day — Solo Mode
   useEffect(() => {
@@ -209,6 +253,18 @@ export default function App() {
     }
     const timer = setInterval(() => {
       setLocalState((s) => advanceDays(s, 1));
+      if (autoDaysRemainingRef.current !== null) {
+        const nextLeft = autoDaysRemainingRef.current - 1;
+        if (nextLeft <= 0) {
+          autoEndDayRef.current = false;
+          autoDaysRemainingRef.current = null;
+          setAutoEndDay(false);
+          setAutoDaysRemaining(null);
+        } else {
+          autoDaysRemainingRef.current = nextLeft;
+          setAutoDaysRemaining(nextLeft);
+        }
+      }
     }, 1500);
     return () => clearInterval(timer);
   }, [
@@ -224,6 +280,7 @@ export default function App() {
   useEffect(() => {
     if (
       !autoEndDay ||
+      !autoEndDayRef.current ||
       !mpRoom ||
       mpRoom.myReady ||
       mpRoom.state.gameOver ||
@@ -234,7 +291,7 @@ export default function App() {
       return;
     }
     const timer = setTimeout(() => {
-      if (socketRef.current) {
+      if (socketRef.current && autoEndDayRef.current) {
         socketRef.current.emit('player_action', {
           code: mpRoom.code,
           playerId: playerIdRef.current,
@@ -275,15 +332,57 @@ export default function App() {
     socket.on('room_update', (data) => {
       setMpError('');
       setMpModalOpen(false);
+
+      // Chat beep notification on new messages after room join
+      const msgs: ChatMessage[] = data.chatMessages || [];
+      const latestId = msgs.length > 0 ? msgs[msgs.length - 1].id : null;
+      if (chatInitRoomRef.current !== data.code) {
+        chatInitRoomRef.current = data.code;
+        lastSeenChatIdRef.current = latestId;
+      } else if (latestId && latestId !== lastSeenChatIdRef.current) {
+        lastSeenChatIdRef.current = latestId;
+        SFX.chat();
+      }
+
+      // Countdown Auto-Ready remaining days when room day advances
+      const newDay: number = data.myState?.day ?? 1;
+      if (
+        lastMpDayRef.current !== null &&
+        newDay > lastMpDayRef.current &&
+        autoEndDayRef.current &&
+        autoDaysRemainingRef.current !== null
+      ) {
+        const delta = newDay - lastMpDayRef.current;
+        const nextLeft = autoDaysRemainingRef.current - delta;
+        if (nextLeft <= 0) {
+          autoEndDayRef.current = false;
+          autoDaysRemainingRef.current = null;
+          setAutoEndDay(false);
+          setAutoDaysRemaining(null);
+        } else {
+          autoDaysRemainingRef.current = nextLeft;
+          setAutoDaysRemaining(nextLeft);
+        }
+      }
+      lastMpDayRef.current = newDay;
+
+      if (data.myState?.gameOver && autoEndDayRef.current) {
+        autoEndDayRef.current = false;
+        autoDaysRemainingRef.current = null;
+        setAutoEndDay(false);
+        setAutoDaysRemaining(null);
+      }
+
       setMpRoom({
         code: data.code,
+        difficulty: data.difficulty || data.myState?.difficulty || 'medium',
         myPlayerId: data.myPlayerId || playerIdRef.current,
         myReady: data.myReady,
         myPendingCity: data.myPendingTravel?.cityId ?? null,
         myVoteSubmitted: Boolean(data.myVoteSubmitted),
         electionStatus: data.electionStatus || null,
         leaderboard: data.leaderboard,
-        chatMessages: data.chatMessages || [],
+        chatMessages: msgs,
         state: data.myState,
       });
     });
@@ -310,12 +409,17 @@ export default function App() {
   const isAr = lang === 'ar';
   const myActorId = mpRoom ? mpRoom.myPlayerId : 'player';
 
-  const handleCreateRoom = (playerName: string, durationMode: DurationMode) => {
+  const handleCreateRoom = (
+    playerName: string,
+    durationMode: DurationMode,
+    difficulty: DifficultyLevel
+  ) => {
     setMpError('');
     const s = ensureSocket();
     s.emit('create_room', {
       playerName,
       durationMode,
+      difficulty,
       playerId: playerIdRef.current,
     });
   };
@@ -340,15 +444,24 @@ export default function App() {
     socketRef.current?.disconnect();
     socketRef.current = null;
     activeRoomCodeRef.current = null;
+    chatInitRoomRef.current = null;
+    lastSeenChatIdRef.current = null;
+    lastMpDayRef.current = null;
+    autoEndDayRef.current = false;
+    autoDaysRemainingRef.current = null;
     setMpRoom(null);
     setAutoEndDay(false);
+    setAutoDaysRemaining(null);
   };
 
   const handleNewGame = (mode: DurationMode, diff?: DifficultyLevel) => {
     if (mpRoom) handleLeaveRoom();
     const targetDiff = diff || localState.difficulty || 'medium';
     setLocalState(createInitialState(mode, undefined, targetDiff));
+    autoEndDayRef.current = false;
+    autoDaysRemainingRef.current = null;
     setAutoEndDay(false);
+    setAutoDaysRemaining(null);
     setTab('market');
   };
 
@@ -667,7 +780,10 @@ export default function App() {
           state={state}
           lang={lang}
           autoEndDay={autoEndDay}
-          onToggleAutoEndDay={() => setAutoEndDay((v) => !v)}
+          autoEndDaysTarget={autoEndDaysTarget}
+          autoDaysRemaining={autoDaysRemaining}
+          onToggleAutoEndDay={handleToggleAutoEndDay}
+          onChangeAutoEndDaysTarget={handleChangeAutoEndDaysTarget}
           onAdvanceDay={() => {
             SFX.pager();
             setLocalState((s) => advanceDays(s, 1));
@@ -680,6 +796,7 @@ export default function App() {
             mpRoom
               ? {
                   code: mpRoom.code,
+                  difficulty: mpRoom.difficulty,
                   mySocketId: mpRoom.myPlayerId,
                   myReady: mpRoom.myReady,
                   myPendingCity: mpRoom.myPendingCity,

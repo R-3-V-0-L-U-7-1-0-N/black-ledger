@@ -1,16 +1,30 @@
 import React, { useState } from 'react';
-import { Users, X } from 'lucide-react';
-import { DurationMode, Lang } from '../engine/types';
-import { DURATION_CONFIGS } from '../data/upgrades';
+import { Plus, ShieldAlert, Users, Wifi, X } from 'lucide-react';
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
+import { DifficultyLevel, DurationMode, Lang } from '../engine/types';
 
 interface Props {
   open: boolean;
   lang: Lang;
   error: string;
   onClose: () => void;
-  onCreateRoom: (playerName: string, durationMode: DurationMode) => void;
+  onCreateRoom: (
+    playerName: string,
+    durationMode: DurationMode,
+    difficulty: DifficultyLevel
+  ) => void;
   onJoinRoom: (code: string, playerName: string) => void;
 }
+
+const DURATION_OPTIONS: { id: DurationMode; ar: string; en: string }[] = [
+  { id: '30d', ar: '30 يوم', en: '30 Days' },
+  { id: '90d', ar: '3 شهور (90 يوم)', en: '3 Months (90d)' },
+  { id: '180d', ar: '6 شهور (180 يوم)', en: '6 Months (180d)' },
+  { id: '1y', ar: 'سنة (365 يوم)', en: '1 Year (365d)' },
+  { id: '5y', ar: '5 سنين (1,825 يوم)', en: '5 Years (1,825d)' },
+  { id: '10y', ar: '10 سنين (3,650 يوم)', en: '10 Years (3,650d)' },
+  { id: 'endless', ar: 'لانهائي (∞)', en: 'Endless (∞)' },
+];
 
 export const MultiplayerModal: React.FC<Props> = ({
   open,
@@ -21,95 +35,193 @@ export const MultiplayerModal: React.FC<Props> = ({
   onJoinRoom,
 }) => {
   const isAr = lang === 'ar';
-  const [name, setName] = useState('');
-  const [code, setCode] = useState('');
-  const [duration, setDuration] = useState<DurationMode>('90d');
+  const [mode, setMode] = useState<'create' | 'join'>('create');
+  const [playerName, setPlayerName] = useState('');
+  const [durationMode, setDurationMode] = useState<DurationMode>('90d');
+  const [difficulty, setDifficulty] = useState<DifficultyLevel>('medium');
+  const [roomCode, setRoomCode] = useState('');
+  const [localError, setLocalError] = useState('');
 
   if (!open) return null;
 
+  const trimmedName = playerName.trim();
+  const trimmedCode = roomCode.trim().toUpperCase();
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!trimmedName) {
+      setLocalError(
+        isAr
+          ? 'يجب كتابة اسم مستعار (Nickname) قبل المتابعة.'
+          : 'A nickname is required before entering a room.'
+      );
+      return;
+    }
+    if (mode === 'join' && !trimmedCode) {
+      setLocalError(
+        isAr ? 'أدخل كود الغرفة أولاً.' : 'Please enter a room code.'
+      );
+      return;
+    }
+    setLocalError('');
+    if (mode === 'create') {
+      onCreateRoom(trimmedName, durationMode, difficulty);
+    } else {
+      onJoinRoom(trimmedCode, trimmedName);
+    }
+  };
+
+  const displayError = localError || error;
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-zinc-950 border border-zinc-700 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl text-xs">
-        <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
-          <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm">
-            <Users className="w-5 h-5" />
-            <span>{isAr ? 'اللعب الجماعي (Multiplayer)' : 'Multiplayer Lobby'}</span>
-          </div>
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+      <div className="bg-zinc-950 border border-zinc-800 rounded-2xl max-w-md w-full p-5 space-y-4 text-xs">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-black text-sky-400 flex items-center gap-2">
+            <Wifi className="w-5 h-5" />
+            {isAr ? 'غرف اللعب الجماعي (Online)' : 'Online Multiplayer Rooms'}
+          </h2>
           <button
             onClick={onClose}
-            className="p-1 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+            className="text-zinc-400 hover:text-zinc-100 p-1 cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
-        {error && (
-          <div className="bg-rose-950/60 border border-rose-600/60 text-rose-300 p-2.5 rounded-lg">
-            {error}
-          </div>
-        )}
-
-        <div className="space-y-1.5">
-          <label className="text-zinc-400 block">
-            {isAr ? 'اسمك في السوق (اللقب)' : 'Your Boss Name'}
-          </label>
-          <input
-            type="text"
-            placeholder={isAr ? 'مثال: El Patron' : 'e.g. El Patron'}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100"
-          />
-        </div>
-
-        {/* Create Room */}
-        <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3.5 space-y-2.5">
-          <div className="font-bold text-zinc-200">
-            {isAr ? '1. إنشاء غرفة جديدة' : '1. Create New Room'}
-          </div>
-          <select
-            value={duration}
-            onChange={(e) => setDuration(e.target.value as DurationMode)}
-            className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-2 text-zinc-200"
-          >
-            {(Object.keys(DURATION_CONFIGS) as DurationMode[]).map((m) => (
-              <option key={m} value={m}>
-                {isAr
-                  ? `مدة الجولة: ${DURATION_CONFIGS[m].labelAr}`
-                  : `Duration: ${DURATION_CONFIGS[m].labelEn}`}
-              </option>
-            ))}
-          </select>
+        {/* Mode Switch */}
+        <div className="grid grid-cols-2 gap-2 bg-zinc-900 p-1 rounded-xl border border-zinc-800">
           <button
-            onClick={() => onCreateRoom(name || 'Boss 1', duration)}
-            className="w-full bg-emerald-600 hover:bg-emerald-500 text-white py-2 rounded-lg font-bold cursor-pointer"
+            type="button"
+            onClick={() => {
+              setMode('create');
+              setLocalError('');
+            }}
+            className={`py-2 rounded-lg font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+              mode === 'create'
+                ? 'bg-emerald-600 text-white'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
           >
-            {isAr ? 'إنشاء الغرفة واستلام الكود' : 'Create Room & Get Code'}
+            <Plus className="w-4 h-4" />
+            {isAr ? 'إنشاء غرفة' : 'Create Room'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('join');
+              setLocalError('');
+            }}
+            className={`py-2 rounded-lg font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+              mode === 'join'
+                ? 'bg-sky-600 text-white'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            {isAr ? 'دخول غرفة' : 'Join Room'}
           </button>
         </div>
 
-        {/* Join Room */}
-        <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3.5 space-y-2.5">
-          <div className="font-bold text-zinc-200">
-            {isAr ? '2. الدخول لغرفة صاحبك' : '2. Join Existing Room'}
-          </div>
-          <div className="flex gap-2">
+        <form onSubmit={handleSubmit} className="space-y-3">
+          {/* Mandatory Nickname */}
+          <div>
+            <label className="block text-zinc-300 font-semibold mb-1">
+              {isAr ? 'الاسم المستعار (Nickname)' : 'Nickname'}{' '}
+              <span className="text-rose-400">*</span>
+            </label>
             <input
               type="text"
-              placeholder="BL-XXXX"
-              value={code}
-              onChange={(e) => setCode(e.target.value.toUpperCase())}
-              className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 font-mono uppercase text-zinc-100"
+              required
+              maxLength={24}
+              value={playerName}
+              onChange={(e) => {
+                setPlayerName(e.target.value);
+                if (localError) setLocalError('');
+              }}
+              placeholder={
+                isAr ? 'اكتب اسمك المستعار (إجباري)...' : 'Enter your nickname (required)...'
+              }
+              className="w-full bg-zinc-900 border border-zinc-700 focus:border-sky-500 focus:outline-none rounded-lg px-3 py-2 text-zinc-100"
             />
-            <button
-              disabled={!code.trim()}
-              onClick={() => onJoinRoom(code, name || 'Boss 2')}
-              className="bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-4 py-2 rounded-lg font-bold cursor-pointer"
-            >
-              {isAr ? 'دخول' : 'Join'}
-            </button>
           </div>
-        </div>
+
+          {mode === 'create' ? (
+            <>
+              <div>
+                <label className="block text-zinc-300 font-semibold mb-1">
+                  {isAr ? 'مدة الجولة' : 'Run Duration'}
+                </label>
+                <select
+                  value={durationMode}
+                  onChange={(e) => setDurationMode(e.target.value as DurationMode)}
+                  className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100"
+                >
+                  {DURATION_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {isAr ? opt.ar : opt.en}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-zinc-300 font-semibold mb-1 flex items-center gap-1.5">
+                  <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
+                  {isAr ? 'مستوى صعوبة الغرفة' : 'Room Difficulty'}
+                </label>
+                <select
+                  value={difficulty}
+                  onChange={(e) =>
+                    setDifficulty(e.target.value as DifficultyLevel)
+                  }
+                  className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100"
+                >
+                  {(Object.keys(DIFFICULTY_CONFIGS) as DifficultyLevel[]).map((d) => (
+                    <option key={d} value={d}>
+                      {isAr ? DIFFICULTY_CONFIGS[d].nameAr : DIFFICULTY_CONFIGS[d].nameEn}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </>
+          ) : (
+            <div>
+              <label className="block text-zinc-300 font-semibold mb-1">
+                {isAr ? 'كود الغرفة' : 'Room Code'}{' '}
+                <span className="text-rose-400">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={roomCode}
+                onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
+                placeholder="BL-XXXX"
+                className="w-full bg-zinc-900 border border-zinc-700 focus:border-sky-500 focus:outline-none rounded-lg px-3 py-2 font-mono uppercase text-zinc-100"
+              />
+            </div>
+          )}
+
+          {displayError && (
+            <div className="bg-rose-950/60 border border-rose-500/40 text-rose-300 rounded-lg px-3 py-2 font-semibold">
+              {displayError}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={!trimmedName || (mode === 'join' && !trimmedCode)}
+            className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white py-2.5 rounded-xl font-bold cursor-pointer"
+          >
+            {mode === 'create'
+              ? isAr
+                ? 'إنشاء الغرفة والبدء'
+                : 'Create & Enter Room'
+              : isAr
+              ? 'انضمام للغرفة'
+              : 'Join Room'}
+          </button>
+        </form>
       </div>
     </div>
   );
