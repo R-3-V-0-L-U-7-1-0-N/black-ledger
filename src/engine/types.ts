@@ -117,6 +117,8 @@ export type InputContractType =
   | 'standard'
   | 'shell_import';
 
+export type ProductionPhysicsKind = 'agricultural' | 'chemical' | 'diversion';
+
 export interface ProductionAsset {
   id: string;
   typeId: AssetTypeId;
@@ -144,12 +146,49 @@ export interface MarketPriceEntry {
   price: number;
   prevPrice: number;
   saturation: number;
+  thirst?: number; // 0 to 100 drought/scarcity meter
   trend: 'up' | 'down' | 'flat';
   stock: number;
   maxStock: number;
   demand: number;
   maxDemand: number;
   status: MarketItemStatus;
+}
+
+// === Living Economy (Golden Architecture) ===
+export type CartelPricingPolicy = 'undercut' | 'balanced' | 'squeeze';
+
+export type WholesalePriceTier = 'undercut' | 'market' | 'premium';
+
+export interface StashItem {
+  qty: number;
+  avgCost: number;
+  purity: number;
+  dripEnabled: boolean;
+}
+
+export interface CityStashHouse {
+  cityId: string;
+  level: number; // 1 to 3
+  capacity: number; // weight units (350 -> 700 -> 1200)
+  dailyUpkeep: number;
+  items: Record<string, StashItem>;
+}
+
+export interface WholesaleListing {
+  id: string;
+  cityId: string;
+  commodityId: string;
+  sellerId: string; // 'player', online playerId, or rival id
+  sellerNameAr: string;
+  sellerNameEn: string;
+  isHuman: boolean;
+  qty: number;
+  unitPrice: number;
+  priceTier: WholesalePriceTier;
+  purity: number;
+  createdDay: number;
+  expiresDay: number;
 }
 
 export interface RaidEncounter {
@@ -219,6 +258,11 @@ export interface CouncilRival {
   bribedForElection: boolean;
   lastActionAr: string;
   lastActionEn: string;
+  // Physical Market Maker metadata
+  homeCityId?: string;
+  specialtyCommodities?: string[];
+  marketPower?: number; // Scales with difficulty
+  disruptedDaysLeft?: number; // Halts supply convoys after FBI raid / sabotage
 }
 
 export interface ElectionCandidate {
@@ -274,8 +318,15 @@ export interface GameState {
 
   inventory: Record<string, InventoryItem>;
   saturation: Record<string, Record<string, number>>;
+  thirst?: Record<string, Record<string, number>>; // cityId -> commodityId -> 0..100
   routeHeat: Record<string, number>;
   prices: Record<string, MarketPriceEntry>;
+
+  // Living Economy State
+  stashHouses?: Record<string, CityStashHouse>;
+  wholesaleListings?: WholesaleListing[];
+  cartelPolicy?: CartelPricingPolicy;
+  precursors?: number; // Chemical precursor drums for synthetic/refinery labs
 
   bank: BankState;
   gang: GangState;

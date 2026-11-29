@@ -29,6 +29,12 @@ import {
   getRouteKey,
   isCrossBorderRoute,
 } from './market';
+import {
+  CARTEL_POLICY_CONFIG,
+  adjustCityThirst,
+  createInitialMarketMakerListings,
+  processLivingEconomyTick,
+} from './economy';
 import { processDailyBankTick } from './bank';
 import { createRaidEncounter } from './combat';
 import {
@@ -72,14 +78,16 @@ export function createInitialState(
     null,
     seed,
     difficulty,
-    true
+    true,
+    {}
   );
-  const rivals = createInitialRivals();
+  const rivals = createInitialRivals(difficulty);
   const council = createInitialCouncil();
+  const mmInit = createInitialMarketMakerListings(rivals, difficulty, nextPrng);
 
   return {
     seed,
-    prngState: nextPrng,
+    prngState: mmInit.nextPrng,
     day: 1,
     maxDays: cfg.days,
     durationMode,
@@ -101,8 +109,14 @@ export function createInitialState(
 
     inventory: {},
     saturation: {},
+    thirst: {},
     routeHeat: {},
     prices,
+
+    stashHouses: {},
+    wholesaleListings: mmInit.listings,
+    cartelPolicy: 'balanced',
+    precursors: 0,
 
     bank: {
       checking: 0,
@@ -151,8 +165,8 @@ export function createInitialState(
         id: 'log-1-1',
         day: 1,
         type: 'info',
-        textAr: 'أهلاً بك في Black Ledger. ابنِ إمبراطورية أصولك الإنتاجية ونافس على كرسي العرّاب!',
-        textEn: 'Welcome to Black Ledger. Build your production empire and claim the Godfather seat!',
+        textAr: 'أهلاً بك في Black Ledger. ابنِ إمبراطورية أصولك الإنتاجية، عطّش الأسواق، ونافس على كرسي العرّاب!',
+        textEn: 'Welcome to Black Ledger. Build your cartel empire, squeeze markets, and claim the Godfather seat!',
       },
     ],
   };
@@ -224,6 +238,9 @@ export function buyCommodity(
     -actualQty
   );
 
+  const thirstDelta = Math.min(22, (actualQty / Math.max(15, city.marketCapacity * 0.65)) * 18);
+  const nextThirst = adjustCityThirst(state.thirst, state.cityId, commodityId, thirstDelta);
+
   return {
     ...state,
     dirtyCash,
@@ -238,9 +255,11 @@ export function buyCommodity(
       [commodityId]: {
         ...entry,
         stock: Math.max(0, availableStock - actualQty),
+        thirst: Math.round(nextThirst[state.cityId]?.[commodityId] ?? 0),
       },
     },
     saturation: nextSat,
+    thirst: nextThirst,
   };
 }
 
@@ -261,9 +280,15 @@ export function sellCommodity(
 
   const heatFx = getHeatEffects(state.heat);
   const purityMult = owned.purity ?? 1;
+  const thirstVal = entry.thirst ?? state.thirst?.[state.cityId]?.[commodityId] ?? 0;
+  const policyMult =
+    thirstVal >= 40
+      ? CARTEL_POLICY_CONFIG[state.cartelPolicy || 'balanced'].priceMult
+      : 1.0;
+
   const effectiveUnitPrice = Math.max(
     1,
-    Math.round(entry.price * purityMult * (1 - heatFx.brokerTax))
+    Math.round(entry.price * purityMult * policyMult * (1 - heatFx.brokerTax))
   );
   const revenue = effectiveUnitPrice * actualQty;
 
@@ -296,6 +321,9 @@ export function sellCommodity(
     actualQty
   );
 
+  const thirstRelief = -Math.min(28, (actualQty / Math.max(15, city.marketCapacity * 0.5)) * 20);
+  const nextThirst = adjustCityThirst(state.thirst, state.cityId, commodityId, thirstRelief);
+
   return {
     ...state,
     dirtyCash: state.dirtyCash + revenue,
@@ -306,9 +334,11 @@ export function sellCommodity(
       [commodityId]: {
         ...entry,
         demand: Math.max(0, availableDemand - actualQty),
+        thirst: Math.round(nextThirst[state.cityId]?.[commodityId] ?? 0),
       },
     },
     saturation: nextSat,
+    thirst: nextThirst,
   };
 }
 
@@ -675,6 +705,11 @@ export function advanceDays(
   let current: GameState = {
     ...state,
     routeHeat: state.routeHeat || {},
+    thirst: state.thirst || {},
+    stashHouses: state.stashHouses || {},
+    wholesaleListings: state.wholesaleListings || [],
+    cartelPolicy: state.cartelPolicy || 'balanced',
+    precursors: state.precursors ?? 0,
     assets: state.assets || [],
     activeTrial: state.activeTrial ?? null,
     gang: {
@@ -682,7 +717,9 @@ export function advanceDays(
       runnerTier: state.gang.runnerTier || 1,
       enforcerTier: state.gang.enforcerTier || 1,
     },
-    rivals: state.rivals?.length ? state.rivals : createInitialRivals(),
+    rivals: state.rivals?.length
+      ? state.rivals
+      : createInitialRivals(state.difficulty || 'medium'),
     council: state.council || createInitialCouncil(),
   };
 
@@ -733,13 +770,14 @@ export function advanceDays(
       current.prngState = r.nextState;
       if (r.value < customsRisk) {
         current.cityId = targetCityId;
-        // Refresh market to the intercepted destination city so post-raid prices aren't stale
         const pRes = generateCityPrices(
           targetCityId,
           current.saturation,
           null,
           current.prngState,
-          current.difficulty
+          current.difficulty,
+          false,
+          current.thirst
         );
         current.prices = pRes.prices;
         current.prngState = pRes.nextPrng;
@@ -772,7 +810,6 @@ export function advanceDays(
     current.hustledToday = false;
     const diff = DIFFICULTY_CONFIGS[current.difficulty || 'medium'];
 
-    // Log arrival on the actual arrival day
     if (pendingArrival && i === days - 1) {
       current = appendLog(
         current,
@@ -825,13 +862,14 @@ export function advanceDays(
       }
     }
 
-    // Production Assets daily tick
+    // Production Assets daily tick (3-Physics)
     if (current.assets.length > 0) {
       const assetRes = processDailyAssetsTick(current);
       current.assets = assetRes.nextAssets;
       current.dirtyCash = assetRes.dirtyCash;
       current.cleanCash = assetRes.cleanCash;
       current.bank = { ...current.bank, checking: assetRes.checking };
+      current.precursors = assetRes.precursors;
       current.prngState = assetRes.nextPrng;
       current.heat = Math.min(100, current.heat + assetRes.heatDelta);
       current.suspicion = Math.min(
@@ -851,6 +889,41 @@ export function advanceDays(
       for (const l of assetRes.logs) {
         current = appendLog(current, l.type, l.ar, l.en);
       }
+    }
+
+    // Living Economy daily tick (Stash Houses, Drip, Wholesale Board, Magnet & Thirst)
+    const ecoRes = processLivingEconomyTick(current);
+    current.stashHouses = ecoRes.stashHouses;
+    current.wholesaleListings = ecoRes.wholesaleListings;
+    current.thirst = ecoRes.thirst;
+    current.saturation = ecoRes.saturation;
+    current.prngState = ecoRes.nextPrng;
+    current.heat = Math.min(100, Math.round((current.heat + ecoRes.heatDelta) * 10) / 10);
+    if (ecoRes.dirtyCashDelta >= 0) {
+      current.dirtyCash += ecoRes.dirtyCashDelta;
+    } else {
+      const cost = -ecoRes.dirtyCashDelta;
+      const paid = spendCash(current, cost, true);
+      if (paid) {
+        current.dirtyCash = paid.dirtyCash;
+        current.cleanCash = paid.cleanCash;
+        current.bank = paid.bank;
+      } else {
+        current.dirtyCash = 0;
+        current.gang = {
+          ...current.gang,
+          loyalty: Math.max(0, current.gang.loyalty - 4),
+        };
+      }
+    }
+    if (ecoRes.loyaltyDelta !== 0) {
+      current.gang = {
+        ...current.gang,
+        loyalty: Math.max(0, Math.min(100, current.gang.loyalty + ecoRes.loyaltyDelta)),
+      };
+    }
+    for (const l of ecoRes.logs) {
+      current = appendLog(current, l.type, l.ar, l.en);
     }
 
     // Bank tick
@@ -880,12 +953,13 @@ export function advanceDays(
     current.suspicion = Math.max(0, Math.round((current.suspicion - 3) * 10) / 10);
     current.routeHeat = decayRouteHeat(current.routeHeat, 1);
 
-    // Saturation decay & 7 Rivals + Godfather Council turn
+    // Saturation decay & 7 Rivals (Market Makers) + Godfather Council turn
     current.saturation = decayAllSaturation(current.saturation, 1);
     const councilRes = processRivalsAndCouncilTurn(current);
     current.rivals = councilRes.nextRivals;
     current.council = councilRes.nextCouncil;
     current.saturation = councilRes.nextSaturation;
+    current.thirst = councilRes.nextThirst;
     current.prngState = councilRes.nextPrng;
     current.dirtyCash += councilRes.dirtyCashDelta;
     current.heat = Math.min(100, current.heat + councilRes.heatDelta);
@@ -905,18 +979,19 @@ export function advanceDays(
       current = appendLog(current, l.type, l.ar, l.en);
     }
 
-    // Refresh city prices, stock, demand & dynamic events
+    // Refresh city prices, stock, demand, thirst & dynamic events
     const pRes = generateCityPrices(
       current.cityId,
       current.saturation,
       current.prices,
       current.prngState,
-      current.difficulty
+      current.difficulty,
+      false,
+      current.thirst
     );
     current.prices = pRes.prices;
     current.prngState = pRes.nextPrng;
 
-    // Run end check takes priority even mid-transit
     if (current.maxDays !== null && current.day >= current.maxDays) {
       if (pendingArrival) {
         current = appendLog(
@@ -938,7 +1013,6 @@ export function advanceDays(
       break;
     }
 
-    // Finish multi-day travel before pausing for elections, street raids, or audits
     if (pendingArrival !== null) {
       continue;
     }
@@ -947,7 +1021,6 @@ export function advanceDays(
       break;
     }
 
-    // Financial Audit check (suspicion >= 65)
     if (current.suspicion >= 65) {
       const rAud = nextRand(current.prngState);
       current.prngState = rAud.nextState;
@@ -966,7 +1039,6 @@ export function advanceDays(
       }
     }
 
-    // Difficulty-scaled Police / FBI Raid check
     if (current.heat >= 55) {
       const rRaid = nextRand(current.prngState);
       current.prngState = rRaid.nextState;

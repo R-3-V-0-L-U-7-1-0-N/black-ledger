@@ -1,6 +1,14 @@
 import React, { useState } from 'react';
-import { Crown, Gavel, Handshake, ShieldAlert, Siren } from 'lucide-react';
+import {
+  Crown,
+  Flame,
+  Gavel,
+  Handshake,
+  ShieldAlert,
+  Siren,
+} from 'lucide-react';
 import { CITY_MAP } from '../data/cities';
+import { COMMODITY_MAP } from '../data/commodities';
 import { GameState, GodfatherDecree, Lang } from '../engine/types';
 
 interface Props {
@@ -9,6 +17,7 @@ interface Props {
   myActorId?: string;
   onLobby: (rivalId: string) => void;
   onDecree: (decree: GodfatherDecree, targetRivalId?: string) => void;
+  onSabotage?: (rivalId: string) => void;
 }
 
 export const CouncilTab: React.FC<Props> = ({
@@ -17,6 +26,7 @@ export const CouncilTab: React.FC<Props> = ({
   myActorId = 'player',
   onLobby,
   onDecree,
+  onSabotage,
 }) => {
   const isAr = lang === 'ar';
   const [targetId, setTargetId] = useState(state.rivals[0]?.id || 'marco');
@@ -25,6 +35,7 @@ export const CouncilTab: React.FC<Props> = ({
   const daysToElection = Math.max(0, state.council.nextElectionDay - state.day);
   const cooldownLeft = Math.max(0, state.council.decreeCooldownUntil - state.day);
   const totalCash = state.dirtyCash + state.cleanCash;
+  const totalWithChecking = totalCash + state.bank.checking;
 
   const totalSeats = state.council.candidates?.length || 1 + state.rivals.length;
   const expectedVotes =
@@ -166,26 +177,37 @@ export const CouncilTab: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* The 7 Syndicates List */}
+      {/* The 7 Market Makers & Syndicates */}
       <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-bold text-sm text-zinc-100">
-            {isAr ? 'أعضاء المجلس السبعة (The 7 Syndicates)' : 'The 7 Syndicates'}
+            {isAr
+              ? 'صنّاع السوق السبعة (The 7 Syndicates)'
+              : 'The 7 Market Makers & Syndicates'}
           </h3>
           <span className="text-[11px] text-zinc-400">
             {isAr
-              ? 'البوتات تصوّت أيضًا تلقائيًا للأقوى ثروةً ونفوذًا حتى بدون رشوة.'
-              : 'Bots also vote organically for wealthier/influential players.'}
+              ? 'تخريب قوافل منافس يعطّل إمداده ويشعل العطش في مدينته فورًا!'
+              : 'Sabotaging a rival halts their supply convoys and sparks a local drought!'}
           </span>
         </div>
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {state.rivals.map((r) => {
             const lobbyCost = Math.max(3000, Math.round(r.netWorth * 0.12));
+            const sabotageCost = Math.max(
+              6000,
+              Math.min(25000, Math.round(r.netWorth * 0.08))
+            );
             const city = CITY_MAP[r.cityId];
+            const disrupted = (r.disruptedDaysLeft ?? 0) > 0;
+
             return (
               <div
                 key={r.id}
-                className="bg-zinc-950 border border-zinc-800 rounded-lg p-3 space-y-2"
+                className={`bg-zinc-950 border rounded-lg p-3 space-y-2 ${
+                  disrupted ? 'border-rose-500/50' : 'border-zinc-800'
+                }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -194,6 +216,13 @@ export const CouncilTab: React.FC<Props> = ({
                         <Crown className="w-3.5 h-3.5 text-amber-400" />
                       )}
                       {isAr ? r.nameAr : r.nameEn}
+                      {disrupted && (
+                        <span className="text-[10px] font-mono bg-rose-600/25 text-rose-300 px-1.5 py-0.5 rounded">
+                          {isAr
+                            ? `معطّل (${r.disruptedDaysLeft}d)`
+                            : `Disrupted (${r.disruptedDaysLeft}d)`}
+                        </span>
+                      )}
                     </div>
                     <div className="text-[11px] text-zinc-400">
                       {isAr ? r.roleAr : r.roleEn}
@@ -209,11 +238,24 @@ export const CouncilTab: React.FC<Props> = ({
                   </div>
                 </div>
 
+                {r.specialtyCommodities && r.specialtyCommodities.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {r.specialtyCommodities.map((cid) => (
+                      <span
+                        key={cid}
+                        className="text-[10px] bg-zinc-900 border border-zinc-800 text-zinc-300 px-1.5 py-0.5 rounded"
+                      >
+                        {isAr ? COMMODITY_MAP[cid]?.nameAr : COMMODITY_MAP[cid]?.nameEn}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
                 <div className="text-[11px] text-zinc-400 italic">
                   {isAr ? r.lastActionAr : r.lastActionEn}
                 </div>
 
-                <div className="flex items-center justify-between pt-1 border-t border-zinc-800">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-zinc-800">
                   <span
                     className={`font-mono text-[11px] ${
                       r.bribedForElection || r.relation >= 45
@@ -230,16 +272,36 @@ export const CouncilTab: React.FC<Props> = ({
                       : `${isAr ? 'العلاقة:' : 'Rel:'} ${r.relation}`}
                   </span>
 
-                  <button
-                    disabled={r.bribedForElection || totalCash < lobbyCost}
-                    onClick={() => onLobby(r.id)}
-                    className="flex items-center gap-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-2.5 py-1 rounded font-semibold cursor-pointer"
-                  >
-                    <Handshake className="w-3.5 h-3.5" />
-                    {isAr
-                      ? `شراء صوت ($${lobbyCost.toLocaleString()})`
-                      : `Lobby ($${lobbyCost.toLocaleString()})`}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {onSabotage && (
+                      <button
+                        disabled={disrupted || totalWithChecking < sabotageCost}
+                        onClick={() => onSabotage(r.id)}
+                        title={
+                          isAr
+                            ? 'تخريب قوافل الإمداد 4 أيام لإشعال العطش'
+                            : 'Sabotage supply convoys (4d) to spark a drought'
+                        }
+                        className="flex items-center gap-1 bg-rose-600/20 hover:bg-rose-600/35 disabled:opacity-30 text-rose-300 border border-rose-500/40 px-2 py-1 rounded font-semibold cursor-pointer"
+                      >
+                        <Flame className="w-3 h-3" />
+                        {isAr
+                          ? `تخريب ($${sabotageCost.toLocaleString()})`
+                          : `Sabotage ($${sabotageCost.toLocaleString()})`}
+                      </button>
+                    )}
+
+                    <button
+                      disabled={r.bribedForElection || totalCash < lobbyCost}
+                      onClick={() => onLobby(r.id)}
+                      className="flex items-center gap-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-2.5 py-1 rounded font-semibold cursor-pointer"
+                    >
+                      <Handshake className="w-3.5 h-3.5" />
+                      {isAr
+                        ? `شراء صوت ($${lobbyCost.toLocaleString()})`
+                        : `Lobby ($${lobbyCost.toLocaleString()})`}
+                    </button>
+                  </div>
                 </div>
               </div>
             );

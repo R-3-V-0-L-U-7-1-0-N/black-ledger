@@ -1,0 +1,1100 @@
+import { CITIES, CITY_MAP } from '../data/cities';
+import { COMMODITIES, COMMODITY_MAP } from '../data/commodities';
+import {
+  AssetTypeId,
+  CartelPricingPolicy,
+  CityStashHouse,
+  CouncilRival,
+  DifficultyLevel,
+  GameState,
+  PagerMessage,
+  ProductionPhysicsKind,
+  WholesaleListing,
+  WholesalePriceTier,
+} from './types';
+import {
+  applyTradeSaturation,
+  getCargoCapacity,
+  getCargoUsed,
+  getHeatEffects,
+} from './market';
+import { nextRand } from './prng';
+
+export const AGRICULTURAL_COMMODITIES = new Set<string>([
+  'weed',
+  'hashish',
+  'shrooms',
+  'heroin',
+  'morphine',
+]);
+
+export const PRECURSOR_HUB_PRICES: Record<string, number> = {
+  local_docks: 460,
+  rotterdam: 360,
+  antwerp: 390,
+  prague: 410,
+  tijuana: 420,
+  hongkong: 440,
+  schiphol: 480,
+};
+
+export const STASH_HOUSE_TIERS = [
+  { level: 1, capacity: 350, localCost: 8000, intlCost: 16000, upkeep: 160 },
+  { level: 2, capacity: 750, localCost: 24000, intlCost: 42000, upkeep: 380 },
+  { level: 3, capacity: 1400, localCost: 65000, intlCost: 95000, upkeep: 820 },
+];
+
+export const DIFFICULTY_MARKET_MAKER_MULT: Record<DifficultyLevel, number> = {
+  easy: 0.65,
+  medium: 1.0,
+  hard: 1.45,
+  legendary: 2.0,
+};
+
+export const CARTEL_POLICY_CONFIG: Record<
+  CartelPricingPolicy,
+  {
+    priceMult: number;
+    magnetMult: number;
+    dripDemandShare: number;
+    nameAr: string;
+    nameEn: string;
+  }
+> = {
+  undercut: {
+    priceMult: 0.9,
+    magnetMult: 0.55,
+    dripDemandShare: 0.45,
+    nameAr: 'حرب أسعار (-10%)',
+    nameEn: 'Undercut (-10%)',
+  },
+  balanced: {
+    priceMult: 1.0,
+    magnetMult: 1.0,
+    dripDemandShare: 0.3,
+    nameAr: 'توازن السوق (0%)',
+    nameEn: 'Balanced (0%)',
+  },
+  squeeze: {
+    priceMult: 1.18,
+    magnetMult: 1.65,
+    dripDemandShare: 0.22,
+    nameAr: 'عصر السوق (+18%)',
+    nameEn: 'Squeeze (+18%)',
+  },
+};
+
+export const WHOLESALE_TIER_MULT: Record<WholesalePriceTier, number> = {
+  undercut: 0.9,
+  market: 1.0,
+  premium: 1.1,
+};
+
+export function getAssetPhysicsKind(typeId: AssetTypeId): ProductionPhysicsKind {
+  if (typeId === 'cannabis_estate' || typeId === 'poppy_complex') {
+    return 'agricultural';
+  }
+  if (typeId === 'pharma_diversion') {
+    return 'diversion';
+  }
+  return 'chemical';
+}
+
+export function getPrecursorsPerBatch(typeId: AssetTypeId, tier: number): number {
+  if (getAssetPhysicsKind(typeId) !== 'chemical') return 0;
+  const base = typeId === 'fentanyl_microlab' ? 5 : typeId === 'cocaine_refinery' ? 4 : 3;
+  return base + Math.max(0, tier - 1) * 2;
+}
+
+export function getPrecursorCityPrice(cityId: string): number | null {
+  return PRECURSOR_HUB_PRICES[cityId] ?? null;
+}
+
+export function getStashUsedWeight(house?: CityStashHouse): number {
+  if (!house) return 0;
+  let w = 0;
+  for (const [cid, item] of Object.entries(house.items || {})) {
+    if (item.qty > 0 && COMMODITY_MAP[cid]) {
+      w += item.qty * COMMODITY_MAP[cid].weight;
+    }
+  }
+  return Math.round(w * 100) / 100;
+}
+
+export function getStashOpenOrUpgradeCost(
+  cityId: string,
+  currentLevel: number
+): number | null {
+  const nextTier = STASH_HOUSE_TIERS[currentLevel];
+  if (!nextTier) return null;
+  const city = CITY_MAP[cityId];
+  return city?.isInternational ? nextTier.intlCost : nextTier.localCost;
+}
+
+export function adjustCityThirst(
+  thirstMap: Record<string, Record<string, number>> | undefined,
+  cityId: string,
+  commodityId: string,
+  delta: number
+): Record<string, Record<string, number>> {
+  const base = thirstMap || {};
+  const cityMap = { ...(base[cityId] || {}) };
+  const nextVal = Math.max(
+    0,
+    Math.min(100, Math.round(((cityMap[commodityId] ?? 0) + delta) * 10) / 10)
+  );
+  if (nextVal <= 0) delete cityMap[commodityId];
+  else cityMap[commodityId] = nextVal;
+  return { ...base, [cityId]: cityMap };
+}
+
+function pushEcoLog(
+  state: GameState,
+  type: PagerMessage['type'],
+  textAr: string,
+  textEn: string
+): GameState {
+  const nextSeq = state.logSeq + 1;
+  return {
+    ...state,
+    logSeq: nextSeq,
+    pagerLog: [
+      {
+        id: `log-${state.day}-${nextSeq}`,
+        day: state.day,
+        type,
+        textAr,
+        textEn,
+      },
+      ...state.pagerLog,
+    ].slice(0, 80),
+  };
+}
+
+function spendAnyCash(
+  state: GameState,
+  cost: number,
+  allowChecking: boolean = true
+): { dirtyCash: number; cleanCash: number; checking: number } | null {
+  const avail =
+    state.dirtyCash + state.cleanCash + (allowChecking ? state.bank.checking : 0);
+  if (avail < cost) return null;
+
+  let rem = cost;
+  let dirtyCash = state.dirtyCash;
+  let cleanCash = state.cleanCash;
+  let checking = state.bank.checking;
+
+  if (dirtyCash >= rem) {
+    dirtyCash -= rem;
+    rem = 0;
+  } else {
+    rem -= dirtyCash;
+    dirtyCash = 0;
+  }
+  if (rem > 0) {
+    if (cleanCash >= rem) {
+      cleanCash -= rem;
+      rem = 0;
+    } else {
+      rem -= cleanCash;
+      cleanCash = 0;
+    }
+  }
+  if (rem > 0 && allowChecking) {
+    checking = Math.max(0, checking - rem);
+  }
+  return { dirtyCash, cleanCash, checking };
+}
+
+// === 1. Stash House Actions ===
+
+export function openOrUpgradeStashHouse(state: GameState): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const houses = state.stashHouses || {};
+  const existing = houses[state.cityId];
+  const curLvl = existing?.level ?? 0;
+  const cost = getStashOpenOrUpgradeCost(state.cityId, curLvl);
+  const nextTier = STASH_HOUSE_TIERS[curLvl];
+  if (cost === null || !nextTier) return state;
+
+  const paid = spendAnyCash(state, cost, true);
+  if (!paid) return state;
+
+  const city = CITY_MAP[state.cityId];
+  const nextHouse: CityStashHouse = {
+    cityId: state.cityId,
+    level: nextTier.level,
+    capacity: nextTier.capacity,
+    dailyUpkeep: nextTier.upkeep,
+    items: existing ? { ...existing.items } : {},
+  };
+
+  return pushEcoLog(
+    {
+      ...state,
+      dirtyCash: paid.dirtyCash,
+      cleanCash: paid.cleanCash,
+      bank: { ...state.bank, checking: paid.checking },
+      stashHouses: { ...houses, [state.cityId]: nextHouse },
+    },
+    'success',
+    curLvl === 0
+      ? `فتحت مخزنًا سريًا في ${city.nameAr} (سعة ${nextTier.capacity}w) لتخزين وتعطيش السوق!`
+      : `تمت ترقية المخزن السري في ${city.nameAr} إلى Lv.${nextTier.level} (${nextTier.capacity}w).`,
+    curLvl === 0
+      ? `Opened a Stash House in ${city.nameEn} (${nextTier.capacity}w capacity) for hoarding & droughts!`
+      : `Upgraded ${city.nameEn} Stash House to Lv.${nextTier.level} (${nextTier.capacity}w).`
+  );
+}
+
+/**
+ * Hoards stock directly from the local city market into the local Stash House,
+ * bypassing pocket cargo limits and spiking city Thirst.
+ */
+export function hoardMarketToStash(
+  state: GameState,
+  commodityId: string,
+  qty: number
+): GameState {
+  if (qty <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const house = state.stashHouses?.[state.cityId];
+  const item = COMMODITY_MAP[commodityId];
+  const entry = state.prices[commodityId];
+  if (!house || !item || !entry) return state;
+
+  const freeW = Math.max(0, house.capacity - getStashUsedWeight(house));
+  const maxFit = Math.floor(freeW / item.weight);
+  const actualQty = Math.min(qty, entry.stock ?? 0, maxFit);
+  if (actualQty <= 0) return state;
+
+  const heatFx = getHeatEffects(state.heat);
+  const unitPrice = Math.round(entry.price * (1 + heatFx.brokerTax));
+  const cost = unitPrice * actualQty;
+  const paid = spendAnyCash(state, cost, false);
+  if (!paid) return state;
+
+  const prev = house.items[commodityId] || {
+    qty: 0,
+    avgCost: 0,
+    purity: 1,
+    dripEnabled: false,
+  };
+  const nextQty = prev.qty + actualQty;
+  const nextAvg = Math.round((prev.qty * prev.avgCost + cost) / nextQty);
+  const nextPurity = Number(
+    ((prev.qty * prev.purity + actualQty * 1) / nextQty).toFixed(3)
+  );
+
+  const city = CITY_MAP[state.cityId];
+  const thirstGain = Math.min(35, (actualQty / Math.max(15, city.marketCapacity * 0.42)) * 34);
+  const nextThirst = adjustCityThirst(state.thirst, state.cityId, commodityId, thirstGain);
+  const nextSat = applyTradeSaturation(state.saturation, state.cityId, commodityId, -actualQty);
+
+  const nextHouse: CityStashHouse = {
+    ...house,
+    items: {
+      ...house.items,
+      [commodityId]: {
+        qty: nextQty,
+        avgCost: nextAvg,
+        purity: nextPurity,
+        dripEnabled: prev.dripEnabled,
+      },
+    },
+  };
+
+  return {
+    ...state,
+    dirtyCash: paid.dirtyCash,
+    cleanCash: paid.cleanCash,
+    heat: Math.min(100, Math.round((state.heat + Math.min(5, thirstGain * 0.12)) * 10) / 10),
+    stashHouses: { ...(state.stashHouses || {}), [state.cityId]: nextHouse },
+    thirst: nextThirst,
+    saturation: nextSat,
+    prices: {
+      ...state.prices,
+      [commodityId]: {
+        ...entry,
+        stock: Math.max(0, entry.stock - actualQty),
+        thirst: Math.round(nextThirst[state.cityId]?.[commodityId] ?? 0),
+      },
+    },
+  };
+}
+
+export function depositCargoToStash(
+  state: GameState,
+  commodityId: string,
+  qty: number
+): GameState {
+  if (qty <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const house = state.stashHouses?.[state.cityId];
+  const item = COMMODITY_MAP[commodityId];
+  const owned = state.inventory[commodityId];
+  if (!house || !item || !owned || owned.qty <= 0) return state;
+
+  const freeW = Math.max(0, house.capacity - getStashUsedWeight(house));
+  const maxFit = Math.floor(freeW / item.weight);
+  const moveQty = Math.min(qty, owned.qty, maxFit);
+  if (moveQty <= 0) return state;
+
+  const prev = house.items[commodityId] || {
+    qty: 0,
+    avgCost: 0,
+    purity: owned.purity ?? 1,
+    dripEnabled: false,
+  };
+  const nextQty = prev.qty + moveQty;
+  const nextAvg = Math.round((prev.qty * prev.avgCost + moveQty * owned.avgCost) / nextQty);
+  const nextPurity = Number(
+    ((prev.qty * prev.purity + moveQty * (owned.purity ?? 1)) / nextQty).toFixed(3)
+  );
+
+  const nextInv = { ...state.inventory };
+  if (owned.qty - moveQty <= 0) delete nextInv[commodityId];
+  else nextInv[commodityId] = { ...owned, qty: owned.qty - moveQty };
+
+  return {
+    ...state,
+    inventory: nextInv,
+    stashHouses: {
+      ...(state.stashHouses || {}),
+      [state.cityId]: {
+        ...house,
+        items: {
+          ...house.items,
+          [commodityId]: {
+            qty: nextQty,
+            avgCost: nextAvg,
+            purity: nextPurity,
+            dripEnabled: prev.dripEnabled,
+          },
+        },
+      },
+    },
+  };
+}
+
+export function withdrawStashToCargo(
+  state: GameState,
+  commodityId: string,
+  qty: number
+): GameState {
+  if (qty <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const house = state.stashHouses?.[state.cityId];
+  const item = COMMODITY_MAP[commodityId];
+  const stashed = house?.items?.[commodityId];
+  if (!house || !item || !stashed || stashed.qty <= 0) return state;
+
+  const freeCargo = Math.max(0, getCargoCapacity(state) - getCargoUsed(state.inventory));
+  const maxFit = Math.floor(freeCargo / item.weight);
+  const moveQty = Math.min(qty, stashed.qty, maxFit);
+  if (moveQty <= 0) return state;
+
+  const prev = state.inventory[commodityId] || { qty: 0, avgCost: 0, purity: 1 };
+  const nextQty = prev.qty + moveQty;
+  const nextAvg = Math.round((prev.qty * prev.avgCost + moveQty * stashed.avgCost) / nextQty);
+  const nextPurity = Number(
+    ((prev.qty * (prev.purity ?? 1) + moveQty * stashed.purity) / nextQty).toFixed(3)
+  );
+
+  const nextHouseItems = { ...house.items };
+  if (stashed.qty - moveQty <= 0) delete nextHouseItems[commodityId];
+  else nextHouseItems[commodityId] = { ...stashed, qty: stashed.qty - moveQty };
+
+  return {
+    ...state,
+    inventory: {
+      ...state.inventory,
+      [commodityId]: { qty: nextQty, avgCost: nextAvg, purity: nextPurity },
+    },
+    stashHouses: {
+      ...(state.stashHouses || {}),
+      [state.cityId]: { ...house, items: nextHouseItems },
+    },
+  };
+}
+
+export function toggleStashDrip(state: GameState, commodityId: string): GameState {
+  const house = state.stashHouses?.[state.cityId];
+  const stashed = house?.items?.[commodityId];
+  if (!house || !stashed) return state;
+
+  return {
+    ...state,
+    stashHouses: {
+      ...(state.stashHouses || {}),
+      [state.cityId]: {
+        ...house,
+        items: {
+          ...house.items,
+          [commodityId]: { ...stashed, dripEnabled: !stashed.dripEnabled },
+        },
+      },
+    },
+  };
+}
+
+export function setCartelPolicy(
+  state: GameState,
+  policy: CartelPricingPolicy
+): GameState {
+  return { ...state, cartelPolicy: policy };
+}
+
+/**
+ * Peak Dump: instantly unloads stashed commodity into local street demand
+ * at live drought price, then crashes Thirst and spikes Saturation.
+ */
+export function peakDumpStash(state: GameState, commodityId: string): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const house = state.stashHouses?.[state.cityId];
+  const stashed = house?.items?.[commodityId];
+  const entry = state.prices[commodityId];
+  const item = COMMODITY_MAP[commodityId];
+  if (!house || !stashed || stashed.qty <= 0 || !entry || !item) return state;
+
+  const sellQty = Math.min(stashed.qty, Math.max(entry.demand, Math.round(entry.maxDemand * 0.75)));
+  if (sellQty <= 0) return state;
+
+  const heatFx = getHeatEffects(state.heat);
+  const policyCfg = CARTEL_POLICY_CONFIG[state.cartelPolicy || 'balanced'];
+  const unitPrice = Math.max(
+    1,
+    Math.round(entry.price * stashed.purity * policyCfg.priceMult * (1 - heatFx.brokerTax))
+  );
+  const revenue = unitPrice * sellQty;
+
+  const nextHouseItems = { ...house.items };
+  if (stashed.qty - sellQty <= 0) delete nextHouseItems[commodityId];
+  else nextHouseItems[commodityId] = { ...stashed, qty: stashed.qty - sellQty };
+
+  const nextThirst = adjustCityThirst(state.thirst, state.cityId, commodityId, -45);
+  const nextSat = applyTradeSaturation(state.saturation, state.cityId, commodityId, sellQty * 1.15);
+  const heatGain = Math.min(18, Math.round((sellQty * item.weight * 0.14 + 3) * item.heatFactor));
+
+  return pushEcoLog(
+    {
+      ...state,
+      dirtyCash: state.dirtyCash + revenue,
+      heat: Math.min(100, Math.round((state.heat + heatGain) * 10) / 10),
+      thirst: nextThirst,
+      saturation: nextSat,
+      stashHouses: {
+        ...(state.stashHouses || {}),
+        [state.cityId]: { ...house, items: nextHouseItems },
+      },
+      prices: {
+        ...state.prices,
+        [commodityId]: {
+          ...entry,
+          demand: Math.max(0, entry.demand - sellQty),
+          thirst: Math.round(nextThirst[state.cityId]?.[commodityId] ?? 0),
+        },
+      },
+    },
+    'success',
+    `تفريغ ذروة (Peak Dump): بعت ${sellQty} ${item.nameAr} من المخزن مقابل $${revenue.toLocaleString()}!`,
+    `Peak Dump: Sold ${sellQty}x ${item.nameEn} from Stash for $${revenue.toLocaleString()}!`
+  );
+}
+
+// === 2. Chemical Precursors ===
+
+export function buyPrecursors(state: GameState, drums: number): GameState {
+  if (drums <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const unitPrice = getPrecursorCityPrice(state.cityId);
+  if (!unitPrice) return state;
+
+  const current = state.precursors || 0;
+  const actualDrums = Math.min(drums, Math.max(0, 500 - current));
+  if (actualDrums <= 0) return state;
+
+  const cost = actualDrums * unitPrice;
+  const paid = spendAnyCash(state, cost, true);
+  if (!paid) return state;
+
+  return pushEcoLog(
+    {
+      ...state,
+      dirtyCash: paid.dirtyCash,
+      cleanCash: paid.cleanCash,
+      bank: { ...state.bank, checking: paid.checking },
+      precursors: current + actualDrums,
+    },
+    'success',
+    `اشتريت ${actualDrums} برميل سلائف كيميائية (Precursors) مقابل $${cost.toLocaleString()}.`,
+    `Purchased ${actualDrums} Chemical Precursor drums for $${cost.toLocaleString()}.`
+  );
+}
+
+// === 3. Wholesale Consignment Board (AI Market Makers + Player P2P) ===
+
+export function postWholesaleListing(
+  state: GameState,
+  commodityId: string,
+  qty: number,
+  priceTier: WholesalePriceTier,
+  fromStash: boolean = false,
+  sellerId: string = 'player',
+  sellerNameAr: string = 'أنت (كارتيل)',
+  sellerNameEn: string = 'You (Cartel)'
+): GameState {
+  if (qty <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const entry = state.prices[commodityId];
+  const item = COMMODITY_MAP[commodityId];
+  if (!entry || !item) return state;
+
+  let actualQty = 0;
+  let purity = 1;
+  let nextInventory = state.inventory;
+  let nextStashHouses = state.stashHouses || {};
+
+  if (fromStash) {
+    const house = nextStashHouses[state.cityId];
+    const stashed = house?.items?.[commodityId];
+    if (!house || !stashed || stashed.qty <= 0) return state;
+    actualQty = Math.min(qty, stashed.qty);
+    purity = stashed.purity || 1;
+    const nextItems = { ...house.items };
+    if (stashed.qty - actualQty <= 0) delete nextItems[commodityId];
+    else nextItems[commodityId] = { ...stashed, qty: stashed.qty - actualQty };
+    nextStashHouses = { ...nextStashHouses, [state.cityId]: { ...house, items: nextItems } };
+  } else {
+    const owned = state.inventory[commodityId];
+    if (!owned || owned.qty <= 0) return state;
+    actualQty = Math.min(qty, owned.qty);
+    purity = owned.purity ?? 1;
+    nextInventory = { ...state.inventory };
+    if (owned.qty - actualQty <= 0) delete nextInventory[commodityId];
+    else nextInventory[commodityId] = { ...owned, qty: owned.qty - actualQty };
+  }
+
+  const unitPrice = Math.max(
+    5,
+    Math.round(entry.price * purity * WHOLESALE_TIER_MULT[priceTier])
+  );
+  const nextSeq = state.logSeq + 1;
+  const listing: WholesaleListing = {
+    id: `wl-${state.day}-${nextSeq}`,
+    cityId: state.cityId,
+    commodityId,
+    sellerId,
+    sellerNameAr,
+    sellerNameEn,
+    isHuman: true,
+    qty: actualQty,
+    unitPrice,
+    priceTier,
+    purity,
+    createdDay: state.day,
+    expiresDay: state.day + 5,
+  };
+
+  return pushEcoLog(
+    {
+      ...state,
+      logSeq: nextSeq,
+      inventory: nextInventory,
+      stashHouses: nextStashHouses,
+      wholesaleListings: [listing, ...(state.wholesaleListings || [])].slice(0, 50),
+    },
+    'info',
+    `طرحت شحنة جملة: ${actualQty} ${item.nameAr} (${purity.toFixed(2)}x) بسعر $${unitPrice.toLocaleString()}/وحدة.`,
+    `Posted Wholesale Lot: ${actualQty}x ${item.nameEn} (${purity.toFixed(2)}x) at $${unitPrice.toLocaleString()}/u.`
+  );
+}
+
+export function buyWholesaleListing(
+  state: GameState,
+  listingId: string,
+  qty?: number
+): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const list = state.wholesaleListings || [];
+  const listing = list.find((l) => l.id === listingId);
+  if (!listing || listing.cityId !== state.cityId || listing.qty <= 0) return state;
+  if (listing.sellerId === 'player') return state;
+
+  const item = COMMODITY_MAP[listing.commodityId];
+  if (!item) return state;
+
+  const freeCargo = Math.max(0, getCargoCapacity(state) - getCargoUsed(state.inventory));
+  const maxFit = Math.floor(freeCargo / item.weight);
+  const availCash = state.dirtyCash + state.cleanCash;
+  const maxAfford = Math.floor(availCash / Math.max(1, listing.unitPrice));
+  const requested = qty && qty > 0 ? qty : listing.qty;
+  const buyQty = Math.min(requested, listing.qty, maxFit, maxAfford);
+  if (buyQty <= 0) return state;
+
+  const cost = buyQty * listing.unitPrice;
+  const paid = spendAnyCash(state, cost, false);
+  if (!paid) return state;
+
+  const prev = state.inventory[listing.commodityId] || { qty: 0, avgCost: 0, purity: 1 };
+  const nextQty = prev.qty + buyQty;
+  const nextAvg = Math.round((prev.qty * prev.avgCost + cost) / nextQty);
+  const nextPurity = Number(
+    ((prev.qty * (prev.purity ?? 1) + buyQty * listing.purity) / nextQty).toFixed(3)
+  );
+
+  const nextListings = list
+    .map((l) => (l.id === listingId ? { ...l, qty: l.qty - buyQty } : l))
+    .filter((l) => l.qty > 0);
+
+  const nextRivals = state.rivals.map((r) =>
+    r.id === listing.sellerId ? { ...r, netWorth: r.netWorth + Math.round(cost * 0.25) } : r
+  );
+
+  const city = CITY_MAP[state.cityId];
+  const thirstGain = Math.min(20, (buyQty / Math.max(20, city.marketCapacity * 0.5)) * 22);
+  const nextThirst = adjustCityThirst(
+    state.thirst,
+    state.cityId,
+    listing.commodityId,
+    thirstGain
+  );
+
+  return pushEcoLog(
+    {
+      ...state,
+      dirtyCash: paid.dirtyCash,
+      cleanCash: paid.cleanCash,
+      rivals: nextRivals,
+      thirst: nextThirst,
+      wholesaleListings: nextListings,
+      inventory: {
+        ...state.inventory,
+        [listing.commodityId]: { qty: nextQty, avgCost: nextAvg, purity: nextPurity },
+      },
+    },
+    'success',
+    `اشتريت ${buyQty} ${item.nameAr} (${listing.purity.toFixed(2)}x) من عرض ${listing.sellerNameAr} مقابل $${cost.toLocaleString()}.`,
+    `Bought ${buyQty}x ${item.nameEn} (${listing.purity.toFixed(2)}x) from ${listing.sellerNameEn} for $${cost.toLocaleString()}.`
+  );
+}
+
+export function cancelWholesaleListing(
+  state: GameState,
+  listingId: string,
+  sellerId: string = 'player'
+): GameState {
+  const list = state.wholesaleListings || [];
+  const listing = list.find((l) => l.id === listingId && l.sellerId === sellerId);
+  if (!listing) return state;
+
+  const item = COMMODITY_MAP[listing.commodityId];
+  if (!item) return state;
+
+  // Return to local Stash House if present, else pocket cargo
+  let nextStashHouses = state.stashHouses || {};
+  let nextInventory = { ...state.inventory };
+  const house = nextStashHouses[listing.cityId];
+
+  if (house) {
+    const prev = house.items[listing.commodityId] || {
+      qty: 0,
+      avgCost: listing.unitPrice,
+      purity: listing.purity,
+      dripEnabled: false,
+    };
+    nextStashHouses = {
+      ...nextStashHouses,
+      [listing.cityId]: {
+        ...house,
+        items: {
+          ...house.items,
+          [listing.commodityId]: { ...prev, qty: prev.qty + listing.qty },
+        },
+      },
+    };
+  } else {
+    const prev = nextInventory[listing.commodityId] || {
+      qty: 0,
+      avgCost: listing.unitPrice,
+      purity: listing.purity,
+    };
+    nextInventory[listing.commodityId] = { ...prev, qty: prev.qty + listing.qty };
+  }
+
+  return pushEcoLog(
+    {
+      ...state,
+      inventory: nextInventory,
+      stashHouses: nextStashHouses,
+      wholesaleListings: list.filter((l) => l.id !== listingId),
+    },
+    'info',
+    `سحبت عرض الجملة (${listing.qty} ${item.nameAr}) من البورصة.`,
+    `Cancelled wholesale lot (${listing.qty}x ${item.nameEn}).`
+  );
+}
+
+// === 4. Supply Chokepoint Sabotage (Create Organic Droughts!) ===
+
+export function sabotageRivalSupply(state: GameState, rivalId: string): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const rival = state.rivals.find((r) => r.id === rivalId);
+  if (!rival || (rival.disruptedDaysLeft ?? 0) > 0) return state;
+
+  const cost = Math.max(6000, Math.min(25000, Math.round(rival.netWorth * 0.08)));
+  const paid = spendAnyCash(state, cost, true);
+  if (!paid) return state;
+
+  const targetCity = rival.cityId;
+  let nextThirst = state.thirst || {};
+  for (const cid of rival.specialtyCommodities || ['cocaine', 'hashish']) {
+    nextThirst = adjustCityThirst(nextThirst, targetCity, cid, 32);
+  }
+
+  // Wipe rival's active wholesale listings in their hub!
+  const nextListings = (state.wholesaleListings || []).filter(
+    (l) => l.sellerId !== rivalId
+  );
+
+  const nextRivals = state.rivals.map((r) =>
+    r.id === rivalId
+      ? {
+          ...r,
+          disruptedDaysLeft: 4,
+          relation: Math.max(-100, r.relation - 35),
+          lastActionAr: 'تم تخريب قافلة إمداده وتوقفت شحناته لـ 4 أيام!',
+          lastActionEn: 'Supply convoy sabotaged — shipments halted for 4 days!',
+        }
+      : r
+  );
+
+  return pushEcoLog(
+    {
+      ...state,
+      dirtyCash: paid.dirtyCash,
+      cleanCash: paid.cleanCash,
+      bank: { ...state.bank, checking: paid.checking },
+      heat: Math.min(100, Math.round((state.heat + 7) * 10) / 10),
+      rivals: nextRivals,
+      thirst: nextThirst,
+      wholesaleListings: nextListings,
+    },
+    'warn',
+    `ضربة إمداد ناجحة ضد ${rival.nameAr} ($${cost.toLocaleString()})! توقفت شحناته لـ 4 أيام وبدأ السوق يعطش!`,
+    `Sabotaged ${rival.nameEn}'s supply line ($${cost.toLocaleString()})! Shipments halted 4d — city Thirst spiking!`
+  );
+}
+
+// === 5. Generate Initial Market Maker Listings (Solves Day-1 Cold Start) ===
+
+export function createInitialMarketMakerListings(
+  rivals: CouncilRival[],
+  difficulty: DifficultyLevel,
+  prngState: number
+): { listings: WholesaleListing[]; nextPrng: number } {
+  let rng = prngState;
+  const mult = DIFFICULTY_MARKET_MAKER_MULT[difficulty] ?? 1.0;
+  const listings: WholesaleListing[] = [];
+
+  for (const r of rivals) {
+    const cityId = CITY_MAP[r.cityId] ? r.cityId : 'bronx';
+    const city = CITY_MAP[cityId];
+    const specs = r.specialtyCommodities?.length ? r.specialtyCommodities : ['weed'];
+    const cid = specs[0];
+    const item = COMMODITY_MAP[cid];
+    if (!city || !item) continue;
+
+    const r1 = nextRand(rng);
+    rng = r1.nextState;
+
+    const qty = Math.max(8, Math.round((16 + r1.value * 24) * mult));
+    const purity = Number((1.0 + (r.archetype === 'chemist' ? 0.16 : 0.08) * Math.min(1.4, mult)).toFixed(2));
+    const cityMult = city.specialties[cid] ?? city.basePriceMult;
+    const unitPrice = Math.max(10, Math.round(item.basePrice * cityMult * purity * 0.96));
+
+    listings.push({
+      id: `wl-init-${r.id}`,
+      cityId,
+      commodityId: cid,
+      sellerId: r.id,
+      sellerNameAr: r.nameAr,
+      sellerNameEn: r.nameEn,
+      isHuman: false,
+      qty,
+      unitPrice,
+      priceTier: 'market',
+      purity,
+      createdDay: 1,
+      expiresDay: 6,
+    });
+  }
+
+  return { listings, nextPrng: rng };
+}
+
+// === 6. Daily Living Economy Tick (Called from turnProcessor.ts) ===
+
+export function processLivingEconomyTick(state: GameState): {
+  stashHouses: Record<string, CityStashHouse>;
+  wholesaleListings: WholesaleListing[];
+  thirst: Record<string, Record<string, number>>;
+  saturation: GameState['saturation'];
+  dirtyCashDelta: number;
+  heatDelta: number;
+  loyaltyDelta: number;
+  nextPrng: number;
+  logs: { type: PagerMessage['type']; ar: string; en: string }[];
+} {
+  let rng = state.prngState;
+  let dirtyCashDelta = 0;
+  let heatDelta = 0;
+  let loyaltyDelta = 0;
+  let nextSaturation = state.saturation;
+  let nextThirst: Record<string, Record<string, number>> = { ...(state.thirst || {}) };
+  const logs: { type: PagerMessage['type']; ar: string; en: string }[] = [];
+
+  const policy = state.cartelPolicy || 'balanced';
+  const policyCfg = CARTEL_POLICY_CONFIG[policy];
+  const mmMult = DIFFICULTY_MARKET_MAKER_MULT[state.difficulty || 'medium'] ?? 1.0;
+
+  // A. Stash Houses: upkeep, agricultural purity decay, and Controlled Drip
+  const nextHouses: Record<string, CityStashHouse> = {};
+  for (const [cid, rawHouse] of Object.entries(state.stashHouses || {})) {
+    const house: CityStashHouse = {
+      ...rawHouse,
+      items: { ...rawHouse.items },
+    };
+    const city = CITY_MAP[cid];
+    if (!city) continue;
+
+    // Daily guard upkeep
+    dirtyCashDelta -= house.dailyUpkeep;
+
+    for (const [itemId, rawStashed] of Object.entries(house.items)) {
+      const item = COMMODITY_MAP[itemId];
+      if (!item || rawStashed.qty <= 0) {
+        delete house.items[itemId];
+        continue;
+      }
+
+      let stashed = { ...rawStashed };
+
+      // Agricultural freshness decay in long storage
+      if (AGRICULTURAL_COMMODITIES.has(itemId) && stashed.purity > 0.85) {
+        stashed.purity = Math.max(0.85, Number((stashed.purity - 0.01).toFixed(3)));
+      }
+
+      // Controlled Drip automated daily release
+      if (stashed.dripEnabled) {
+        const estDemand = Math.max(
+          4,
+          Math.round(
+            (city.marketCapacity / Math.pow(Math.max(1, item.basePrice / 45), 0.62)) *
+              policyCfg.dripDemandShare
+          )
+        );
+        const dripQty = Math.min(stashed.qty, Math.max(1, estDemand));
+        const cityMult = city.specialties[itemId] ?? city.basePriceMult;
+        const tVal = nextThirst[cid]?.[itemId] ?? 0;
+        const satVal = nextSaturation[cid]?.[itemId] ?? 0;
+        const estUnit = Math.max(
+          5,
+          Math.round(
+            item.basePrice *
+              cityMult *
+              Math.max(0.35, 1 - satVal) *
+              (1 + (tVal >= 25 ? (tVal / 100) * 1.15 : 0)) *
+              stashed.purity *
+              policyCfg.priceMult
+          )
+        );
+        const rev = dripQty * estUnit;
+        dirtyCashDelta += rev;
+        stashed.qty -= dripQty;
+        nextSaturation = applyTradeSaturation(nextSaturation, cid, itemId, dripQty * 0.55);
+        nextThirst = adjustCityThirst(nextThirst, cid, itemId, -3);
+
+        // Kingpin Spotlight Heat when squeezing a drought
+        if (tVal >= 55) {
+          heatDelta += policy === 'squeeze' ? 3.5 : 2.0;
+        } else {
+          heatDelta += 0.6;
+        }
+
+        if (cid === state.cityId || rev >= 5000) {
+          logs.push({
+            type: 'success',
+            ar: `تقطير ذكي (${city.nameAr}): باع المخزن ${dripQty} ${item.nameAr} مقابل $${rev.toLocaleString()}.`,
+            en: `Controlled Drip (${city.nameEn}): Stash sold ${dripQty}x ${item.nameEn} for $${rev.toLocaleString()}.`,
+          });
+        }
+      }
+
+      if (stashed.qty <= 0) delete house.items[itemId];
+      else house.items[itemId] = stashed;
+    }
+
+    nextHouses[cid] = house;
+  }
+
+  // B. Wholesale Board: process player sales, expiry, and AI Market Maker listings
+  const survivingListings: WholesaleListing[] = [];
+  for (const rawL of state.wholesaleListings || []) {
+    if (rawL.qty <= 0) continue;
+    let l = { ...rawL };
+
+    if (l.isHuman && l.sellerId === 'player') {
+      // Street brokers & AI buyers match against player's wholesale listing
+      const rBuy = nextRand(rng);
+      rng = rBuy.nextState;
+      const buyChance =
+        l.priceTier === 'undercut' ? 0.85 : l.priceTier === 'market' ? 0.58 : 0.34;
+      const purityBonus = l.purity > 1.05 ? 0.14 : 0;
+
+      if (rBuy.value < buyChance + purityBonus) {
+        const sellQty = Math.min(
+          l.qty,
+          Math.max(1, Math.round(l.qty * (0.35 + rBuy.value * 0.5)))
+        );
+        const rev = sellQty * l.unitPrice;
+        dirtyCashDelta += rev;
+        l.qty -= sellQty;
+        const item = COMMODITY_MAP[l.commodityId];
+        const city = CITY_MAP[l.cityId];
+        logs.push({
+          type: 'success',
+          ar: `بورصة الجملة (${city?.nameAr}): اشترى سماسرة ${sellQty} ${item?.nameAr} من عرضك بمبلغ $${rev.toLocaleString()}!`,
+          en: `Wholesale Board (${city?.nameEn}): Buyers took ${sellQty}x ${item?.nameEn} from your lot for $${rev.toLocaleString()}!`,
+        });
+      }
+
+      if (l.qty > 0 && state.day >= l.expiresDay) {
+        // Return expired unsold units to local Stash House if available, else liquidate at 65%
+        const house = nextHouses[l.cityId];
+        if (house) {
+          const prev = house.items[l.commodityId] || {
+            qty: 0,
+            avgCost: l.unitPrice,
+            purity: l.purity,
+            dripEnabled: false,
+          };
+          house.items[l.commodityId] = { ...prev, qty: prev.qty + l.qty };
+        } else {
+          dirtyCashDelta += Math.round(l.qty * l.unitPrice * 0.65);
+        }
+        continue;
+      }
+
+      if (l.qty > 0) {
+        dirtyCashDelta -= Math.round(20 + l.qty * l.unitPrice * 0.005);
+        survivingListings.push(l);
+      }
+    } else if (state.day < l.expiresDay) {
+      survivingListings.push(l);
+    }
+  }
+
+  // C. AI Market Makers post fresh physical wholesale lots (unless disrupted!)
+  for (const r of state.rivals) {
+    if ((r.disruptedDaysLeft ?? 0) > 0) continue;
+    const rPost = nextRand(rng);
+    rng = rPost.nextState;
+    if (rPost.value > 0.38) continue;
+
+    const cityId = CITY_MAP[r.cityId] ? r.cityId : 'bronx';
+    const city = CITY_MAP[cityId];
+    const specs = r.specialtyCommodities?.length ? r.specialtyCommodities : ['weed'];
+    const cid = specs[Math.floor(rPost.value * 100) % specs.length];
+    const item = COMMODITY_MAP[cid];
+    if (!city || !item) continue;
+
+    const alreadyHas = survivingListings.some(
+      (l) => l.sellerId === r.id && l.cityId === cityId && l.commodityId === cid
+    );
+    if (alreadyHas) continue;
+
+    const qty = Math.max(6, Math.round((12 + rPost.value * 40) * mmMult));
+    const purity = Number((1.0 + (r.archetype === 'chemist' ? 0.18 : 0.06)).toFixed(2));
+    const cityMult = city.specialties[cid] ?? city.basePriceMult;
+    const tVal = nextThirst[cityId]?.[cid] ?? 0;
+    const unitPrice = Math.max(
+      8,
+      Math.round(item.basePrice * cityMult * purity * (tVal >= 45 ? 1.12 : 0.94))
+    );
+
+    survivingListings.push({
+      id: `wl-${state.day}-${r.id}-${cid}`,
+      cityId,
+      commodityId: cid,
+      sellerId: r.id,
+      sellerNameAr: r.nameAr,
+      sellerNameEn: r.nameEn,
+      isHuman: false,
+      qty,
+      unitPrice,
+      priceTier: tVal >= 45 ? 'premium' : 'market',
+      purity,
+      createdDay: state.day,
+      expiresDay: state.day + 4,
+    });
+  }
+
+  // D. Smuggler Arbitrage Magnet (AI Rivals rush to high-Thirst droughts!)
+  for (const city of CITIES) {
+    const cThirst = nextThirst[city.id];
+    if (!cThirst) continue;
+    for (const [itemId, val] of Object.entries(cThirst)) {
+      if (val >= 55) {
+        const rMag = nextRand(rng);
+        rng = rMag.nextState;
+        const magnetChance = Math.min(0.65, 0.24 * policyCfg.magnetMult * (val / 70));
+        const activeRival = state.rivals.find((rv) => (rv.disruptedDaysLeft ?? 0) <= 0);
+        if (activeRival && rMag.value < magnetChance) {
+          nextThirst = adjustCityThirst(nextThirst, city.id, itemId, -24);
+          const item = COMMODITY_MAP[itemId];
+          if (city.id === state.cityId) {
+            logs.push({
+              type: 'rival',
+              ar: `مغناطيس المهربين! ${activeRival.nameAr} رصد عطش ${city.nameAr} وضخ شحنة ${item?.nameAr} لكسر احتكارك!`,
+              en: `Arbitrage Magnet! ${activeRival.nameEn} detected ${city.nameEn}'s drought and flooded ${item?.nameEn} to break your squeeze!`,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // E. Natural Thirst Decay & Substitution Bleed
+  const decayedThirst: Record<string, Record<string, number>> = {};
+  for (const [cityId, items] of Object.entries(nextThirst)) {
+    const nextCityMap: Record<string, number> = {};
+    for (const [itemId, val] of Object.entries(items)) {
+      const nextVal = Math.max(0, Math.round((val - 4) * 10) / 10);
+      if (nextVal > 0) nextCityMap[itemId] = nextVal;
+      // High thirst bleeds onto a cheaper substitute in the same category
+      if (val >= 68) {
+        const cur = COMMODITY_MAP[itemId];
+        if (cur) {
+          const alt = COMMODITIES.find(
+            (x) => x.category === cur.category && x.id !== cur.id && x.basePrice < cur.basePrice
+          );
+          if (alt) {
+            nextCityMap[alt.id] = Math.min(100, (nextCityMap[alt.id] ?? 0) + 6);
+          }
+        }
+      }
+    }
+    if (Object.keys(nextCityMap).length > 0) {
+      decayedThirst[cityId] = nextCityMap;
+    }
+  }
+
+  return {
+    stashHouses: nextHouses,
+    wholesaleListings: survivingListings.slice(0, 48),
+    thirst: decayedThirst,
+    saturation: nextSaturation,
+    dirtyCashDelta,
+    heatDelta,
+    loyaltyDelta,
+    nextPrng: rng,
+    logs,
+  };
+}

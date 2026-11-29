@@ -3,90 +3,116 @@ import { COMMODITIES } from '../data/commodities';
 import {
   CouncilRival,
   CouncilState,
+  DifficultyLevel,
   ElectionCandidate,
   GameState,
   GodfatherDecree,
 } from './types';
 import { nextRand } from './prng';
 import { applyTradeSaturation } from './market';
+import { DIFFICULTY_MARKET_MAKER_MULT, adjustCityThirst } from './economy';
 import { appendLog, calculateNetWorth, spendCash } from './turnProcessor';
 
-export function createInitialRivals(): CouncilRival[] {
+export function createInitialRivals(
+  difficulty: DifficultyLevel = 'medium'
+): CouncilRival[] {
+  const mm = DIFFICULTY_MARKET_MAKER_MULT[difficulty] ?? 1.0;
+
   return [
     {
       id: 'marco',
       nameAr: 'ماركو (الحوت)',
       nameEn: 'Marco the Whale',
-      roleAr: 'مضارب ضخم يقلب السوق',
-      roleEn: 'Bulk market manipulator',
+      roleAr: 'صانع سوق ضخم يسيطر على الميناء المحلي',
+      roleEn: 'Bulk market maker controlling Local Docks',
       archetype: 'whale',
       cityId: 'local_docks',
-      netWorth: 18000,
+      homeCityId: 'local_docks',
+      specialtyCommodities: ['captagon', 'cocaine', 'ecstasy'],
+      marketPower: mm,
+      disruptedDaysLeft: 0,
+      netWorth: Math.round(18000 * mm),
       influence: 25,
       relation: 0,
       bribedForElection: false,
-      lastActionAr: 'يتحرك في الميناء المحلي.',
-      lastActionEn: 'Operating at the Local Docks.',
+      lastActionAr: 'يطرح شحنات جملة في الميناء المحلي.',
+      lastActionEn: 'Supplying wholesale lots at Local Docks.',
     },
     {
       id: 'viktor',
       nameAr: 'فيكتور (الشبح)',
       nameEn: 'Viktor the Ghost',
-      roleAr: 'حذر وخبير غسيل أموال',
-      roleEn: 'Stealthy laundering expert',
+      roleAr: 'خبير غسيل وإمداد قنب من الشفشاون',
+      roleEn: 'Stealthy laundering & cannabis supplier',
       archetype: 'ghost',
       cityId: 'bronx',
-      netWorth: 15000,
+      homeCityId: 'chefchaouen',
+      specialtyCommodities: ['hashish', 'weed', 'shrooms'],
+      marketPower: mm,
+      disruptedDaysLeft: 0,
+      netWorth: Math.round(15000 * mm),
       influence: 20,
       relation: 5,
       bribedForElection: false,
-      lastActionAr: 'يراقب السوق بصمت.',
-      lastActionEn: 'Watching the market quietly.',
+      lastActionAr: 'يدير خط إمداد الحشيش للبرونكس.',
+      lastActionEn: 'Managing hashish supply into The Bronx.',
     },
     {
       id: 'elena',
       nameAr: 'إيلينا (الكيميائية)',
       nameEn: 'Elena the Chemist',
-      roleAr: 'محتكِرة السلع الفاخرة',
-      roleEn: 'Luxury commodity specialist',
+      roleAr: 'مُصنّعة المنشطات والمهلوسات عالية النقاء',
+      roleEn: 'High-purity synth & luxury chemist',
       archetype: 'chemist',
       cityId: 'manhattan',
-      netWorth: 22000,
+      homeCityId: 'prague',
+      specialtyCommodities: ['meth', 'lsd', 'dmt', 'oxycodone'],
+      marketPower: mm,
+      disruptedDaysLeft: 0,
+      netWorth: Math.round(22000 * mm),
       influence: 22,
       relation: -5,
       bribedForElection: false,
-      lastActionAr: 'تجهّز شحنة فاخرة في مانهاتن.',
-      lastActionEn: 'Preparing luxury stock in Manhattan.',
+      lastActionAr: 'تطرح دفعات نقية في مانهاتن.',
+      lastActionEn: 'Supplying high-purity lots in Manhattan.',
     },
     {
       id: 'salem',
       nameAr: 'سالم (المهرّب)',
       nameEn: 'Salem the Smuggler',
-      roleAr: 'سريع التنقل بين المدن',
-      roleEn: 'Fast cross-city smuggler',
+      roleAr: 'مهرب خطوط ميديلين وميامي السريع',
+      roleEn: 'Fast Medellin-to-Miami corridor runner',
       archetype: 'smuggler',
       cityId: 'miami',
-      netWorth: 14000,
+      homeCityId: 'medellin',
+      specialtyCommodities: ['cocaine', 'codeine', 'crack'],
+      marketPower: mm,
+      disruptedDaysLeft: 0,
+      netWorth: Math.round(14000 * mm),
       influence: 15,
       relation: 10,
       bribedForElection: false,
-      lastActionAr: 'يجهز مسار تهريب جديد.',
-      lastActionEn: 'Setting up a new smuggling route.',
+      lastActionAr: 'يشحن قافلة من ميديلين إلى ميامي.',
+      lastActionEn: 'Running convoys from Medellin to Miami.',
     },
     {
       id: 'carlo',
       nameAr: 'دون كارلو (السياسي)',
       nameEn: 'Don Carlo',
-      roleAr: 'نفوذ سياسي عالٍ في المجلس',
-      roleEn: 'High political influence in Council',
+      roleAr: 'نفوذ سياسي عالٍ وشبكة أدوية فاخرة',
+      roleEn: 'High political influence & pharma syndicate',
       archetype: 'enforcer',
-      cityId: 'brooklyn',
-      netWorth: 25000,
+      cityId: 'manhattan',
+      homeCityId: 'manhattan',
+      specialtyCommodities: ['oxycodone', 'xanax', 'cocaine'],
+      marketPower: mm,
+      disruptedDaysLeft: 0,
+      netWorth: Math.round(25000 * mm),
       influence: 35,
       relation: -10,
       bribedForElection: false,
-      lastActionAr: 'يحشد الأصوات في السوق.',
-      lastActionEn: 'Rallying council votes.',
+      lastActionAr: 'يحشد الأصوات ويدير سوق الأدوية.',
+      lastActionEn: 'Rallying council votes and pharma hubs.',
     },
     {
       id: 'raven',
@@ -95,8 +121,12 @@ export function createInitialRivals(): CouncilRival[] {
       roleAr: 'يستهدف المتصدرين ببلاغات للشرطة',
       roleEn: 'Tips off cops on market leaders',
       archetype: 'snitch',
-      cityId: 'queens',
-      netWorth: 11000,
+      cityId: 'bronx',
+      homeCityId: 'bronx',
+      specialtyCommodities: ['spice', 'speed', 'pcp'],
+      marketPower: mm,
+      disruptedDaysLeft: 0,
+      netWorth: Math.round(11000 * mm),
       influence: 18,
       relation: -15,
       bribedForElection: false,
@@ -107,16 +137,20 @@ export function createInitialRivals(): CouncilRival[] {
       id: 'yuki',
       nameAr: 'يوكي (المقرضة)',
       nameEn: 'Yuki the Shark',
-      roleAr: 'بنكية تستغل أزمات السوق',
-      roleEn: 'Financier profiting from crises',
+      roleAr: 'ممولة خطوط آسيا والأفيونيات الثقيلة',
+      roleEn: 'Asian corridor & heavy opiates financier',
       archetype: 'shark',
-      cityId: 'manhattan',
-      netWorth: 20000,
+      cityId: 'local_docks',
+      homeCityId: 'hongkong',
+      specialtyCommodities: ['heroin', 'morphine', 'ketamine', 'fentanyl'],
+      marketPower: mm,
+      disruptedDaysLeft: 0,
+      netWorth: Math.round(20000 * mm),
       influence: 28,
       relation: 0,
       bribedForElection: false,
-      lastActionAr: 'تستثمر في أزمات السيولة.',
-      lastActionEn: 'Financing underground deals.',
+      lastActionAr: 'تموّل شحنات آسيا وتستغل الأزمات.',
+      lastActionEn: 'Financing Asian supply & liquidity spikes.',
     },
   ];
 }
@@ -140,6 +174,7 @@ export function processRivalsAndCouncilTurn(state: GameState): {
   nextRivals: CouncilRival[];
   nextCouncil: CouncilState;
   nextSaturation: GameState['saturation'];
+  nextThirst: Record<string, Record<string, number>>;
   nextPrng: number;
   dirtyCashDelta: number;
   heatDelta: number;
@@ -147,9 +182,11 @@ export function processRivalsAndCouncilTurn(state: GameState): {
 } {
   let rng = state.prngState;
   let nextSaturation = state.saturation;
+  let nextThirst = state.thirst || {};
   let dirtyCashDelta = 0;
   let heatDelta = 0;
   const logs: { type: 'rival' | 'info' | 'warn' | 'success'; ar: string; en: string }[] = [];
+  const mm = DIFFICULTY_MARKET_MAKER_MULT[state.difficulty || 'medium'] ?? 1.0;
 
   const nextRivals = state.rivals.map((rival) => {
     const r1 = nextRand(rng);
@@ -159,8 +196,28 @@ export function processRivalsAndCouncilTurn(state: GameState): {
     const r3 = nextRand(rng);
     rng = r3.nextState;
 
-    if (r1.value > 0.42) {
-      const passive = Math.round(rival.netWorth * 0.006 + 200);
+    // Disrupted Market Maker: supply line halted -> city thirst rises organically!
+    if ((rival.disruptedDaysLeft ?? 0) > 0) {
+      const nextDis = (rival.disruptedDaysLeft ?? 1) - 1;
+      for (const cid of rival.specialtyCommodities || []) {
+        nextThirst = adjustCityThirst(nextThirst, rival.cityId, cid, 8);
+      }
+      return {
+        ...rival,
+        disruptedDaysLeft: nextDis,
+        lastActionAr:
+          nextDis > 0
+            ? `قوافله معطّلة (${nextDis} يوم متبقي) — نقص إمداد في السوق.`
+            : 'أعاد تشغيل خطوط إمداده للتو.',
+        lastActionEn:
+          nextDis > 0
+            ? `Supply convoys disrupted (${nextDis}d left) — local drought rising.`
+            : 'Just restored supply convoys.',
+      };
+    }
+
+    if (r1.value > 0.44) {
+      const passive = Math.round((rival.netWorth * 0.006 + 200) * Math.min(1.4, mm));
       return { ...rival, netWorth: rival.netWorth + passive };
     }
 
@@ -169,12 +226,18 @@ export function processRivalsAndCouncilTurn(state: GameState): {
     );
     const targetCity =
       unlocked[Math.floor(r2.value * unlocked.length)] || CITIES[0];
+
+    // Prefer rival's specialty commodities 65% of the time for realistic identity
+    const specs = rival.specialtyCommodities || [];
     const targetCommodity =
-      COMMODITIES[Math.floor(r3.value * COMMODITIES.length)];
+      specs.length > 0 && r1.value < 0.3
+        ? COMMODITIES.find((c) => c.id === specs[Math.floor(r3.value * specs.length)]) ||
+          COMMODITIES[Math.floor(r3.value * COMMODITIES.length)]
+        : COMMODITIES[Math.floor(r3.value * COMMODITIES.length)];
 
     const isDumping = r3.value > 0.48;
-    const baseQty = rival.archetype === 'whale' ? 40 : 18;
-    const qty = Math.round(baseQty + r2.value * 25);
+    const baseQty = (rival.archetype === 'whale' ? 40 : 18) * mm;
+    const qty = Math.round(baseQty + r2.value * 25 * mm);
     const delta = isDumping ? qty : -qty;
 
     nextSaturation = applyTradeSaturation(
@@ -183,10 +246,18 @@ export function processRivalsAndCouncilTurn(state: GameState): {
       targetCommodity.id,
       delta
     );
+    nextThirst = adjustCityThirst(
+      nextThirst,
+      targetCity.id,
+      targetCommodity.id,
+      isDumping ? -10 : 9
+    );
 
     const growthRate =
       rival.archetype === 'whale' ? 0.02 : rival.archetype === 'shark' ? 0.018 : 0.014;
-    const profit = Math.round((rival.netWorth * growthRate + 450) * (0.7 + r1.value * 0.7));
+    const profit = Math.round(
+      (rival.netWorth * growthRate + 450) * (0.7 + r1.value * 0.7)
+    );
 
     const cityAr = CITY_MAP[targetCity.id]?.nameAr || targetCity.id;
     const cityEn = CITY_MAP[targetCity.id]?.nameEn || targetCity.id;
@@ -206,7 +277,11 @@ export function processRivalsAndCouncilTurn(state: GameState): {
       });
     }
 
-    if (rival.archetype === 'snitch' && r2.value < 0.08 && calculateNetWorth(state) > 100000) {
+    if (
+      rival.archetype === 'snitch' &&
+      r2.value < 0.08 &&
+      calculateNetWorth(state) > 100000
+    ) {
       heatDelta += 6;
       logs.push({
         type: 'warn',
@@ -247,6 +322,7 @@ export function processRivalsAndCouncilTurn(state: GameState): {
     nextRivals,
     nextCouncil,
     nextSaturation,
+    nextThirst,
     nextPrng: rng,
     dirtyCashDelta,
     heatDelta,
@@ -254,10 +330,6 @@ export function processRivalsAndCouncilTurn(state: GameState): {
   };
 }
 
-/**
- * Helper: Weighted random pick for a bot voter so bots organically vote for
- * wealthy/influential human players OR rivals instead of ignoring players.
- */
 function pickBotVoteTarget(
   voter: CouncilRival,
   candidates: { id: string; isHuman: boolean; score: number }[],
@@ -265,14 +337,11 @@ function pickBotVoteTarget(
 ): { targetId: string; nextPrng: number } {
   let rng = rngState;
 
-  // Build positive weights for each candidate
   const weighted = candidates.map((c) => {
     let w = Math.max(2, c.score);
     if (c.id === voter.id) {
-      // Bots have ambition to vote for themselves, moderated so coalitions form
       w *= 1.35;
     } else if (c.isHuman) {
-      // Factor in voter's relation with humans
       if (voter.relation < -35) w *= 0.15;
       else if (voter.relation >= 15) w *= 1.65;
       else w *= 1.1;
@@ -319,11 +388,9 @@ export function castElectionVote(state: GameState, candidateId: string): GameSta
     })),
   ];
 
-  // 1. Player casts manual vote
   const playerChoice = candidates.find((c) => c.id === candidateId) || candidates[0];
   playerChoice.votes += 1;
 
-  // 2. Each of the 7 rivals votes organically (can vote for player even without bribe!)
   const nextRivals = state.rivals.map((voter) => {
     if (voter.bribedForElection || voter.relation >= 45) {
       candidates[0].votes += 1;
@@ -370,11 +437,6 @@ export function castElectionVote(state: GameState, candidateId: string): GameSta
   );
 }
 
-/**
- * Shared Multiplayer Election Resolver (for server/index.ts):
- * Combines all human votes (can vote for themselves, each other, or bots)
- * with organic + bribed votes from the 7 Council bots.
- */
 export function resolveMultiplayerElection(
   rivals: CouncilRival[],
   council: CouncilState,
@@ -386,7 +448,7 @@ export function resolveMultiplayerElection(
     frontLevel: number;
     bribedRivalIds: string[];
   }[],
-  humanVotes: Record<string, string>, // voterSocketId -> candidateId
+  humanVotes: Record<string, string>,
   prngState: number
 ): {
   nextRivals: CouncilRival[];
@@ -418,18 +480,15 @@ export function resolveMultiplayerElection(
     })),
   ];
 
-  // 1. Tally human votes
   for (const p of humanPlayers) {
     const chosenId = humanVotes[p.socketId] || p.socketId;
     const target = candidates.find((c) => c.id === chosenId) || candidates[0];
     if (target) target.votes += 1;
   }
 
-  // 2. Tally bot votes (check if any human bribed this bot, else organic weighted vote)
   const nextRivals = rivals.map((bot) => {
     const bribers = humanPlayers.filter((p) => p.bribedRivalIds.includes(bot.id));
     if (bribers.length > 0) {
-      // If multiple humans bribed same bot, bot sides with wealthiest briber
       const topBriber = [...bribers].sort((a, b) => b.netWorth - a.netWorth)[0];
       const chosen = candidates.find((c) => c.id === topBriber.socketId);
       if (chosen) chosen.votes += 1;
@@ -579,6 +638,15 @@ export function issueGodfatherDecree(
     const paid = spendCash(state, cost);
     if (!paid) return state;
 
+    // Domino Effect: disrupts rival supply for 5 days, wipes listings, spikes Thirst!
+    let nextThirst = paid.thirst || {};
+    for (const cid of target.specialtyCommodities || []) {
+      nextThirst = adjustCityThirst(nextThirst, target.cityId, cid, 30);
+    }
+    const nextListings = (paid.wholesaleListings || []).filter(
+      (l) => l.sellerId !== targetRivalId
+    );
+
     const nextRivals = paid.rivals.map((r) =>
       r.id === targetRivalId
         ? {
@@ -586,8 +654,9 @@ export function issueGodfatherDecree(
             netWorth: Math.max(5000, Math.round(r.netWorth * 0.82)),
             relation: -100,
             bribedForElection: false,
-            lastActionAr: 'تعرّض لمداهمة FBI بتوجيه من العرّاب!',
-            lastActionEn: 'Hit by an FBI raid ordered by the Godfather!',
+            disruptedDaysLeft: 5,
+            lastActionAr: 'تعرّض لمداهمة FBI وتوقفت قوافله 5 أيام!',
+            lastActionEn: 'Hit by an FBI raid — supply convoys halted for 5 days!',
           }
         : r
     );
@@ -596,11 +665,13 @@ export function issueGodfatherDecree(
       {
         ...paid,
         rivals: nextRivals,
+        thirst: nextThirst,
+        wholesaleListings: nextListings,
         council: { ...paid.council, decreeCooldownUntil: nextCooldown },
       },
       'warn',
-      `قرار العرّاب: وجّهت مداهمة FBI ضد ${target.nameAr} وخسّرته 18% من ثروته!`,
-      `Godfather Decree: Ordered FBI raid on ${target.nameEn} (-18% net worth)!`
+      `قرار العرّاب: وجّهت مداهمة FBI ضد ${target.nameAr} (-18% ثروة + تعطيل إمداده 5 أيام وإشعال العطش في سوقه)!`,
+      `Godfather Decree: Ordered FBI raid on ${target.nameEn} (-18% net worth, 5d supply halt & local drought)!`
     );
   }
 

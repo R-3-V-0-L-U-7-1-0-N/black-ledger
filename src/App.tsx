@@ -12,12 +12,14 @@ import {
 } from 'lucide-react';
 import {
   AssetTypeId,
+  CartelPricingPolicy,
   DifficultyLevel,
   DurationMode,
   GameState,
   InputContractType,
   Lang,
   ProductionMethod,
+  WholesalePriceTier,
 } from './engine/types';
 import { DIFFICULTY_CONFIGS } from './data/difficulty';
 import {
@@ -63,6 +65,25 @@ import {
   toggleMothballAsset,
   upgradeAsset,
 } from './engine/assets';
+import {
+  buyPrecursors,
+  buyWholesaleListing,
+  cancelWholesaleListing,
+  depositCargoToStash,
+  hoardMarketToStash,
+  openOrUpgradeStashHouse,
+  peakDumpStash,
+  postWholesaleListing,
+  sabotageRivalSupply,
+  setCartelPolicy,
+  toggleStashDrip,
+  withdrawStashToCargo,
+} from './engine/economy';
+import {
+  SandboxAction,
+  SandboxPolicy,
+  applySandboxAction,
+} from './engine/sandbox';
 import { resolveRaidChoice, resolveTrialChoice } from './engine/combat';
 import { generateCityPrices, getNetWorth } from './engine/market';
 import { CITY_MAP } from './data/cities';
@@ -80,6 +101,7 @@ import { TrialModal } from './components/TrialModal';
 import { ElectionModal, ElectionStatus } from './components/ElectionModal';
 import { CodexModal } from './components/CodexModal';
 import { MultiplayerModal } from './components/MultiplayerModal';
+import { SandboxPanel } from './components/SandboxPanel';
 
 const SAVE_KEY = 'black_ledger_v03_save';
 const PLAYER_ID_KEY = 'black_ledger_mp_player_id';
@@ -90,7 +112,11 @@ type TabId = 'market' | 'travel' | 'assets' | 'bank' | 'gang' | 'council';
 interface MpRoomState {
   code: string;
   difficulty: DifficultyLevel;
+  sandbox: boolean;
+  sandboxPolicy: SandboxPolicy;
+  hostPlayerId: string;
   myPlayerId: string;
+  myName: string;
   myReady: boolean;
   myPendingCity: string | null;
   myVoteSubmitted: boolean;
@@ -126,7 +152,9 @@ function hydrateSavedState(parsed: GameState): GameState {
       parsed.saturation || {},
       parsed.prices || null,
       prngState || 12345,
-      diff
+      diff,
+      false,
+      parsed.thirst || {}
     );
     prices = gen.prices;
     prngState = gen.nextPrng;
@@ -139,6 +167,11 @@ function hydrateSavedState(parsed: GameState): GameState {
     difficulty: diff,
     hustledToday: parsed.hustledToday ?? false,
     routeHeat: parsed.routeHeat || {},
+    thirst: parsed.thirst || {},
+    stashHouses: parsed.stashHouses || {},
+    wholesaleListings: parsed.wholesaleListings || [],
+    cartelPolicy: parsed.cartelPolicy || 'balanced',
+    precursors: parsed.precursors ?? 0,
     assets: parsed.assets || [],
     activeTrial: parsed.activeTrial ?? null,
     gang: {
@@ -146,7 +179,7 @@ function hydrateSavedState(parsed: GameState): GameState {
       runnerTier: parsed.gang?.runnerTier || 1,
       enforcerTier: parsed.gang?.enforcerTier || 1,
     },
-    rivals: parsed.rivals?.length ? parsed.rivals : createInitialRivals(),
+    rivals: parsed.rivals?.length ? parsed.rivals : createInitialRivals(diff),
     council: parsed.council
       ? { ...createInitialCouncil(), ...parsed.council }
       : createInitialCouncil(),
@@ -160,6 +193,7 @@ export default function App() {
   const [mpModalOpen, setMpModalOpen] = useState(false);
   const [mpError, setMpError] = useState('');
   const [mpRoom, setMpRoom] = useState<MpRoomState | null>(null);
+  const [localSandbox, setLocalSandbox] = useState(false);
 
   // Auto End Day state (0 = forever, N > 0 = N days)
   const [autoEndDay, setAutoEndDay] = useState(false);
@@ -170,7 +204,6 @@ export default function App() {
   const playerIdRef = useRef<string>(getOrCreatePlayerId());
   const activeRoomCodeRef = useRef<string | null>(null);
 
-  // Refs for synchronous tracking in socket handlers
   const autoEndDayRef = useRef<boolean>(false);
   const autoDaysRemainingRef = useRef<number | null>(null);
   const lastMpDayRef = useRef<number | null>(null);
@@ -333,7 +366,6 @@ export default function App() {
       setMpError('');
       setMpModalOpen(false);
 
-      // Chat beep notification on new messages after room join
       const msgs: ChatMessage[] = data.chatMessages || [];
       const latestId = msgs.length > 0 ? msgs[msgs.length - 1].id : null;
       if (chatInitRoomRef.current !== data.code) {
@@ -344,7 +376,6 @@ export default function App() {
         SFX.chat();
       }
 
-      // Countdown Auto-Ready remaining days when room day advances
       const newDay: number = data.myState?.day ?? 1;
       if (
         lastMpDayRef.current !== null &&
@@ -376,7 +407,11 @@ export default function App() {
       setMpRoom({
         code: data.code,
         difficulty: data.difficulty || data.myState?.difficulty || 'medium',
+        sandbox: Boolean(data.sandbox),
+        sandboxPolicy: data.sandboxPolicy === 'host_gm' ? 'host_gm' : 'open',
+        hostPlayerId: data.hostPlayerId || '',
         myPlayerId: data.myPlayerId || playerIdRef.current,
+        myName: data.myName || 'Player',
         myReady: data.myReady,
         myPendingCity: data.myPendingTravel?.cityId ?? null,
         myVoteSubmitted: Boolean(data.myVoteSubmitted),
@@ -408,11 +443,18 @@ export default function App() {
   const state = mpRoom ? mpRoom.state : localState;
   const isAr = lang === 'ar';
   const myActorId = mpRoom ? mpRoom.myPlayerId : 'player';
+  const sandboxEnabled = mpRoom ? mpRoom.sandbox : localSandbox;
+  const isHost = Boolean(mpRoom && mpRoom.hostPlayerId === mpRoom.myPlayerId);
+  const canControlSandbox = mpRoom
+    ? mpRoom.sandbox && (mpRoom.sandboxPolicy === 'open' || isHost)
+    : localSandbox;
 
   const handleCreateRoom = (
     playerName: string,
     durationMode: DurationMode,
-    difficulty: DifficultyLevel
+    difficulty: DifficultyLevel,
+    sandbox: boolean,
+    sandboxPolicy: SandboxPolicy
   ) => {
     setMpError('');
     const s = ensureSocket();
@@ -420,6 +462,8 @@ export default function App() {
       playerName,
       durationMode,
       difficulty,
+      sandbox,
+      sandboxPolicy,
       playerId: playerIdRef.current,
     });
   };
@@ -513,6 +557,16 @@ export default function App() {
     });
   };
 
+  const handleSandboxAction = (action: SandboxAction) => {
+    if (!canControlSandbox) return;
+    SFX.pager();
+    if (mpRoom) {
+      emitMp('sandbox_action', { action });
+      return;
+    }
+    setLocalState((s) => applySandboxAction(s, action));
+  };
+
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
@@ -521,6 +575,9 @@ export default function App() {
       <TopBar
         state={state}
         lang={lang}
+        sandboxEnabled={sandboxEnabled}
+        isOnline={Boolean(mpRoom)}
+        onToggleSandbox={() => setLocalSandbox((v) => !v)}
         onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
         onOpenCodex={() => setCodexOpen(true)}
         onNewGame={(mode) => handleNewGame(mode)}
@@ -599,6 +656,7 @@ export default function App() {
             <MarketTab
               state={state}
               lang={lang}
+              myActorId={myActorId}
               onBuy={(id, qty) => {
                 SFX.cash();
                 if (mpRoom) emitMp('buy', { id, qty });
@@ -608,6 +666,66 @@ export default function App() {
                 SFX.cash();
                 if (mpRoom) emitMp('sell', { id, qty });
                 else setLocalState((s) => sellCommodity(s, id, qty));
+              }}
+              onOpenOrUpgradeStash={() => {
+                SFX.cash();
+                if (mpRoom) emitMp('stash_open_upgrade');
+                else setLocalState((s) => openOrUpgradeStashHouse(s));
+              }}
+              onHoardStash={(id, qty) => {
+                SFX.cash();
+                if (mpRoom) emitMp('stash_hoard', { id, qty });
+                else setLocalState((s) => hoardMarketToStash(s, id, qty));
+              }}
+              onDepositStash={(id, qty) => {
+                SFX.pager();
+                if (mpRoom) emitMp('stash_deposit', { id, qty });
+                else setLocalState((s) => depositCargoToStash(s, id, qty));
+              }}
+              onWithdrawStash={(id, qty) => {
+                SFX.pager();
+                if (mpRoom) emitMp('stash_withdraw', { id, qty });
+                else setLocalState((s) => withdrawStashToCargo(s, id, qty));
+              }}
+              onToggleDrip={(id) => {
+                SFX.pager();
+                if (mpRoom) emitMp('stash_toggle_drip', { id });
+                else setLocalState((s) => toggleStashDrip(s, id));
+              }}
+              onPeakDump={(id) => {
+                SFX.cash();
+                if (mpRoom) emitMp('stash_peak_dump', { id });
+                else setLocalState((s) => peakDumpStash(s, id));
+              }}
+              onSetCartelPolicy={(policy: CartelPricingPolicy) => {
+                SFX.pager();
+                if (mpRoom) emitMp('cartel_set_policy', { policy });
+                else setLocalState((s) => setCartelPolicy(s, policy));
+              }}
+              onBuyPrecursors={(drums) => {
+                SFX.cash();
+                if (mpRoom) emitMp('buy_precursors', { drums });
+                else setLocalState((s) => buyPrecursors(s, drums));
+              }}
+              onPostWholesale={(
+                id: string,
+                qty: number,
+                tier: WholesalePriceTier,
+                fromStash: boolean
+              ) => {
+                SFX.pager();
+                if (mpRoom) emitMp('wholesale_post', { id, qty, tier, fromStash });
+                else setLocalState((s) => postWholesaleListing(s, id, qty, tier, fromStash));
+              }}
+              onBuyWholesale={(listingId) => {
+                SFX.cash();
+                if (mpRoom) emitMp('wholesale_buy', { listingId });
+                else setLocalState((s) => buyWholesaleListing(s, listingId));
+              }}
+              onCancelWholesale={(listingId) => {
+                SFX.pager();
+                if (mpRoom) emitMp('wholesale_cancel', { listingId });
+                else setLocalState((s) => cancelWholesaleListing(s, listingId));
               }}
             />
           )}
@@ -772,6 +890,11 @@ export default function App() {
                 if (mpRoom) emitMp('council_decree', { decree, targetRivalId });
                 else setLocalState((s) => issueGodfatherDecree(s, decree, targetRivalId));
               }}
+              onSabotage={(rivalId) => {
+                SFX.danger();
+                if (mpRoom) emitMp('council_sabotage', { rivalId });
+                else setLocalState((s) => sabotageRivalSupply(s, rivalId));
+              }}
             />
           )}
         </section>
@@ -819,6 +942,27 @@ export default function App() {
           }
         />
       </main>
+
+      <SandboxPanel
+        state={state}
+        lang={lang}
+        enabled={sandboxEnabled}
+        canControl={canControlSandbox}
+        isOnline={Boolean(mpRoom)}
+        isHost={isHost}
+        sandboxPolicy={mpRoom?.sandboxPolicy ?? 'open'}
+        myActorId={myActorId}
+        myActorName={mpRoom ? mpRoom.myName : isAr ? 'أنت (الزعيم)' : 'You (Boss)'}
+        onAction={handleSandboxAction}
+        onForceNextTurn={
+          mpRoom && canControlSandbox
+            ? () => {
+                SFX.pager();
+                emitMp('sandbox_force_turn');
+              }
+            : undefined
+        }
+      />
 
       <RaidModal state={state} lang={lang} onChoice={handleRaidChoice} />
       <TrialModal state={state} lang={lang} onChoice={handleTrialChoice} />

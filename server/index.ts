@@ -9,6 +9,7 @@ import {
   DurationMode,
   ElectionCandidate,
   GameState,
+  WholesaleListing,
 } from '../src/engine/types';
 import {
   advanceDays,
@@ -26,7 +27,6 @@ import {
 } from '../src/engine/turnProcessor';
 import {
   createInitialCouncil,
-  createInitialRivals,
   issueGodfatherDecree,
   lobbyRival,
   resolveMultiplayerElection,
@@ -53,9 +53,29 @@ import {
   toggleMothballAsset,
   upgradeAsset,
 } from '../src/engine/assets';
+import {
+  buyPrecursors,
+  buyWholesaleListing,
+  cancelWholesaleListing,
+  depositCargoToStash,
+  hoardMarketToStash,
+  openOrUpgradeStashHouse,
+  peakDumpStash,
+  postWholesaleListing,
+  sabotageRivalSupply,
+  setCartelPolicy,
+  toggleStashDrip,
+  withdrawStashToCargo,
+} from '../src/engine/economy';
+import {
+  SandboxAction,
+  SandboxPolicy,
+  applySandboxAction,
+} from '../src/engine/sandbox';
 import { resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
 import { getNetWorth } from '../src/engine/market';
 import { CITY_MAP } from '../src/data/cities';
+import { COMMODITY_MAP } from '../src/data/commodities';
 
 const app = express();
 app.use(cors());
@@ -86,12 +106,17 @@ interface PlayerSlot {
 
 interface Room {
   code: string;
+  hostPlayerId: string;
   durationMode: DurationMode;
   difficulty: DifficultyLevel;
+  sandbox: boolean;
+  sandboxPolicy: SandboxPolicy;
   seed: number;
   prngState: number;
   day: number;
   sharedSaturation: GameState['saturation'];
+  sharedThirst: Record<string, Record<string, number>>;
+  sharedWholesaleListings: WholesaleListing[];
   rivals: CouncilRival[];
   council: CouncilState;
   electionVotes: Record<string, string>;
@@ -142,6 +167,12 @@ function findPlayerSlot(
   return Object.values(room.players).find((p) => p.socketId === socketId) || null;
 }
 
+function canUseSandbox(room: Room, slot: PlayerSlot): boolean {
+  if (!room.sandbox) return false;
+  if (room.sandboxPolicy === 'open') return true;
+  return room.hostPlayerId === slot.playerId;
+}
+
 function buildElectionCandidates(room: Room): ElectionCandidate[] {
   const humans: ElectionCandidate[] = Object.values(room.players)
     .filter((p) => !p.state.gameOver)
@@ -166,6 +197,17 @@ function buildElectionCandidates(room: Room): ElectionCandidate[] {
   return [...humans, ...bots];
 }
 
+function syncSharedEconomyToPlayers(room: Room) {
+  for (const p of Object.values(room.players)) {
+    p.state = {
+      ...p.state,
+      saturation: room.sharedSaturation,
+      thirst: room.sharedThirst,
+      wholesaleListings: room.sharedWholesaleListings,
+    };
+  }
+}
+
 function syncRoomCouncilToPlayers(room: Room) {
   const daysToElection = Math.max(0, room.council.nextElectionDay - room.day);
   const cooldownRemaining = Math.max(0, room.council.decreeCooldownUntil - room.day);
@@ -174,6 +216,9 @@ function syncRoomCouncilToPlayers(room: Room) {
   for (const p of Object.values(room.players)) {
     p.state = {
       ...p.state,
+      saturation: room.sharedSaturation,
+      thirst: room.sharedThirst,
+      wholesaleListings: room.sharedWholesaleListings,
       council: {
         ...room.council,
         nextElectionDay: p.state.day + daysToElection,
@@ -225,9 +270,13 @@ function broadcastRoom(room: Room) {
     if (!p.connected) continue;
     io.to(p.socketId).emit('room_update', {
       code: room.code,
+      hostPlayerId: room.hostPlayerId,
       difficulty: room.difficulty,
+      sandbox: room.sandbox,
+      sandboxPolicy: room.sandboxPolicy,
       day: room.day,
       myPlayerId: p.playerId,
+      myName: p.name,
       leaderboard,
       chatMessages: room.chatMessages,
       myState: p.state,
@@ -299,41 +348,48 @@ function checkAndFinalizeSharedElection(
   return true;
 }
 
-function tryAdvanceRoomTurn(room: Room): boolean {
+function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
   const activePlayers = Object.values(room.players).filter(
     (p) => !p.state.gameOver
   );
   const everyoneReady =
     activePlayers.length > 0 &&
     !room.council.electionPending &&
-    activePlayers.every((p) => p.ready);
+    (force || activePlayers.every((p) => p.ready));
 
   if (!everyoneReady) return false;
 
   room.day += 1;
 
-  for (const p of activePlayers) {
+  for (let idx = 0; idx < activePlayers.length; idx++) {
+    const p = activePlayers[idx];
     const travel = p.pendingTravel;
     const daysToStep = travel ? CITY_MAP[travel.cityId]?.travelDays ?? 1 : 1;
+
     p.state.saturation = room.sharedSaturation;
+    p.state.thirst = room.sharedThirst;
+    // Process shared wholesale AI board only once per room turn (on first active player)
+    p.state.wholesaleListings = idx === 0 ? room.sharedWholesaleListings : [];
     p.state.council = {
       ...room.council,
       nextElectionDay: 999999,
       electionPending: false,
     };
+
     p.state = advanceDays(
       p.state,
       daysToStep,
       travel?.cityId,
       travel?.withBribe ?? false
     );
+
     room.sharedSaturation = p.state.saturation;
+    room.sharedThirst = p.state.thirst || room.sharedThirst;
+    if (idx === 0) {
+      room.sharedWholesaleListings = p.state.wholesaleListings || [];
+    }
     p.ready = false;
     p.pendingTravel = null;
-  }
-
-  for (const p of Object.values(room.players)) {
-    p.state.saturation = room.sharedSaturation;
   }
 
   if (activePlayers[0]) {
@@ -393,12 +449,16 @@ setInterval(() => {
       }
     }
 
-    if (Object.keys(room.players).length === 0) {
+    const remainingIds = Object.keys(room.players);
+    if (remainingIds.length === 0) {
       delete rooms[code];
       continue;
     }
 
     if (changed) {
+      if (!room.players[room.hostPlayerId]) {
+        room.hostPlayerId = remainingIds[0];
+      }
       if (room.council.electionPending) {
         room.council.candidates = buildElectionCandidates(room);
         checkAndFinalizeSharedElection(room);
@@ -418,11 +478,15 @@ io.on('connection', (socket) => {
       playerName,
       durationMode,
       difficulty,
+      sandbox,
+      sandboxPolicy,
       playerId,
     }: {
       playerName: string;
       durationMode: DurationMode;
       difficulty?: DifficultyLevel;
+      sandbox?: boolean;
+      sandboxPolicy?: SandboxPolicy;
       playerId?: string;
     }) => {
       const cleanName = playerName?.trim().slice(0, 24);
@@ -439,13 +503,18 @@ io.on('connection', (socket) => {
 
       const room: Room = {
         code,
+        hostPlayerId: pid,
         durationMode: durationMode || '90d',
         difficulty: roomDiff,
+        sandbox: Boolean(sandbox),
+        sandboxPolicy: sandboxPolicy === 'host_gm' ? 'host_gm' : 'open',
         seed,
         prngState: initial.prngState,
         day: 1,
         sharedSaturation: initial.saturation,
-        rivals: createInitialRivals(),
+        sharedThirst: initial.thirst || {},
+        sharedWholesaleListings: initial.wholesaleListings || [],
+        rivals: initial.rivals,
         council: createInitialCouncil(),
         electionVotes: {},
         chatMessages: [],
@@ -516,6 +585,8 @@ io.on('connection', (socket) => {
       );
       initial.day = room.day;
       initial.saturation = room.sharedSaturation;
+      initial.thirst = room.sharedThirst;
+      initial.wholesaleListings = room.sharedWholesaleListings;
 
       room.players[pid] = {
         playerId: pid,
@@ -573,9 +644,14 @@ io.on('connection', (socket) => {
       delete room.electionVotes[slot.playerId];
       socket.leave(cleanCode);
 
-      if (Object.keys(room.players).length === 0) {
+      const remainingIds = Object.keys(room.players);
+      if (remainingIds.length === 0) {
         delete rooms[cleanCode];
         return;
+      }
+
+      if (room.hostPlayerId === slot.playerId) {
+        room.hostPlayerId = remainingIds[0];
       }
 
       if (room.council.electionPending) {
@@ -638,11 +714,152 @@ io.on('connection', (socket) => {
         case 'buy':
           slot.state = buyCommodity(slot.state, payload.id, payload.qty);
           room.sharedSaturation = slot.state.saturation;
+          room.sharedThirst = slot.state.thirst || room.sharedThirst;
+          syncSharedEconomyToPlayers(room);
           break;
         case 'sell':
           slot.state = sellCommodity(slot.state, payload.id, payload.qty);
           room.sharedSaturation = slot.state.saturation;
+          room.sharedThirst = slot.state.thirst || room.sharedThirst;
+          syncSharedEconomyToPlayers(room);
           break;
+        case 'stash_open_upgrade':
+          slot.state = openOrUpgradeStashHouse(slot.state);
+          break;
+        case 'stash_hoard':
+          slot.state = hoardMarketToStash(slot.state, payload.id, payload.qty);
+          room.sharedSaturation = slot.state.saturation;
+          room.sharedThirst = slot.state.thirst || room.sharedThirst;
+          syncSharedEconomyToPlayers(room);
+          break;
+        case 'stash_deposit':
+          slot.state = depositCargoToStash(slot.state, payload.id, payload.qty);
+          break;
+        case 'stash_withdraw':
+          slot.state = withdrawStashToCargo(slot.state, payload.id, payload.qty);
+          break;
+        case 'stash_toggle_drip':
+          slot.state = toggleStashDrip(slot.state, payload.id);
+          break;
+        case 'stash_peak_dump':
+          slot.state = peakDumpStash(slot.state, payload.id);
+          room.sharedSaturation = slot.state.saturation;
+          room.sharedThirst = slot.state.thirst || room.sharedThirst;
+          syncSharedEconomyToPlayers(room);
+          break;
+        case 'cartel_set_policy':
+          slot.state = setCartelPolicy(slot.state, payload.policy);
+          break;
+        case 'buy_precursors':
+          slot.state = buyPrecursors(slot.state, payload.drums);
+          break;
+        case 'wholesale_post':
+          slot.state.wholesaleListings = room.sharedWholesaleListings;
+          slot.state = postWholesaleListing(
+            slot.state,
+            payload.id,
+            payload.qty,
+            payload.tier,
+            Boolean(payload.fromStash),
+            slot.playerId,
+            slot.name,
+            slot.name
+          );
+          room.sharedWholesaleListings = slot.state.wholesaleListings || [];
+          syncSharedEconomyToPlayers(room);
+          break;
+        case 'wholesale_buy': {
+          const listing = room.sharedWholesaleListings.find(
+            (l) => l.id === payload.listingId
+          );
+          if (!listing || listing.sellerId === slot.playerId) break;
+          const prevQty = listing.qty;
+          slot.state.wholesaleListings = room.sharedWholesaleListings;
+          slot.state = buyWholesaleListing(slot.state, payload.listingId, payload.qty);
+          room.sharedWholesaleListings = slot.state.wholesaleListings || [];
+          room.sharedThirst = slot.state.thirst || room.sharedThirst;
+
+          const updated = room.sharedWholesaleListings.find(
+            (l) => l.id === payload.listingId
+          );
+          const boughtQty = prevQty - (updated ? updated.qty : 0);
+          if (boughtQty > 0 && listing.isHuman && room.players[listing.sellerId]) {
+            const sellerSlot = room.players[listing.sellerId];
+            const rev = boughtQty * listing.unitPrice;
+            const item = COMMODITY_MAP[listing.commodityId];
+            sellerSlot.state = appendLog(
+              {
+                ...sellerSlot.state,
+                dirtyCash: sellerSlot.state.dirtyCash + rev,
+              },
+              'success',
+              `صفقة جملة P2P! اشترى ${slot.name} كمية ${boughtQty} ${
+                item?.nameAr || ''
+              } من عرضك مقابل $${rev.toLocaleString()}!`,
+              `P2P Wholesale Sale! ${slot.name} bought ${boughtQty}x ${
+                item?.nameEn || ''
+              } from your lot for $${rev.toLocaleString()}!`
+            );
+          }
+          syncSharedEconomyToPlayers(room);
+          break;
+        }
+        case 'wholesale_cancel':
+          slot.state.wholesaleListings = room.sharedWholesaleListings;
+          slot.state = cancelWholesaleListing(
+            slot.state,
+            payload.listingId,
+            slot.playerId
+          );
+          room.sharedWholesaleListings = slot.state.wholesaleListings || [];
+          syncSharedEconomyToPlayers(room);
+          break;
+        case 'council_sabotage':
+          slot.state.wholesaleListings = room.sharedWholesaleListings;
+          slot.state = sabotageRivalSupply(slot.state, payload.rivalId);
+          room.rivals = slot.state.rivals.map((r) => ({
+            ...r,
+            bribedForElection: false,
+          }));
+          room.sharedThirst = slot.state.thirst || room.sharedThirst;
+          room.sharedWholesaleListings = slot.state.wholesaleListings || [];
+          syncRoomCouncilToPlayers(room);
+          break;
+        case 'sandbox_action': {
+          if (!canUseSandbox(room, slot) || !payload?.action) break;
+          const act = payload.action as SandboxAction;
+          slot.state = applySandboxAction(slot.state, act);
+          if (act.kind === 'become_godfather') {
+            room.council = {
+              ...room.council,
+              godfatherId: slot.playerId,
+              godfatherNameAr: slot.name,
+              godfatherNameEn: slot.name,
+              decreeCooldownUntil: room.day,
+              electionPending: false,
+            };
+            syncRoomCouncilToPlayers(room);
+          } else if (act.kind === 'trigger_election_now') {
+            room.council.electionPending = true;
+            room.council.nextElectionDay = room.day;
+            room.council.candidates = buildElectionCandidates(room);
+            room.electionVotes = {};
+            syncRoomCouncilToPlayers(room);
+          } else if (act.kind === 'reset_decree_cooldown') {
+            room.council.decreeCooldownUntil = room.day;
+            syncRoomCouncilToPlayers(room);
+          } else if (act.kind === 'set_market_item') {
+            room.sharedSaturation = slot.state.saturation;
+            room.sharedThirst = slot.state.thirst || room.sharedThirst;
+            syncSharedEconomyToPlayers(room);
+          }
+          break;
+        }
+        case 'sandbox_force_turn': {
+          if (!canUseSandbox(room, slot)) break;
+          tryAdvanceRoomTurn(room, true);
+          break;
+        }
         case 'pay_debt':
           slot.state = payDebt(slot.state, payload.amount);
           break;
@@ -702,6 +919,7 @@ io.on('connection', (socket) => {
         }
         case 'council_decree': {
           const prevCooldown = slot.state.council.decreeCooldownUntil;
+          slot.state.wholesaleListings = room.sharedWholesaleListings;
           slot.state = issueGodfatherDecree(
             slot.state,
             payload.decree,
@@ -725,6 +943,8 @@ io.on('connection', (socket) => {
               ...r,
               bribedForElection: false,
             }));
+            room.sharedThirst = slot.state.thirst || room.sharedThirst;
+            room.sharedWholesaleListings = slot.state.wholesaleListings || [];
             syncRoomCouncilToPlayers(room);
           }
           break;

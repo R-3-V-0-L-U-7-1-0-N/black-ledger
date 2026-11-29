@@ -64,6 +64,18 @@ export function getHeatEffects(heat: number): HeatTierEffects {
   };
 }
 
+/**
+ * Converts a city commodity Thirst meter (0..100) into a drought price multiplier.
+ * 0-24: 1.00x | 25-49: up to 1.35x | 50-74: up to 1.85x | 75-100: up to 2.60x
+ */
+export function getThirstPriceMultiplier(thirst: number): number {
+  const t = Math.max(0, Math.min(100, thirst || 0));
+  if (t < 25) return 1.0;
+  if (t < 50) return 1.0 + ((t - 25) / 25) * 0.35;
+  if (t < 75) return 1.35 + ((t - 50) / 25) * 0.5;
+  return 1.85 + ((t - 75) / 25) * 0.75;
+}
+
 export function isCrossBorderRoute(
   fromCityId: string,
   toCityId: string
@@ -81,7 +93,6 @@ export function doesCustomsBribeApply(
   if (!isCrossBorderRoute(state.cityId, targetCityId)) return false;
   const cargoUsed = getCargoUsed(state.inventory);
   if (cargoUsed > 0) return true;
-  // When empty-handed, only allow bribing if needed to bypass Heat 80%+ no-fly alert
   const heatFx = getHeatEffects(state.heat);
   return heatFx.internationalBlocked && !state.gang.hasFakePassport;
 }
@@ -117,6 +128,7 @@ export function getNetWorth(state: GameState): number {
       invValue += item.qty * price * (item.purity ?? 1);
     }
   }
+
   let assetEquity = 0;
   for (const a of state.assets || []) {
     assetEquity += Math.round(a.investedCapEx * 0.55);
@@ -125,8 +137,32 @@ export function getNetWorth(state: GameState): number {
       assetEquity += Math.round(a.storedQty * bp * (a.storedPurity || 1));
     }
   }
+
+  // Include Stash House goods & active player Wholesale Listings + Precursors
+  let stashEquity = 0;
+  for (const house of Object.values(state.stashHouses || {})) {
+    for (const [cid, item] of Object.entries(house.items || {})) {
+      if (item.qty > 0) {
+        const refPrice =
+          house.cityId === state.cityId
+            ? state.prices[cid]?.price ?? COMMODITY_MAP[cid]?.basePrice ?? 0
+            : COMMODITY_MAP[cid]?.basePrice ?? 0;
+        stashEquity += Math.round(item.qty * refPrice * (item.purity || 1));
+      }
+    }
+  }
+
+  let listingEquity = 0;
+  for (const l of state.wholesaleListings || []) {
+    if (l.isHuman && (l.sellerId === 'player' || l.sellerId === 'self') && l.qty > 0) {
+      listingEquity += Math.round(l.qty * l.unitPrice);
+    }
+  }
+
+  const precursorValue = (state.precursors || 0) * 420;
   const cdTotal = state.bank.cds.reduce((sum, cd) => sum + cd.principal, 0);
   const bondTotal = state.bank.bonds.reduce((sum, b) => sum + b.principal, 0);
+
   return Math.round(
     state.dirtyCash +
       state.cleanCash +
@@ -135,7 +171,10 @@ export function getNetWorth(state: GameState): number {
       cdTotal +
       bondTotal +
       invValue +
-      assetEquity -
+      assetEquity +
+      stashEquity +
+      listingEquity +
+      precursorValue -
       state.debt
   );
 }
@@ -146,13 +185,23 @@ export function generateCityPrices(
   prevPrices: Record<string, MarketPriceEntry> | null,
   prngState: number,
   difficulty: DifficultyLevel = 'medium',
-  isDayOne: boolean = false
+  isDayOne: boolean = false,
+  thirstMap?: Record<string, Record<string, number>>
 ): { prices: Record<string, MarketPriceEntry>; nextPrng: number } {
   const city = CITY_MAP[cityId];
   const diff = DIFFICULTY_CONFIGS[difficulty] || DIFFICULTY_CONFIGS.medium;
   const citySat = saturationMap[cityId] || {};
+  const cityThirst = thirstMap?.[cityId] || {};
   const prices: Record<string, MarketPriceEntry> = {};
   let rng = prngState;
+
+  // Pre-compute category-level high-thirst flags for Substitution Effect
+  const thirstyCategories = new Set<string>();
+  for (const c of COMMODITIES) {
+    if ((cityThirst[c.id] ?? 0) >= 65) {
+      thirstyCategories.add(c.category);
+    }
+  }
 
   for (const c of COMMODITIES) {
     const rPrice = nextRand(rng);
@@ -164,39 +213,45 @@ export function generateCityPrices(
 
     const cityMult = city.specialties[c.id] ?? city.basePriceMult;
     const sat = citySat[c.id] ?? 0;
+    const thirst = Math.max(0, Math.min(100, Math.round(cityThirst[c.id] ?? 0)));
+    const thirstMult = getThirstPriceMultiplier(thirst);
     const swing = (rPrice.value * 2 - 1) * c.volatility;
 
     const isSourceSpecialty = cityMult <= 0.72;
-    const canHaveSurplus = cityMult <= 1.25;
+    const canHaveSurplus = cityMult <= 1.25 && thirst < 35;
     const isHighRiskItem = c.heatFactor >= 1.3 || c.basePrice >= 900;
     const protectStarter = isDayOne && cityId === 'bronx' && c.basePrice <= 120;
 
     let status: MarketItemStatus = 'normal';
     if (!protectStarter) {
-      const crackdownProb = isSourceSpecialty
-        ? 0.06
-        : isHighRiskItem
-        ? 0.2
-        : 0.11;
-      const shortageProb = 0.15;
-      const surplusProb = canHaveSurplus ? (isSourceSpecialty ? 0.2 : 0.14) : 0;
-
-      if (rStatus.value < crackdownProb) {
-        status = 'crackdown';
-      } else if (rStatus.value < crackdownProb + shortageProb) {
+      if (thirst >= 55) {
         status = 'shortage';
-      } else if (rStatus.value < crackdownProb + shortageProb + surplusProb) {
-        status = 'surplus';
+      } else {
+        const crackdownProb = isSourceSpecialty
+          ? 0.06
+          : isHighRiskItem
+          ? 0.2
+          : 0.11;
+        const shortageProb = 0.15;
+        const surplusProb = canHaveSurplus ? (isSourceSpecialty ? 0.2 : 0.14) : 0;
+
+        if (rStatus.value < crackdownProb) {
+          status = 'crackdown';
+        } else if (rStatus.value < crackdownProb + shortageProb) {
+          status = 'shortage';
+        } else if (rStatus.value < crackdownProb + shortageProb + surplusProb) {
+          status = 'surplus';
+        }
       }
     }
 
     const satFactor = Math.max(0.32, 1 - sat);
-    let rawPrice = c.basePrice * cityMult * satFactor * (1 + swing);
+    let rawPrice = c.basePrice * cityMult * satFactor * thirstMult * (1 + swing);
 
     if (status === 'crackdown') {
       rawPrice *= 1.18;
     } else if (status === 'shortage') {
-      rawPrice = Math.max(rawPrice * 1.22, c.basePrice * 1.15);
+      rawPrice = Math.max(rawPrice * (thirst >= 55 ? 1.08 : 1.22), c.basePrice * 1.15);
     } else if (status === 'surplus') {
       rawPrice = Math.min(rawPrice * 0.78, c.basePrice * 0.82);
     }
@@ -207,7 +262,7 @@ export function generateCityPrices(
     let trend: 'up' | 'down' | 'flat' = 'flat';
     if (status === 'surplus') {
       trend = price < prevPrice ? 'down' : 'flat';
-    } else if (status === 'shortage' || status === 'crackdown') {
+    } else if (status === 'shortage' || status === 'crackdown' || thirst >= 45) {
       trend = price >= prevPrice * 0.99 ? 'up' : 'flat';
     } else if (price > prevPrice * 1.02) {
       trend = 'up';
@@ -219,17 +274,20 @@ export function generateCityPrices(
     const supplyAffinity = cityMult <= 0.72 ? 1.55 : cityMult >= 1.4 ? 0.55 : 1.0;
     const demandAffinity = cityMult >= 1.35 ? 1.45 : cityMult <= 0.72 ? 0.5 : 1.0;
 
+    // Street micro-artisan supply shrinks when Thirst is high
+    const thirstStockFactor = Math.max(0.18, 1 - (thirst / 100) * 0.82);
     let rawStock =
       (city.marketCapacity / valueDivisor) *
       supplyAffinity *
       diff.stockMult *
+      thirstStockFactor *
       (0.72 + rQty.value * 0.55);
 
     if (status === 'crackdown') rawStock = 0;
     else if (status === 'shortage') rawStock *= 0.35;
     else if (status === 'surplus') rawStock *= 1.85;
 
-    const maxStock = status === 'crackdown' ? 0 : Math.max(3, Math.round(rawStock));
+    const maxStock = status === 'crackdown' ? 0 : Math.max(2, Math.round(rawStock));
 
     let rawDemand =
       (city.marketCapacity / valueDivisor) *
@@ -237,8 +295,16 @@ export function generateCityPrices(
       (0.78 + (1 - rQty.value) * 0.5);
 
     if (status === 'surplus') rawDemand *= 0.65;
-    if (status === 'shortage') rawDemand *= 1.45;
+    if (status === 'shortage') rawDemand *= 1.35;
     if (sat > 0.15) rawDemand *= Math.max(0.35, 1 - sat);
+
+    // Substitution Effect: extreme Thirst (>=65) drives street users to cheaper alternatives
+    if (thirst >= 65) {
+      const escapeFactor = 1 - ((thirst - 65) / 35) * 0.35;
+      rawDemand *= Math.max(0.6, escapeFactor);
+    } else if (thirstyCategories.has(c.category) && thirst < 35) {
+      rawDemand *= 1.25;
+    }
 
     const maxDemand = Math.max(4, Math.round(rawDemand));
 
@@ -246,6 +312,7 @@ export function generateCityPrices(
       price,
       prevPrice,
       saturation: sat,
+      thirst,
       trend,
       stock: maxStock,
       maxStock,

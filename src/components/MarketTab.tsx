@@ -1,14 +1,59 @@
 import React, { useState } from 'react';
-import { Flame, TrendingDown, TrendingUp } from 'lucide-react';
-import { COMMODITIES } from '../data/commodities';
-import { CommodityCategory, GameState, Lang } from '../engine/types';
-import { getCargoCapacity, getCargoUsed, getHeatEffects } from '../engine/market';
+import {
+  Droplets,
+  Flame,
+  FlaskConical,
+  Package,
+  Store,
+  TrendingDown,
+  TrendingUp,
+  Warehouse,
+  Zap,
+} from 'lucide-react';
+import { COMMODITIES, COMMODITY_MAP } from '../data/commodities';
+import { CITY_MAP } from '../data/cities';
+import {
+  CartelPricingPolicy,
+  CommodityCategory,
+  GameState,
+  Lang,
+  WholesalePriceTier,
+} from '../engine/types';
+import {
+  getCargoCapacity,
+  getCargoUsed,
+  getHeatEffects,
+  getThirstPriceMultiplier,
+} from '../engine/market';
+import {
+  CARTEL_POLICY_CONFIG,
+  getPrecursorCityPrice,
+  getStashOpenOrUpgradeCost,
+  getStashUsedWeight,
+} from '../engine/economy';
 
 interface Props {
   state: GameState;
   lang: Lang;
+  myActorId?: string;
   onBuy: (id: string, qty: number) => void;
   onSell: (id: string, qty: number) => void;
+  onOpenOrUpgradeStash?: () => void;
+  onHoardStash?: (id: string, qty: number) => void;
+  onDepositStash?: (id: string, qty: number) => void;
+  onWithdrawStash?: (id: string, qty: number) => void;
+  onToggleDrip?: (id: string) => void;
+  onPeakDump?: (id: string) => void;
+  onSetCartelPolicy?: (policy: CartelPricingPolicy) => void;
+  onBuyPrecursors?: (drums: number) => void;
+  onPostWholesale?: (
+    id: string,
+    qty: number,
+    tier: WholesalePriceTier,
+    fromStash: boolean
+  ) => void;
+  onBuyWholesale?: (listingId: string) => void;
+  onCancelWholesale?: (listingId: string) => void;
 }
 
 const CATEGORIES: { id: 'all' | CommodityCategory; ar: string; en: string }[] = [
@@ -20,22 +65,144 @@ const CATEGORIES: { id: 'all' | CommodityCategory; ar: string; en: string }[] = 
   { id: 'depressants', ar: 'مهدئات', en: 'Depressants' },
 ];
 
-export const MarketTab: React.FC<Props> = ({ state, lang, onBuy, onSell }) => {
+type SubView = 'street' | 'stash' | 'wholesale';
+
+export const MarketTab: React.FC<Props> = ({
+  state,
+  lang,
+  myActorId = 'player',
+  onBuy,
+  onSell,
+  onOpenOrUpgradeStash,
+  onHoardStash,
+  onDepositStash,
+  onWithdrawStash,
+  onToggleDrip,
+  onPeakDump,
+  onSetCartelPolicy,
+  onBuyPrecursors,
+  onPostWholesale,
+  onBuyWholesale,
+  onCancelWholesale,
+}) => {
   const isAr = lang === 'ar';
+  const [subView, setSubView] = useState<SubView>('street');
   const [filter, setFilter] = useState<'all' | CommodityCategory>('all');
   const [qtyMode, setQtyMode] = useState<number>(10);
 
+  // Wholesale post form state
+  const [postItem, setPostItem] = useState<string>('weed');
+  const [postQty, setPostQty] = useState<number>(10);
+  const [postTier, setPostTier] = useState<WholesalePriceTier>('market');
+  const [postFromStash, setPostFromStash] = useState<boolean>(false);
+
   const totalCash = state.dirtyCash + state.cleanCash;
+  const totalWithChecking = totalCash + state.bank.checking;
   const freeCargo = Math.max(0, getCargoCapacity(state) - getCargoUsed(state.inventory));
   const heatFx = getHeatEffects(state.heat);
+
+  const city = CITY_MAP[state.cityId];
+  const localStash = state.stashHouses?.[state.cityId];
+  const stashUsed = getStashUsedWeight(localStash);
+  const stashUpgradeCost = getStashOpenOrUpgradeCost(
+    state.cityId,
+    localStash?.level ?? 0
+  );
+  const precursorPrice = getPrecursorCityPrice(state.cityId);
+
+  const localListings = (state.wholesaleListings || []).filter(
+    (l) => l.cityId === state.cityId && l.qty > 0
+  );
+  const myListings = (state.wholesaleListings || []).filter(
+    (l) => (l.sellerId === myActorId || l.sellerId === 'player') && l.qty > 0
+  );
 
   const visible =
     filter === 'all'
       ? COMMODITIES
       : COMMODITIES.filter((c) => c.category === filter);
 
+  const policy = state.cartelPolicy || 'balanced';
+  const postSourceQty = postFromStash
+    ? localStash?.items?.[postItem]?.qty ?? 0
+    : state.inventory[postItem]?.qty ?? 0;
+
   return (
     <div className="space-y-3">
+      {/* Sub-navigation: Street Market | Stash & Cartel | Wholesale Board */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-2 rounded-xl text-xs">
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            onClick={() => setSubView('street')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold cursor-pointer transition ${
+              subView === 'street'
+                ? 'bg-emerald-600 text-white'
+                : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+            }`}
+          >
+            <Store className="w-3.5 h-3.5" />
+            {isAr ? 'السوق المباشر' : 'Street Market'}
+          </button>
+
+          <button
+            onClick={() => setSubView('stash')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold cursor-pointer transition ${
+              subView === 'stash'
+                ? 'bg-amber-600 text-zinc-950'
+                : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+            }`}
+          >
+            <Warehouse className="w-3.5 h-3.5" />
+            {isAr ? 'المخزن السري والاحتكار' : 'Stash & Squeeze'}
+            {localStash && (
+              <span className="font-mono text-[10px] opacity-80">
+                (Lv.{localStash.level})
+              </span>
+            )}
+          </button>
+
+          <button
+            onClick={() => setSubView('wholesale')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold cursor-pointer transition ${
+              subView === 'wholesale'
+                ? 'bg-sky-600 text-white'
+                : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+            }`}
+          >
+            <Package className="w-3.5 h-3.5" />
+            {isAr ? 'بورصة الجملة' : 'Wholesale Board'}
+            <span className="font-mono text-[10px] bg-black/30 px-1.5 py-0.5 rounded">
+              {localListings.length}
+            </span>
+          </button>
+        </div>
+
+        {/* Precursors Quick Buy in Industrial/Port Hubs */}
+        {precursorPrice && onBuyPrecursors && (
+          <div className="flex items-center gap-2 bg-purple-950/40 border border-purple-500/40 px-2.5 py-1 rounded-lg">
+            <FlaskConical className="w-3.5 h-3.5 text-purple-300" />
+            <span className="text-purple-200 font-mono">
+              {isAr ? 'سلائف:' : 'Precursors:'}{' '}
+              <strong>{state.precursors ?? 0}</strong> (${precursorPrice})
+            </span>
+            <button
+              disabled={totalWithChecking < precursorPrice * 5}
+              onClick={() => onBuyPrecursors(5)}
+              className="px-2 py-0.5 rounded bg-purple-600 hover:bg-purple-500 disabled:opacity-30 text-white font-bold cursor-pointer"
+            >
+              +5
+            </button>
+            <button
+              disabled={totalWithChecking < precursorPrice * 20}
+              onClick={() => onBuyPrecursors(20)}
+              className="px-2 py-0.5 rounded bg-purple-600/80 hover:bg-purple-500 disabled:opacity-30 text-white font-bold cursor-pointer"
+            >
+              +20
+            </button>
+          </div>
+        )}
+      </div>
+
       {/* Heat Penalty Banner */}
       {heatFx.brokerTax > 0 && (
         <div className="flex items-center gap-2 bg-rose-950/40 border border-rose-500/40 text-rose-200 px-3 py-2 rounded-xl text-xs">
@@ -60,223 +227,684 @@ export const MarketTab: React.FC<Props> = ({ state, lang, onBuy, onSell }) => {
         </div>
       )}
 
-      {/* Filters & Quick Qty */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-3 rounded-xl">
-        <div className="flex flex-wrap gap-1.5">
-          {CATEGORIES.map((cat) => (
-            <button
-              key={cat.id}
-              onClick={() => setFilter(cat.id)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer transition ${
-                filter === cat.id
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
-              }`}
-            >
-              {isAr ? cat.ar : cat.en}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-1.5 text-xs">
-          <span className="text-zinc-400">{isAr ? 'الكمية:' : 'Qty:'}</span>
-          {[1, 5, 10, 50].map((q) => (
-            <button
-              key={q}
-              onClick={() => setQtyMode(q)}
-              className={`px-2 py-1 rounded font-mono cursor-pointer ${
-                qtyMode === q
-                  ? 'bg-amber-500 text-zinc-950 font-bold'
-                  : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
-              }`}
-            >
-              {q}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Commodities Table */}
-      <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl overflow-x-auto">
-        <table className="w-full text-xs text-start">
-          <thead className="bg-zinc-950/80 text-zinc-400 border-b border-zinc-800">
-            <tr>
-              <th className="p-3 text-start">{isAr ? 'السلعة' : 'Commodity'}</th>
-              <th className="p-3 text-start">{isAr ? 'السعر' : 'Price'}</th>
-              <th className="p-3 text-start">{isAr ? 'المتاح / الطلب' : 'Stock / Demand'}</th>
-              <th className="p-3 text-start">{isAr ? 'مقابل المتوسط' : 'vs Avg'}</th>
-              <th className="p-3 text-start">{isAr ? 'بحوزتك' : 'Owned'}</th>
-              <th className="p-3 text-end">{isAr ? 'تداول' : 'Trade'}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-zinc-800/70">
-            {visible.map((c) => {
-              const p = state.prices[c.id];
-              if (!p) return null;
-
-              const stock = p.stock ?? 999;
-              const demand = p.demand ?? 999;
-              const status = p.status ?? 'normal';
-
-              const inv = state.inventory[c.id];
-              const ownedQty = inv?.qty ?? 0;
-              const purity = inv?.purity ?? 1;
-
-              const buyUnitPrice = Math.round(p.price * (1 + heatFx.brokerTax));
-              const sellUnitPrice = Math.max(
-                1,
-                Math.round(p.price * purity * (1 - heatFx.brokerTax))
-              );
-              const diffPct = Math.round(((p.price - c.basePrice) / c.basePrice) * 100);
-              const unitProfit = inv ? sellUnitPrice - inv.avgCost : 0;
-
-              const maxAffordable = Math.floor(totalCash / Math.max(1, buyUnitPrice));
-              const maxCargoFit = Math.floor(freeCargo / c.weight);
-              const maxBuy = Math.max(0, Math.min(maxAffordable, maxCargoFit, stock));
-              const maxSell = Math.max(0, Math.min(ownedQty, demand));
-
-              return (
-                <tr
-                  key={c.id}
-                  className={`hover:bg-zinc-800/40 transition ${
-                    status === 'crackdown' && ownedQty === 0 ? 'opacity-65' : ''
+      {/* === SUB-VIEW 1: STREET MARKET === */}
+      {subView === 'street' && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-3 rounded-xl">
+            <div className="flex flex-wrap gap-1.5">
+              {CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  onClick={() => setFilter(cat.id)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer transition ${
+                    filter === cat.id
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
                   }`}
                 >
-                  <td className="p-3">
-                    <div className="font-bold text-zinc-100 flex flex-wrap items-center gap-1.5">
-                      {isAr ? c.nameAr : c.nameEn}
-                      <span className="text-[10px] font-mono text-zinc-500">({c.weight}w)</span>
-                      {c.id === 'fentanyl' && (
-                        <span className="text-[10px] bg-rose-500/20 text-rose-400 px-1.5 py-0.5 rounded">
-                          FBI
-                        </span>
-                      )}
-                      {status === 'crackdown' && (
-                        <span className="text-[10px] bg-rose-600/25 text-rose-300 border border-rose-500/40 px-1.5 py-0.5 rounded">
-                          {isAr ? 'حملة أمنية (مختفي)' : 'Crackdown (No Stock)'}
-                        </span>
-                      )}
-                      {status === 'shortage' && (
-                        <span className="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded">
-                          {isAr ? 'نقص حاد' : 'Shortage'}
-                        </span>
-                      )}
-                      {status === 'surplus' && (
-                        <span className="text-[10px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded">
-                          {isAr ? 'شحنة فائض' : 'Surplus'}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-zinc-500">
-                      {isAr ? c.descAr : c.descEn}
-                    </div>
-                  </td>
+                  {isAr ? cat.ar : cat.en}
+                </button>
+              ))}
+            </div>
 
-                  <td className="p-3 font-mono font-bold text-zinc-100">
-                    <div className="flex items-center gap-1">
-                      ${p.price.toLocaleString()}
-                      {p.trend === 'up' && (
-                        <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
-                      )}
-                      {p.trend === 'down' && (
-                        <TrendingDown className="w-3.5 h-3.5 text-rose-400" />
-                      )}
-                    </div>
-                    {heatFx.brokerTax > 0 && (
-                      <div className="text-[10px] text-rose-400 font-normal">
-                        {isAr ? 'شراء' : 'B'}: ${buyUnitPrice.toLocaleString()} •{' '}
-                        {isAr ? 'بيع' : 'S'}: ${sellUnitPrice.toLocaleString()}
-                      </div>
-                    )}
-                  </td>
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="text-zinc-400">{isAr ? 'الكمية:' : 'Qty:'}</span>
+              {[1, 5, 10, 50].map((q) => (
+                <button
+                  key={q}
+                  onClick={() => setQtyMode(q)}
+                  className={`px-2 py-1 rounded font-mono cursor-pointer ${
+                    qtyMode === q
+                      ? 'bg-amber-500 text-zinc-950 font-bold'
+                      : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                  }`}
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
 
-                  <td className="p-3 font-mono text-[11px]">
-                    <div className={stock === 0 ? 'text-rose-400 font-bold' : 'text-emerald-300'}>
-                      {isAr ? 'متاح:' : 'In:'} {stock}
-                    </div>
-                    <div className={demand === 0 ? 'text-rose-400 font-bold' : 'text-amber-300'}>
-                      {isAr ? 'طلب:' : 'Dem:'} {demand}
-                    </div>
-                  </td>
+          <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl overflow-x-auto">
+            <table className="w-full text-xs text-start">
+              <thead className="bg-zinc-950/80 text-zinc-400 border-b border-zinc-800">
+                <tr>
+                  <th className="p-3 text-start">{isAr ? 'السلعة' : 'Commodity'}</th>
+                  <th className="p-3 text-start">{isAr ? 'السعر' : 'Price'}</th>
+                  <th className="p-3 text-start">{isAr ? 'المتاح / الطلب' : 'Stock / Demand'}</th>
+                  <th className="p-3 text-start">{isAr ? 'مقابل المتوسط' : 'vs Avg'}</th>
+                  <th className="p-3 text-start">{isAr ? 'بحوزتك' : 'Owned'}</th>
+                  <th className="p-3 text-end">{isAr ? 'تداول' : 'Trade'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-800/70">
+                {visible.map((c) => {
+                  const p = state.prices[c.id];
+                  if (!p) return null;
 
-                  <td className="p-3 font-mono">
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
-                        diffPct <= -15
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : diffPct >= 20
-                          ? 'bg-amber-500/20 text-amber-300'
-                          : 'text-zinc-400'
+                  const stock = p.stock ?? 999;
+                  const demand = p.demand ?? 999;
+                  const status = p.status ?? 'normal';
+                  const thirst = p.thirst ?? state.thirst?.[state.cityId]?.[c.id] ?? 0;
+                  const thirstMult = getThirstPriceMultiplier(thirst);
+
+                  const inv = state.inventory[c.id];
+                  const ownedQty = inv?.qty ?? 0;
+                  const purity = inv?.purity ?? 1;
+
+                  const policyMult =
+                    thirst >= 40 ? CARTEL_POLICY_CONFIG[policy].priceMult : 1.0;
+                  const buyUnitPrice = Math.round(p.price * (1 + heatFx.brokerTax));
+                  const sellUnitPrice = Math.max(
+                    1,
+                    Math.round(p.price * purity * policyMult * (1 - heatFx.brokerTax))
+                  );
+                  const diffPct = Math.round(((p.price - c.basePrice) / c.basePrice) * 100);
+                  const unitProfit = inv ? sellUnitPrice - inv.avgCost : 0;
+
+                  const maxAffordable = Math.floor(totalCash / Math.max(1, buyUnitPrice));
+                  const maxCargoFit = Math.floor(freeCargo / c.weight);
+                  const maxBuy = Math.max(0, Math.min(maxAffordable, maxCargoFit, stock));
+                  const maxSell = Math.max(0, Math.min(ownedQty, demand));
+
+                  const stashFreeW = localStash
+                    ? Math.max(0, localStash.capacity - stashUsed)
+                    : 0;
+                  const maxHoard = localStash
+                    ? Math.max(
+                        0,
+                        Math.min(maxAffordable, Math.floor(stashFreeW / c.weight), stock)
+                      )
+                    : 0;
+
+                  return (
+                    <tr
+                      key={c.id}
+                      className={`hover:bg-zinc-800/40 transition ${
+                        status === 'crackdown' && ownedQty === 0 ? 'opacity-65' : ''
                       }`}
                     >
-                      {diffPct > 0 ? `+${diffPct}%` : `${diffPct}%`}
-                    </span>
-                  </td>
-
-                  <td className="p-3 font-mono">
-                    {ownedQty > 0 ? (
-                      <div>
-                        <span className="font-bold text-sky-300">
-                          {ownedQty}
-                          {purity > 1.01 && (
-                            <span className="ms-1 text-[10px] text-emerald-400">
-                              ({purity.toFixed(2)}x)
+                      <td className="p-3">
+                        <div className="font-bold text-zinc-100 flex flex-wrap items-center gap-1.5">
+                          {isAr ? c.nameAr : c.nameEn}
+                          <span className="text-[10px] font-mono text-zinc-500">
+                            ({c.weight}w)
+                          </span>
+                          {c.id === 'fentanyl' && (
+                            <span className="text-[10px] bg-rose-500/20 text-rose-400 px-1.5 py-0.5 rounded">
+                              FBI
                             </span>
                           )}
-                        </span>
+                          {thirst >= 25 && (
+                            <span
+                              title={
+                                isAr
+                                  ? `مؤشر العطش: السعر ×${thirstMult.toFixed(2)}`
+                                  : `Drought Thirst: Price ×${thirstMult.toFixed(2)}`
+                              }
+                              className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                                thirst >= 60
+                                  ? 'bg-rose-500/25 text-rose-300 border-rose-500/40'
+                                  : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                              }`}
+                            >
+                              {isAr ? `عطش ${Math.round(thirst)}%` : `Thirst ${Math.round(thirst)}%`}
+                            </span>
+                          )}
+                          {status === 'crackdown' && (
+                            <span className="text-[10px] bg-rose-600/25 text-rose-300 border border-rose-500/40 px-1.5 py-0.5 rounded">
+                              {isAr ? 'حملة أمنية (مختفي)' : 'Crackdown (No Stock)'}
+                            </span>
+                          )}
+                          {status === 'shortage' && (
+                            <span className="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded">
+                              {isAr ? 'نقص حاد' : 'Shortage'}
+                            </span>
+                          )}
+                          {status === 'surplus' && (
+                            <span className="text-[10px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded">
+                              {isAr ? 'شحنة فائض' : 'Surplus'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-zinc-500">
+                          {isAr ? c.descAr : c.descEn}
+                        </div>
+                      </td>
+
+                      <td className="p-3 font-mono font-bold text-zinc-100">
+                        <div className="flex items-center gap-1">
+                          ${p.price.toLocaleString()}
+                          {p.trend === 'up' && (
+                            <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
+                          )}
+                          {p.trend === 'down' && (
+                            <TrendingDown className="w-3.5 h-3.5 text-rose-400" />
+                          )}
+                        </div>
+                        {heatFx.brokerTax > 0 && (
+                          <div className="text-[10px] text-rose-400 font-normal">
+                            {isAr ? 'شراء' : 'B'}: ${buyUnitPrice.toLocaleString()} •{' '}
+                            {isAr ? 'بيع' : 'S'}: ${sellUnitPrice.toLocaleString()}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="p-3 font-mono text-[11px]">
+                        <div
+                          className={
+                            stock === 0 ? 'text-rose-400 font-bold' : 'text-emerald-300'
+                          }
+                        >
+                          {isAr ? 'متاح:' : 'In:'} {stock}
+                        </div>
+                        <div
+                          className={
+                            demand === 0 ? 'text-rose-400 font-bold' : 'text-amber-300'
+                          }
+                        >
+                          {isAr ? 'طلب:' : 'Dem:'} {demand}
+                        </div>
+                      </td>
+
+                      <td className="p-3 font-mono">
                         <span
-                          className={`block text-[10px] ${
-                            unitProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                          className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
+                            diffPct <= -15
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : diffPct >= 20
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : 'text-zinc-400'
                           }`}
                         >
-                          {unitProfit >= 0 ? '+' : ''}${unitProfit.toLocaleString()}/u
+                          {diffPct > 0 ? `+${diffPct}%` : `${diffPct}%`}
                         </span>
-                      </div>
-                    ) : (
-                      <span className="text-zinc-600">—</span>
-                    )}
-                  </td>
+                      </td>
 
-                  <td className="p-3">
-                    <div className="flex items-center justify-end gap-1.5">
+                      <td className="p-3 font-mono">
+                        {ownedQty > 0 ? (
+                          <div>
+                            <span className="font-bold text-sky-300">
+                              {ownedQty}
+                              {purity > 1.01 && (
+                                <span className="ms-1 text-[10px] text-emerald-400">
+                                  ({purity.toFixed(2)}x)
+                                </span>
+                              )}
+                            </span>
+                            <span
+                              className={`block text-[10px] ${
+                                unitProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                              }`}
+                            >
+                              {unitProfit >= 0 ? '+' : ''}${unitProfit.toLocaleString()}/u
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-zinc-600">—</span>
+                        )}
+                      </td>
+
+                      <td className="p-3">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <button
+                            disabled={maxBuy <= 0}
+                            onClick={() => onBuy(c.id, Math.min(qtyMode, maxBuy))}
+                            className="px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/40 disabled:opacity-30 text-emerald-300 border border-emerald-500/30 font-semibold cursor-pointer"
+                          >
+                            {isAr
+                              ? `شراء ${Math.min(qtyMode, maxBuy || qtyMode)}`
+                              : `Buy ${Math.min(qtyMode, maxBuy || qtyMode)}`}
+                          </button>
+                          <button
+                            disabled={maxBuy <= 0}
+                            onClick={() => onBuy(c.id, maxBuy)}
+                            className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white font-semibold cursor-pointer"
+                          >
+                            {isAr ? 'الأقصى' : 'Max'}
+                          </button>
+                          {localStash && onHoardStash && (
+                            <button
+                              disabled={maxHoard <= 0}
+                              onClick={() => onHoardStash(c.id, maxHoard)}
+                              title={
+                                isAr
+                                  ? 'شفط السوق للمخزن السري لتعطيش المدينة!'
+                                  : 'Hoard directly into Stash House to squeeze supply!'
+                              }
+                              className="px-2 py-1 rounded bg-purple-600/25 hover:bg-purple-600/40 disabled:opacity-30 text-purple-200 border border-purple-500/40 font-semibold cursor-pointer"
+                            >
+                              {isAr ? 'تخزين' : 'Hoard'}
+                            </button>
+                          )}
+                          <button
+                            disabled={maxSell <= 0}
+                            onClick={() => onSell(c.id, Math.min(qtyMode, maxSell))}
+                            className="px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/40 disabled:opacity-30 text-amber-300 border border-amber-500/30 font-semibold cursor-pointer"
+                          >
+                            {isAr ? 'بيع' : 'Sell'}
+                          </button>
+                          <button
+                            disabled={maxSell <= 0}
+                            onClick={() => onSell(c.id, maxSell)}
+                            className="px-2 py-1 rounded bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 font-bold cursor-pointer"
+                          >
+                            {isAr ? 'الكل' : 'All'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {/* === SUB-VIEW 2: STASH HOUSE & CARTEL SQUEEZE === */}
+      {subView === 'stash' && (
+        <div className="space-y-4 text-xs">
+          {/* Stash Header & Cartel Pricing Policy */}
+          <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-amber-300 flex items-center gap-1.5">
+                <Warehouse className="w-4 h-4" />
+                {isAr
+                  ? `المخزن السري — ${city?.nameAr}`
+                  : `City Stash House — ${city?.nameEn}`}
+              </h3>
+              <p className="text-[11px] text-zinc-400 mt-0.5">
+                {localStash
+                  ? isAr
+                    ? `المستوى ${localStash.level}/3 • الوزن: ${stashUsed}/${localStash.capacity}w • الحراسة: $${localStash.dailyUpkeep}/يوم`
+                    : `Level ${localStash.level}/3 • Weight: ${stashUsed}/${localStash.capacity}w • Upkeep: $${localStash.dailyUpkeep}/d`
+                  : isAr
+                  ? 'افتح مخزنًا سريًا لشفط بضاعة السوق وتعطيش المدينة ورفع السعر حتى 2.6x!'
+                  : 'Open a Stash House to hoard stock off-market, build Drought Thirst up to 2.6x price, and drip-sell daily!'}
+              </p>
+            </div>
+
+            {onOpenOrUpgradeStash && stashUpgradeCost !== null && (
+              <button
+                disabled={totalWithChecking < stashUpgradeCost}
+                onClick={onOpenOrUpgradeStash}
+                className="bg-amber-500 hover:bg-amber-400 disabled:opacity-30 text-zinc-950 font-bold px-3 py-2 rounded-lg font-mono cursor-pointer"
+              >
+                {localStash
+                  ? isAr
+                    ? `ترقية Lv.${localStash.level + 1} ($${stashUpgradeCost.toLocaleString()})`
+                    : `Upgrade Lv.${localStash.level + 1} ($${stashUpgradeCost.toLocaleString()})`
+                  : isAr
+                  ? `فتح مخزن ($${stashUpgradeCost.toLocaleString()})`
+                  : `Open Stash ($${stashUpgradeCost.toLocaleString()})`}
+              </button>
+            )}
+          </div>
+
+          {/* Cartel Pricing Policy Buttons */}
+          {onSetCartelPolicy && (
+            <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3 space-y-2">
+              <div className="font-bold text-zinc-200">
+                {isAr
+                  ? 'سياسة تسعير الكارتيل (تؤثر على التقطير والبيع أثناء العطش)'
+                  : 'Cartel Pricing Policy (Controls Drip Sales & Drought Margin)'}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                {(['undercut', 'balanced', 'squeeze'] as CartelPricingPolicy[]).map(
+                  (pol) => {
+                    const cfg = CARTEL_POLICY_CONFIG[pol];
+                    return (
                       <button
-                        disabled={maxBuy <= 0}
-                        onClick={() => onBuy(c.id, Math.min(qtyMode, maxBuy))}
-                        className="px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/40 disabled:opacity-30 text-emerald-300 border border-emerald-500/30 font-semibold cursor-pointer"
+                        key={pol}
+                        onClick={() => onSetCartelPolicy(pol)}
+                        className={`p-2.5 rounded-lg border text-start cursor-pointer transition ${
+                          policy === pol
+                            ? 'bg-emerald-600/20 border-emerald-500 text-emerald-200'
+                            : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                        }`}
                       >
-                        {isAr
-                          ? `شراء ${Math.min(qtyMode, maxBuy || qtyMode)}`
-                          : `Buy ${Math.min(qtyMode, maxBuy || qtyMode)}`}
+                        <div className="font-bold">
+                          {isAr ? cfg.nameAr : cfg.nameEn}
+                        </div>
+                        <div className="text-[10px] opacity-80 mt-0.5">
+                          {pol === 'undercut'
+                            ? isAr
+                              ? 'تصريف سريع وصد المهربين'
+                              : 'Fast volume & deters rival smugglers'
+                            : pol === 'balanced'
+                            ? isAr
+                              ? 'ربح متوازن وحرارة معتدلة'
+                              : 'Balanced margin & moderate Heat'
+                            : isAr
+                            ? 'أقصى هامش ربح لكنه يجذب قوافل المنافسين!'
+                            : 'Max margin, attracts Smuggler Magnet faster!'}
+                        </div>
                       </button>
-                      <button
-                        disabled={maxBuy <= 0}
-                        onClick={() => onBuy(c.id, maxBuy)}
-                        className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white font-semibold cursor-pointer"
+                    );
+                  }
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Deposit from Cargo into Local Stash */}
+          {localStash && Object.keys(state.inventory).length > 0 && onDepositStash && (
+            <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3 space-y-2">
+              <div className="font-bold text-zinc-200">
+                {isAr ? 'إيداع من شنطتك إلى المخزن السري' : 'Deposit from Pocket Cargo to Stash'}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {Object.entries(state.inventory).map(([cid, inv]) => {
+                  const item = COMMODITY_MAP[cid];
+                  if (!item || inv.qty <= 0) return null;
+                  return (
+                    <button
+                      key={cid}
+                      onClick={() => onDepositStash(cid, inv.qty)}
+                      className="px-2.5 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 cursor-pointer font-mono"
+                    >
+                      + {inv.qty} {isAr ? item.nameAr : item.nameEn}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Stashed Items List */}
+          {localStash && (
+            <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-4 space-y-2">
+              <div className="font-bold text-zinc-100">
+                {isAr ? 'مخزون المخزن السري الحالي' : 'Stored Goods in This City'}
+              </div>
+              {Object.keys(localStash.items).length === 0 ? (
+                <div className="text-zinc-500 py-4 text-center">
+                  {isAr
+                    ? 'المخزن فارغ. استخدم زر "تخزين (Hoard)" في السوق أو أودع من شنطتك.'
+                    : 'Stash is empty. Use "Hoard" in Street Market or deposit from pocket cargo.'}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {Object.entries(localStash.items).map(([cid, st]) => {
+                    const item = COMMODITY_MAP[cid];
+                    const thirst = state.thirst?.[state.cityId]?.[cid] ?? 0;
+                    if (!item) return null;
+                    return (
+                      <div
+                        key={cid}
+                        className="flex flex-wrap items-center justify-between gap-2 bg-zinc-950 border border-zinc-800 rounded-lg p-3"
                       >
-                        {isAr ? 'الأقصى' : 'Max'}
-                      </button>
-                      <button
-                        disabled={maxSell <= 0}
-                        onClick={() => onSell(c.id, Math.min(qtyMode, maxSell))}
-                        className="px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/40 disabled:opacity-30 text-amber-300 border border-amber-500/30 font-semibold cursor-pointer"
-                      >
-                        {isAr ? 'بيع' : 'Sell'}
-                      </button>
-                      <button
-                        disabled={maxSell <= 0}
-                        onClick={() => onSell(c.id, maxSell)}
-                        className="px-2 py-1 rounded bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 font-bold cursor-pointer"
-                      >
-                        {isAr ? 'الكل' : 'All'}
-                      </button>
+                        <div>
+                          <div className="font-bold text-zinc-100 flex items-center gap-2">
+                            {isAr ? item.nameAr : item.nameEn}
+                            <span className="font-mono text-sky-300">{st.qty}u</span>
+                            <span className="font-mono text-[10px] text-emerald-400">
+                              ({st.purity.toFixed(2)}x)
+                            </span>
+                            {thirst >= 25 && (
+                              <span className="text-[10px] font-mono bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded">
+                                {isAr ? `عطش ${Math.round(thirst)}%` : `Thirst ${Math.round(thirst)}%`}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-zinc-500 font-mono">
+                            {isAr ? 'متوسط التكلفة:' : 'Avg Cost:'} ${st.avgCost.toLocaleString()}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {onToggleDrip && (
+                            <button
+                              onClick={() => onToggleDrip(cid)}
+                              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold cursor-pointer border ${
+                                st.dripEnabled
+                                  ? 'bg-sky-600 text-white border-sky-400'
+                                  : 'bg-zinc-900 text-zinc-300 border-zinc-700 hover:bg-zinc-800'
+                              }`}
+                            >
+                              <Droplets className="w-3.5 h-3.5" />
+                              {st.dripEnabled
+                                ? isAr
+                                  ? 'تقطير ذكي: شغال'
+                                  : 'Drip: ON'
+                                : isAr
+                                ? 'تقطير ذكي'
+                                : 'Auto Drip'}
+                            </button>
+                          )}
+
+                          {onPeakDump && (
+                            <button
+                              onClick={() => onPeakDump(cid)}
+                              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-zinc-950 font-bold cursor-pointer"
+                            >
+                              <Zap className="w-3.5 h-3.5" />
+                              {isAr ? 'تفريغ الذروة' : 'Peak Dump'}
+                            </button>
+                          )}
+
+                          {onWithdrawStash && (
+                            <button
+                              onClick={() => onWithdrawStash(cid, st.qty)}
+                              className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold cursor-pointer"
+                            >
+                              {isAr ? 'سحب للشنطة' : 'To Cargo'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* === SUB-VIEW 3: WHOLESALE CONSIGNMENT BOARD === */}
+      {subView === 'wholesale' && (
+        <div className="space-y-4 text-xs">
+          {/* Post a Wholesale Lot */}
+          {onPostWholesale && (
+            <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 space-y-3">
+              <div className="font-bold text-sm text-sky-300">
+                {isAr
+                  ? `طرح شحنة جملة في ${city?.nameAr} (يشتريها السماسرة أو اللاعبون الأونلاين)`
+                  : `Post Wholesale Lot in ${city?.nameEn} (Bought by Brokers, Rivals & Online Players)`}
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-2 items-end">
+                <div>
+                  <label className="block text-[10px] text-zinc-400 mb-1">
+                    {isAr ? 'السلعة' : 'Commodity'}
+                  </label>
+                  <select
+                    value={postItem}
+                    onChange={(e) => setPostItem(e.target.value)}
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-100"
+                  >
+                    {COMMODITIES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {isAr ? c.nameAr : c.nameEn}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] text-zinc-400 mb-1">
+                    {isAr ? 'المصدر' : 'Source'} ({postSourceQty})
+                  </label>
+                  <select
+                    value={postFromStash ? 'stash' : 'cargo'}
+                    onChange={(e) => setPostFromStash(e.target.value === 'stash')}
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-100"
+                  >
+                    <option value="cargo">{isAr ? 'شنطتك' : 'Pocket Cargo'}</option>
+                    <option value="stash" disabled={!localStash}>
+                      {isAr ? 'المخزن السري' : 'Local Stash'}
+                    </option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] text-zinc-400 mb-1">
+                    {isAr ? 'الكمية' : 'Qty'}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={Math.max(1, postSourceQty)}
+                    value={postQty}
+                    onChange={(e) => setPostQty(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono text-zinc-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] text-zinc-400 mb-1">
+                    {isAr ? 'شريحة السعر' : 'Price Tier'}
+                  </label>
+                  <select
+                    value={postTier}
+                    onChange={(e) => setPostTier(e.target.value as WholesalePriceTier)}
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-100"
+                  >
+                    <option value="undercut">
+                      {isAr ? 'تصريف سريع (-10%)' : 'Fast Undercut (-10%)'}
+                    </option>
+                    <option value="market">{isAr ? 'سعر السوق (0%)' : 'Market Price (0%)'}</option>
+                    <option value="premium">
+                      {isAr ? 'سعر ممتاز (+10%)' : 'Premium (+10%)'}
+                    </option>
+                  </select>
+                </div>
+
+                <button
+                  disabled={postSourceQty <= 0}
+                  onClick={() =>
+                    onPostWholesale(
+                      postItem,
+                      Math.min(postQty, postSourceQty),
+                      postTier,
+                      postFromStash
+                    )
+                  }
+                  className="bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white font-bold py-1.5 px-3 rounded-lg cursor-pointer"
+                >
+                  {isAr ? 'طرح العرض' : 'Post Lot'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Available Wholesale Lots in Current City */}
+          <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-4 space-y-2">
+            <div className="font-bold text-zinc-100">
+              {isAr
+                ? `عروض الجملة المتاحة في ${city?.nameAr} (صنّاع السوق واللاعبون)`
+                : `Active Wholesale Lots in ${city?.nameEn} (Market Makers & Players)`}
+            </div>
+
+            {localListings.length === 0 ? (
+              <div className="text-zinc-500 py-4 text-center">
+                {isAr
+                  ? 'لا توجد عروض جملة في هذه المدينة اليوم.'
+                  : 'No wholesale lots posted in this city today.'}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {localListings.map((l) => {
+                  const item = COMMODITY_MAP[l.commodityId];
+                  const isMine = l.sellerId === myActorId || l.sellerId === 'player';
+                  if (!item) return null;
+                  return (
+                    <div
+                      key={l.id}
+                      className="flex flex-wrap items-center justify-between gap-2 bg-zinc-950 border border-zinc-800 rounded-lg p-3"
+                    >
+                      <div>
+                        <div className="font-bold text-zinc-100 flex items-center gap-2">
+                          {isAr ? item.nameAr : item.nameEn}
+                          <span className="font-mono text-sky-300">{l.qty}u</span>
+                          <span className="font-mono text-[10px] text-emerald-400">
+                            ({l.purity.toFixed(2)}x)
+                          </span>
+                          <span className="text-[10px] bg-zinc-800 text-zinc-300 px-1.5 py-0.5 rounded">
+                            {isAr ? l.sellerNameAr : l.sellerNameEn}
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-mono text-amber-300 mt-0.5">
+                          ${l.unitPrice.toLocaleString()}/u •{' '}
+                          {isAr ? 'الإجمالي:' : 'Lot:'} $
+                          {(l.qty * l.unitPrice).toLocaleString()}
+                        </div>
+                      </div>
+
+                      {isMine ? (
+                        onCancelWholesale && (
+                          <button
+                            onClick={() => onCancelWholesale(l.id)}
+                            className="px-3 py-1.5 rounded-lg bg-rose-950 hover:bg-rose-900 text-rose-300 border border-rose-500/40 font-semibold cursor-pointer"
+                          >
+                            {isAr ? 'سحب العرض' : 'Cancel'}
+                          </button>
+                        )
+                      ) : (
+                        onBuyWholesale && (
+                          <button
+                            disabled={totalCash < l.unitPrice || freeCargo < item.weight}
+                            onClick={() => onBuyWholesale(l.id)}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white font-bold cursor-pointer"
+                          >
+                            {isAr ? 'شراء الدفعة' : 'Buy Lot'}
+                          </button>
+                        )
+                      )}
                     </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Player's Listings Across Other Cities */}
+          {myListings.some((l) => l.cityId !== state.cityId) && (
+            <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3 space-y-1.5">
+              <div className="font-bold text-zinc-300">
+                {isAr ? 'عروضك النشطة في مدن أخرى' : 'Your Active Lots in Other Cities'}
+              </div>
+              {myListings
+                .filter((l) => l.cityId !== state.cityId)
+                .map((l) => {
+                  const item = COMMODITY_MAP[l.commodityId];
+                  const c = CITY_MAP[l.cityId];
+                  return (
+                    <div
+                      key={l.id}
+                      className="flex items-center justify-between text-[11px] bg-zinc-950 border border-zinc-800 rounded px-3 py-2"
+                    >
+                      <span className="font-mono text-zinc-200">
+                        {isAr ? c?.nameAr : c?.nameEn}: {l.qty}x{' '}
+                        {isAr ? item?.nameAr : item?.nameEn} @ ${l.unitPrice.toLocaleString()}
+                      </span>
+                      {onCancelWholesale && (
+                        <button
+                          onClick={() => onCancelWholesale(l.id)}
+                          className="text-rose-400 hover:text-rose-300 font-semibold cursor-pointer"
+                        >
+                          {isAr ? 'إلغاء' : 'Cancel'}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

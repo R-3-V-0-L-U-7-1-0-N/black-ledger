@@ -3,11 +3,14 @@ import {
   ArrowUpCircle,
   Factory,
   Flame,
+  FlaskConical,
   Lock,
   PackageCheck,
   Pause,
   Play,
   Shield,
+  Sprout,
+  Stethoscope,
   Trash2,
 } from 'lucide-react';
 import {
@@ -37,6 +40,7 @@ import {
   getAvailableEnforcers,
   getTotalAssetEquity,
 } from '../engine/assets';
+import { getAssetPhysicsKind, getPrecursorsPerBatch } from '../engine/economy';
 import { getNetWorth } from '../engine/market';
 
 interface Props {
@@ -74,13 +78,41 @@ export const AssetsTab: React.FC<Props> = ({
   const freeEnforcers = getAvailableEnforcers(state);
   const totalDailyOpEx = assets.reduce((sum, a) => sum + getAssetDailyOpEx(a), 0);
   const totalEquity = getTotalAssetEquity(state);
+  const precursors = state.precursors ?? 0;
 
   const [selectedCities, setSelectedCities] = useState<Record<string, string>>({});
+
+  const renderPhysicsBadge = (typeId: AssetTypeId, tier: number = 1) => {
+    const kind = getAssetPhysicsKind(typeId);
+    if (kind === 'agricultural') {
+      return (
+        <span className="inline-flex items-center gap-1 text-[10px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-1.5 py-0.5 rounded">
+          <Sprout className="w-3 h-3" />
+          {isAr ? 'زراعي موسمي' : 'Seasonal Agri'}
+        </span>
+      );
+    }
+    if (kind === 'chemical') {
+      const req = getPrecursorsPerBatch(typeId, tier);
+      return (
+        <span className="inline-flex items-center gap-1 text-[10px] bg-purple-500/15 text-purple-300 border border-purple-500/30 px-1.5 py-0.5 rounded font-mono">
+          <FlaskConical className="w-3 h-3" />
+          {isAr ? `كيميائي (${req} سلائف/دفعة)` : `Chemical (${req} Precursors/batch)`}
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1 text-[10px] bg-sky-500/15 text-sky-300 border border-sky-500/30 px-1.5 py-0.5 rounded">
+        <Stethoscope className="w-3 h-3" />
+        {isAr ? 'تسريب دوائي (Front Synergy)' : 'Pharma Diversion'}
+      </span>
+    );
+  };
 
   return (
     <div className="space-y-4 text-xs">
       {/* Executive Portfolio Summary */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
           <div className="text-zinc-400">
             {isAr ? 'الأصول المملوكة' : 'Owned Facilities'}
@@ -89,7 +121,7 @@ export const AssetsTab: React.FC<Props> = ({
             {assets.length} / {maxAssets}
           </div>
           <div className="text-[10px] text-zinc-500">
-            {isAr ? 'الحد يرتفع مع الواجهة الشرعية' : 'Cap scales with Legal Front'}
+            {isAr ? 'الحد يرتفع مع الواجهة' : 'Cap scales with Front'}
           </div>
         </div>
 
@@ -104,7 +136,19 @@ export const AssetsTab: React.FC<Props> = ({
 
         <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
           <div className="text-zinc-400">
-            {isAr ? 'حراس متاحون للحماية' : 'Free Garrison Enforcers'}
+            {isAr ? 'السلائف الكيميائية' : 'Precursor Drums'}
+          </div>
+          <div className="text-lg font-mono font-bold text-purple-300">
+            {precursors}
+          </div>
+          <div className="text-[10px] text-zinc-500">
+            {isAr ? 'تُشترى من الموانئ (-25% تكلفة)' : 'Buy at ports (-25% batch cost)'}
+          </div>
+        </div>
+
+        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
+          <div className="text-zinc-400">
+            {isAr ? 'حراس متاحون للحماية' : 'Free Enforcers'}
           </div>
           <div className="text-lg font-mono font-bold text-sky-300">
             {freeEnforcers} / {state.gang.enforcers}
@@ -113,7 +157,7 @@ export const AssetsTab: React.FC<Props> = ({
 
         <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
           <div className="text-zinc-400">
-            {isAr ? 'قيمة محفظة الأصول' : 'Asset Portfolio Equity'}
+            {isAr ? 'قيمة محفظة الأصول' : 'Asset Equity'}
           </div>
           <div className="text-lg font-mono font-bold text-zinc-100">
             ${totalEquity.toLocaleString()}
@@ -165,6 +209,7 @@ export const AssetsTab: React.FC<Props> = ({
                         <span className="text-[10px] font-mono bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded">
                           Tier {asset.tier}/4 • {tierCfg.purity}x {isAr ? 'نقاء' : 'Purity'}
                         </span>
+                        {renderPhysicsBadge(asset.typeId, asset.tier)}
                         <span className="text-[10px] bg-zinc-800 text-zinc-300 px-1.5 py-0.5 rounded">
                           {isAr ? city?.nameAr : city?.nameEn}
                         </span>
@@ -291,7 +336,8 @@ export const AssetsTab: React.FC<Props> = ({
                               : 'text-emerald-400'
                           }`}
                         >
-                          {Math.round(asset.assetHeat)}% ({netHeatDay >= 0 ? `+${netHeatDay}` : netHeatDay}/d)
+                          {Math.round(asset.assetHeat)}% (
+                          {netHeatDay >= 0 ? `+${netHeatDay}` : netHeatDay}/d)
                         </span>
                       </div>
                       <div className="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
@@ -433,8 +479,8 @@ export const AssetsTab: React.FC<Props> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-zinc-100">
             {isAr
-              ? 'تأسيس أصل إنتاجي جديد (اقتصاد ملوك السوق)'
-              : 'Establish New Production Asset (Market Kings)'}
+              ? 'تأسيس أصل إنتاجي جديد (فيزياء التصنيع الثلاثية)'
+              : 'Establish New Production Asset (3-Physics Economy)'}
           </h3>
           {maxAssets === 0 && (
             <span className="text-amber-400 font-bold text-[11px]">
@@ -492,9 +538,12 @@ export const AssetsTab: React.FC<Props> = ({
               >
                 <div className="space-y-1.5">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="font-bold text-sm text-zinc-100">
-                        {isAr ? bp.nameAr : bp.nameEn}
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-sm text-zinc-100">
+                          {isAr ? bp.nameAr : bp.nameEn}
+                        </span>
+                        {renderPhysicsBadge(bp.id, 1)}
                       </div>
                       <div className="text-[11px] text-zinc-400">
                         {isAr ? bp.descAr : bp.descEn}

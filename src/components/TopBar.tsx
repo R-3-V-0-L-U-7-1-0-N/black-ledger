@@ -2,6 +2,7 @@ import React from 'react';
 import {
   BookOpen,
   Flame,
+  FlaskConical,
   Globe,
   RefreshCw,
   ShieldAlert,
@@ -15,6 +16,9 @@ import { getCargoCapacity, getCargoUsed, getNetWorth } from '../engine/market';
 interface Props {
   state: GameState;
   lang: Lang;
+  sandboxEnabled?: boolean;
+  isOnline?: boolean;
+  onToggleSandbox?: () => void;
   onToggleLang: () => void;
   onOpenCodex: () => void;
   onNewGame: (mode: DurationMode) => void;
@@ -24,6 +28,9 @@ interface Props {
 export const TopBar: React.FC<Props> = ({
   state,
   lang,
+  sandboxEnabled = false,
+  isOnline = false,
+  onToggleSandbox,
   onToggleLang,
   onOpenCodex,
   onNewGame,
@@ -41,9 +48,17 @@ export const TopBar: React.FC<Props> = ({
         {/* Brand & Day */}
         <div className="flex items-center gap-3">
           <div>
-            <h1 className="text-lg font-black tracking-wider text-emerald-400">
-              BLACK LEDGER
-            </h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-lg font-black tracking-wider text-emerald-400">
+                BLACK LEDGER
+              </h1>
+              {sandboxEnabled && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-fuchsia-600/25 text-fuchsia-300 border border-fuchsia-500/40">
+                  <FlaskConical className="w-3 h-3" />
+                  SANDBOX
+                </span>
+              )}
+            </div>
             <p className="text-xs text-zinc-400">
               {isAr ? `اليوم ${state.day}` : `Day ${state.day}`}
               {state.maxDays ? ` / ${state.maxDays}` : ' / ∞'} •{' '}
@@ -119,8 +134,8 @@ export const TopBar: React.FC<Props> = ({
               state.heat >= 75
                 ? 'bg-rose-950/60 border-rose-600 text-rose-300'
                 : state.heat >= 45
-                  ? 'bg-amber-950/50 border-amber-600 text-amber-300'
-                  : 'bg-zinc-900 border-zinc-800 text-zinc-300'
+                ? 'bg-amber-950/50 border-amber-600 text-amber-300'
+                : 'bg-zinc-900 border-zinc-800 text-zinc-300'
             }`}
           >
             <Flame className="w-3.5 h-3.5" />
@@ -140,6 +155,25 @@ export const TopBar: React.FC<Props> = ({
 
         {/* Actions */}
         <div className="flex items-center gap-2">
+          {!isOnline && onToggleSandbox && (
+            <button
+              onClick={onToggleSandbox}
+              title={
+                isAr
+                  ? 'تفعيل/إيقاف وضع المختبر الحر (Sandbox)'
+                  : 'Toggle Solo Sandbox Lab Mode'
+              }
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition ${
+                sandboxEnabled
+                  ? 'bg-fuchsia-600 text-white border-fuchsia-400'
+                  : 'bg-zinc-900 hover:bg-zinc-800 text-fuchsia-300 border-fuchsia-500/40'
+              }`}
+            >
+              <FlaskConical className="w-3.5 h-3.5" />
+              {isAr ? 'مختبر' : 'Sandbox'}
+            </button>
+          )}
+
           <button
             onClick={onOpenCodex}
             className="flex items-center gap-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
@@ -164,7 +198,9 @@ export const TopBar: React.FC<Props> = ({
           >
             {(Object.keys(DURATION_CONFIGS) as DurationMode[]).map((m) => (
               <option key={m} value={m}>
-                {isAr ? `جولة: ${DURATION_CONFIGS[m].labelAr}` : `Run: ${DURATION_CONFIGS[m].labelEn}`}
+                {isAr
+                  ? `جولة: ${DURATION_CONFIGS[m].labelAr}`
+                  : `Run: ${DURATION_CONFIGS[m].labelEn}`}
               </option>
             ))}
           </select>

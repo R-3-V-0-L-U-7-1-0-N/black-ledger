@@ -1,0 +1,668 @@
+import { CITIES, CITY_MAP } from '../data/cities';
+import { COMMODITY_MAP } from '../data/commodities';
+import { ASSET_BLUEPRINT_MAP, ASSET_TIERS } from '../data/assets';
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
+import {
+  CARGO_UPGRADES,
+  ENFORCER_TIERS,
+  FRONT_UPGRADES,
+  GANG_PRICES,
+  RUNNER_TIERS,
+  getMaxEnforcers,
+  getMaxRunners,
+  getMaxWeaponsPerCategory,
+} from '../data/upgrades';
+import {
+  AssetTypeId,
+  GameState,
+  LegalCase,
+  MarketItemStatus,
+  ProductionAsset,
+} from './types';
+import { advanceDays, appendLog } from './turnProcessor';
+import { generateCityPrices, getNetWorth } from './market';
+import { adjustCityThirst } from './economy';
+import {
+  createRaidEncounter,
+  getActiveFirepower,
+  getEscapeChance,
+} from './combat';
+import { getAssetDailyOpEx, getAssetMaxStorage } from './assets';
+
+export type SandboxPolicy = 'open' | 'host_gm';
+
+export type SandboxPresetId =
+  | 'bankrupt_recovery'
+  | 'mid_cartel'
+  | 'fbi_most_wanted'
+  | 'endgame_tycoon';
+
+export type SandboxAction =
+  | {
+      kind: 'set_wallets';
+      dirtyCash?: number;
+      cleanCash?: number;
+      checking?: number;
+      offshore?: number;
+      offshoreUnlocked?: boolean;
+      debt?: number;
+      precursors?: number;
+    }
+  | { kind: 'add_cash'; dirty?: number; clean?: number; checking?: number; offshore?: number }
+  | {
+      kind: 'set_stats';
+      heat?: number;
+      suspicion?: number;
+      loyalty?: number;
+      frontLevel?: number;
+      cargoLevel?: number;
+    }
+  | { kind: 'teleport'; cityId: string }
+  | { kind: 'spawn_cargo'; commodityId: string; qty: number; purity: number }
+  | { kind: 'clear_cargo' }
+  | { kind: 'fast_forward'; days: number }
+  | { kind: 'jump_election_eve' }
+  | { kind: 'trigger_raid'; agency: 'police' | 'fbi' }
+  | { kind: 'trigger_trial'; agency: 'police' | 'fbi' }
+  | { kind: 'trigger_audit' }
+  | { kind: 'trigger_election_now' }
+  | { kind: 'clear_crises' }
+  | {
+      kind: 'set_market_item';
+      commodityId: string;
+      status?: MarketItemStatus;
+      thirst?: number;
+      saturation?: number;
+    }
+  | { kind: 'clear_route_heat' }
+  | { kind: 'max_gang_gear' }
+  | { kind: 'spawn_asset'; typeId: AssetTypeId; tier: number; cityId?: string }
+  | { kind: 'fill_assets_storage' }
+  | { kind: 'heat_assets'; assetHeat: number }
+  | { kind: 'become_godfather'; actorId?: string; actorName?: string }
+  | { kind: 'reset_decree_cooldown' }
+  | { kind: 'apply_preset'; presetId: SandboxPresetId }
+  | { kind: 'load_snapshot'; snapshot: GameState };
+
+export interface MathXRayData {
+  netWorth: number;
+  dailyUpkeepTotal: number;
+  dailyFrontIncome: number;
+  netDailyCashflow: number;
+  dailyHeatDecay: number;
+  heatFloor: number;
+  tonightRaidProbPct: number;
+  activeFirepower: number;
+  escapePolicePct: number;
+  escapeFbiPct: number;
+  prngState: number;
+  seed: number;
+  topRoutes: { route: string; heat: number }[];
+  thirstHotspots: { cityId: string; commodityId: string; thirst: number }[];
+}
+
+export function computeMathXRay(state: GameState): MathXRayData {
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+  const front = FRONT_UPGRADES[state.frontLevel];
+  const cargo = CARGO_UPGRADES[state.cargoLevel];
+  const runnerTier = RUNNER_TIERS[Math.max(0, (state.gang.runnerTier || 1) - 1)];
+  const enforcerTier = ENFORCER_TIERS[Math.max(0, (state.gang.enforcerTier || 1) - 1)];
+
+  const gangWages =
+    state.gang.runners *
+      (GANG_PRICES.runnerDailyWage + (runnerTier?.extraWagePerMember ?? 0)) +
+    state.gang.enforcers *
+      (GANG_PRICES.enforcerDailyWage + (enforcerTier?.extraWagePerMember ?? 0)) +
+    (state.gang.hasDriver ? GANG_PRICES.driverDailyWage : 0) +
+    (state.gang.hasLawyer ? GANG_PRICES.lawyerDailyWage : 0);
+
+  const assetOpEx = (state.assets || []).reduce(
+    (sum, a) => sum + getAssetDailyOpEx(a),
+    0
+  );
+  const stashUpkeep = Object.values(state.stashHouses || {}).reduce(
+    (sum, h) => sum + (h.dailyUpkeep || 0),
+    0
+  );
+
+  const dailyUpkeepTotal =
+    front.dailyUpkeep + cargo.dailyUpkeep + gangWages + assetOpEx + stashUpkeep;
+  const dailyFrontIncome = front.passiveIncome;
+  const netDailyCashflow = dailyFrontIncome - dailyUpkeepTotal;
+
+  const netWorth = getNetWorth(state);
+  const heatFloor =
+    netWorth >= 10_000_000
+      ? diff.heatFloorTenMil
+      : netWorth >= 1_000_000
+      ? diff.heatFloorMillion
+      : 0;
+
+  const dailyHeatDecay = Number(
+    (
+      2.0 +
+      front.heatDecayBonus +
+      (state.gang.hasLawyer ? 1.5 : 0) +
+      (state.council.godfatherId === 'player' ? 1.2 : 0)
+    ).toFixed(1)
+  );
+
+  let tonightRaidProbPct = 0;
+  if (state.heat >= 55) {
+    const baseProb = state.heat >= 85 ? 0.36 : state.heat >= 70 ? 0.22 : 0.13;
+    tonightRaidProbPct = Math.round(Math.min(0.65, baseProb * diff.raidProbMult) * 100);
+  }
+
+  const topRoutes = Object.entries(state.routeHeat || {})
+    .filter(([, v]) => v > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([route, heat]) => ({ route, heat }));
+
+  const thirstHotspots: { cityId: string; commodityId: string; thirst: number }[] = [];
+  for (const [cityId, items] of Object.entries(state.thirst || {})) {
+    for (const [commodityId, thirst] of Object.entries(items)) {
+      if (thirst >= 20) {
+        thirstHotspots.push({ cityId, commodityId, thirst: Math.round(thirst) });
+      }
+    }
+  }
+  thirstHotspots.sort((a, b) => b.thirst - a.thirst);
+
+  return {
+    netWorth,
+    dailyUpkeepTotal,
+    dailyFrontIncome,
+    netDailyCashflow,
+    dailyHeatDecay,
+    heatFloor,
+    tonightRaidProbPct,
+    activeFirepower: getActiveFirepower(state),
+    escapePolicePct: getEscapeChance(state, false),
+    escapeFbiPct: getEscapeChance(state, true),
+    prngState: state.prngState,
+    seed: state.seed,
+    topRoutes,
+    thirstHotspots: thirstHotspots.slice(0, 6),
+  };
+}
+
+export function applySandboxAction(
+  state: GameState,
+  action: SandboxAction
+): GameState {
+  switch (action.kind) {
+    case 'set_wallets': {
+      return {
+        ...state,
+        dirtyCash:
+          action.dirtyCash !== undefined ? Math.max(0, Math.round(action.dirtyCash)) : state.dirtyCash,
+        cleanCash:
+          action.cleanCash !== undefined ? Math.max(0, Math.round(action.cleanCash)) : state.cleanCash,
+        debt: action.debt !== undefined ? Math.max(0, Math.round(action.debt)) : state.debt,
+        precursors:
+          action.precursors !== undefined
+            ? Math.max(0, Math.min(500, Math.round(action.precursors)))
+            : state.precursors ?? 0,
+        bank: {
+          ...state.bank,
+          checking:
+            action.checking !== undefined
+              ? Math.max(0, Math.round(action.checking))
+              : state.bank.checking,
+          offshore:
+            action.offshore !== undefined
+              ? Math.max(0, Math.round(action.offshore))
+              : state.bank.offshore,
+          offshoreUnlocked:
+            action.offshoreUnlocked !== undefined
+              ? action.offshoreUnlocked
+              : state.bank.offshoreUnlocked || (action.offshore ?? 0) > 0,
+        },
+      };
+    }
+
+    case 'add_cash': {
+      return {
+        ...state,
+        dirtyCash: Math.max(0, state.dirtyCash + Math.round(action.dirty ?? 0)),
+        cleanCash: Math.max(0, state.cleanCash + Math.round(action.clean ?? 0)),
+        bank: {
+          ...state.bank,
+          checking: Math.max(0, state.bank.checking + Math.round(action.checking ?? 0)),
+          offshore: Math.max(0, state.bank.offshore + Math.round(action.offshore ?? 0)),
+          offshoreUnlocked:
+            state.bank.offshoreUnlocked || (action.offshore ?? 0) > 0,
+        },
+      };
+    }
+
+    case 'set_stats': {
+      return {
+        ...state,
+        heat:
+          action.heat !== undefined
+            ? Math.max(0, Math.min(100, Number(action.heat)))
+            : state.heat,
+        suspicion:
+          action.suspicion !== undefined
+            ? Math.max(0, Math.min(100, Number(action.suspicion)))
+            : state.suspicion,
+        frontLevel:
+          action.frontLevel !== undefined
+            ? Math.max(0, Math.min(FRONT_UPGRADES.length - 1, Math.round(action.frontLevel)))
+            : state.frontLevel,
+        cargoLevel:
+          action.cargoLevel !== undefined
+            ? Math.max(0, Math.min(CARGO_UPGRADES.length - 1, Math.round(action.cargoLevel)))
+            : state.cargoLevel,
+        gang: {
+          ...state.gang,
+          loyalty:
+            action.loyalty !== undefined
+              ? Math.max(0, Math.min(100, Math.round(action.loyalty)))
+              : state.gang.loyalty,
+        },
+      };
+    }
+
+    case 'teleport': {
+      const target = CITY_MAP[action.cityId];
+      if (!target) return state;
+      const pRes = generateCityPrices(
+        action.cityId,
+        state.saturation,
+        null,
+        state.prngState,
+        state.difficulty || 'medium',
+        false,
+        state.thirst
+      );
+      return appendLog(
+        {
+          ...state,
+          cityId: action.cityId,
+          prices: pRes.prices,
+          prngState: pRes.nextPrng,
+        },
+        'info',
+        `[Sandbox] انتقال فوري إلى ${target.nameAr} (0 أيام، 0 جمارك).`,
+        `[Sandbox] Teleported instantly to ${target.nameEn} (0d, 0 customs).`
+      );
+    }
+
+    case 'spawn_cargo': {
+      const item = COMMODITY_MAP[action.commodityId];
+      if (!item || action.qty <= 0) return state;
+      const purity = Math.max(0.5, Math.min(1.5, Number(action.purity) || 1));
+      const prev = state.inventory[action.commodityId] || {
+        qty: 0,
+        avgCost: item.basePrice,
+        purity: 1,
+      };
+      const nextQty = prev.qty + Math.round(action.qty);
+      const nextPurity = Number(
+        ((prev.qty * (prev.purity ?? 1) + action.qty * purity) / nextQty).toFixed(3)
+      );
+      return {
+        ...state,
+        inventory: {
+          ...state.inventory,
+          [action.commodityId]: {
+            qty: nextQty,
+            avgCost: item.basePrice,
+            purity: nextPurity,
+          },
+        },
+      };
+    }
+
+    case 'clear_cargo': {
+      return { ...state, inventory: {} };
+    }
+
+    case 'fast_forward': {
+      const steps = Math.max(1, Math.min(60, Math.round(action.days)));
+      return advanceDays(state, steps);
+    }
+
+    case 'jump_election_eve': {
+      const diffDays = Math.max(1, state.council.nextElectionDay - state.day - 1);
+      return advanceDays(state, Math.min(30, diffDays));
+    }
+
+    case 'trigger_raid': {
+      const raid = createRaidEncounter(
+        state,
+        action.agency,
+        action.agency === 'fbi'
+          ? '[Sandbox] محاكاة مداهمة FBI فيدرالية!'
+          : '[Sandbox] محاكاة كبسة شرطة محلية!',
+        action.agency === 'fbi'
+          ? '[Sandbox] Simulated Federal FBI Raid!'
+          : '[Sandbox] Simulated Local Police Raid!'
+      );
+      return { ...state, activeRaid: raid, activeTrial: null };
+    }
+
+    case 'trigger_trial': {
+      const isFBI = action.agency === 'fbi';
+      const lawyerDisc = state.gang.hasLawyer ? 0.65 : 1.0;
+      const legalCase: LegalCase = {
+        agency: action.agency,
+        caseStrength: isFBI ? 68 : 42,
+        bailCost: Math.round(12000 * lawyerDisc),
+        pleaFine: Math.round(45000 * lawyerDisc),
+        defenseLegalFee: Math.round((isFBI ? 18000 : 4000) * lawyerDisc),
+        acquittalChance: state.gang.hasLawyer ? 64 : 40,
+        defenseWinChance: state.gang.hasLawyer ? 54 : 32,
+        seizedCargoValue: 8500,
+        seizedDirtyCash: Math.round(state.dirtyCash * (isFBI ? 0.5 : 0.25)),
+        reasonAr: isFBI
+          ? '[Sandbox] محاكاة محاكمة فيدرالية (FBI)!'
+          : '[Sandbox] محاكاة احتجاز في قسم الشرطة!',
+        reasonEn: isFBI
+          ? '[Sandbox] Simulated FBI Federal Trial!'
+          : '[Sandbox] Simulated Police Precinct Custody!',
+      };
+      return { ...state, activeRaid: null, activeTrial: legalCase };
+    }
+
+    case 'trigger_audit': {
+      const fine = Math.round(state.cleanCash * 0.25 + 2500);
+      return appendLog(
+        {
+          ...state,
+          cleanCash: Math.max(0, state.cleanCash - fine),
+          suspicion: 20,
+          heat: Math.min(100, state.heat + 15),
+        },
+        'danger',
+        `[Sandbox] تفتيش ضريبي مُحاكى! غرامة $${fine.toLocaleString()} و+15% Heat.`,
+        `[Sandbox] Simulated Financial Audit! Fined $${fine.toLocaleString()} & +15% Heat.`
+      );
+    }
+
+    case 'trigger_election_now': {
+      return {
+        ...state,
+        council: {
+          ...state.council,
+          nextElectionDay: state.day,
+          electionPending: true,
+        },
+      };
+    }
+
+    case 'clear_crises': {
+      return {
+        ...state,
+        activeRaid: null,
+        activeTrial: null,
+        gameOver: false,
+        victory: false,
+        endReasonAr: '',
+        endReasonEn: '',
+      };
+    }
+
+    case 'set_market_item': {
+      const entry = state.prices[action.commodityId];
+      if (!entry) return state;
+      let nextThirst = state.thirst || {};
+      if (action.thirst !== undefined) {
+        const cur = nextThirst[state.cityId]?.[action.commodityId] ?? 0;
+        nextThirst = adjustCityThirst(
+          nextThirst,
+          state.cityId,
+          action.commodityId,
+          action.thirst - cur
+        );
+      }
+      let nextSat = state.saturation;
+      if (action.saturation !== undefined) {
+        nextSat = {
+          ...nextSat,
+          [state.cityId]: {
+            ...(nextSat[state.cityId] || {}),
+            [action.commodityId]: Math.max(-0.65, Math.min(0.65, action.saturation)),
+          },
+        };
+      }
+      const pRes = generateCityPrices(
+        state.cityId,
+        nextSat,
+        state.prices,
+        state.prngState,
+        state.difficulty || 'medium',
+        false,
+        nextThirst
+      );
+      const updatedEntry = pRes.prices[action.commodityId];
+      if (updatedEntry && action.status) {
+        updatedEntry.status = action.status;
+        if (action.status === 'crackdown') updatedEntry.stock = 0;
+        else if (action.status === 'surplus') {
+          updatedEntry.price = Math.max(
+            5,
+            Math.round((COMMODITY_MAP[action.commodityId]?.basePrice ?? updatedEntry.price) * 0.72)
+          );
+          updatedEntry.stock = Math.max(50, updatedEntry.maxStock * 2);
+        } else if (action.status === 'shortage') {
+          updatedEntry.price = Math.round(updatedEntry.price * 1.35);
+          updatedEntry.stock = Math.max(3, Math.round(updatedEntry.maxStock * 0.3));
+        }
+      }
+      return {
+        ...state,
+        thirst: nextThirst,
+        saturation: nextSat,
+        prices: pRes.prices,
+        prngState: pRes.nextPrng,
+      };
+    }
+
+    case 'clear_route_heat': {
+      return { ...state, routeHeat: {} };
+    }
+
+    case 'max_gang_gear': {
+      const maxR = getMaxRunners(state.cargoLevel);
+      const maxE = getMaxEnforcers(state.frontLevel);
+      const maxW = getMaxWeaponsPerCategory(maxE);
+      return appendLog(
+        {
+          ...state,
+          gang: {
+            runners: maxR,
+            enforcers: maxE,
+            runnerTier: 4,
+            enforcerTier: 4,
+            hasDriver: true,
+            hasLawyer: true,
+            loyalty: 100,
+            lightWeapons: maxW,
+            mediumWeapons: maxW,
+            heavyWeapons: maxW,
+            hasSafeHouse: true,
+            hasFakePassport: true,
+            hasEscapeVehicle: true,
+          },
+        },
+        'success',
+        '[Sandbox] تم تجهيز العصابة والترسانة ومعدات الهروب بالكامل!',
+        '[Sandbox] Maxed out Gang, Tiers, Arsenal & Escape Gear!'
+      );
+    }
+
+    case 'spawn_asset': {
+      const bp = ASSET_BLUEPRINT_MAP[action.typeId];
+      if (!bp) return state;
+      const tier = Math.max(1, Math.min(4, Math.round(action.tier || 1)));
+      const tierCfg = ASSET_TIERS[tier - 1];
+      const cityId =
+        action.cityId && CITY_MAP[action.cityId]
+          ? action.cityId
+          : bp.idealCities[0] || state.cityId;
+      const nextSeq = state.logSeq + 1;
+      const newAsset: ProductionAsset = {
+        id: `sb-asset-${action.typeId}-${state.day}-${nextSeq}`,
+        typeId: action.typeId,
+        cityId,
+        commodityId: bp.defaultCommodityId,
+        tier,
+        method: 'standard',
+        methodCooldownUntil: state.day,
+        inputContract: 'standard',
+        cycleProgress: 0,
+        retoolDaysLeft: 0,
+        storedQty: 0,
+        storedAvgCost: Math.round(bp.baseInputPerBatch / Math.max(1, bp.baseBatchOutput)),
+        storedPurity: tierCfg.purity,
+        assetHeat: 5,
+        garrison: 0,
+        mothballed: false,
+        sealedDaysLeft: 0,
+        investedCapEx: bp.baseCapEx,
+      };
+      return appendLog(
+        {
+          ...state,
+          logSeq: nextSeq,
+          assets: [...(state.assets || []), newAsset],
+        },
+        'success',
+        `[Sandbox] تم إنشاء ${bp.nameAr} (Tier ${tier}) في ${CITY_MAP[cityId]?.nameAr}.`,
+        `[Sandbox] Spawned Tier ${tier} ${bp.nameEn} in ${CITY_MAP[cityId]?.nameEn}.`
+      );
+    }
+
+    case 'fill_assets_storage': {
+      return {
+        ...state,
+        assets: (state.assets || []).map((a) => {
+          const maxSt = getAssetMaxStorage(a);
+          const purity = ASSET_TIERS[Math.max(0, Math.min(3, a.tier - 1))].purity;
+          return { ...a, storedQty: maxSt, storedPurity: purity };
+        }),
+      };
+    }
+
+    case 'heat_assets': {
+      const val = Math.max(0, Math.min(100, Math.round(action.assetHeat)));
+      return {
+        ...state,
+        assets: (state.assets || []).map((a) => ({ ...a, assetHeat: val })),
+      };
+    }
+
+    case 'become_godfather': {
+      const id = action.actorId || 'player';
+      const nameAr = action.actorName || 'أنت (الزعيم)';
+      const nameEn = action.actorName || 'You (Boss)';
+      return appendLog(
+        {
+          ...state,
+          council: {
+            ...state.council,
+            godfatherId: id,
+            godfatherNameAr: nameAr,
+            godfatherNameEn: nameEn,
+            decreeCooldownUntil: state.day,
+            electionPending: false,
+          },
+        },
+        'success',
+        '[Sandbox] تم تنصيبك عرّابًا للمجلس فورًا!',
+        '[Sandbox] Installed you as Godfather of the Council!'
+      );
+    }
+
+    case 'reset_decree_cooldown': {
+      return {
+        ...state,
+        council: { ...state.council, decreeCooldownUntil: state.day },
+      };
+    }
+
+    case 'apply_preset': {
+      let next: GameState = { ...state, activeRaid: null, activeTrial: null, gameOver: false };
+      if (action.presetId === 'bankrupt_recovery') {
+        next = {
+          ...next,
+          dirtyCash: 0,
+          cleanCash: 0,
+          debt: 15000,
+          heat: 85,
+          suspicion: 40,
+          inventory: {},
+          bank: { ...next.bank, checking: 0 },
+        };
+      } else if (action.presetId === 'mid_cartel') {
+        next = {
+          ...next,
+          dirtyCash: 250000,
+          cleanCash: 150000,
+          debt: 0,
+          heat: 25,
+          suspicion: 10,
+          frontLevel: 3,
+          cargoLevel: 3,
+          precursors: 80,
+          bank: { ...next.bank, checking: 100000, offshoreUnlocked: true, offshore: 50000 },
+        };
+        next = applySandboxAction(next, { kind: 'spawn_asset', typeId: 'cannabis_estate', tier: 2, cityId: 'chefchaouen' });
+        next = applySandboxAction(next, { kind: 'spawn_asset', typeId: 'synthetic_lab', tier: 2, cityId: 'rotterdam' });
+        next = applySandboxAction(next, { kind: 'fill_assets_storage' });
+      } else if (action.presetId === 'fbi_most_wanted') {
+        next = {
+          ...next,
+          dirtyCash: 450000,
+          cleanCash: 300000,
+          debt: 0,
+          heat: 92,
+          suspicion: 72,
+          frontLevel: 4,
+          cargoLevel: 4,
+          bank: { ...next.bank, checking: 250000, offshoreUnlocked: true, offshore: 120000 },
+        };
+        next = applySandboxAction(next, { kind: 'max_gang_gear' });
+      } else if (action.presetId === 'endgame_tycoon') {
+        next = {
+          ...next,
+          dirtyCash: 2_500_000,
+          cleanCash: 1_500_000,
+          debt: 0,
+          heat: 35,
+          suspicion: 5,
+          frontLevel: 5,
+          cargoLevel: 5,
+          precursors: 300,
+          bank: { ...next.bank, checking: 1_000_000, offshoreUnlocked: true, offshore: 750_000 },
+        };
+        next = applySandboxAction(next, { kind: 'max_gang_gear' });
+        next = applySandboxAction(next, { kind: 'spawn_asset', typeId: 'cocaine_refinery', tier: 4, cityId: 'medellin' });
+        next = applySandboxAction(next, { kind: 'spawn_asset', typeId: 'fentanyl_microlab', tier: 4, cityId: 'hongkong' });
+        next = applySandboxAction(next, { kind: 'fill_assets_storage' });
+      }
+      return appendLog(
+        next,
+        'info',
+        `[Sandbox] تم تحميل قالب المحاكاة: ${action.presetId}.`,
+        `[Sandbox] Loaded simulation preset: ${action.presetId}.`
+      );
+    }
+
+    case 'load_snapshot': {
+      if (!action.snapshot || typeof action.snapshot.day !== 'number') return state;
+      return action.snapshot;
+    }
+
+    default:
+      return state;
+  }
+}
+
+export function getAllCityIds(): string[] {
+  return CITIES.map((c) => c.id);
+}

@@ -18,6 +18,7 @@ import {
   ProductionMethod,
 } from './types';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from './market';
+import { getAssetPhysicsKind, getPrecursorsPerBatch } from './economy';
 import { nextRand } from './prng';
 
 function pushLog(
@@ -154,7 +155,7 @@ export function getAssetUnitCostEstimate(asset: ProductionAsset): number {
 export function getAssetUpgradeCost(asset: ProductionAsset): number | null {
   if (asset.tier >= ASSET_TIERS.length) return null;
   const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
-  const nextTierCfg = ASSET_TIERS[asset.tier]; // 0-indexed: tier 1 -> idx 1 (Tier 2)
+  const nextTierCfg = ASSET_TIERS[asset.tier];
   return Math.round(bp.baseCapEx * nextTierCfg.upgradeCapExMult);
 }
 
@@ -197,7 +198,6 @@ export function getTotalAssetEquity(state: GameState): number {
   if (!state.assets || state.assets.length === 0) return 0;
   let total = 0;
   for (const a of state.assets) {
-    // 55% recoverable CapEx liquidation value + stored inventory valuation
     total += Math.round(a.investedCapEx * 0.55);
     if (a.storedQty > 0) {
       const basePrice = COMMODITY_MAP[a.commodityId]?.basePrice ?? a.storedAvgCost;
@@ -518,6 +518,7 @@ export function processDailyAssetsTick(state: GameState): {
   dirtyCash: number;
   cleanCash: number;
   checking: number;
+  precursors: number;
   enforcersLost: number;
   heatDelta: number;
   suspicionDelta: number;
@@ -528,6 +529,7 @@ export function processDailyAssetsTick(state: GameState): {
   let dirtyCash = state.dirtyCash;
   let cleanCash = state.cleanCash;
   let checking = state.bank.checking;
+  let precursors = state.precursors ?? 0;
   let enforcersLost = 0;
   let heatDelta = 0;
   let suspicionDelta = 0;
@@ -555,7 +557,6 @@ export function processDailyAssetsTick(state: GameState): {
     legendary: 0.85,
   };
 
-  // Clamp garrison if player lost enforcers elsewhere
   let remainingEnforcersPool = state.gang.enforcers;
   const survivingAssets: ProductionAsset[] = [];
 
@@ -565,10 +566,16 @@ export function processDailyAssetsTick(state: GameState): {
     const item = COMMODITY_MAP[rawAsset.commodityId];
     if (!bp || !city || !item) continue;
 
+    const physics = getAssetPhysicsKind(rawAsset.typeId);
     const clampedGarrison = Math.min(rawAsset.garrison || 0, remainingEnforcersPool);
     remainingEnforcersPool = Math.max(0, remainingEnforcersPool - clampedGarrison);
 
     let asset: ProductionAsset = { ...rawAsset, garrison: clampedGarrison };
+
+    // Agricultural freshness decay on long-uncollected storage
+    if (physics === 'agricultural' && asset.storedQty > 0 && asset.storedPurity > 0.9) {
+      asset.storedPurity = Math.max(0.9, Number((asset.storedPurity - 0.005).toFixed(3)));
+    }
 
     // 1. Sealed facility countdown
     if (asset.sealedDaysLeft > 0) {
@@ -622,7 +629,7 @@ export function processDailyAssetsTick(state: GameState): {
       }
     }
 
-    // 3. Mothballed state: 2x Heat cooling, zero production
+    // 3. Mothballed state
     if (asset.mothballed) {
       asset.assetHeat = Math.max(0, Math.round((asset.assetHeat - 3.0) * 10) / 10);
       survivingAssets.push(asset);
@@ -637,7 +644,7 @@ export function processDailyAssetsTick(state: GameState): {
       continue;
     }
 
-    // 5. Production Cycle (paused if storage full or OpEx unpaid)
+    // 5. Production Cycle (with 3-Physics Rules)
     const maxStorage = getAssetMaxStorage(asset);
     if (opExPaid && asset.storedQty < maxStorage) {
       asset.cycleProgress += 1;
@@ -660,7 +667,47 @@ export function processDailyAssetsTick(state: GameState): {
         }
 
         if (!disrupted) {
-          const inputCost = getAssetBatchInputCost(asset);
+          let inputCost = getAssetBatchInputCost(asset);
+          let batchOut = getAssetBatchOutput(asset);
+          let physicsTagAr = '';
+          let physicsTagEn = '';
+
+          // Chemical Physics: Precursor Drums supply chain
+          if (physics === 'chemical') {
+            const reqDrums = getPrecursorsPerBatch(asset.typeId, asset.tier);
+            if (precursors >= reqDrums) {
+              precursors -= reqDrums;
+              inputCost = Math.round(inputCost * 0.75);
+              physicsTagAr = ` • استخدم ${reqDrums} سلائف (-25% تكلفة)`;
+              physicsTagEn = ` • Used ${reqDrums} Precursors (-25% cost)`;
+            } else {
+              inputCost = Math.round(inputCost * 1.35);
+              asset.assetHeat = Math.min(100, asset.assetHeat + 6);
+              physicsTagAr = ' • نقص سلائف (+35% تكلفة و+6 حرارة)';
+              physicsTagEn = ' • No Precursors (+35% cost, +6 Heat)';
+            }
+          }
+
+          // Agricultural Physics: Seasonal Bumper Harvest vs Blight
+          if (physics === 'agricultural') {
+            const rSeason = nextRand(rng);
+            rng = rSeason.nextState;
+            if (rSeason.value < 0.14) {
+              batchOut = Math.round(batchOut * 1.35);
+              physicsTagAr = ' • موسم حصاد وفير (+35%)!';
+              physicsTagEn = ' • Bumper Harvest (+35%)!';
+            } else if (rSeason.value > 0.91) {
+              batchOut = Math.max(1, Math.round(batchOut * 0.75));
+              physicsTagAr = ' • موجة جفاف (-25% محصول)';
+              physicsTagEn = ' • Seasonal Drought (-25% yield)';
+            }
+          }
+
+          // Diversion Physics: Front synergy bonus
+          if (physics === 'diversion' && state.frontLevel >= 3) {
+            batchOut = Math.round(batchOut * 1.1);
+          }
+
           const avail = dirtyCash + cleanCash + checking;
           if (avail >= inputCost) {
             let rem = inputCost;
@@ -684,7 +731,6 @@ export function processDailyAssetsTick(state: GameState): {
               checking = Math.max(0, checking - rem);
             }
 
-            const batchOut = getAssetBatchOutput(asset);
             const spaceLeft = maxStorage - asset.storedQty;
             const produced = Math.min(batchOut, spaceLeft);
             const tierCfg = getAssetTierConfig(asset.tier);
@@ -707,8 +753,8 @@ export function processDailyAssetsTick(state: GameState): {
 
             logs.push({
               type: 'success',
-              ar: `أنتج ${bp.nameAr} (${city.nameAr}) دفعة جديدة: +${produced} ${item.nameAr} (نقاء ${tierCfg.purity}x).`,
-              en: `${bp.nameEn} (${city.nameEn}) completed batch: +${produced} ${item.nameEn} (${tierCfg.purity}x Purity).`,
+              ar: `أنتج ${bp.nameAr} (${city.nameAr}) دفعة جديدة: +${produced} ${item.nameAr} (نقاء ${tierCfg.purity}x)${physicsTagAr}`,
+              en: `${bp.nameEn} (${city.nameEn}) completed batch: +${produced} ${item.nameEn} (${tierCfg.purity}x Purity)${physicsTagEn}`,
             });
           } else {
             asset.cycleProgress = bp.cycleDays - 1;
@@ -768,7 +814,10 @@ export function processDailyAssetsTick(state: GameState): {
         const requiredDefense = 24 + asset.tier * 18 * diff.raidPowerMult;
         const rFight = nextRand(rng);
         rng = rFight.nextState;
-        const defendOdds = Math.min(0.85, defenseScore / Math.max(1, requiredDefense) * 0.72);
+        const defendOdds = Math.min(
+          0.85,
+          (defenseScore / Math.max(1, requiredDefense)) * 0.72
+        );
 
         if (asset.garrison > 0 && rFight.value < defendOdds) {
           const loss = asset.garrison > 1 && rFight.value > defendOdds * 0.5 ? 1 : 0;
@@ -822,6 +871,7 @@ export function processDailyAssetsTick(state: GameState): {
     dirtyCash,
     cleanCash,
     checking,
+    precursors,
     enforcersLost,
     heatDelta,
     suspicionDelta: Math.round(suspicionDelta * 10) / 10,

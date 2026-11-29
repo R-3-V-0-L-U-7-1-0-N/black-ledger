@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Plus, ShieldAlert, Users, Wifi, X } from 'lucide-react';
+import { FlaskConical, Plus, ShieldAlert, Users, Wifi, X } from 'lucide-react';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { DifficultyLevel, DurationMode, Lang } from '../engine/types';
+import { SandboxPolicy } from '../engine/sandbox';
 
 interface Props {
   open: boolean;
@@ -11,7 +12,9 @@ interface Props {
   onCreateRoom: (
     playerName: string,
     durationMode: DurationMode,
-    difficulty: DifficultyLevel
+    difficulty: DifficultyLevel,
+    sandbox: boolean,
+    sandboxPolicy: SandboxPolicy
   ) => void;
   onJoinRoom: (code: string, playerName: string) => void;
 }
@@ -39,6 +42,8 @@ export const MultiplayerModal: React.FC<Props> = ({
   const [playerName, setPlayerName] = useState('');
   const [durationMode, setDurationMode] = useState<DurationMode>('90d');
   const [difficulty, setDifficulty] = useState<DifficultyLevel>('medium');
+  const [sandbox, setSandbox] = useState(false);
+  const [sandboxPolicy, setSandboxPolicy] = useState<SandboxPolicy>('open');
   const [roomCode, setRoomCode] = useState('');
   const [localError, setLocalError] = useState('');
 
@@ -58,14 +63,12 @@ export const MultiplayerModal: React.FC<Props> = ({
       return;
     }
     if (mode === 'join' && !trimmedCode) {
-      setLocalError(
-        isAr ? 'أدخل كود الغرفة أولاً.' : 'Please enter a room code.'
-      );
+      setLocalError(isAr ? 'أدخل كود الغرفة أولاً.' : 'Please enter a room code.');
       return;
     }
     setLocalError('');
     if (mode === 'create') {
-      onCreateRoom(trimmedName, durationMode, difficulty);
+      onCreateRoom(trimmedName, durationMode, difficulty, sandbox, sandboxPolicy);
     } else {
       onJoinRoom(trimmedCode, trimmedName);
     }
@@ -140,7 +143,9 @@ export const MultiplayerModal: React.FC<Props> = ({
                 if (localError) setLocalError('');
               }}
               placeholder={
-                isAr ? 'اكتب اسمك المستعار (إجباري)...' : 'Enter your nickname (required)...'
+                isAr
+                  ? 'اكتب اسمك المستعار (إجباري)...'
+                  : 'Enter your nickname (required)...'
               }
               className="w-full bg-zinc-900 border border-zinc-700 focus:border-sky-500 focus:outline-none rounded-lg px-3 py-2 text-zinc-100"
             />
@@ -183,6 +188,60 @@ export const MultiplayerModal: React.FC<Props> = ({
                     </option>
                   ))}
                 </select>
+              </div>
+
+              {/* Online Sandbox Mode Option */}
+              <div className="bg-fuchsia-950/25 border border-fuchsia-500/30 rounded-xl p-3 space-y-2">
+                <label className="flex items-center gap-2 cursor-pointer font-bold text-fuchsia-300">
+                  <input
+                    type="checkbox"
+                    checked={sandbox}
+                    onChange={(e) => setSandbox(e.target.checked)}
+                    className="accent-fuchsia-500 w-4 h-4"
+                  />
+                  <FlaskConical className="w-4 h-4" />
+                  <span>
+                    {isAr ? 'تفعيل غرفة Sandbox Mode' : 'Enable Online Sandbox Mode'}
+                  </span>
+                </label>
+
+                {sandbox && (
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setSandboxPolicy('open')}
+                      className={`p-2 rounded-lg border text-start cursor-pointer ${
+                        sandboxPolicy === 'open'
+                          ? 'bg-fuchsia-600/30 border-fuchsia-400 text-fuchsia-100'
+                          : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                      }`}
+                    >
+                      <div className="font-bold">
+                        {isAr ? 'مختبر مفتوح (Open Lab)' : 'Open Lab'}
+                      </div>
+                      <div className="text-[10px] opacity-80">
+                        {isAr ? 'كل اللاعبين يملكون التحكم' : 'All players control Lab'}
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setSandboxPolicy('host_gm')}
+                      className={`p-2 rounded-lg border text-start cursor-pointer ${
+                        sandboxPolicy === 'host_gm'
+                          ? 'bg-fuchsia-600/30 border-fuchsia-400 text-fuchsia-100'
+                          : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                      }`}
+                    >
+                      <div className="font-bold">
+                        {isAr ? 'مخرج الجيم (Host GM)' : 'Host GM Only'}
+                      </div>
+                      <div className="text-[10px] opacity-80">
+                        {isAr ? 'الهوست فقط يدير المختبر' : 'Only Host runs Lab'}
+                      </div>
+                    </button>
+                  </div>
+                )}
               </div>
             </>
           ) : (
