@@ -55,7 +55,7 @@ import {
 } from '../src/engine/assets';
 import { resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
 import { getNetWorth } from '../src/engine/market';
-import { CITY_MAP } from '../data/cities';
+import { CITY_MAP } from '../src/data/cities';
 
 const app = express();
 app.use(cors());
