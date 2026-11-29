@@ -733,6 +733,16 @@ export function advanceDays(
       current.prngState = r.nextState;
       if (r.value < customsRisk) {
         current.cityId = targetCityId;
+        // Refresh market to the intercepted destination city so post-raid prices aren't stale
+        const pRes = generateCityPrices(
+          targetCityId,
+          current.saturation,
+          null,
+          current.prngState,
+          current.difficulty
+        );
+        current.prices = pRes.prices;
+        current.prngState = pRes.nextPrng;
         current.activeRaid = createRaidEncounter(
           current,
           customsRisk > 0.38 || current.heat >= 70 ? 'fbi' : 'police',
@@ -762,7 +772,7 @@ export function advanceDays(
     current.hustledToday = false;
     const diff = DIFFICULTY_CONFIGS[current.difficulty || 'medium'];
 
-    // Log arrival on the actual arrival day (BL-04 fix)
+    // Log arrival on the actual arrival day
     if (pendingArrival && i === days - 1) {
       current = appendLog(
         current,
@@ -906,6 +916,33 @@ export function advanceDays(
     current.prices = pRes.prices;
     current.prngState = pRes.nextPrng;
 
+    // Run end check takes priority even mid-transit
+    if (current.maxDays !== null && current.day >= current.maxDays) {
+      if (pendingArrival) {
+        current = appendLog(
+          current,
+          'info',
+          `وصلت إلى ${pendingArrival.nameAr}${
+            pendingArrival.bribed ? ' (بعد رشوة الجمارك)' : ''
+          }.`,
+          `Arrived in ${pendingArrival.nameEn}${
+            pendingArrival.bribed ? ' (customs bribed)' : ''
+          }.`
+        );
+        pendingArrival = null;
+      }
+      current.gameOver = true;
+      current.victory = true;
+      current.endReasonAr = `أنهيت مدة الجولة (${current.maxDays} يوم) بنجاح!`;
+      current.endReasonEn = `You completed the ${current.maxDays}-day run!`;
+      break;
+    }
+
+    // Finish multi-day travel before pausing for elections, street raids, or audits
+    if (pendingArrival !== null) {
+      continue;
+    }
+
     if (current.council.electionPending) {
       break;
     }
@@ -922,7 +959,7 @@ export function advanceDays(
         current = appendLog(
           current,
           'danger',
-          `تفتيش ضريبي مفاجئ! غرامة $${fine.toLocaleString()} من الكاش النضيف وارتفاع الـ Heat.`,
+          `تفتيش ضريبي مفاجئ! غرامة $${fine.toLocaleString()} من الكاش النظيف وارتفاع الـ Heat.`,
           `Surprise financial audit! Fined $${fine.toLocaleString()} from Clean Cash and Heat spiked.`
         );
         break;
@@ -957,28 +994,6 @@ export function advanceDays(
         break;
       }
     }
-
-    if (current.maxDays !== null && current.day >= current.maxDays) {
-      current.gameOver = true;
-      current.victory = true;
-      current.endReasonAr = `أنهيت مدة الجولة (${current.maxDays} يوم) بنجاح!`;
-      current.endReasonEn = `You completed the ${current.maxDays}-day run!`;
-      break;
-    }
-  }
-
-  // Fallback if travel loop broke early due to an event on an intermediate day
-  if (pendingArrival) {
-    current = appendLog(
-      current,
-      'info',
-      `وصلت إلى ${pendingArrival.nameAr}${
-        pendingArrival.bribed ? ' (بعد رشوة الجمارك)' : ''
-      }.`,
-      `Arrived in ${pendingArrival.nameEn}${
-        pendingArrival.bribed ? ' (customs bribed)' : ''
-      }.`
-    );
   }
 
   return current;

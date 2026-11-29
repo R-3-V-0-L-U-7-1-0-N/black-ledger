@@ -8,6 +8,68 @@ import {
 } from '../data/upgrades';
 import { GameState, LegalCase, RaidEncounter } from './types';
 import { nextRand } from './prng';
+import {
+  decayAllSaturation,
+  decayRouteHeat,
+  generateCityPrices,
+} from './market';
+
+function applyRelocationAndTime(
+  state: GameState,
+  rng: number,
+  targetCityId: string,
+  daysElapsed: number
+): Pick<
+  GameState,
+  | 'day'
+  | 'cityId'
+  | 'saturation'
+  | 'routeHeat'
+  | 'prices'
+  | 'prngState'
+  | 'launderedToday'
+  | 'hustledToday'
+  | 'gameOver'
+  | 'victory'
+  | 'endReasonAr'
+  | 'endReasonEn'
+> {
+  const rawNextDay = state.day + daysElapsed;
+  const reachedMax = state.maxDays !== null && rawNextDay >= state.maxDays;
+  const nextDay = reachedMax && state.maxDays !== null ? state.maxDays : rawNextDay;
+
+  const nextSat =
+    daysElapsed > 0 ? decayAllSaturation(state.saturation, daysElapsed) : state.saturation;
+  const nextRouteHeat =
+    daysElapsed > 0 ? decayRouteHeat(state.routeHeat, daysElapsed) : state.routeHeat;
+
+  const pRes = generateCityPrices(
+    targetCityId,
+    nextSat,
+    null,
+    rng,
+    state.difficulty || 'medium'
+  );
+
+  return {
+    day: nextDay,
+    cityId: targetCityId,
+    saturation: nextSat,
+    routeHeat: nextRouteHeat,
+    prices: pRes.prices,
+    prngState: pRes.nextPrng,
+    launderedToday: daysElapsed > 0 ? 0 : state.launderedToday,
+    hustledToday: daysElapsed > 0 ? false : state.hustledToday,
+    gameOver: reachedMax ? true : state.gameOver,
+    victory: reachedMax ? true : state.victory,
+    endReasonAr: reachedMax
+      ? `أنهيت مدة الجولة (${state.maxDays} يوم) بنجاح!`
+      : state.endReasonAr,
+    endReasonEn: reachedMax
+      ? `You completed the ${state.maxDays}-day run!`
+      : state.endReasonEn,
+  };
+}
 
 export function spendCashOrChecking(
   state: GameState,
@@ -161,11 +223,11 @@ export function resolveRaidChoice(
   if (choice === 'escape') {
     if (roll <= raid.escapeChance) {
       const dirtyLost = Math.round(state.dirtyCash * 0.45);
+      const relocated = applyRelocationAndTime(state, rng, 'bronx', 0);
       return {
         nextState: {
           ...state,
-          prngState: rng,
-          cityId: 'bronx',
+          ...relocated,
           dirtyCash: state.dirtyCash - dirtyLost,
           inventory: {},
           heat: Math.max(25, state.heat - 25),
@@ -331,17 +393,17 @@ function initiateLegalCase(
 
   const lawyerDisc = state.gang.hasLawyer ? 0.65 : 1.0;
 
-  // Compute Case Strength (how solid the prosecution's evidence is)
   let caseStrength = isFBI ? 45 : 28;
   caseStrength += Math.round(state.heat * 0.35);
   caseStrength += Math.round(state.suspicion * 0.32);
-  if (seizedCargoValue > 0) caseStrength += Math.min(25, Math.round(Math.log10(seizedCargoValue + 10) * 5));
+  if (seizedCargoValue > 0)
+    caseStrength += Math.min(25, Math.round(Math.log10(seizedCargoValue + 10) * 5));
   caseStrength -= state.frontLevel * 5;
   if (state.gang.hasLawyer) caseStrength -= 20;
   caseStrength = Math.max(12, Math.min(95, caseStrength));
 
   const liquidAndChecking =
-    (state.dirtyCash - seizedDirtyCash) + state.cleanCash + state.bank.checking;
+    state.dirtyCash - seizedDirtyCash + state.cleanCash + state.bank.checking;
 
   const bailCost = Math.round(
     Math.max(3500, Math.min(60000, 4000 + seizedCargoValue * 0.12 + state.heat * 80)) *
@@ -468,15 +530,13 @@ export function resolveTrialChoice(
           en: 'Case dismissed for insufficient evidence! Acquitted with zero fine or jail time.',
         };
       }
-      // Failed acquittal -> short detention (never Game Over for local police)
       const fine = Math.min(state.cleanCash + state.bank.checking, 2500);
       const paid = spendCashOrChecking(state, fine);
+      const relocated = applyRelocationAndTime(state, rng, 'bronx', 3);
       return {
         nextState: {
           ...state,
-          prngState: rng,
-          day: state.day + 3,
-          cityId: 'bronx',
+          ...relocated,
           dirtyCash: paid ? paid.dirtyCash : state.dirtyCash,
           cleanCash: paid ? paid.cleanCash : state.cleanCash,
           bank: { ...state.bank, checking: paid ? paid.checking : state.bank.checking },
@@ -490,12 +550,11 @@ export function resolveTrialChoice(
     }
 
     // Short Detention (guaranteed non-lethal)
+    const relocated = applyRelocationAndTime(state, rng, 'bronx', 3);
     return {
       nextState: {
         ...state,
-        prngState: rng,
-        day: state.day + 3,
-        cityId: 'bronx',
+        ...relocated,
         heat: 18,
         activeTrial: null,
       },
@@ -507,18 +566,17 @@ export function resolveTrialChoice(
 
   // === FBI FEDERAL TRIAL OPTIONS ===
 
-  // 1. Plea Deal (Guaranteed survival — heavy fine + 5 days prison, protects Offshore)
+  // 1. Plea Deal
   if (choice === 'plea') {
     const available = state.dirtyCash + state.cleanCash + state.bank.checking;
     const actualFine = Math.min(available, trial.pleaFine);
     const paid = spendCashOrChecking(state, actualFine);
+    const relocated = applyRelocationAndTime(state, rng, 'bronx', 5);
 
     return {
       nextState: {
         ...state,
-        prngState: rng,
-        day: state.day + 5,
-        cityId: 'bronx',
+        ...relocated,
         dirtyCash: paid ? paid.dirtyCash : 0,
         cleanCash: paid ? paid.cleanCash : 0,
         bank: { ...state.bank, checking: paid ? paid.checking : 0 },
@@ -539,7 +597,7 @@ export function resolveTrialChoice(
       return {
         nextState: state,
         logType: 'warn',
-        ar: 'اختر منافسًا للوشاية به أولًا.',
+        ar: 'اختر منافسًا للوشاية به أولاً.',
         en: 'Select a rival to flip on first.',
       };
     }
@@ -548,6 +606,7 @@ export function resolveTrialChoice(
     const available = state.dirtyCash + state.cleanCash + state.bank.checking;
     const actualFine = Math.min(available, reducedFine);
     const paid = spendCashOrChecking(state, actualFine);
+    const relocated = applyRelocationAndTime(state, rng, 'bronx', 2);
 
     const nextRivals = state.rivals.map((rv) => {
       if (rv.id === targetRivalId) {
@@ -569,9 +628,7 @@ export function resolveTrialChoice(
     return {
       nextState: {
         ...state,
-        prngState: rng,
-        day: state.day + 2,
-        cityId: 'bronx',
+        ...relocated,
         dirtyCash: paid ? paid.dirtyCash : state.dirtyCash,
         cleanCash: paid ? paid.cleanCash : state.cleanCash,
         bank: { ...state.bank, checking: paid ? paid.checking : state.bank.checking },
@@ -590,7 +647,7 @@ export function resolveTrialChoice(
     };
   }
 
-  // 3. Full Legal Defense (High Reward / High Risk)
+  // 3. Full Legal Defense
   if (roll <= trial.defenseWinChance) {
     const fee = Math.min(
       state.dirtyCash + state.cleanCash + state.bank.checking,
@@ -616,12 +673,11 @@ export function resolveTrialChoice(
 
   // Lost Federal Trial -> Asset Freeze! Survive ONLY if Offshore >= $10,000
   if (state.bank.offshore >= 10000) {
+    const relocated = applyRelocationAndTime(state, rng, 'bronx', 10);
     return {
       nextState: {
         ...state,
-        prngState: rng,
-        day: state.day + 10,
-        cityId: 'bronx',
+        ...relocated,
         dirtyCash: 0,
         cleanCash: 0,
         inventory: {},

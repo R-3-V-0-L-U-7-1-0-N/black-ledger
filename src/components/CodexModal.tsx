@@ -1,6 +1,43 @@
-import React, { useState } from 'react';
-import { BookOpen, ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { CODEX_PAGES } from '../data/codex';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  BookOpen,
+  Calculator,
+  ChevronLeft,
+  ChevronRight,
+  Lightbulb,
+  Search,
+  Table2,
+  X,
+} from 'lucide-react';
+import {
+  CODEX_PAGES,
+  CodexCalloutKind,
+  CodexLiveTableId,
+  CodexPage,
+} from '../data/codex';
+import { COMMODITIES } from '../data/commodities';
+import { CITIES, CITY_MAP } from '../data/cities';
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
+import {
+  BANK_CONSTANTS,
+  CARGO_UPGRADES,
+  CD_OPTIONS,
+  DURATION_CONFIGS,
+  ENFORCER_TIERS,
+  FRONT_UPGRADES,
+  GANG_PRICES,
+  RUNNER_TIERS,
+  getMaxEnforcers,
+  getMaxRunners,
+} from '../data/upgrades';
+import {
+  ASSET_BLUEPRINTS,
+  ASSET_TIERS,
+  INPUT_CONTRACTS,
+  PRODUCTION_METHODS,
+  getMaxAssets,
+} from '../data/assets';
 import { Lang } from '../engine/types';
 
 interface Props {
@@ -9,107 +46,1123 @@ interface Props {
   onClose: () => void;
 }
 
-export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
-  const [pageIdx, setPageIdx] = useState(0);
-  if (!open) return null;
+const HEAT_TIERS_REF = [
+  {
+    range: '0% – 34%',
+    nameAr: 'هادئ (Calm)',
+    nameEn: 'Calm',
+    customs: '+0%',
+    bribe: '1.00×',
+    tax: '0%',
+    noteAr: 'لا مداهمات، تجارة طبيعية',
+    noteEn: 'No raids, normal street trading',
+    color: 'text-emerald-400',
+  },
+  {
+    range: '35% – 59%',
+    nameAr: 'تحت المراقبة (Watched)',
+    nameEn: 'Watched',
+    customs: '+8%',
+    bribe: '1.20×',
+    tax: '0%',
+    noteAr: 'مداهمات الشرطة تبدأ عند 55%+',
+    noteEn: 'Local Police raids begin at 55%+',
+    color: 'text-sky-400',
+  },
+  {
+    range: '60% – 79%',
+    nameAr: 'مُطارد (Hunted)',
+    nameEn: 'Hunted',
+    customs: '+18%',
+    bribe: '1.40×',
+    tax: '10%',
+    noteAr: 'ضريبة وسطاء 10% • مداهمات FBI تبدأ عند 76%+',
+    noteEn: '10% broker tax • FBI raids begin at 76%+',
+    color: 'text-amber-400',
+  },
+  {
+    range: '80% – 100%',
+    nameAr: 'المطلوب رقم 1 (Most Wanted)',
+    nameEn: 'Most Wanted',
+    customs: '+28%',
+    bribe: '1.75×',
+    tax: '16%',
+    noteAr: 'حظر طيران دولي (يتطلب جواز مزوّر أو رشوة) + مراقبة سحب بنكي',
+    noteEn: 'International No-Fly Alert (needs Fake Passport or Bribe) + Bank watch',
+    color: 'text-rose-400',
+  },
+];
 
-  const isAr = lang === 'ar';
-  const page = CODEX_PAGES[pageIdx];
+function pageMatchesQuery(page: CodexPage, q: string): boolean {
+  if (!q) return true;
+  const hay = [
+    page.titleAr,
+    page.titleEn,
+    page.subtitleAr,
+    page.subtitleEn,
+    page.categoryAr,
+    page.categoryEn,
+    ...page.sections.flatMap((s) => [
+      s.headingAr,
+      s.headingEn,
+      s.bodyAr,
+      s.bodyEn,
+      ...(s.bulletsAr || []),
+      ...(s.bulletsEn || []),
+      s.callout?.titleAr || '',
+      s.callout?.titleEn || '',
+      s.callout?.textAr || '',
+      s.callout?.textEn || '',
+    ]),
+  ]
+    .join(' ')
+    .toLowerCase();
+  return hay.includes(q);
+}
+
+const CalloutBox: React.FC<{
+  kind: CodexCalloutKind;
+  title: string;
+  text: string;
+}> = ({ kind, title, text }) => {
+  const styles =
+    kind === 'formula'
+      ? {
+          wrap: 'bg-sky-950/35 border-sky-500/35',
+          title: 'text-sky-300',
+          icon: <Calculator className="w-4 h-4 text-sky-400 shrink-0" />,
+        }
+      : kind === 'warning'
+      ? {
+          wrap: 'bg-rose-950/35 border-rose-500/35',
+          title: 'text-rose-300',
+          icon: <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />,
+        }
+      : {
+          wrap: 'bg-emerald-950/35 border-emerald-500/35',
+          title: 'text-emerald-300',
+          icon: <Lightbulb className="w-4 h-4 text-emerald-400 shrink-0" />,
+        };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-zinc-950 border border-zinc-700 rounded-2xl max-w-4xl w-full max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
+    <div className={`mt-3 rounded-lg border p-3 ${styles.wrap}`}>
+      <div className={`flex items-center gap-2 text-xs font-bold ${styles.title}`}>
+        {styles.icon}
+        <span>{title}</span>
+      </div>
+      <p className="text-xs text-zinc-200 leading-relaxed mt-1.5 font-mono/90">
+        {text}
+      </p>
+    </div>
+  );
+};
+
+const TableCard: React.FC<{ title: string; children: React.ReactNode }> = ({
+  title,
+  children,
+}) => (
+  <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl overflow-hidden">
+    <div className="flex items-center gap-2 px-4 py-2.5 border-b border-zinc-800 bg-zinc-900 text-xs font-bold text-emerald-300">
+      <Table2 className="w-4 h-4 text-emerald-400 shrink-0" />
+      <span>{title}</span>
+    </div>
+    <div className="overflow-x-auto">{children}</div>
+  </div>
+);
+
+const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
+  id,
+  isAr,
+}) => {
+  if (id === 'difficulties') {
+    const rows = Object.values(DIFFICULTY_CONFIGS);
+    return (
+      <TableCard
+        title={isAr ? 'مقارنة مستويات الصعوبة الأربعة (بيانات حية)' : '4-Difficulty Reference Matrix (Live Data)'}
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2.5 text-start">{isAr ? 'المستوى' : 'Level'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'البداية (قذر/نظيف)' : 'Start (Dirty/Clean)'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'الدين (فائدة)' : 'Debt (Int)'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'حرارة/جمارك/مداهمة' : 'Heat/Cust/Raid'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'المخزون' : 'Stock'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'أرضية $1M/$10M' : 'Floor $1M/$10M'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'الطوارئ' : 'Lifelines'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {rows.map((d) => (
+              <tr key={d.id} className="hover:bg-zinc-800/30">
+                <td className="p-2.5 font-bold text-amber-300">{isAr ? d.nameAr : d.nameEn}</td>
+                <td className="p-2.5 font-mono">
+                  ${d.startDirtyCash.toLocaleString()} / ${d.startCleanCash.toLocaleString()}
+                </td>
+                <td className="p-2.5 font-mono">
+                  ${d.startDebt.toLocaleString()} ({d.debtInterestMult}×)
+                </td>
+                <td className="p-2.5 font-mono">
+                  {d.heatGainMult}× / {d.customsRiskMult}× / {d.raidProbMult}×
+                </td>
+                <td className="p-2.5 font-mono">{d.stockMult}×</td>
+                <td className="p-2.5 font-mono">
+                  {d.heatFloorMillion}% / {d.heatFloorTenMil}%
+                </td>
+                <td className="p-2.5">
+                  {d.allowLoanShark && d.allowStreetHustle
+                    ? isAr
+                      ? 'قرض + شغلانة'
+                      : 'Loan + Hustle'
+                    : d.allowLoanShark
+                    ? isAr
+                      ? 'قرض فقط'
+                      : 'Loan Only'
+                    : isAr
+                    ? 'ممنوعة'
+                    : 'Disabled'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableCard>
+    );
+  }
+
+  if (id === 'durations') {
+    const entries = Object.entries(DURATION_CONFIGS);
+    return (
+      <TableCard
+        title={isAr ? 'مدد الجولات ومعدل فائدة الدين الأساسي' : 'Run Durations & Base Daily Debt Interest'}
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2.5 text-start">{isAr ? 'المدة' : 'Duration'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'عدد الأيام' : 'Days'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'الفائدة اليومية (Medium)' : 'Base Daily Interest (Medium)'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'على Legendary (1.6×)' : 'On Legendary (1.6×)'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {entries.map(([key, cfg]) => (
+              <tr key={key} className="hover:bg-zinc-800/30">
+                <td className="p-2.5 font-bold text-emerald-300">
+                  {isAr ? cfg.labelAr : cfg.labelEn}
+                </td>
+                <td className="p-2.5 font-mono">{cfg.days ?? '∞'}</td>
+                <td className="p-2.5 font-mono">{(cfg.debtInterest * 100).toFixed(2)}%</td>
+                <td className="p-2.5 font-mono text-rose-300">
+                  {(cfg.debtInterest * 1.6 * 100).toFixed(2)}%
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableCard>
+    );
+  }
+
+  if (id === 'heat_tiers') {
+    return (
+      <TableCard
+        title={isAr ? 'جدول شرائح الحرارة (Heat Tiers) وتأثيرها المباشر' : 'Heat Tiers & Exact Penalties'}
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2.5 text-start">{isAr ? 'النطاق' : 'Range'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'الشريحة' : 'Tier'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'زيادة الجمارك' : 'Customs +'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'معامل الرشوة' : 'Bribe Mult'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'ضريبة الوسطاء' : 'Broker Tax'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'التأثيرات الخاصة' : 'Special Effects'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {HEAT_TIERS_REF.map((h) => (
+              <tr key={h.range} className="hover:bg-zinc-800/30">
+                <td className="p-2.5 font-mono font-bold">{h.range}</td>
+                <td className={`p-2.5 font-bold ${h.color}`}>
+                  {isAr ? h.nameAr : h.nameEn}
+                </td>
+                <td className="p-2.5 font-mono">{h.customs}</td>
+                <td className="p-2.5 font-mono">{h.bribe}</td>
+                <td className="p-2.5 font-mono">{h.tax}</td>
+                <td className="p-2.5 text-zinc-300">{isAr ? h.noteAr : h.noteEn}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableCard>
+    );
+  }
+
+  if (id === 'commodities') {
+    return (
+      <TableCard
+        title={isAr ? 'جدول الـ 20 سلعة الكامل (مباشر من بيانات اللعبة)' : 'Complete 20-Commodity Reference Table (Live Data)'}
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2 text-start">{isAr ? 'السلعة' : 'Commodity'}</th>
+              <th className="p-2 text-start">{isAr ? 'الفئة' : 'Category'}</th>
+              <th className="p-2 text-start">{isAr ? 'السعر الأساسي' : 'Base $'}</th>
+              <th className="p-2 text-start">{isAr ? 'الوزن' : 'Weight'}</th>
+              <th className="p-2 text-start">{isAr ? 'القيمة/الوزن' : '$/w'}</th>
+              <th className="p-2 text-start">{isAr ? 'الحرارة' : 'Heat'}</th>
+              <th className="p-2 text-start">{isAr ? 'الجمارك' : 'Customs'}</th>
+              <th className="p-2 text-start">{isAr ? 'التذبذب' : 'Vol'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {COMMODITIES.map((c) => (
+              <tr key={c.id} className="hover:bg-zinc-800/30">
+                <td className="p-2 font-bold text-zinc-100">
+                  {isAr ? `${c.nameAr} (${c.nameEn})` : c.nameEn}
+                </td>
+                <td className="p-2 capitalize text-zinc-400">{c.category}</td>
+                <td className="p-2 font-mono text-emerald-300">${c.basePrice.toLocaleString()}</td>
+                <td className="p-2 font-mono">{c.weight}w</td>
+                <td className="p-2 font-mono text-amber-300">
+                  ${Math.round(c.basePrice / c.weight).toLocaleString()}
+                </td>
+                <td
+                  className={`p-2 font-mono ${
+                    c.heatFactor >= 1.4 ? 'text-rose-400 font-bold' : ''
+                  }`}
+                >
+                  {c.heatFactor}×
+                </td>
+                <td
+                  className={`p-2 font-mono ${
+                    c.customsFactor <= 0.55
+                      ? 'text-emerald-400 font-bold'
+                      : c.customsFactor >= 1.25
+                      ? 'text-rose-400'
+                      : ''
+                  }`}
+                >
+                  {c.customsFactor}×
+                </td>
+                <td className="p-2 font-mono">±{Math.round(c.volatility * 100)}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableCard>
+    );
+  }
+
+  if (id === 'cities') {
+    return (
+      <TableCard
+        title={isAr ? 'جدول الـ 16 مدينة عالمية بالكامل (مباشر)' : 'Complete 16-City Global Atlas (Live Data)'}
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2 text-start">{isAr ? 'المدينة' : 'City'}</th>
+              <th className="p-2 text-start">{isAr ? 'النوع' : 'Tier'}</th>
+              <th className="p-2 text-start">{isAr ? 'السفر' : 'Transit'}</th>
+              <th className="p-2 text-start">{isAr ? 'معامل السعر' : 'Price Mult'}</th>
+              <th className="p-2 text-start">{isAr ? 'الشرطة' : 'Police'}</th>
+              <th className="p-2 text-start">{isAr ? 'جمارك أساسية' : 'Base Cust'}</th>
+              <th className="p-2 text-start">{isAr ? 'السعة' : 'Cap'}</th>
+              <th className="p-2 text-start">{isAr ? 'شرط الفتح' : 'Unlock NW'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {CITIES.map((city) => (
+              <tr key={city.id} className="hover:bg-zinc-800/30">
+                <td className="p-2 font-bold text-zinc-100">
+                  {isAr ? `${city.nameAr} (${city.regionAr})` : `${city.nameEn} (${city.regionEn})`}
+                </td>
+                <td className="p-2 capitalize text-zinc-400">{city.type}</td>
+                <td className="p-2 font-mono">
+                  {city.travelDays}d • ${city.travelCost.toLocaleString()}
+                </td>
+                <td
+                  className={`p-2 font-mono ${
+                    city.basePriceMult >= 1.4
+                      ? 'text-emerald-300 font-bold'
+                      : city.basePriceMult <= 0.8
+                      ? 'text-sky-300'
+                      : ''
+                  }`}
+                >
+                  {city.basePriceMult}×
+                </td>
+                <td className="p-2 font-mono">{city.policeMult}×</td>
+                <td className="p-2 font-mono">
+                  {city.customsBaseRisk === 0
+                    ? isAr
+                      ? 'محلي'
+                      : 'Local'
+                    : `${Math.round(city.customsBaseRisk * 100)}%`}
+                </td>
+                <td className="p-2 font-mono">{city.marketCapacity}</td>
+                <td className="p-2 font-mono text-amber-300">
+                  {city.unlockMinNetWorth === 0
+                    ? isAr
+                      ? 'مفتوحة'
+                      : 'Starter'
+                    : `$${city.unlockMinNetWorth.toLocaleString()}`}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableCard>
+    );
+  }
+
+  if (id === 'fronts') {
+    return (
+      <TableCard
+        title={isAr ? 'شجرة الواجهات الشرعية (Front Lv.0 – Lv.5)' : 'Legal Front Upgrade Tree (Lv.0 – Lv.5)'}
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2 text-start">Lv</th>
+              <th className="p-2 text-start">{isAr ? 'الواجهة' : 'Front'}</th>
+              <th className="p-2 text-start">{isAr ? 'التكلفة' : 'Cost'}</th>
+              <th className="p-2 text-start">{isAr ? 'سقف الغسيل/يوم' : 'Safe Cap/d'}</th>
+              <th className="p-2 text-start">{isAr ? 'العمولة' : 'Fee'}</th>
+              <th className="p-2 text-start">{isAr ? 'مصروف / دخل' : 'Upkeep / Income'}</th>
+              <th className="p-2 text-start">{isAr ? 'جمارك / تبريد' : 'Cust / Cool'}</th>
+              <th className="p-2 text-start">{isAr ? 'مصانع / حراس' : 'Assets / Enf'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {FRONT_UPGRADES.map((f) => (
+              <tr key={f.level} className="hover:bg-zinc-800/30">
+                <td className="p-2 font-mono font-bold text-emerald-400">{f.level}</td>
+                <td className="p-2 font-bold">{isAr ? f.nameAr : f.nameEn}</td>
+                <td className="p-2 font-mono">${f.cost.toLocaleString()}</td>
+                <td className="p-2 font-mono text-sky-300">${f.dailyCap.toLocaleString()}</td>
+                <td className="p-2 font-mono">{Math.round(f.feeRate * 100)}%</td>
+                <td className="p-2 font-mono">
+                  <span className="text-rose-300">-${f.dailyUpkeep.toLocaleString()}</span>
+                  {' / '}
+                  <span className="text-emerald-300">+${f.passiveIncome.toLocaleString()}</span>
+                </td>
+                <td className="p-2 font-mono">
+                  -{Math.round(f.customsReduction * 100)}% / -{f.heatDecayBonus}
+                </td>
+                <td className="p-2 font-mono text-amber-300">
+                  {getMaxAssets(f.level)} / {getMaxEnforcers(f.level)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableCard>
+    );
+  }
+
+  if (id === 'cargo') {
+    return (
+      <TableCard
+        title={isAr ? 'شجرة أسطول الشحن واللوجستيات (Cargo Lv.0 – Lv.5)' : 'Logistics & Cargo Fleet Tree (Lv.0 – Lv.5)'}
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2 text-start">Lv</th>
+              <th className="p-2 text-start">{isAr ? 'الترقية' : 'Upgrade'}</th>
+              <th className="p-2 text-start">{isAr ? 'التكلفة' : 'Cost'}</th>
+              <th className="p-2 text-start">{isAr ? 'السعة' : 'Capacity'}</th>
+              <th className="p-2 text-start">{isAr ? 'مصروف/يوم' : 'Upkeep/d'}</th>
+              <th className="p-2 text-start">{isAr ? 'خفض الجمارك' : 'Customs -'}</th>
+              <th className="p-2 text-start">{isAr ? 'أسلحة ثقيلة دوليًا' : 'Intl Heavy Weap'}</th>
+              <th className="p-2 text-start">{isAr ? 'حد الموزّعين' : 'Max Runners'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {CARGO_UPGRADES.map((c) => (
+              <tr key={c.level} className="hover:bg-zinc-800/30">
+                <td className="p-2 font-mono font-bold text-emerald-400">{c.level}</td>
+                <td className="p-2 font-bold">{isAr ? c.nameAr : c.nameEn}</td>
+                <td className="p-2 font-mono">${c.cost.toLocaleString()}</td>
+                <td className="p-2 font-mono text-sky-300">{c.capacity.toLocaleString()}w</td>
+                <td className="p-2 font-mono text-rose-300">${c.dailyUpkeep.toLocaleString()}</td>
+                <td className="p-2 font-mono">-{Math.round(c.customsReduction * 100)}%</td>
+                <td className="p-2 font-mono">
+                  {c.allowsHeavyWeaponTransit ? (
+                    <span className="text-emerald-400 font-bold">{isAr ? 'نعم ✓' : 'Yes ✓'}</span>
+                  ) : (
+                    <span className="text-zinc-500">{isAr ? 'لا' : 'No'}</span>
+                  )}
+                </td>
+                <td className="p-2 font-mono text-amber-300">{getMaxRunners(c.level)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableCard>
+    );
+  }
+
+  if (id === 'cds_and_bank') {
+    return (
+      <TableCard
+        title={isAr ? 'الشهادات البنكية والثوابت الاستثمارية' : 'Term CDs & Banking Constants'}
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2.5 text-start">{isAr ? 'الأداة المالية' : 'Instrument'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'الحد الأدنى / الفتح' : 'Min / Unlock'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'العائد' : 'Return'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'المخاطر والغرامات' : 'Risk & Penalties'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {CD_OPTIONS.map((cd) => (
+              <tr key={cd.termDays} className="hover:bg-zinc-800/30">
+                <td className="p-2.5 font-bold">{isAr ? cd.labelAr : cd.labelEn}</td>
+                <td className="p-2.5 font-mono">$1,000</td>
+                <td className="p-2.5 font-mono text-emerald-300">
+                  +{Math.round(cd.rate * 100)}% ({cd.termDays}d)
+                </td>
+                <td className="p-2.5">
+                  {isAr
+                    ? `آمن • كسر مبكر: -${Math.round(BANK_CONSTANTS.cdEarlyPenalty * 100)}% من الأصل`
+                    : `Safe • Early break: -${Math.round(BANK_CONSTANTS.cdEarlyPenalty * 100)}% principal`}
+                </td>
+              </tr>
+            ))}
+            <tr className="hover:bg-zinc-800/30">
+              <td className="p-2.5 font-bold text-sky-300">
+                {isAr ? 'سندات حكومية (180 يوم)' : 'Government Bonds (180d)'}
+              </td>
+              <td className="p-2.5 font-mono">$2,500</td>
+              <td className="p-2.5 font-mono text-emerald-300">
+                {(BANK_CONSTANTS.govBondMonthlyCoupon * 100).toFixed(1)}% / 30d
+              </td>
+              <td className="p-2.5">
+                {isAr
+                  ? `آمن • بيع مبكر: -${Math.round(BANK_CONSTANTS.bondEarlyPenalty * 100)}%`
+                  : `Safe • Early sell: -${Math.round(BANK_CONSTANTS.bondEarlyPenalty * 100)}%`}
+              </td>
+            </tr>
+            <tr className="hover:bg-zinc-800/30">
+              <td className="p-2.5 font-bold text-amber-300">
+                {isAr ? 'سندات شركات (180 يوم)' : 'Corporate Bonds (180d)'}
+              </td>
+              <td className="p-2.5 font-mono">$2,500</td>
+              <td className="p-2.5 font-mono text-emerald-300">
+                {(BANK_CONSTANTS.corpBondMonthlyCoupon * 100).toFixed(1)}% / 30d
+              </td>
+              <td className="p-2.5 text-rose-300">
+                {isAr
+                  ? `خطر تعثر ${Math.round(BANK_CONSTANTS.corpBondDefaultChance * 100)}%/شهر (استرداد 35%) • بيع مبكر -${Math.round(BANK_CONSTANTS.bondEarlyPenalty * 100)}%`
+                  : `${Math.round(BANK_CONSTANTS.corpBondDefaultChance * 100)}%/mo default (35% recovery) • Early sell -${Math.round(BANK_CONSTANTS.bondEarlyPenalty * 100)}%`}
+              </td>
+            </tr>
+            <tr className="hover:bg-zinc-800/30">
+              <td className="p-2.5 font-bold text-emerald-400">
+                {isAr ? 'حساب الأوفشور (FBI-Proof)' : 'Offshore Account (FBI-Proof)'}
+              </td>
+              <td className="p-2.5 font-mono">
+                ${BANK_CONSTANTS.offshoreUnlockCost.toLocaleString()} / Min $1,000
+              </td>
+              <td className="p-2.5 font-mono text-emerald-300">
+                {(BANK_CONSTANTS.offshoreMonthlyRate * 100).toFixed(1)}% / 30d
+              </td>
+              <td className="p-2.5">
+                {isAr
+                  ? `رسوم إيداع ${Math.round(BANK_CONSTANTS.offshoreDepositFee * 100)}% • سحب 0% • محصّن ضد الـ FBI`
+                  : `${Math.round(BANK_CONSTANTS.offshoreDepositFee * 100)}% deposit fee • 0% withdraw • 100% FBI immune`}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </TableCard>
+    );
+  }
+
+  if (id === 'asset_blueprints') {
+    return (
+      <TableCard
+        title={isAr ? 'مخططات المنشآت الإنتاجية الـ 6 (Tier 1 الأساسي)' : 'The 6 Production Asset Blueprints (Base Tier 1)'}
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2 text-start">{isAr ? 'المنشأة' : 'Facility'}</th>
+              <th className="p-2 text-start">{isAr ? 'الفتح (NW / Front)' : 'Unlock'}</th>
+              <th className="p-2 text-start">CapEx</th>
+              <th className="p-2 text-start">OpEx/d</th>
+              <th className="p-2 text-start">{isAr ? 'خامات/دفعة' : 'Input/Batch'}</th>
+              <th className="p-2 text-start">{isAr ? 'الدورة والإنتاج' : 'Cycle & Out'}</th>
+              <th className="p-2 text-start">{isAr ? 'المخزن' : 'Storage'}</th>
+              <th className="p-2 text-start">{isAr ? 'المدن المثالية' : 'Ideal Cities'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {ASSET_BLUEPRINTS.map((bp) => (
+              <tr key={bp.id} className="hover:bg-zinc-800/30">
+                <td className="p-2 font-bold text-amber-300">
+                  {isAr ? bp.nameAr : bp.nameEn}
+                  {bp.agricultural && (
+                    <span className="block text-[10px] font-normal text-emerald-400">
+                      {isAr ? 'زراعي (مثالية فقط)' : 'Agri (Ideal only)'}
+                    </span>
+                  )}
+                </td>
+                <td className="p-2 font-mono">
+                  ${(bp.unlockNetWorth / 1000).toFixed(0)}K / Lv.{bp.unlockFrontLevel}
+                </td>
+                <td className="p-2 font-mono">${bp.baseCapEx.toLocaleString()}</td>
+                <td className="p-2 font-mono text-rose-300">${bp.baseDailyOpEx.toLocaleString()}</td>
+                <td className="p-2 font-mono">${bp.baseInputPerBatch.toLocaleString()}</td>
+                <td className="p-2 font-mono text-emerald-300">
+                  {bp.cycleDays}d → {bp.baseBatchOutput}u
+                </td>
+                <td className="p-2 font-mono">{bp.baseStorage}u</td>
+                <td className="p-2 text-zinc-300">
+                  {bp.idealCities
+                    .map((cid) => (isAr ? CITY_MAP[cid]?.nameAr : CITY_MAP[cid]?.nameEn) || cid)
+                    .join(', ')}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableCard>
+    );
+  }
+
+  if (id === 'asset_tiers') {
+    return (
+      <TableCard
+        title={isAr ? 'ترقيات المصانع (Tiers 1 – 4) وعلاوة النقاء' : 'Facility Upgrade Tiers (1 – 4) & Purity Scaling'}
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2 text-start">Tier</th>
+              <th className="p-2 text-start">{isAr ? 'الاسم' : 'Name'}</th>
+              <th className="p-2 text-start">{isAr ? 'تكلفة الترقية' : 'Upgrade Cost'}</th>
+              <th className="p-2 text-start">OpEx</th>
+              <th className="p-2 text-start">{isAr ? 'الإنتاج' : 'Output'}</th>
+              <th className="p-2 text-start">{isAr ? 'التخزين' : 'Storage'}</th>
+              <th className="p-2 text-start">{isAr ? 'الحرارة' : 'Heat'}</th>
+              <th className="p-2 text-start">{isAr ? 'النقاء (Purity)' : 'Purity'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {ASSET_TIERS.map((t) => (
+              <tr key={t.tier} className="hover:bg-zinc-800/30">
+                <td className="p-2 font-mono font-bold text-emerald-400">T{t.tier}</td>
+                <td className="p-2 font-bold">{isAr ? t.nameAr : t.nameEn}</td>
+                <td className="p-2 font-mono">
+                  {t.upgradeCapExMult === 0 ? 'Base' : `${t.upgradeCapExMult}× CapEx`}
+                </td>
+                <td className="p-2 font-mono">{t.opExMult}×</td>
+                <td className="p-2 font-mono text-sky-300">{t.outputMult}×</td>
+                <td className="p-2 font-mono">{t.storageMult}×</td>
+                <td className="p-2 font-mono text-rose-300">{t.heatMult}×</td>
+                <td className="p-2 font-mono font-bold text-amber-300">{t.purity.toFixed(2)}×</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableCard>
+    );
+  }
+
+  if (id === 'asset_methods_contracts') {
+    const methods = Object.values(PRODUCTION_METHODS);
+    const contracts = Object.values(INPUT_CONTRACTS);
+    return (
+      <div className="space-y-3">
+        <TableCard
+          title={isAr ? 'أساليب التشغيل الأربعة (فترة انتظار 3 أيام)' : 'Production Methods (3-Day Cooldown)'}
+        >
+          <table className="w-full text-[11px] text-start border-collapse">
+            <thead className="bg-zinc-950/70 text-zinc-400">
+              <tr>
+                <th className="p-2 text-start">{isAr ? 'الأسلوب' : 'Method'}</th>
+                <th className="p-2 text-start">{isAr ? 'التكلفة' : 'Cost'}</th>
+                <th className="p-2 text-start">{isAr ? 'الإنتاج' : 'Output'}</th>
+                <th className="p-2 text-start">{isAr ? 'حرارة الموقع' : 'Site Heat'}</th>
+                <th className="p-2 text-start">{isAr ? 'الشك المالي' : 'Suspicion'}</th>
+                <th className="p-2 text-start">{isAr ? 'شرط الواجهة' : 'Front Req'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+              {methods.map((m) => (
+                <tr key={m.id} className="hover:bg-zinc-800/30">
+                  <td className="p-2 font-bold">{isAr ? m.nameAr : m.nameEn}</td>
+                  <td className="p-2 font-mono">{m.costMult}×</td>
+                  <td className="p-2 font-mono text-emerald-300">{m.outputMult}×</td>
+                  <td className="p-2 font-mono text-rose-300">{m.heatMult}×</td>
+                  <td className="p-2 font-mono">{m.suspMult}×</td>
+                  <td className="p-2 font-mono">
+                    {m.minFrontLevel > 0 ? `Lv.${m.minFrontLevel}+` : '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableCard>
+
+        <TableCard title={isAr ? 'عقود إمداد الخامات الثلاثة' : 'Input Supply Contracts'}>
+          <table className="w-full text-[11px] text-start border-collapse">
+            <thead className="bg-zinc-950/70 text-zinc-400">
+              <tr>
+                <th className="p-2 text-start">{isAr ? 'العقد' : 'Contract'}</th>
+                <th className="p-2 text-start">{isAr ? 'تكلفة الدفعة' : 'Batch Cost'}</th>
+                <th className="p-2 text-start">{isAr ? 'حرارة الموقع' : 'Site Heat'}</th>
+                <th className="p-2 text-start">{isAr ? 'شك إضافي/يوم' : 'Extra Susp/d'}</th>
+                <th className="p-2 text-start">{isAr ? 'تأخير' : 'Delay Risk'}</th>
+                <th className="p-2 text-start">{isAr ? 'شرط الواجهة' : 'Front Req'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+              {contracts.map((ct) => (
+                <tr key={ct.id} className="hover:bg-zinc-800/30">
+                  <td className="p-2 font-bold">{isAr ? ct.nameAr : ct.nameEn}</td>
+                  <td className="p-2 font-mono">{ct.costMult}×</td>
+                  <td className="p-2 font-mono">{ct.heatMult}×</td>
+                  <td className="p-2 font-mono">+{ct.extraSuspPerDay}</td>
+                  <td className="p-2 font-mono">
+                    {ct.disruptionChance > 0 ? `${Math.round(ct.disruptionChance * 100)}%` : '0%'}
+                  </td>
+                  <td className="p-2 font-mono">
+                    {ct.minFrontLevel > 0 ? `Lv.${ct.minFrontLevel}+` : '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableCard>
+      </div>
+    );
+  }
+
+  if (id === 'gang_roster') {
+    const items = [
+      {
+        nameAr: 'موزّع (Runner)',
+        nameEn: 'Runner',
+        cost: GANG_PRICES.runnerHire,
+        wage: `$${GANG_PRICES.runnerDailyWage}/d`,
+        effectAr: `+${GANG_PRICES.runnerCargoBonus}w سعة (×معامل الترقية)`,
+        effectEn: `+${GANG_PRICES.runnerCargoBonus}w cargo (×Tier)`,
+      },
+      {
+        nameAr: 'حارس مسلح (Enforcer)',
+        nameEn: 'Enforcer',
+        cost: GANG_PRICES.enforcerHire,
+        wage: `$${GANG_PRICES.enforcerDailyWage}/d`,
+        effectAr: `+${GANG_PRICES.enforcerFirepower} قوة نارية (×معامل الترقية) + حامية مصانع`,
+        effectEn: `+${GANG_PRICES.enforcerFirepower} firepower (×Tier) + Site Garrison`,
+      },
+      {
+        nameAr: 'سائق هروب (Driver)',
+        nameEn: 'Getaway Driver',
+        cost: GANG_PRICES.driverHire,
+        wage: `$${GANG_PRICES.driverDailyWage}/d`,
+        effectAr: '+24% فرصة الهروب التكتيكي',
+        effectEn: '+24% Tactical Escape odds',
+      },
+      {
+        nameAr: 'محامي فاسد (Lawyer)',
+        nameEn: 'Corrupt Lawyer',
+        cost: GANG_PRICES.lawyerHire,
+        wage: `$${GANG_PRICES.lawyerDailyWage}/d`,
+        effectAr: '-35% غرامات/كفالات/رشاوى • -1.5/d حرارة • دعم المحكمة',
+        effectEn: '-35% bribes/bail/fines • -1.5/d Heat • Court defense boost',
+      },
+      {
+        nameAr: 'سلاح خفيف (9mm)',
+        nameEn: 'Light Weapon (9mm)',
+        cost: GANG_PRICES.lightWeaponCost,
+        wage: '$0',
+        effectAr: `+${GANG_PRICES.lightWeaponPower} قوة (يتحرك دوليًا دائمًا)`,
+        effectEn: `+${GANG_PRICES.lightWeaponPower} power (travels worldwide)`,
+      },
+      {
+        nameAr: 'سلاح متوسط (SMG/Rifle)',
+        nameEn: 'Medium Weapon',
+        cost: GANG_PRICES.mediumWeaponCost,
+        wage: '$0',
+        effectAr: `+${GANG_PRICES.mediumWeaponPower} قوة (دوليًا عند Cargo Lv.3+)`,
+        effectEn: `+${GANG_PRICES.mediumWeaponPower} power (Intl at Cargo Lv.3+)`,
+      },
+      {
+        nameAr: 'سلاح ثقيل (Heavy)',
+        nameEn: 'Heavy Weapon',
+        cost: GANG_PRICES.heavyWeaponCost,
+        wage: '$0',
+        effectAr: `+${GANG_PRICES.heavyWeaponPower} قوة (دوليًا عند Cargo Lv.3+)`,
+        effectEn: `+${GANG_PRICES.heavyWeaponPower} power (Intl at Cargo Lv.3+)`,
+      },
+      {
+        nameAr: 'مخبأ سري (Safe House)',
+        nameEn: 'Safe House',
+        cost: GANG_PRICES.safeHouseCost,
+        wage: '$0',
+        effectAr: '+16% فرصة الهروب التكتيكي',
+        effectEn: '+16% Tactical Escape odds',
+      },
+      {
+        nameAr: 'جواز سفر مزوّر (Fake Passport)',
+        nameEn: 'Fake Passport',
+        cost: GANG_PRICES.fakePassportCost,
+        wage: '$0',
+        effectAr: '+14% هروب + يكسر حظر الطيران عند Heat 80%+',
+        effectEn: '+14% escape + bypasses Heat 80%+ No-Fly Alert',
+      },
+      {
+        nameAr: 'مركبة هروب (Escape Vehicle)',
+        nameEn: 'Escape Vehicle',
+        cost: GANG_PRICES.escapeVehicleCost,
+        wage: '$0',
+        effectAr: '+14% فرصة الهروب التكتيكي',
+        effectEn: '+14% Tactical Escape odds',
+      },
+    ];
+    return (
+      <TableCard
+        title={isAr ? 'أسعار وتأثيرات العصابة والترسانة والمعدات' : 'Gang, Arsenal & Escape Gear Costs'}
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2 text-start">{isAr ? 'العنصر' : 'Item / Role'}</th>
+              <th className="p-2 text-start">{isAr ? 'التكلفة' : 'Cost'}</th>
+              <th className="p-2 text-start">{isAr ? 'الأجر اليومي' : 'Daily Wage'}</th>
+              <th className="p-2 text-start">{isAr ? 'التأثير الفعلي' : 'Exact Effect'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {items.map((it, idx) => (
+              <tr key={idx} className="hover:bg-zinc-800/30">
+                <td className="p-2 font-bold">{isAr ? it.nameAr : it.nameEn}</td>
+                <td className="p-2 font-mono text-amber-300">${it.cost.toLocaleString()}</td>
+                <td className="p-2 font-mono text-rose-300">{it.wage}</td>
+                <td className="p-2 text-zinc-300">{isAr ? it.effectAr : it.effectEn}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableCard>
+    );
+  }
+
+  if (id === 'gang_tiers') {
+    return (
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <TableCard title={isAr ? 'ترقيات الموزّعين (Runner Tiers)' : 'Runner Tiers'}>
+          <table className="w-full text-[11px] text-start border-collapse">
+            <thead className="bg-zinc-950/70 text-zinc-400">
+              <tr>
+                <th className="p-2 text-start">T</th>
+                <th className="p-2 text-start">{isAr ? 'الاسم' : 'Name'}</th>
+                <th className="p-2 text-start">{isAr ? 'التكلفة' : 'Cost'}</th>
+                <th className="p-2 text-start">{isAr ? 'السعة' : 'Cargo'}</th>
+                <th className="p-2 text-start">{isAr ? 'تخفي' : 'Heat -'}</th>
+                <th className="p-2 text-start">{isAr ? 'أجر+' : '+Wage'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+              {RUNNER_TIERS.map((r) => (
+                <tr key={r.tier} className="hover:bg-zinc-800/30">
+                  <td className="p-2 font-mono font-bold text-emerald-400">T{r.tier}</td>
+                  <td className="p-2 font-bold">{isAr ? r.nameAr : r.nameEn}</td>
+                  <td className="p-2 font-mono">${r.cost.toLocaleString()}</td>
+                  <td className="p-2 font-mono text-sky-300">{r.multiplier}×</td>
+                  <td className="p-2 font-mono text-emerald-300">
+                    -{Math.round(r.heatReduction * 100)}%
+                  </td>
+                  <td className="p-2 font-mono">+${r.extraWagePerMember}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableCard>
+
+        <TableCard title={isAr ? 'ترقيات الحراس (Enforcer Tiers)' : 'Enforcer Tiers'}>
+          <table className="w-full text-[11px] text-start border-collapse">
+            <thead className="bg-zinc-950/70 text-zinc-400">
+              <tr>
+                <th className="p-2 text-start">T</th>
+                <th className="p-2 text-start">{isAr ? 'الاسم' : 'Name'}</th>
+                <th className="p-2 text-start">{isAr ? 'التكلفة' : 'Cost'}</th>
+                <th className="p-2 text-start">{isAr ? 'القوة' : 'Power'}</th>
+                <th className="p-2 text-start">{isAr ? 'أجر+' : '+Wage'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+              {ENFORCER_TIERS.map((e) => (
+                <tr key={e.tier} className="hover:bg-zinc-800/30">
+                  <td className="p-2 font-mono font-bold text-amber-400">T{e.tier}</td>
+                  <td className="p-2 font-bold">{isAr ? e.nameAr : e.nameEn}</td>
+                  <td className="p-2 font-mono">${e.cost.toLocaleString()}</td>
+                  <td className="p-2 font-mono text-amber-300">{e.multiplier}×</td>
+                  <td className="p-2 font-mono">+${e.extraWagePerMember}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableCard>
+      </div>
+    );
+  }
+
+  return null;
+};
+
+export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
+  const [pageIdx, setPageIdx] = useState(0);
+  const [search, setSearch] = useState('');
+  const contentRef = useRef<HTMLDivElement | null>(null);
+
+  const isAr = lang === 'ar';
+  const query = search.trim().toLowerCase();
+
+  const filteredPages = useMemo(
+    () => CODEX_PAGES.filter((p) => pageMatchesQuery(p, query)),
+    [query]
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
+  useEffect(() => {
+    if (contentRef.current) {
+      contentRef.current.scrollTop = 0;
+    }
+  }, [pageIdx]);
+
+  if (!open) return null;
+
+  const activePage =
+    query && !filteredPages.some((p) => p.pageNumber === CODEX_PAGES[pageIdx]?.pageNumber)
+      ? filteredPages[0] ?? null
+      : CODEX_PAGES[pageIdx];
+
+  const activeMasterIdx = activePage
+    ? CODEX_PAGES.findIndex((p) => p.id === activePage.id)
+    : -1;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 md:p-5"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="bg-zinc-950 border border-zinc-700/80 rounded-2xl max-w-6xl w-full h-[90vh] flex flex-col overflow-hidden shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-zinc-800 bg-zinc-900/80">
-          <div className="flex items-center gap-2 text-emerald-400 font-bold">
-            <BookOpen className="w-5 h-5" />
-            <span>
-              {isAr ? 'دليل Black Ledger المفصّل' : 'The Black Ledger Codex'}
-            </span>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-zinc-800 bg-zinc-900/90">
+          <div className="flex items-center gap-2.5">
+            <div className="p-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30">
+              <BookOpen className="w-5 h-5 text-emerald-400" />
+            </div>
+            <div>
+              <div className="text-sm md:text-base font-black text-emerald-400 leading-tight">
+                {isAr ? 'موسوعة Black Ledger الشاملة' : 'The Black Ledger Codex'}
+              </div>
+              <div className="text-[11px] text-zinc-400">
+                {isAr
+                  ? `${CODEX_PAGES.length} فصلاً • معادلات المحرك وجداول البيانات الحية`
+                  : `${CODEX_PAGES.length} Chapters • Exact Engine Formulas & Live Reference Tables`}
+              </div>
+            </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+
+          <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
+            <div className="relative w-full sm:w-64">
+              <Search className="w-3.5 h-3.5 text-zinc-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={
+                  isAr ? 'ابحث في الموسوعة (FBI، نقاء، جمارك...)' : 'Search codex (FBI, purity, customs...)'
+                }
+                className="w-full ps-8 pe-7 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500"
+              />
+              {search && (
+                <button
+                  onClick={() => setSearch('')}
+                  className="absolute top-1/2 -translate-y-1/2 end-2 text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <button
+              onClick={onClose}
+              aria-label="Close"
+              className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
         <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
           {/* Sidebar Chapters */}
-          <div className="md:w-60 border-b md:border-b-0 md:border-e border-zinc-800 bg-zinc-900/40 p-2.5 overflow-y-auto space-y-1">
-            {CODEX_PAGES.map((p, idx) => (
-              <button
-                key={p.id}
-                onClick={() => setPageIdx(idx)}
-                className={`w-full text-start px-3 py-2 rounded-lg text-xs font-medium cursor-pointer transition ${
-                  idx === pageIdx
-                    ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40'
-                    : 'text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200'
-                }`}
-              >
-                <span className="font-mono opacity-60 me-1.5">{p.pageNumber}.</span>
-                {isAr ? p.titleAr : p.titleEn}
-              </button>
-            ))}
+          <div className="md:w-72 border-b md:border-b-0 md:border-e border-zinc-800 bg-zinc-900/40 p-2.5 overflow-y-auto space-y-1 max-h-44 md:max-h-none shrink-0">
+            {query && (
+              <div className="px-2.5 py-1 text-[11px] font-mono text-emerald-400">
+                {isAr
+                  ? `نتائج البحث: ${filteredPages.length} / ${CODEX_PAGES.length}`
+                  : `Matches: ${filteredPages.length} / ${CODEX_PAGES.length}`}
+              </div>
+            )}
+
+            {filteredPages.map((p) => {
+              const masterIdx = CODEX_PAGES.findIndex((item) => item.id === p.id);
+              const isSelected = activePage?.id === p.id;
+              return (
+                <button
+                  key={p.id}
+                  onClick={() => setPageIdx(masterIdx)}
+                  className={`w-full text-start px-3 py-2 rounded-lg text-xs transition cursor-pointer ${
+                    isSelected
+                      ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 font-semibold'
+                      : 'text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200 border border-transparent'
+                  }`}
+                >
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="font-mono text-[10px] opacity-60 shrink-0">
+                      {String(p.pageNumber).padStart(2, '0')}.
+                    </span>
+                    <span className="leading-snug">{isAr ? p.titleAr : p.titleEn}</span>
+                  </div>
+                  <div className="text-[10px] text-zinc-500 mt-0.5 ps-5">
+                    {isAr ? p.categoryAr : p.categoryEn}
+                  </div>
+                </button>
+              );
+            })}
+
+            {filteredPages.length === 0 && (
+              <div className="p-4 text-center text-xs text-zinc-500">
+                {isAr ? 'لا توجد نتائج مطابقة لبحثك.' : 'No matching chapters found.'}
+              </div>
+            )}
           </div>
 
           {/* Active Page Content */}
-          <div className="flex-1 p-5 overflow-y-auto space-y-4">
-            <div>
-              <div className="text-xs font-mono text-emerald-400">
-                {isAr
-                  ? `صفحة ${page.pageNumber} من ${CODEX_PAGES.length}`
-                  : `Page ${page.pageNumber} of ${CODEX_PAGES.length}`}
+          <div ref={contentRef} className="flex-1 p-5 md:p-6 overflow-y-auto space-y-5">
+            {!activePage ? (
+              <div className="h-full flex items-center justify-center text-sm text-zinc-500">
+                {isAr ? 'جرّب كلمة بحث أخرى.' : 'Try a different search term.'}
               </div>
-              <h2 className="text-xl font-black text-zinc-100 mt-0.5">
-                {isAr ? page.titleAr : page.titleEn}
-              </h2>
-              <p className="text-xs text-zinc-400 mt-1">
-                {isAr ? page.subtitleAr : page.subtitleEn}
-              </p>
-            </div>
-
-            <div className="space-y-3">
-              {page.sections.map((sec, i) => (
-                <div
-                  key={i}
-                  className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-4 space-y-1.5"
-                >
-                  <h3 className="text-sm font-bold text-amber-300">
-                    {isAr ? sec.headingAr : sec.headingEn}
-                  </h3>
-                  <p className="text-xs text-zinc-300 leading-relaxed">
-                    {isAr ? sec.bodyAr : sec.bodyEn}
+            ) : (
+              <>
+                <div className="border-b border-zinc-800/80 pb-4">
+                  <div className="flex items-center gap-2 text-xs font-mono text-emerald-400">
+                    <span>
+                      {isAr
+                        ? `فصل ${activePage.pageNumber} من ${CODEX_PAGES.length}`
+                        : `Chapter ${activePage.pageNumber} of ${CODEX_PAGES.length}`}
+                    </span>
+                    <span className="text-zinc-600">•</span>
+                    <span className="text-zinc-400">
+                      {isAr ? activePage.categoryAr : activePage.categoryEn}
+                    </span>
+                  </div>
+                  <h2 className="text-xl md:text-2xl font-black text-zinc-100 mt-1">
+                    {isAr ? activePage.titleAr : activePage.titleEn}
+                  </h2>
+                  <p className="text-xs md:text-sm text-zinc-400 mt-1">
+                    {isAr ? activePage.subtitleAr : activePage.subtitleEn}
                   </p>
                 </div>
-              ))}
-            </div>
+
+                {/* Narrative Sections */}
+                <div className="space-y-4">
+                  {activePage.sections.map((sec, i) => {
+                    const bullets = isAr ? sec.bulletsAr : sec.bulletsEn;
+                    return (
+                      <div
+                        key={i}
+                        className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-4 md:p-5 space-y-2"
+                      >
+                        <h3 className="text-sm md:text-base font-bold text-amber-300">
+                          {isAr ? sec.headingAr : sec.headingEn}
+                        </h3>
+                        <p className="text-xs md:text-[13px] text-zinc-300 leading-relaxed">
+                          {isAr ? sec.bodyAr : sec.bodyEn}
+                        </p>
+
+                        {bullets && bullets.length > 0 && (
+                          <ul className="space-y-1.5 pt-1 text-xs md:text-[13px] text-zinc-300 leading-relaxed list-disc ps-5 marker:text-emerald-400">
+                            {bullets.map((b, bi) => (
+                              <li key={bi}>{b}</li>
+                            ))}
+                          </ul>
+                        )}
+
+                        {sec.callout && (
+                          <CalloutBox
+                            kind={sec.callout.kind}
+                            title={isAr ? sec.callout.titleAr : sec.callout.titleEn}
+                            text={isAr ? sec.callout.textAr : sec.callout.textEn}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Live Data Tables */}
+                {activePage.liveTables && activePage.liveTables.length > 0 && (
+                  <div className="space-y-4 pt-1">
+                    {activePage.liveTables.map((tid) => (
+                      <LiveCodexTable key={tid} id={tid} isAr={isAr} />
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
 
         {/* Footer Pagination */}
-        <div className="flex items-center justify-between px-5 py-3 border-t border-zinc-800 bg-zinc-900/80 text-xs">
+        <div className="flex items-center justify-between px-5 py-3 border-t border-zinc-800 bg-zinc-900/90 text-xs">
           <button
-            disabled={pageIdx === 0}
-            onClick={() => setPageIdx((i) => Math.max(0, i - 1))}
+            disabled={activeMasterIdx <= 0}
+            onClick={() => setPageIdx(Math.max(0, activeMasterIdx - 1))}
             className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 cursor-pointer"
           >
             <ChevronRight className="w-4 h-4 rtl:rotate-0 ltr:rotate-180" />
-            {isAr ? 'السابق' : 'Previous'}
+            {isAr ? 'الفصل السابق' : 'Previous'}
           </button>
 
           <span className="font-mono text-zinc-400">
-            {pageIdx + 1} / {CODEX_PAGES.length}
+            {activeMasterIdx >= 0 ? activeMasterIdx + 1 : 0} / {CODEX_PAGES.length}
           </span>
 
           <button
-            disabled={pageIdx === CODEX_PAGES.length - 1}
-            onClick={() => setPageIdx((i) => Math.min(CODEX_PAGES.length - 1, i + 1))}
+            disabled={activeMasterIdx < 0 || activeMasterIdx >= CODEX_PAGES.length - 1}
+            onClick={() =>
+              setPageIdx(Math.min(CODEX_PAGES.length - 1, activeMasterIdx + 1))
+            }
             className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white font-semibold cursor-pointer"
           >
-            {isAr ? 'التالي' : 'Next'}
+            {isAr ? 'الفصل التالي' : 'Next'}
             <ChevronLeft className="w-4 h-4 rtl:rotate-0 ltr:rotate-180" />
           </button>
         </div>
