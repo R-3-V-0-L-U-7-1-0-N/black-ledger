@@ -118,11 +118,16 @@ export const MarketTab: React.FC<Props> = ({ state, lang, onBuy, onSell }) => {
               const demand = p.demand ?? 999;
               const status = p.status ?? 'normal';
 
-              const buyUnitPrice = Math.round(p.price * (1 + heatFx.brokerTax));
-              const sellUnitPrice = Math.max(1, Math.round(p.price * (1 - heatFx.brokerTax)));
-              const diffPct = Math.round(((p.price - c.basePrice) / c.basePrice) * 100);
               const inv = state.inventory[c.id];
               const ownedQty = inv?.qty ?? 0;
+              const purity = inv?.purity ?? 1;
+
+              const buyUnitPrice = Math.round(p.price * (1 + heatFx.brokerTax));
+              const sellUnitPrice = Math.max(
+                1,
+                Math.round(p.price * purity * (1 - heatFx.brokerTax))
+              );
+              const diffPct = Math.round(((p.price - c.basePrice) / c.basePrice) * 100);
               const unitProfit = inv ? sellUnitPrice - inv.avgCost : 0;
 
               const maxAffordable = Math.floor(totalCash / Math.max(1, buyUnitPrice));
@@ -211,7 +216,14 @@ export const MarketTab: React.FC<Props> = ({ state, lang, onBuy, onSell }) => {
                   <td className="p-3 font-mono">
                     {ownedQty > 0 ? (
                       <div>
-                        <span className="font-bold text-sky-300">{ownedQty}</span>
+                        <span className="font-bold text-sky-300">
+                          {ownedQty}
+                          {purity > 1.01 && (
+                            <span className="ms-1 text-[10px] text-emerald-400">
+                              ({purity.toFixed(2)}x)
+                            </span>
+                          )}
+                        </span>
                         <span
                           className={`block text-[10px] ${
                             unitProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'

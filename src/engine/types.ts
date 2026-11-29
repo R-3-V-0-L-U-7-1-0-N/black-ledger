@@ -52,6 +52,7 @@ export interface City {
 export interface InventoryItem {
   qty: number;
   avgCost: number;
+  purity?: number; // 1.00 = street standard, up to 1.38 = Tier 4 Syndicate quality
 }
 
 export interface CDAccount {
@@ -97,6 +98,46 @@ export interface GangState {
   hasEscapeVehicle: boolean;
 }
 
+export type AssetTypeId =
+  | 'cannabis_estate'
+  | 'pharma_diversion'
+  | 'synthetic_lab'
+  | 'poppy_complex'
+  | 'cocaine_refinery'
+  | 'fentanyl_microlab';
+
+export type ProductionMethod =
+  | 'dirty_dumping'
+  | 'standard'
+  | 'shell_cover'
+  | 'overdrive';
+
+export type InputContractType =
+  | 'black_market'
+  | 'standard'
+  | 'shell_import';
+
+export interface ProductionAsset {
+  id: string;
+  typeId: AssetTypeId;
+  cityId: string;
+  commodityId: string;
+  tier: number; // 1 to 4
+  method: ProductionMethod;
+  methodCooldownUntil: number;
+  inputContract: InputContractType;
+  cycleProgress: number;
+  retoolDaysLeft: number;
+  storedQty: number;
+  storedAvgCost: number;
+  storedPurity: number;
+  assetHeat: number; // 0 to 100
+  garrison: number; // Assigned Enforcers guarding this facility
+  mothballed: boolean;
+  sealedDaysLeft: number; // > 0 if temporarily sealed after a raid
+  investedCapEx: number; // Cumulative CapEx for 55% liquidation value
+}
+
 export type MarketItemStatus = 'normal' | 'shortage' | 'crackdown' | 'surplus';
 
 export interface MarketPriceEntry {
@@ -104,9 +145,9 @@ export interface MarketPriceEntry {
   prevPrice: number;
   saturation: number;
   trend: 'up' | 'down' | 'flat';
-  stock: number; // Remaining units available to BUY today (0 = crackdown/sold out)
+  stock: number;
   maxStock: number;
-  demand: number; // Remaining units city will BUY from player today
+  demand: number;
   maxDemand: number;
   status: MarketItemStatus;
 }
@@ -126,12 +167,12 @@ export interface RaidEncounter {
 
 export interface LegalCase {
   agency: 'police' | 'fbi';
-  caseStrength: number; // 10 to 98
+  caseStrength: number;
   bailCost: number;
   pleaFine: number;
   defenseLegalFee: number;
-  acquittalChance: number; // Police custody dismissal odds
-  defenseWinChance: number; // FBI trial defense odds
+  acquittalChance: number;
+  defenseWinChance: number;
   seizedCargoValue: number;
   seizedDirtyCash: number;
   reasonAr: string;
@@ -174,7 +215,7 @@ export interface CouncilRival {
   cityId: string;
   netWorth: number;
   influence: number;
-  relation: number; // -100 to +100
+  relation: number;
   bribedForElection: boolean;
   lastActionAr: string;
   lastActionEn: string;
@@ -206,7 +247,7 @@ export interface CouncilState {
   lastElectionSummaryAr: string;
   lastElectionSummaryEn: string;
   electionPending: boolean;
-  candidates?: ElectionCandidate[]; // Populated in multiplayer shared elections
+  candidates?: ElectionCandidate[];
 }
 
 export interface GameState {
@@ -238,6 +279,7 @@ export interface GameState {
 
   bank: BankState;
   gang: GangState;
+  assets: ProductionAsset[];
   rival: RivalState;
   rivals: CouncilRival[];
   council: CouncilState;

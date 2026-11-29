@@ -1,0 +1,832 @@
+import {
+  ASSET_BLUEPRINT_MAP,
+  ASSET_TIERS,
+  INPUT_CONTRACTS,
+  PRODUCTION_METHODS,
+  getMaxAssets,
+} from '../data/assets';
+import { CITY_MAP } from '../data/cities';
+import { COMMODITY_MAP } from '../data/commodities';
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
+import { ENFORCER_TIERS } from '../data/upgrades';
+import {
+  AssetTypeId,
+  GameState,
+  InputContractType,
+  PagerMessage,
+  ProductionAsset,
+  ProductionMethod,
+} from './types';
+import { getCargoCapacity, getCargoUsed, getNetWorth } from './market';
+import { nextRand } from './prng';
+
+function pushLog(
+  state: GameState,
+  type: PagerMessage['type'],
+  textAr: string,
+  textEn: string
+): GameState {
+  const nextSeq = state.logSeq + 1;
+  return {
+    ...state,
+    logSeq: nextSeq,
+    pagerLog: [
+      {
+        id: `log-${state.day}-${nextSeq}`,
+        day: state.day,
+        type,
+        textAr,
+        textEn,
+      },
+      ...state.pagerLog,
+    ].slice(0, 80),
+  };
+}
+
+function spendFunds(
+  state: GameState,
+  cost: number,
+  allowChecking: boolean = true
+): { dirtyCash: number; cleanCash: number; checking: number } | null {
+  const available =
+    state.dirtyCash + state.cleanCash + (allowChecking ? state.bank.checking : 0);
+  if (available < cost) return null;
+
+  let rem = cost;
+  let dirtyCash = state.dirtyCash;
+  let cleanCash = state.cleanCash;
+  let checking = state.bank.checking;
+
+  if (dirtyCash >= rem) {
+    dirtyCash -= rem;
+    rem = 0;
+  } else {
+    rem -= dirtyCash;
+    dirtyCash = 0;
+  }
+
+  if (rem > 0) {
+    if (cleanCash >= rem) {
+      cleanCash -= rem;
+      rem = 0;
+    } else {
+      rem -= cleanCash;
+      cleanCash = 0;
+    }
+  }
+
+  if (rem > 0 && allowChecking) {
+    checking = Math.max(0, checking - rem);
+  }
+
+  return { dirtyCash, cleanCash, checking };
+}
+
+export function getAssetTierConfig(tier: number) {
+  const idx = Math.max(0, Math.min(ASSET_TIERS.length - 1, tier - 1));
+  return ASSET_TIERS[idx];
+}
+
+function getCommodityVolumeScale(
+  typeId: AssetTypeId,
+  commodityId: string
+): number {
+  const bp = ASSET_BLUEPRINT_MAP[typeId];
+  const defItem = COMMODITY_MAP[bp.defaultCommodityId];
+  const curItem = COMMODITY_MAP[commodityId];
+  if (!defItem || !curItem || defItem.id === curItem.id) return 1;
+  const ratio = defItem.basePrice / Math.max(10, curItem.basePrice);
+  return Math.max(0.45, Math.min(3.5, Math.pow(ratio, 0.85)));
+}
+
+export function getAssetDailyOpEx(asset: ProductionAsset): number {
+  const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
+  const tierCfg = getAssetTierConfig(asset.tier);
+  const methodCfg = PRODUCTION_METHODS[asset.method];
+  const base = bp.baseDailyOpEx * tierCfg.opExMult * methodCfg.costMult;
+  return Math.round(asset.mothballed ? base * 0.25 : base);
+}
+
+export function getAssetBatchInputCost(asset: ProductionAsset): number {
+  const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
+  const tierCfg = getAssetTierConfig(asset.tier);
+  const methodCfg = PRODUCTION_METHODS[asset.method];
+  const contractCfg = INPUT_CONTRACTS[asset.inputContract];
+  const nonIdealMult = bp.idealCities.includes(asset.cityId) ? 1.0 : 1.25;
+  return Math.round(
+    bp.baseInputPerBatch *
+      tierCfg.outputMult *
+      methodCfg.costMult *
+      contractCfg.costMult *
+      nonIdealMult
+  );
+}
+
+export function getAssetBatchOutput(asset: ProductionAsset): number {
+  const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
+  const tierCfg = getAssetTierConfig(asset.tier);
+  const methodCfg = PRODUCTION_METHODS[asset.method];
+  const volScale = getCommodityVolumeScale(asset.typeId, asset.commodityId);
+  return Math.max(
+    1,
+    Math.round(bp.baseBatchOutput * tierCfg.outputMult * methodCfg.outputMult * volScale)
+  );
+}
+
+export function getAssetMaxStorage(asset: ProductionAsset): number {
+  const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
+  const tierCfg = getAssetTierConfig(asset.tier);
+  const volScale = Math.max(
+    0.75,
+    Math.min(3.0, getCommodityVolumeScale(asset.typeId, asset.commodityId))
+  );
+  return Math.max(20, Math.round(bp.baseStorage * tierCfg.storageMult * volScale));
+}
+
+export function getAssetUnitCostEstimate(asset: ProductionAsset): number {
+  const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
+  const batchOut = getAssetBatchOutput(asset);
+  const cycleOpEx = getAssetDailyOpEx({ ...asset, mothballed: false }) * bp.cycleDays;
+  const inputCost = getAssetBatchInputCost(asset);
+  return Math.max(1, Math.round((cycleOpEx + inputCost) / Math.max(1, batchOut)));
+}
+
+export function getAssetUpgradeCost(asset: ProductionAsset): number | null {
+  if (asset.tier >= ASSET_TIERS.length) return null;
+  const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
+  const nextTierCfg = ASSET_TIERS[asset.tier]; // 0-indexed: tier 1 -> idx 1 (Tier 2)
+  return Math.round(bp.baseCapEx * nextTierCfg.upgradeCapExMult);
+}
+
+export function getAssetDailyHeatRate(
+  asset: ProductionAsset,
+  state: GameState
+): number {
+  if (asset.mothballed || asset.sealedDaysLeft > 0) return -3.0;
+  const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
+  const tierCfg = getAssetTierConfig(asset.tier);
+  const methodCfg = PRODUCTION_METHODS[asset.method];
+  const contractCfg = INPUT_CONTRACTS[asset.inputContract];
+  const city = CITY_MAP[asset.cityId];
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+
+  const isIdeal = bp.idealCities.includes(asset.cityId);
+  const policeFactor = isIdeal ? 1.0 : Math.max(1.0, city?.policeMult ?? 1.2);
+
+  const grossHeat =
+    bp.baseHeatPerDay *
+    tierCfg.heatMult *
+    methodCfg.heatMult *
+    contractCfg.heatMult *
+    policeFactor *
+    diff.heatGainMult;
+
+  const naturalCool = 1.5 + (state.frontLevel >= 3 ? 0.6 : 0);
+  return Math.round((grossHeat - naturalCool) * 10) / 10;
+}
+
+export function getTotalGarrisonedEnforcers(assets: ProductionAsset[] = []): number {
+  return assets.reduce((sum, a) => sum + (a.garrison || 0), 0);
+}
+
+export function getAvailableEnforcers(state: GameState): number {
+  return Math.max(0, state.gang.enforcers - getTotalGarrisonedEnforcers(state.assets));
+}
+
+export function getTotalAssetEquity(state: GameState): number {
+  if (!state.assets || state.assets.length === 0) return 0;
+  let total = 0;
+  for (const a of state.assets) {
+    // 55% recoverable CapEx liquidation value + stored inventory valuation
+    total += Math.round(a.investedCapEx * 0.55);
+    if (a.storedQty > 0) {
+      const basePrice = COMMODITY_MAP[a.commodityId]?.basePrice ?? a.storedAvgCost;
+      total += Math.round(a.storedQty * basePrice * (a.storedPurity || 1));
+    }
+  }
+  return total;
+}
+
+export function buildAsset(
+  state: GameState,
+  typeId: AssetTypeId,
+  cityId: string
+): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const bp = ASSET_BLUEPRINT_MAP[typeId];
+  const city = CITY_MAP[cityId];
+  if (!bp || !city) return state;
+
+  const assets = state.assets || [];
+  const maxAssets = getMaxAssets(state.frontLevel);
+  if (assets.length >= maxAssets) return state;
+  if (state.frontLevel < bp.unlockFrontLevel) return state;
+
+  const netWorth = getNetWorth(state);
+  if (netWorth < bp.unlockNetWorth) return state;
+  if (city.unlockMinNetWorth > 0 && netWorth < city.unlockMinNetWorth) return state;
+  if (bp.agricultural && !bp.idealCities.includes(cityId)) return state;
+
+  const paid = spendFunds(state, bp.baseCapEx, true);
+  if (!paid) return state;
+
+  const newAsset: ProductionAsset = {
+    id: `asset-${typeId}-${state.day}-${state.logSeq + 1}`,
+    typeId,
+    cityId,
+    commodityId: bp.defaultCommodityId,
+    tier: 1,
+    method: 'standard',
+    methodCooldownUntil: state.day,
+    inputContract: 'standard',
+    cycleProgress: 0,
+    retoolDaysLeft: 0,
+    storedQty: 0,
+    storedAvgCost: 0,
+    storedPurity: 1.0,
+    assetHeat: 5,
+    garrison: 0,
+    mothballed: false,
+    sealedDaysLeft: 0,
+    investedCapEx: bp.baseCapEx,
+  };
+
+  return pushLog(
+    {
+      ...state,
+      dirtyCash: paid.dirtyCash,
+      cleanCash: paid.cleanCash,
+      bank: { ...state.bank, checking: paid.checking },
+      assets: [...assets, newAsset],
+    },
+    'success',
+    `تم تأسيس ${bp.nameAr} في ${city.nameAr} مقابل $${bp.baseCapEx.toLocaleString()}!`,
+    `Established ${bp.nameEn} in ${city.nameEn} for $${bp.baseCapEx.toLocaleString()}!`
+  );
+}
+
+export function upgradeAsset(state: GameState, assetId: string): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const asset = (state.assets || []).find((a) => a.id === assetId);
+  if (!asset || asset.sealedDaysLeft > 0) return state;
+
+  const cost = getAssetUpgradeCost(asset);
+  if (cost === null) return state;
+
+  const paid = spendFunds(state, cost, true);
+  if (!paid) return state;
+
+  const nextTier = asset.tier + 1;
+  const tierCfg = getAssetTierConfig(nextTier);
+  const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
+
+  return pushLog(
+    {
+      ...state,
+      dirtyCash: paid.dirtyCash,
+      cleanCash: paid.cleanCash,
+      bank: { ...state.bank, checking: paid.checking },
+      assets: state.assets.map((a) =>
+        a.id === assetId
+          ? {
+              ...a,
+              tier: nextTier,
+              investedCapEx: a.investedCapEx + cost,
+            }
+          : a
+      ),
+    },
+    'success',
+    `تمت ترقية ${bp.nameAr} إلى المستوى ${nextTier} (${tierCfg.nameAr} • نقاء ${tierCfg.purity}x)!`,
+    `Upgraded ${bp.nameEn} to Tier ${nextTier} (${tierCfg.nameEn} • ${tierCfg.purity}x Purity)!`
+  );
+}
+
+export function switchAssetCommodity(
+  state: GameState,
+  assetId: string,
+  commodityId: string
+): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const asset = (state.assets || []).find((a) => a.id === assetId);
+  if (!asset || asset.sealedDaysLeft > 0 || asset.commodityId === commodityId) return state;
+
+  const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
+  if (!bp.allowedCommodities.includes(commodityId)) return state;
+  if (asset.storedQty > 0) {
+    return pushLog(
+      state,
+      'warn',
+      'فرّغ مخزون الموقع أولاً قبل تبديل خط الإنتاج.',
+      'Empty site storage before switching production line.'
+    );
+  }
+
+  const item = COMMODITY_MAP[commodityId];
+  return pushLog(
+    {
+      ...state,
+      assets: state.assets.map((a) =>
+        a.id === assetId
+          ? {
+              ...a,
+              commodityId,
+              cycleProgress: 0,
+              retoolDaysLeft: 2,
+            }
+          : a
+      ),
+    },
+    'info',
+    `تم تحويل خط إنتاج ${bp.nameAr} إلى ${item.nameAr} (فترة تجهيز يومان).`,
+    `Retooling ${bp.nameEn} line to produce ${item.nameEn} (2-day setup).`
+  );
+}
+
+export function setAssetMethod(
+  state: GameState,
+  assetId: string,
+  method: ProductionMethod
+): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const asset = (state.assets || []).find((a) => a.id === assetId);
+  const methodCfg = PRODUCTION_METHODS[method];
+  if (!asset || !methodCfg || asset.method === method) return state;
+  if (state.day < asset.methodCooldownUntil) return state;
+  if (state.frontLevel < methodCfg.minFrontLevel) return state;
+
+  return pushLog(
+    {
+      ...state,
+      assets: state.assets.map((a) =>
+        a.id === assetId
+          ? { ...a, method, methodCooldownUntil: state.day + 3 }
+          : a
+      ),
+    },
+    'info',
+    `تم تغيير أسلوب التشغيل إلى: ${methodCfg.nameAr}.`,
+    `Switched production method to: ${methodCfg.nameEn}.`
+  );
+}
+
+export function setAssetContract(
+  state: GameState,
+  assetId: string,
+  contract: InputContractType
+): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const asset = (state.assets || []).find((a) => a.id === assetId);
+  const cfg = INPUT_CONTRACTS[contract];
+  if (!asset || !cfg || asset.inputContract === contract) return state;
+  if (state.frontLevel < cfg.minFrontLevel) return state;
+
+  return pushLog(
+    {
+      ...state,
+      assets: state.assets.map((a) =>
+        a.id === assetId ? { ...a, inputContract: contract } : a
+      ),
+    },
+    'info',
+    `تم تحديث عقد الإمداد إلى: ${cfg.nameAr}.`,
+    `Updated input supply contract to: ${cfg.nameEn}.`
+  );
+}
+
+export function toggleMothballAsset(state: GameState, assetId: string): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const asset = (state.assets || []).find((a) => a.id === assetId);
+  if (!asset || asset.sealedDaysLeft > 0) return state;
+  const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
+  const nextVal = !asset.mothballed;
+
+  return pushLog(
+    {
+      ...state,
+      assets: state.assets.map((a) =>
+        a.id === assetId ? { ...a, mothballed: nextVal } : a
+      ),
+    },
+    'info',
+    nextVal
+      ? `تم تجميد ${bp.nameAr} مؤقتًا (مصاريف 25% وتبريد مضاعف للحرارة).`
+      : `تم إعادة تشغيل ${bp.nameAr}.`,
+    nextVal
+      ? `Mothballed ${bp.nameEn} (25% upkeep, 2x Heat cooling).`
+      : `Resumed operations at ${bp.nameEn}.`
+  );
+}
+
+export function assignAssetGarrison(
+  state: GameState,
+  assetId: string,
+  delta: number
+): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial || delta === 0) {
+    return state;
+  }
+  const asset = (state.assets || []).find((a) => a.id === assetId);
+  if (!asset) return state;
+
+  if (delta > 0 && getAvailableEnforcers(state) < delta) return state;
+  const nextGarrison = Math.max(0, asset.garrison + delta);
+
+  return {
+    ...state,
+    assets: state.assets.map((a) =>
+      a.id === assetId ? { ...a, garrison: nextGarrison } : a
+    ),
+  };
+}
+
+export function collectAssetOutput(
+  state: GameState,
+  assetId: string,
+  requestedQty?: number
+): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const asset = (state.assets || []).find((a) => a.id === assetId);
+  if (!asset || asset.storedQty <= 0) return state;
+  if (asset.cityId !== state.cityId) return state;
+
+  const item = COMMODITY_MAP[asset.commodityId];
+  if (!item) return state;
+
+  const freeCargo = Math.max(0, getCargoCapacity(state) - getCargoUsed(state.inventory));
+  const maxFit = Math.floor(freeCargo / item.weight);
+  const takeQty = Math.min(
+    asset.storedQty,
+    maxFit,
+    requestedQty && requestedQty > 0 ? requestedQty : asset.storedQty
+  );
+  if (takeQty <= 0) return state;
+
+  const prev = state.inventory[asset.commodityId] || { qty: 0, avgCost: 0, purity: 1 };
+  const prevPurity = prev.purity ?? 1;
+  const nextQty = prev.qty + takeQty;
+  const nextAvgCost = Math.round(
+    (prev.qty * prev.avgCost + takeQty * asset.storedAvgCost) / nextQty
+  );
+  const nextPurity = Number(
+    ((prev.qty * prevPurity + takeQty * (asset.storedPurity || 1)) / nextQty).toFixed(3)
+  );
+
+  return pushLog(
+    {
+      ...state,
+      inventory: {
+        ...state.inventory,
+        [asset.commodityId]: {
+          qty: nextQty,
+          avgCost: nextAvgCost,
+          purity: nextPurity,
+        },
+      },
+      assets: state.assets.map((a) =>
+        a.id === assetId ? { ...a, storedQty: a.storedQty - takeQty } : a
+      ),
+    },
+    'success',
+    `استلمت ${takeQty} وحدة من ${item.nameAr} (نقاء ${asset.storedPurity}x) من مخزن الموقع.`,
+    `Collected ${takeQty}x ${item.nameEn} (${asset.storedPurity}x Purity) from site storage.`
+  );
+}
+
+export function liquidateAsset(state: GameState, assetId: string): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const asset = (state.assets || []).find((a) => a.id === assetId);
+  if (!asset || asset.sealedDaysLeft > 0) return state;
+
+  const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
+  const refund = Math.round(asset.investedCapEx * 0.55);
+
+  return pushLog(
+    {
+      ...state,
+      dirtyCash: state.dirtyCash + refund,
+      assets: state.assets.filter((a) => a.id !== assetId),
+    },
+    'warn',
+    `تمت تصفية ${bp.nameAr} واسترداد $${refund.toLocaleString()} (55% من رأس المال).`,
+    `Liquidated ${bp.nameEn} for $${refund.toLocaleString()} (55% CapEx recovery).`
+  );
+}
+
+export function processDailyAssetsTick(state: GameState): {
+  nextAssets: ProductionAsset[];
+  dirtyCash: number;
+  cleanCash: number;
+  checking: number;
+  enforcersLost: number;
+  heatDelta: number;
+  suspicionDelta: number;
+  loyaltyDelta: number;
+  nextPrng: number;
+  logs: { type: PagerMessage['type']; ar: string; en: string }[];
+} {
+  let dirtyCash = state.dirtyCash;
+  let cleanCash = state.cleanCash;
+  let checking = state.bank.checking;
+  let enforcersLost = 0;
+  let heatDelta = 0;
+  let suspicionDelta = 0;
+  let loyaltyDelta = 0;
+  let rng = state.prngState;
+  const logs: { type: PagerMessage['type']; ar: string; en: string }[] = [];
+
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+  const enforcerTierIdx = Math.max(
+    0,
+    Math.min(ENFORCER_TIERS.length - 1, (state.gang.enforcerTier || 1) - 1)
+  );
+  const enforcerTierMult = ENFORCER_TIERS[enforcerTierIdx].multiplier;
+
+  const raidProbByDiff: Record<string, number> = {
+    easy: 0.1,
+    medium: 0.14,
+    hard: 0.19,
+    legendary: 0.25,
+  };
+  const dismantleProbByDiff: Record<string, number> = {
+    easy: 0.35,
+    medium: 0.5,
+    hard: 0.65,
+    legendary: 0.85,
+  };
+
+  // Clamp garrison if player lost enforcers elsewhere
+  let remainingEnforcersPool = state.gang.enforcers;
+  const survivingAssets: ProductionAsset[] = [];
+
+  for (const rawAsset of state.assets || []) {
+    const bp = ASSET_BLUEPRINT_MAP[rawAsset.typeId];
+    const city = CITY_MAP[rawAsset.cityId];
+    const item = COMMODITY_MAP[rawAsset.commodityId];
+    if (!bp || !city || !item) continue;
+
+    const clampedGarrison = Math.min(rawAsset.garrison || 0, remainingEnforcersPool);
+    remainingEnforcersPool = Math.max(0, remainingEnforcersPool - clampedGarrison);
+
+    let asset: ProductionAsset = { ...rawAsset, garrison: clampedGarrison };
+
+    // 1. Sealed facility countdown
+    if (asset.sealedDaysLeft > 0) {
+      asset.sealedDaysLeft -= 1;
+      asset.assetHeat = Math.max(0, Math.round((asset.assetHeat - 3.0) * 10) / 10);
+      if (asset.sealedDaysLeft === 0) {
+        logs.push({
+          type: 'info',
+          ar: `انتهى تشميع ${bp.nameAr} في ${city.nameAr} ويمكنك استئناف التشغيل الآن.`,
+          en: `${bp.nameEn} in ${city.nameEn} is unsealed and ready to operate.`,
+        });
+      }
+      survivingAssets.push(asset);
+      continue;
+    }
+
+    // 2. Daily Fixed OpEx
+    const dailyOpEx = getAssetDailyOpEx(asset);
+    let opExPaid = true;
+    if (dailyOpEx > 0) {
+      const avail = dirtyCash + cleanCash + checking;
+      if (avail >= dailyOpEx) {
+        let rem = dailyOpEx;
+        if (dirtyCash >= rem) {
+          dirtyCash -= rem;
+          rem = 0;
+        } else {
+          rem -= dirtyCash;
+          dirtyCash = 0;
+        }
+        if (rem > 0) {
+          if (cleanCash >= rem) {
+            cleanCash -= rem;
+            rem = 0;
+          } else {
+            rem -= cleanCash;
+            cleanCash = 0;
+          }
+        }
+        if (rem > 0) {
+          checking = Math.max(0, checking - rem);
+        }
+      } else {
+        opExPaid = false;
+        loyaltyDelta -= 5;
+        logs.push({
+          type: 'warn',
+          ar: `تعذّر سداد مصاريف تشغيل ${bp.nameAr} ($${dailyOpEx.toLocaleString()}) — توقف الإنتاج مؤقتًا.`,
+          en: `Failed to cover ${bp.nameEn} daily upkeep ($${dailyOpEx.toLocaleString()}) — production paused.`,
+        });
+      }
+    }
+
+    // 3. Mothballed state: 2x Heat cooling, zero production
+    if (asset.mothballed) {
+      asset.assetHeat = Math.max(0, Math.round((asset.assetHeat - 3.0) * 10) / 10);
+      survivingAssets.push(asset);
+      continue;
+    }
+
+    // 4. Retooling countdown
+    if (asset.retoolDaysLeft > 0) {
+      asset.retoolDaysLeft -= 1;
+      asset.assetHeat = Math.max(0, Math.round((asset.assetHeat - 1.5) * 10) / 10);
+      survivingAssets.push(asset);
+      continue;
+    }
+
+    // 5. Production Cycle (paused if storage full or OpEx unpaid)
+    const maxStorage = getAssetMaxStorage(asset);
+    if (opExPaid && asset.storedQty < maxStorage) {
+      asset.cycleProgress += 1;
+
+      if (asset.cycleProgress >= bp.cycleDays) {
+        const contractCfg = INPUT_CONTRACTS[asset.inputContract];
+        let disrupted = false;
+        if (contractCfg.disruptionChance > 0) {
+          const rDis = nextRand(rng);
+          rng = rDis.nextState;
+          if (rDis.value < contractCfg.disruptionChance) {
+            disrupted = true;
+            asset.cycleProgress = Math.max(0, bp.cycleDays - 1);
+            logs.push({
+              type: 'warn',
+              ar: `تأخرت شحنة مدخلات السوق السوداء لـ ${bp.nameAr} (${city.nameAr}) يومًا واحدًا.`,
+              en: `Black market input shipment for ${bp.nameEn} (${city.nameEn}) delayed by 1 day.`,
+            });
+          }
+        }
+
+        if (!disrupted) {
+          const inputCost = getAssetBatchInputCost(asset);
+          const avail = dirtyCash + cleanCash + checking;
+          if (avail >= inputCost) {
+            let rem = inputCost;
+            if (dirtyCash >= rem) {
+              dirtyCash -= rem;
+              rem = 0;
+            } else {
+              rem -= dirtyCash;
+              dirtyCash = 0;
+            }
+            if (rem > 0) {
+              if (cleanCash >= rem) {
+                cleanCash -= rem;
+                rem = 0;
+              } else {
+                rem -= cleanCash;
+                cleanCash = 0;
+              }
+            }
+            if (rem > 0) {
+              checking = Math.max(0, checking - rem);
+            }
+
+            const batchOut = getAssetBatchOutput(asset);
+            const spaceLeft = maxStorage - asset.storedQty;
+            const produced = Math.min(batchOut, spaceLeft);
+            const tierCfg = getAssetTierConfig(asset.tier);
+            const unitCost = getAssetUnitCostEstimate(asset);
+
+            const nextStored = asset.storedQty + produced;
+            asset.storedAvgCost = Math.round(
+              (asset.storedQty * asset.storedAvgCost + produced * unitCost) /
+                Math.max(1, nextStored)
+            );
+            asset.storedPurity = Number(
+              (
+                (asset.storedQty * (asset.storedPurity || 1) +
+                  produced * tierCfg.purity) /
+                Math.max(1, nextStored)
+              ).toFixed(3)
+            );
+            asset.storedQty = nextStored;
+            asset.cycleProgress = 0;
+
+            logs.push({
+              type: 'success',
+              ar: `أنتج ${bp.nameAr} (${city.nameAr}) دفعة جديدة: +${produced} ${item.nameAr} (نقاء ${tierCfg.purity}x).`,
+              en: `${bp.nameEn} (${city.nameEn}) completed batch: +${produced} ${item.nameEn} (${tierCfg.purity}x Purity).`,
+            });
+          } else {
+            asset.cycleProgress = bp.cycleDays - 1;
+            logs.push({
+              type: 'warn',
+              ar: `لا يوجد رصيد كافٍ ($${inputCost.toLocaleString()}) لعقد إمداد ${bp.nameAr}.`,
+              en: `Insufficient funds ($${inputCost.toLocaleString()}) for ${bp.nameEn} input batch.`,
+            });
+          }
+        }
+      }
+    } else if (asset.storedQty >= maxStorage && state.day % 3 === 0) {
+      logs.push({
+        type: 'warn',
+        ar: `مخزن ${bp.nameAr} (${city.nameAr}) ممتلئ (${asset.storedQty}/${maxStorage})! الإنتاج متوقف والمصاريف مستمرة.`,
+        en: `${bp.nameEn} (${city.nameEn}) storage full (${asset.storedQty}/${maxStorage})! Production halted while upkeep bleeds.`,
+      });
+    }
+
+    // 6. Daily Asset Heat & Audit Suspicion
+    const netHeatDelta = getAssetDailyHeatRate(asset, state);
+    asset.assetHeat = Math.max(
+      0,
+      Math.min(100, Math.round((asset.assetHeat + netHeatDelta) * 10) / 10)
+    );
+
+    const methodCfg = PRODUCTION_METHODS[asset.method];
+    const contractCfg = INPUT_CONTRACTS[asset.inputContract];
+    const dailySusp =
+      bp.baseSuspPerDay * methodCfg.suspMult + contractCfg.extraSuspPerDay;
+    suspicionDelta += dailySusp;
+
+    // 7. Low Loyalty Mutiny / Theft Check
+    if (state.gang.loyalty < 35 && asset.storedQty > 0) {
+      const rMut = nextRand(rng);
+      rng = rMut.nextState;
+      if (rMut.value < 0.12) {
+        const stolen = Math.max(1, Math.round(asset.storedQty * 0.3));
+        asset.storedQty -= stolen;
+        asset.assetHeat = Math.min(100, asset.assetHeat + 18);
+        logs.push({
+          type: 'danger',
+          ar: `خيانة عمال في ${bp.nameAr}! سرقوا ${stolen} ${item.nameAr} وسرّبوا معلومات للشرطة (+18 حرارة موقع).`,
+          en: `Crew mutiny at ${bp.nameEn}! Stole ${stolen} ${item.nameEn} and leaked site info (+18 Asset Heat).`,
+        });
+      }
+    }
+
+    // 8. Site Raid & Dismantlement Risk (Asset Heat >= 65)
+    let dismantled = false;
+    if (asset.assetHeat >= 65) {
+      const rRaid = nextRand(rng);
+      rng = rRaid.nextState;
+      const prob = raidProbByDiff[diff.id] ?? 0.14;
+      if (rRaid.value < prob) {
+        const defenseScore = asset.garrison * 16 * enforcerTierMult;
+        const requiredDefense = 24 + asset.tier * 18 * diff.raidPowerMult;
+        const rFight = nextRand(rng);
+        rng = rFight.nextState;
+        const defendOdds = Math.min(0.85, defenseScore / Math.max(1, requiredDefense) * 0.72);
+
+        if (asset.garrison > 0 && rFight.value < defendOdds) {
+          const loss = asset.garrison > 1 && rFight.value > defendOdds * 0.5 ? 1 : 0;
+          asset.garrison -= loss;
+          enforcersLost += loss;
+          asset.assetHeat = 38;
+          heatDelta += 10;
+          logs.push({
+            type: 'warn',
+            ar: `صدّت حامية ${bp.nameAr} (${city.nameAr}) مداهمة أمنية! ${
+              loss > 0 ? 'فقدت حارسًا واحدًا' : 'بدون خسائر'
+            } والمخزون سليم.`,
+            en: `${bp.nameEn} (${city.nameEn}) garrison repelled a Site Raid! ${
+              loss > 0 ? 'Lost 1 Enforcer' : 'Zero casualties'
+            }; facility & stock saved.`,
+          });
+        } else {
+          const seized = asset.storedQty;
+          asset.storedQty = 0;
+          heatDelta += 12;
+          const rDis = nextRand(rng);
+          rng = rDis.nextState;
+          const dismantleProb = dismantleProbByDiff[diff.id] ?? 0.5;
+          if (rDis.value < dismantleProb) {
+            dismantled = true;
+            logs.push({
+              type: 'danger',
+              ar: `كارثة! داهمت السلطات ${bp.nameAr} (${city.nameAr}) وصادرت ${seized} وحدة وفككت المنشأة نهائيًا!`,
+              en: `DISASTER! Authorities raided ${bp.nameEn} (${city.nameEn}), seized ${seized} units, and permanently dismantled the facility!`,
+            });
+          } else {
+            asset.sealedDaysLeft = 7;
+            asset.assetHeat = 20;
+            logs.push({
+              type: 'danger',
+              ar: `مداهمة موقع ${bp.nameAr} (${city.nameAr})! صودرت ${seized} وحدة وتم تشميع المنشأة لمدة 7 أيام.`,
+              en: `Site Raid on ${bp.nameEn} (${city.nameEn})! Seized ${seized} units and sealed facility for 7 days.`,
+            });
+          }
+        }
+      }
+    }
+
+    if (!dismantled) {
+      survivingAssets.push(asset);
+    }
+  }
+
+  return {
+    nextAssets: survivingAssets,
+    dirtyCash,
+    cleanCash,
+    checking,
+    enforcersLost,
+    heatDelta,
+    suspicionDelta: Math.round(suspicionDelta * 10) / 10,
+    loyaltyDelta,
+    nextPrng: rng,
+    logs,
+  };
+}

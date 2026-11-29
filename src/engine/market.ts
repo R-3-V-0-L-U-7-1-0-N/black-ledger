@@ -23,8 +23,8 @@ export interface HeatTierEffects {
   tier: 'calm' | 'watched' | 'hunted' | 'most_wanted';
   customsBonus: number;
   bribeMult: number;
-  brokerTax: number; // +X% buy price, -X% sell price
-  internationalBlocked: boolean; // Needs Fake Passport or Customs Bribe
+  brokerTax: number;
+  internationalBlocked: boolean;
 }
 
 export function getHeatEffects(heat: number): HeatTierEffects {
@@ -76,7 +76,10 @@ export function getCargoUsed(inventory: GameState['inventory']): number {
 
 export function getCargoCapacity(state: GameState): number {
   const baseCap = CARGO_UPGRADES[state.cargoLevel]?.capacity ?? 100;
-  const tierIdx = Math.max(0, Math.min(RUNNER_TIERS.length - 1, (state.gang.runnerTier || 1) - 1));
+  const tierIdx = Math.max(
+    0,
+    Math.min(RUNNER_TIERS.length - 1, (state.gang.runnerTier || 1) - 1)
+  );
   const tierMult = RUNNER_TIERS[tierIdx].multiplier;
   const runnerBonus = Math.round(
     state.gang.runners * GANG_PRICES.runnerCargoBonus * tierMult
@@ -89,7 +92,15 @@ export function getNetWorth(state: GameState): number {
   for (const [id, item] of Object.entries(state.inventory)) {
     if (item.qty > 0) {
       const price = state.prices[id]?.price ?? COMMODITY_MAP[id]?.basePrice ?? 0;
-      invValue += item.qty * price;
+      invValue += item.qty * price * (item.purity ?? 1);
+    }
+  }
+  let assetEquity = 0;
+  for (const a of state.assets || []) {
+    assetEquity += Math.round(a.investedCapEx * 0.55);
+    if (a.storedQty > 0) {
+      const bp = COMMODITY_MAP[a.commodityId]?.basePrice ?? a.storedAvgCost;
+      assetEquity += Math.round(a.storedQty * bp * (a.storedPurity || 1));
     }
   }
   const cdTotal = state.bank.cds.reduce((sum, cd) => sum + cd.principal, 0);
@@ -101,7 +112,8 @@ export function getNetWorth(state: GameState): number {
       state.bank.offshore +
       cdTotal +
       bondTotal +
-      invValue -
+      invValue +
+      assetEquity -
       state.debt
   );
 }
@@ -129,11 +141,11 @@ export function generateCityPrices(
     rng = rQty.nextState;
 
     const cityMult = city.specialties[c.id] ?? city.basePriceMult;
-    const sat = citySat[c.id] ?? 0; // -0.65 to +0.65
+    const sat = citySat[c.id] ?? 0;
     const swing = (rPrice.value * 2 - 1) * c.volatility;
 
-    // Determine dynamic item availability / market event
     const isSourceSpecialty = cityMult <= 0.72;
+    const canHaveSurplus = cityMult <= 1.25;
     const isHighRiskItem = c.heatFactor >= 1.3 || c.basePrice >= 900;
     const protectStarter = isDayOne && cityId === 'bronx' && c.basePrice <= 120;
 
@@ -142,13 +154,13 @@ export function generateCityPrices(
       const crackdownProb = isSourceSpecialty
         ? 0.06
         : isHighRiskItem
-        ? 0.22
-        : 0.12;
-      const shortageProb = 0.14;
-      const surplusProb = isSourceSpecialty ? 0.16 : 0.1;
+        ? 0.2
+        : 0.11;
+      const shortageProb = 0.15;
+      const surplusProb = canHaveSurplus ? (isSourceSpecialty ? 0.2 : 0.14) : 0;
 
       if (rStatus.value < crackdownProb) {
-        status = 'crackdown'; // Street supply wiped out; black-market sell premium!
+        status = 'crackdown';
       } else if (rStatus.value < crackdownProb + shortageProb) {
         status = 'shortage';
       } else if (rStatus.value < crackdownProb + shortageProb + surplusProb) {
@@ -156,21 +168,33 @@ export function generateCityPrices(
       }
     }
 
-    let statusPriceMult = 1.0;
-    if (status === 'crackdown') statusPriceMult = 1.18;
-    else if (status === 'shortage') statusPriceMult = 1.22;
-    else if (status === 'surplus') statusPriceMult = 0.84;
-
     const satFactor = Math.max(0.32, 1 - sat);
-    const rawPrice = c.basePrice * cityMult * satFactor * (1 + swing) * statusPriceMult;
+    let rawPrice = c.basePrice * cityMult * satFactor * (1 + swing);
+
+    if (status === 'crackdown') {
+      rawPrice *= 1.18;
+    } else if (status === 'shortage') {
+      // Shortage guarantees a real premium above baseline
+      rawPrice = Math.max(rawPrice * 1.22, c.basePrice * 1.15);
+    } else if (status === 'surplus') {
+      // Surplus guarantees a genuine discount below global average
+      rawPrice = Math.min(rawPrice * 0.78, c.basePrice * 0.82);
+    }
+
     const price = Math.max(5, Math.round(rawPrice));
     const prevPrice = prevPrices?.[c.id]?.price ?? price;
 
     let trend: 'up' | 'down' | 'flat' = 'flat';
-    if (price > prevPrice * 1.02) trend = 'up';
-    else if (price < prevPrice * 0.98) trend = 'down';
+    if (status === 'surplus') {
+      trend = price < prevPrice ? 'down' : 'flat';
+    } else if (status === 'shortage' || status === 'crackdown') {
+      trend = price >= prevPrice * 0.99 ? 'up' : 'flat';
+    } else if (price > prevPrice * 1.02) {
+      trend = 'up';
+    } else if (price < prevPrice * 0.98) {
+      trend = 'down';
+    }
 
-    // Value-scaled finite supply (Stock) and daily buying appetite (Demand)
     const valueDivisor = Math.pow(Math.max(1, c.basePrice / 45), 0.62);
     const supplyAffinity = cityMult <= 0.72 ? 1.55 : cityMult >= 1.4 ? 0.55 : 1.0;
     const demandAffinity = cityMult >= 1.35 ? 1.45 : cityMult <= 0.72 ? 0.5 : 1.0;
@@ -182,8 +206,8 @@ export function generateCityPrices(
       (0.72 + rQty.value * 0.55);
 
     if (status === 'crackdown') rawStock = 0;
-    else if (status === 'shortage') rawStock *= 0.42;
-    else if (status === 'surplus') rawStock *= 1.65;
+    else if (status === 'shortage') rawStock *= 0.35;
+    else if (status === 'surplus') rawStock *= 1.85;
 
     const maxStock = status === 'crackdown' ? 0 : Math.max(3, Math.round(rawStock));
 
@@ -192,9 +216,8 @@ export function generateCityPrices(
       demandAffinity *
       (0.78 + (1 - rQty.value) * 0.5);
 
-    if (status === 'surplus') rawDemand *= 0.6;
-    if (status === 'shortage') rawDemand *= 1.35;
-    // Saturation reduces local buyers' appetite when market is already flooded
+    if (status === 'surplus') rawDemand *= 0.65;
+    if (status === 'shortage') rawDemand *= 1.45;
     if (sat > 0.15) rawDemand *= Math.max(0.35, 1 - sat);
 
     const maxDemand = Math.max(4, Math.round(rawDemand));
@@ -219,14 +242,13 @@ export function applyTradeSaturation(
   saturationMap: GameState['saturation'],
   cityId: string,
   commodityId: string,
-  deltaQty: number // positive = sold to market (oversupply), negative = bought (scarcity)
+  deltaQty: number
 ): GameState['saturation'] {
   const city = CITY_MAP[cityId];
   const item = COMMODITY_MAP[commodityId];
   const citySat = { ...(saturationMap[cityId] || {}) };
   const current = citySat[commodityId] ?? 0;
 
-  // High-value commodities saturate local markets much faster
   const valueWeight = item ? Math.pow(Math.max(1, item.basePrice / 90), 0.35) : 1;
   const impact = (deltaQty * valueWeight) / (city.marketCapacity * 1.45);
   const next = Math.max(-0.65, Math.min(0.65, current + impact));
@@ -317,7 +339,7 @@ export function calculateCustomsRisk(
   risk *= Math.max(0.28, 1 - frontRed - cargoRed);
 
   if (withBribe) {
-    risk *= 0.45; // -55% risk (still never zero on brutal routes)
+    risk *= 0.45;
   }
 
   return Math.max(0.03, Math.min(0.95, Math.round(risk * 100) / 100));

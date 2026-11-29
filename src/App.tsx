@@ -1,7 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
-import { Crown, Landmark, Plane, ShieldAlert, ShoppingBag, Users, Wifi } from 'lucide-react';
-import { DifficultyLevel, DurationMode, GameState, Lang } from './engine/types';
+import {
+  Crown,
+  Factory,
+  Landmark,
+  Plane,
+  ShieldAlert,
+  ShoppingBag,
+  Users,
+  Wifi,
+} from 'lucide-react';
+import {
+  AssetTypeId,
+  DifficultyLevel,
+  DurationMode,
+  GameState,
+  InputContractType,
+  Lang,
+  ProductionMethod,
+} from './engine/types';
 import { DIFFICULTY_CONFIGS } from './data/difficulty';
 import {
   advanceDays,
@@ -35,6 +52,17 @@ import {
   withdrawChecking,
   withdrawOffshore,
 } from './engine/bank';
+import {
+  assignAssetGarrison,
+  buildAsset,
+  collectAssetOutput,
+  liquidateAsset,
+  setAssetContract,
+  setAssetMethod,
+  switchAssetCommodity,
+  toggleMothballAsset,
+  upgradeAsset,
+} from './engine/assets';
 import { resolveRaidChoice, resolveTrialChoice } from './engine/combat';
 import { generateCityPrices, getNetWorth } from './engine/market';
 import { CITY_MAP } from './data/cities';
@@ -45,6 +73,7 @@ import { TravelTab } from './components/TravelTab';
 import { BankFrontTab } from './components/BankFrontTab';
 import { GangTab } from './components/GangTab';
 import { CouncilTab } from './components/CouncilTab';
+import { AssetsTab } from './components/AssetsTab';
 import { ChatMessage, LeaderboardEntry, PagerPanel } from './components/PagerPanel';
 import { RaidModal } from './components/RaidModal';
 import { TrialModal } from './components/TrialModal';
@@ -56,7 +85,7 @@ const SAVE_KEY = 'black_ledger_v03_save';
 const PLAYER_ID_KEY = 'black_ledger_mp_player_id';
 const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:3001';
 
-type TabId = 'market' | 'travel' | 'bank' | 'gang' | 'council';
+type TabId = 'market' | 'travel' | 'assets' | 'bank' | 'gang' | 'council';
 
 interface MpRoomState {
   code: string;
@@ -109,6 +138,7 @@ function hydrateSavedState(parsed: GameState): GameState {
     difficulty: diff,
     hustledToday: parsed.hustledToday ?? false,
     routeHeat: parsed.routeHeat || {},
+    assets: parsed.assets || [],
     activeTrial: parsed.activeTrial ?? null,
     gang: {
       ...parsed.gang,
@@ -233,7 +263,6 @@ export default function App() {
     }
     const socket = io(SERVER_URL);
 
-    // Seamless auto-rejoin if socket reconnects after any brief network drop
     socket.on('connect', () => {
       if (activeRoomCodeRef.current) {
         socket.emit('rejoin_room', {
@@ -397,6 +426,7 @@ export default function App() {
                 [
                   { id: 'market', icon: ShoppingBag, ar: 'السوق (20)', en: 'Market (20)' },
                   { id: 'travel', icon: Plane, ar: 'السفر (16)', en: 'Map (16)' },
+                  { id: 'assets', icon: Factory, ar: 'الأصول', en: 'Assets' },
                   { id: 'bank', icon: Landmark, ar: 'البنك', en: 'Bank' },
                   { id: 'gang', icon: Users, ar: 'العصابة', en: 'Gang' },
                   { id: 'council', icon: Crown, ar: 'مجلس العرّاب', en: 'Council' },
@@ -471,6 +501,58 @@ export default function App() {
 
           {tab === 'travel' && (
             <TravelTab state={state} lang={lang} onTravel={handleTravel} />
+          )}
+
+          {tab === 'assets' && (
+            <AssetsTab
+              state={state}
+              lang={lang}
+              onBuild={(typeId: AssetTypeId, cityId: string) => {
+                SFX.cash();
+                if (mpRoom) emitMp('asset_build', { typeId, cityId });
+                else setLocalState((s) => buildAsset(s, typeId, cityId));
+              }}
+              onUpgrade={(assetId: string) => {
+                SFX.cash();
+                if (mpRoom) emitMp('asset_upgrade', { assetId });
+                else setLocalState((s) => upgradeAsset(s, assetId));
+              }}
+              onSwitchCommodity={(assetId: string, commodityId: string) => {
+                SFX.pager();
+                if (mpRoom) emitMp('asset_switch_commodity', { assetId, commodityId });
+                else setLocalState((s) => switchAssetCommodity(s, assetId, commodityId));
+              }}
+              onSetMethod={(assetId: string, method: ProductionMethod) => {
+                SFX.pager();
+                if (mpRoom) emitMp('asset_set_method', { assetId, method });
+                else setLocalState((s) => setAssetMethod(s, assetId, method));
+              }}
+              onSetContract={(assetId: string, contract: InputContractType) => {
+                SFX.pager();
+                if (mpRoom) emitMp('asset_set_contract', { assetId, contract });
+                else setLocalState((s) => setAssetContract(s, assetId, contract));
+              }}
+              onToggleMothball={(assetId: string) => {
+                SFX.pager();
+                if (mpRoom) emitMp('asset_toggle_mothball', { assetId });
+                else setLocalState((s) => toggleMothballAsset(s, assetId));
+              }}
+              onAssignGarrison={(assetId: string, delta: number) => {
+                SFX.pager();
+                if (mpRoom) emitMp('asset_assign_garrison', { assetId, delta });
+                else setLocalState((s) => assignAssetGarrison(s, assetId, delta));
+              }}
+              onCollect={(assetId: string) => {
+                SFX.cash();
+                if (mpRoom) emitMp('asset_collect', { assetId });
+                else setLocalState((s) => collectAssetOutput(s, assetId));
+              }}
+              onLiquidate={(assetId: string) => {
+                SFX.cash();
+                if (mpRoom) emitMp('asset_liquidate', { assetId });
+                else setLocalState((s) => liquidateAsset(s, assetId));
+              }}
+            />
           )}
 
           {tab === 'bank' && (

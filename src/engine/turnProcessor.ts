@@ -24,6 +24,7 @@ import {
   getCargoUsed,
   getCustomsBribeCost,
   getHeatEffects,
+  getNetWorth,
   getRouteKey,
 } from './market';
 import { processDailyBankTick } from './bank';
@@ -33,6 +34,7 @@ import {
   createInitialRivals,
   processRivalsAndCouncilTurn,
 } from './council';
+import { processDailyAssetsTick } from './assets';
 
 export function appendLog(
   state: GameState,
@@ -122,6 +124,7 @@ export function createInitialState(
       hasFakePassport: false,
       hasEscapeVehicle: false,
     },
+    assets: [],
     rival: {
       name: rivals[0].nameEn,
       cityId: rivals[0].cityId,
@@ -146,30 +149,15 @@ export function createInitialState(
         id: 'log-1-1',
         day: 1,
         type: 'info',
-        textAr: 'أهلاً بك في Black Ledger. نافس العصابات الـ 7 واكسب كرسي العرّاب!',
-        textEn: 'Welcome to Black Ledger. Outsmart the 7 syndicates and claim the Godfather seat!',
+        textAr: 'أهلاً بك في Black Ledger. ابنِ إمبراطورية أصولك الإنتاجية ونافس على كرسي العرّاب!',
+        textEn: 'Welcome to Black Ledger. Build your production empire and claim the Godfather seat!',
       },
     ],
   };
 }
 
 export function calculateNetWorth(state: GameState): number {
-  const invValue = Object.entries(state.inventory).reduce((sum, [id, item]) => {
-    const p = state.prices[id]?.price ?? item.avgCost;
-    return sum + item.qty * p;
-  }, 0);
-  const cdsVal = state.bank.cds.reduce((s, c) => s + c.principal, 0);
-  const bondsVal = state.bank.bonds.reduce((s, b) => s + b.principal, 0);
-  return (
-    state.dirtyCash +
-    state.cleanCash +
-    state.bank.checking +
-    state.bank.offshore +
-    cdsVal +
-    bondsVal +
-    invValue -
-    state.debt
-  );
+  return getNetWorth(state);
 }
 
 export function buyCommodity(
@@ -182,7 +170,6 @@ export function buyCommodity(
   const entry = state.prices[commodityId];
   if (!item || !entry) return state;
 
-  // Enforce dynamic city stock cap
   const availableStock = entry.stock ?? 9999;
   const actualQty = Math.min(qty, availableStock);
   if (actualQty <= 0) return state;
@@ -206,16 +193,19 @@ export function buyCommodity(
     cleanCash -= rem;
   }
 
-  const prev = state.inventory[commodityId] || { qty: 0, avgCost: 0 };
+  const prev = state.inventory[commodityId] || { qty: 0, avgCost: 0, purity: 1 };
+  const prevPurity = prev.purity ?? 1;
   const newQty = prev.qty + actualQty;
   const newAvg = Math.round((prev.qty * prev.avgCost + cost) / newQty);
+  const newPurity = Number(
+    ((prev.qty * prevPurity + actualQty * 1) / newQty).toFixed(3)
+  );
 
   const city = CITY_MAP[state.cityId];
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const runnerTier = RUNNER_TIERS[Math.max(0, (state.gang.runnerTier || 1) - 1)];
   const stealthMult = 1 - (runnerTier?.heatReduction ?? 0);
 
-  // Uncapped progressive Heat scaling (huge deals trigger real Heat!)
   const volumeHeat = actualQty * item.weight * 0.08;
   const valueHeat = Math.pow(cost / 12000, 0.78) * 3.2;
   const heatGain =
@@ -239,7 +229,7 @@ export function buyCommodity(
     heat: Math.min(100, Math.round((state.heat + heatGain) * 10) / 10),
     inventory: {
       ...state.inventory,
-      [commodityId]: { qty: newQty, avgCost: newAvg },
+      [commodityId]: { qty: newQty, avgCost: newAvg, purity: newPurity },
     },
     prices: {
       ...state.prices,
@@ -263,13 +253,16 @@ export function sellCommodity(
   const entry = state.prices[commodityId];
   if (!item || !owned || !entry) return state;
 
-  // Enforce city daily demand cap
   const availableDemand = entry.demand ?? 9999;
   const actualQty = Math.min(qty, owned.qty, availableDemand);
   if (actualQty <= 0) return state;
 
   const heatFx = getHeatEffects(state.heat);
-  const effectiveUnitPrice = Math.max(1, Math.round(entry.price * (1 - heatFx.brokerTax)));
+  const purityMult = owned.purity ?? 1;
+  const effectiveUnitPrice = Math.max(
+    1,
+    Math.round(entry.price * purityMult * (1 - heatFx.brokerTax))
+  );
   const revenue = effectiveUnitPrice * actualQty;
 
   const remaining = owned.qty - actualQty;
@@ -285,7 +278,6 @@ export function sellCommodity(
   const runnerTier = RUNNER_TIERS[Math.max(0, (state.gang.runnerTier || 1) - 1)];
   const stealthMult = 1 - (runnerTier?.heatReduction ?? 0);
 
-  // Uncapped progressive Heat scaling for large street dumps
   const volumeHeat = actualQty * item.weight * 0.1;
   const valueHeat = Math.pow(revenue / 10000, 0.8) * 3.8;
   const heatGain =
@@ -548,7 +540,7 @@ export function gangAction(state: GameState, action: GangActionType): GameState 
 
   if (action === 'upgrade_runner_tier') {
     const currentTier = state.gang.runnerTier || 1;
-    const nextTier = RUNNER_TIERS[currentTier]; // 0-indexed: tier 1 is idx 0, next is idx 1
+    const nextTier = RUNNER_TIERS[currentTier];
     if (!nextTier) return state;
     const paid = spendCash(state, nextTier.cost, true);
     if (!paid) return state;
@@ -681,6 +673,7 @@ export function advanceDays(
   let current: GameState = {
     ...state,
     routeHeat: state.routeHeat || {},
+    assets: state.assets || [],
     activeTrial: state.activeTrial ?? null,
     gang: {
       ...state.gang,
@@ -695,7 +688,6 @@ export function advanceDays(
     const target = CITY_MAP[targetCityId];
     const heatFx = getHeatEffects(current.heat);
 
-    // Extreme Heat (80%+) international travel lock unless Fake Passport or Bribe
     if (
       target.isInternational &&
       heatFx.internationalBlocked &&
@@ -719,7 +711,6 @@ export function advanceDays(
     const cargoUsed = getCargoUsed(current.inventory);
     const customsRisk = calculateCustomsRisk(current, targetCityId, withCustomsBribe);
 
-    // Increase Route Heat whenever moving cargo between two cities
     if (cargoUsed > 0) {
       const rKey = getRouteKey(current.cityId, targetCityId);
       const prevRouteHeat = current.routeHeat[rKey] ?? 0;
@@ -768,7 +759,6 @@ export function advanceDays(
       current.debt = Math.round(current.debt * (1 + current.debtInterestRate));
     }
 
-    // Transparent real operating upkeep (NO arbitrary empireTax!)
     const front = FRONT_UPGRADES[current.frontLevel];
     const cargo = CARGO_UPGRADES[current.cargoLevel];
     const runnerTier = RUNNER_TIERS[Math.max(0, (current.gang.runnerTier || 1) - 1)];
@@ -803,7 +793,32 @@ export function advanceDays(
       }
     }
 
-    // Bank tick (deposits payouts transparently into bank.checking)
+    // Production Assets daily tick
+    if (current.assets.length > 0) {
+      const assetRes = processDailyAssetsTick(current);
+      current.assets = assetRes.nextAssets;
+      current.dirtyCash = assetRes.dirtyCash;
+      current.cleanCash = assetRes.cleanCash;
+      current.bank = { ...current.bank, checking: assetRes.checking };
+      current.prngState = assetRes.nextPrng;
+      current.heat = Math.min(100, current.heat + assetRes.heatDelta);
+      current.suspicion = Math.min(
+        100,
+        Math.round((current.suspicion + assetRes.suspicionDelta) * 10) / 10
+      );
+      if (assetRes.enforcersLost > 0 || assetRes.loyaltyDelta !== 0) {
+        current.gang = {
+          ...current.gang,
+          enforcers: Math.max(0, current.gang.enforcers - assetRes.enforcersLost),
+          loyalty: Math.max(0, Math.min(100, current.gang.loyalty + assetRes.loyaltyDelta)),
+        };
+      }
+      for (const l of assetRes.logs) {
+        current = appendLog(current, l.type, l.ar, l.en);
+      }
+    }
+
+    // Bank tick
     const bankTick = processDailyBankTick(current);
     current.bank = bankTick.nextBank;
     current.prngState = bankTick.nextPrng;
@@ -827,7 +842,7 @@ export function advanceDays(
       heatFloor,
       Math.round((current.heat - heatDecay) * 10) / 10
     );
-    current.suspicion = Math.max(0, current.suspicion - 3);
+    current.suspicion = Math.max(0, Math.round((current.suspicion - 3) * 10) / 10);
     current.routeHeat = decayRouteHeat(current.routeHeat, 1);
 
     // Saturation decay & 7 Rivals + Godfather Council turn

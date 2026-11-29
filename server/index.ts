@@ -41,6 +41,17 @@ import {
   withdrawChecking,
   withdrawOffshore,
 } from '../src/engine/bank';
+import {
+  assignAssetGarrison,
+  buildAsset,
+  collectAssetOutput,
+  liquidateAsset,
+  setAssetContract,
+  setAssetMethod,
+  switchAssetCommodity,
+  toggleMothballAsset,
+  upgradeAsset,
+} from '../src/engine/assets';
 import { resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
 import { getNetWorth } from '../src/engine/market';
 import { CITY_MAP } from '../src/data/cities';
@@ -81,13 +92,13 @@ interface Room {
   sharedSaturation: GameState['saturation'];
   rivals: CouncilRival[];
   council: CouncilState;
-  electionVotes: Record<string, string>; // voterPlayerId -> candidateId
+  electionVotes: Record<string, string>;
   chatMessages: ChatMessage[];
-  players: Record<string, PlayerSlot>; // keyed by persistent playerId
+  players: Record<string, PlayerSlot>;
 }
 
 const rooms: Record<string, Room> = {};
-const DISCONNECT_GRACE_MS = 3 * 60 * 1000; // 3 minutes before purging ghost players
+const DISCONNECT_GRACE_MS = 3 * 60 * 1000;
 
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -168,7 +179,7 @@ function broadcastRoom(room: Room) {
   const allPlayers = Object.values(room.players);
 
   const leaderboard = allPlayers.map((p) => ({
-    socketId: p.playerId, // stable playerId so UI highlighting never breaks on reconnect
+    socketId: p.playerId,
     name: p.connected ? p.name : `${p.name} (Offline)`,
     ready: p.ready,
     cityId: p.state.cityId,
@@ -264,7 +275,6 @@ function checkAndFinalizeSharedElection(
   return true;
 }
 
-// Periodically purge players who have been disconnected past the grace window
 setInterval(() => {
   const now = Date.now();
   for (const [code, room] of Object.entries(rooms)) {
@@ -368,7 +378,6 @@ io.on('connection', (socket) => {
 
       const pid = playerId?.trim() || generateFallbackPlayerId(socket.id);
 
-      // If this playerId is already in the room, seamlessly reattach them
       if (room.players[pid]) {
         const existing = room.players[pid];
         existing.socketId = socket.id;
@@ -521,6 +530,37 @@ io.on('connection', (socket) => {
           break;
         case 'street_hustle':
           slot.state = doStreetHustle(slot.state);
+          break;
+        case 'asset_build':
+          slot.state = buildAsset(slot.state, payload.typeId, payload.cityId);
+          break;
+        case 'asset_upgrade':
+          slot.state = upgradeAsset(slot.state, payload.assetId);
+          break;
+        case 'asset_switch_commodity':
+          slot.state = switchAssetCommodity(
+            slot.state,
+            payload.assetId,
+            payload.commodityId
+          );
+          break;
+        case 'asset_set_method':
+          slot.state = setAssetMethod(slot.state, payload.assetId, payload.method);
+          break;
+        case 'asset_set_contract':
+          slot.state = setAssetContract(slot.state, payload.assetId, payload.contract);
+          break;
+        case 'asset_toggle_mothball':
+          slot.state = toggleMothballAsset(slot.state, payload.assetId);
+          break;
+        case 'asset_assign_garrison':
+          slot.state = assignAssetGarrison(slot.state, payload.assetId, payload.delta);
+          break;
+        case 'asset_collect':
+          slot.state = collectAssetOutput(slot.state, payload.assetId);
+          break;
+        case 'asset_liquidate':
+          slot.state = liquidateAsset(slot.state, payload.assetId);
           break;
         case 'council_lobby': {
           const prevBribed = slot.bribedRivals.includes(payload.rivalId);
@@ -682,7 +722,6 @@ io.on('connection', (socket) => {
             ? CITY_MAP[travel.cityId]?.travelDays ?? 1
             : 1;
           p.state.saturation = room.sharedSaturation;
-          // Prevent solo election trigger inside advanceDays; room manages shared elections
           p.state.council = {
             ...room.council,
             nextElectionDay: 999999,
@@ -699,7 +738,6 @@ io.on('connection', (socket) => {
           p.pendingTravel = null;
         }
 
-        // Keep shared saturation synced without clobbering freshly rolled stock/trends
         for (const p of allPlayers) {
           p.state.saturation = room.sharedSaturation;
         }
@@ -718,7 +756,6 @@ io.on('connection', (socket) => {
           humanGodfather.state.dirtyCash += tribute;
         }
 
-        // Trigger Shared Multiplayer Election on Election Day
         if (room.day >= room.council.nextElectionDay && !room.council.electionPending) {
           room.council.electionPending = true;
           room.council.candidates = buildElectionCandidates(room);
@@ -740,7 +777,6 @@ io.on('connection', (socket) => {
     }
   );
 
-  // Graceful disconnect: NEVER immediately kick players or end elections on brief network blips
   socket.on('disconnect', () => {
     for (const room of Object.values(rooms)) {
       const slot = Object.values(room.players).find((p) => p.socketId === socket.id);
@@ -755,5 +791,5 @@ io.on('connection', (socket) => {
 
 const PORT = process.env.PORT || 3001;
 server.listen(PORT, () => {
-  console.log(`🚀 Black Ledger Multiplayer Server running on http://localhost:${PORT}`);
+  console.log(`Black Ledger Multiplayer Server running on http://localhost:${PORT}`);
 });

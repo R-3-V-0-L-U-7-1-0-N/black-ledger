@@ -1,0 +1,590 @@
+import React, { useState } from 'react';
+import {
+  ArrowUpCircle,
+  Factory,
+  Flame,
+  Lock,
+  PackageCheck,
+  Pause,
+  Play,
+  Shield,
+  Trash2,
+} from 'lucide-react';
+import {
+  ASSET_BLUEPRINTS,
+  ASSET_BLUEPRINT_MAP,
+  INPUT_CONTRACTS,
+  PRODUCTION_METHODS,
+  getMaxAssets,
+} from '../data/assets';
+import { CITIES, CITY_MAP } from '../data/cities';
+import { COMMODITY_MAP } from '../data/commodities';
+import {
+  AssetTypeId,
+  GameState,
+  InputContractType,
+  Lang,
+  ProductionMethod,
+} from '../engine/types';
+import {
+  getAssetBatchOutput,
+  getAssetDailyHeatRate,
+  getAssetDailyOpEx,
+  getAssetMaxStorage,
+  getAssetTierConfig,
+  getAssetUnitCostEstimate,
+  getAssetUpgradeCost,
+  getAvailableEnforcers,
+  getTotalAssetEquity,
+} from '../engine/assets';
+import { getNetWorth } from '../engine/market';
+
+interface Props {
+  state: GameState;
+  lang: Lang;
+  onBuild: (typeId: AssetTypeId, cityId: string) => void;
+  onUpgrade: (assetId: string) => void;
+  onSwitchCommodity: (assetId: string, commodityId: string) => void;
+  onSetMethod: (assetId: string, method: ProductionMethod) => void;
+  onSetContract: (assetId: string, contract: InputContractType) => void;
+  onToggleMothball: (assetId: string) => void;
+  onAssignGarrison: (assetId: string, delta: number) => void;
+  onCollect: (assetId: string) => void;
+  onLiquidate: (assetId: string) => void;
+}
+
+export const AssetsTab: React.FC<Props> = ({
+  state,
+  lang,
+  onBuild,
+  onUpgrade,
+  onSwitchCommodity,
+  onSetMethod,
+  onSetContract,
+  onToggleMothball,
+  onAssignGarrison,
+  onCollect,
+  onLiquidate,
+}) => {
+  const isAr = lang === 'ar';
+  const assets = state.assets || [];
+  const maxAssets = getMaxAssets(state.frontLevel);
+  const netWorth = getNetWorth(state);
+  const totalFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
+  const freeEnforcers = getAvailableEnforcers(state);
+  const totalDailyOpEx = assets.reduce((sum, a) => sum + getAssetDailyOpEx(a), 0);
+  const totalEquity = getTotalAssetEquity(state);
+
+  const [selectedCities, setSelectedCities] = useState<Record<string, string>>({});
+
+  return (
+    <div className="space-y-4 text-xs">
+      {/* Executive Portfolio Summary */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
+          <div className="text-zinc-400">
+            {isAr ? 'الأصول المملوكة' : 'Owned Facilities'}
+          </div>
+          <div className="text-lg font-mono font-bold text-emerald-400">
+            {assets.length} / {maxAssets}
+          </div>
+          <div className="text-[10px] text-zinc-500">
+            {isAr ? 'الحد يرتفع مع الواجهة الشرعية' : 'Cap scales with Legal Front'}
+          </div>
+        </div>
+
+        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
+          <div className="text-zinc-400">
+            {isAr ? 'مصاريف التشغيل اليومية' : 'Daily Fixed OpEx'}
+          </div>
+          <div className="text-lg font-mono font-bold text-amber-300">
+            ${totalDailyOpEx.toLocaleString()}/d
+          </div>
+        </div>
+
+        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
+          <div className="text-zinc-400">
+            {isAr ? 'حراس متاحون للحماية' : 'Free Garrison Enforcers'}
+          </div>
+          <div className="text-lg font-mono font-bold text-sky-300">
+            {freeEnforcers} / {state.gang.enforcers}
+          </div>
+        </div>
+
+        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
+          <div className="text-zinc-400">
+            {isAr ? 'قيمة محفظة الأصول' : 'Asset Portfolio Equity'}
+          </div>
+          <div className="text-lg font-mono font-bold text-zinc-100">
+            ${totalEquity.toLocaleString()}
+          </div>
+        </div>
+      </div>
+
+      {/* Owned Production Facilities */}
+      {assets.length > 0 && (
+        <div className="space-y-3">
+          <h3 className="text-sm font-bold text-zinc-100 flex items-center gap-1.5">
+            <Factory className="w-4 h-4 text-emerald-400" />
+            {isAr ? 'منشآتك الإنتاجية النشطة' : 'Your Production Facilities'}
+          </h3>
+
+          <div className="grid grid-cols-1 gap-3">
+            {assets.map((asset) => {
+              const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
+              const city = CITY_MAP[asset.cityId];
+              const item = COMMODITY_MAP[asset.commodityId];
+              const tierCfg = getAssetTierConfig(asset.tier);
+              const upgradeCost = getAssetUpgradeCost(asset);
+              const maxStorage = getAssetMaxStorage(asset);
+              const batchOut = getAssetBatchOutput(asset);
+              const dailyOpEx = getAssetDailyOpEx(asset);
+              const unitCost = getAssetUnitCostEstimate(asset);
+              const netHeatDay = getAssetDailyHeatRate(asset, state);
+              const inSameCity = state.cityId === asset.cityId;
+              const methodCooldown = Math.max(0, asset.methodCooldownUntil - state.day);
+
+              return (
+                <div
+                  key={asset.id}
+                  className={`rounded-xl border p-4 space-y-3 ${
+                    asset.sealedDaysLeft > 0
+                      ? 'bg-rose-950/25 border-rose-500/50'
+                      : asset.mothballed
+                      ? 'bg-zinc-900/50 border-zinc-700/70'
+                      : 'bg-zinc-900/85 border-zinc-800'
+                  }`}
+                >
+                  {/* Top Row */}
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-sm text-zinc-100">
+                          {isAr ? bp.nameAr : bp.nameEn}
+                        </span>
+                        <span className="text-[10px] font-mono bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded">
+                          Tier {asset.tier}/4 • {tierCfg.purity}x {isAr ? 'نقاء' : 'Purity'}
+                        </span>
+                        <span className="text-[10px] bg-zinc-800 text-zinc-300 px-1.5 py-0.5 rounded">
+                          {isAr ? city?.nameAr : city?.nameEn}
+                        </span>
+                        {asset.mothballed && (
+                          <span className="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded font-bold">
+                            {isAr ? 'مجمّد (25% مصاريف)' : 'Mothballed (25% OpEx)'}
+                          </span>
+                        )}
+                        {asset.sealedDaysLeft > 0 && (
+                          <span className="text-[10px] bg-rose-600/30 text-rose-300 px-1.5 py-0.5 rounded font-bold">
+                            {isAr
+                              ? `مشمع (${asset.sealedDaysLeft} يوم)`
+                              : `SEALED (${asset.sealedDaysLeft}d)`}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-zinc-400 font-mono mt-1">
+                        {isAr ? 'التكلفة/وحدة:' : 'Est. Unit Cost:'}{' '}
+                        <strong className="text-emerald-400">${unitCost}</strong> •{' '}
+                        {isAr ? 'تشغيل:' : 'OpEx:'} ${dailyOpEx.toLocaleString()}/d •{' '}
+                        {isAr ? 'الدورة:' : 'Cycle:'} {asset.cycleProgress}/{bp.cycleDays}d (+{batchOut}{' '}
+                        {isAr ? item?.nameAr : item?.nameEn})
+                      </div>
+                    </div>
+
+                    {/* Quick Action Buttons */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {upgradeCost !== null && (
+                        <button
+                          disabled={asset.sealedDaysLeft > 0 || totalFunds < upgradeCost}
+                          onClick={() => onUpgrade(asset.id)}
+                          className="flex items-center gap-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-2.5 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
+                        >
+                          <ArrowUpCircle className="w-3.5 h-3.5" />
+                          T{asset.tier + 1} (${upgradeCost.toLocaleString()})
+                        </button>
+                      )}
+
+                      <button
+                        disabled={asset.sealedDaysLeft > 0}
+                        onClick={() => onToggleMothball(asset.id)}
+                        className="flex items-center gap-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-amber-300 border border-zinc-700 px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer"
+                      >
+                        {asset.mothballed ? (
+                          <>
+                            <Play className="w-3.5 h-3.5" />
+                            {isAr ? 'استئناف' : 'Resume'}
+                          </>
+                        ) : (
+                          <>
+                            <Pause className="w-3.5 h-3.5" />
+                            {isAr ? 'تجميد' : 'Mothball'}
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        disabled={asset.sealedDaysLeft > 0}
+                        onClick={() => onLiquidate(asset.id)}
+                        title={
+                          isAr
+                            ? `تصفية مقابل $${Math.round(asset.investedCapEx * 0.55).toLocaleString()}`
+                            : `Liquidate for $${Math.round(asset.investedCapEx * 0.55).toLocaleString()}`
+                        }
+                        className="flex items-center gap-1 bg-rose-950/60 hover:bg-rose-900/70 disabled:opacity-30 text-rose-300 border border-rose-600/40 px-2.5 py-1.5 rounded-lg cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        {isAr ? 'تصفية (55%)' : 'Sell (55%)'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Storage, Heat & Garrison Grid */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-zinc-950 border border-zinc-800/90 rounded-lg p-3">
+                    {/* Site Storage + Collect */}
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-[11px]">
+                        <span className="text-zinc-400">
+                          {isAr ? 'مخزون الموقع' : 'Site Storage'}
+                        </span>
+                        <span className="font-mono font-bold text-sky-300">
+                          {asset.storedQty} / {maxStorage}
+                        </span>
+                      </div>
+                      <div className="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full ${
+                            asset.storedQty >= maxStorage ? 'bg-rose-500' : 'bg-sky-500'
+                          }`}
+                          style={{
+                            width: `${Math.min(100, (asset.storedQty / maxStorage) * 100)}%`,
+                          }}
+                        />
+                      </div>
+                      <button
+                        disabled={!inSameCity || asset.storedQty <= 0}
+                        onClick={() => onCollect(asset.id)}
+                        className="w-full flex items-center justify-center gap-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white py-1 rounded-lg font-bold cursor-pointer mt-1"
+                      >
+                        <PackageCheck className="w-3.5 h-3.5" />
+                        {inSameCity
+                          ? isAr
+                            ? `استلام (${asset.storedQty})`
+                            : `Collect (${asset.storedQty})`
+                          : isAr
+                          ? `سافر إلى ${city?.nameAr} للاستلام`
+                          : `Travel to ${city?.nameEn} to collect`}
+                      </button>
+                    </div>
+
+                    {/* Asset Heat */}
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-[11px]">
+                        <span className="text-zinc-400 flex items-center gap-1">
+                          <Flame className="w-3.5 h-3.5 text-rose-400" />
+                          {isAr ? 'حرارة الموقع (Raid >= 65%)' : 'Asset Heat (Raid >= 65%)'}
+                        </span>
+                        <span
+                          className={`font-mono font-bold ${
+                            asset.assetHeat >= 65
+                              ? 'text-rose-400'
+                              : asset.assetHeat >= 40
+                              ? 'text-amber-300'
+                              : 'text-emerald-400'
+                          }`}
+                        >
+                          {Math.round(asset.assetHeat)}% ({netHeatDay >= 0 ? `+${netHeatDay}` : netHeatDay}/d)
+                        </span>
+                      </div>
+                      <div className="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full ${
+                            asset.assetHeat >= 65
+                              ? 'bg-rose-500'
+                              : asset.assetHeat >= 40
+                              ? 'bg-amber-500'
+                              : 'bg-emerald-500'
+                          }`}
+                          style={{ width: `${Math.min(100, asset.assetHeat)}%` }}
+                        />
+                      </div>
+                      <div className="text-[10px] text-zinc-500">
+                        {asset.retoolDaysLeft > 0
+                          ? isAr
+                            ? `إعادة تجهيز خط الإنتاج (${asset.retoolDaysLeft} يوم متبقي)`
+                            : `Retooling line (${asset.retoolDaysLeft}d left)`
+                          : isAr
+                          ? 'تغطية شركة الواجهة تخفض الحرارة 55%.'
+                          : 'Shell Corp Cover cuts Asset Heat by 55%.'}
+                      </div>
+                    </div>
+
+                    {/* Site Garrison */}
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-[11px]">
+                        <span className="text-zinc-400 flex items-center gap-1">
+                          <Shield className="w-3.5 h-3.5 text-sky-400" />
+                          {isAr ? 'حامية الموقع (Enforcers)' : 'Site Garrison'}
+                        </span>
+                        <span className="font-mono font-bold text-zinc-100">
+                          {asset.garrison}
+                        </span>
+                      </div>
+                      <div className="flex gap-1.5">
+                        <button
+                          disabled={asset.garrison <= 0}
+                          onClick={() => onAssignGarrison(asset.id, -1)}
+                          className="flex-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 py-1 rounded font-bold cursor-pointer"
+                        >
+                          -1
+                        </button>
+                        <button
+                          disabled={freeEnforcers <= 0}
+                          onClick={() => onAssignGarrison(asset.id, 1)}
+                          className="flex-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white py-1 rounded font-bold cursor-pointer"
+                        >
+                          +1 {isAr ? 'حارس' : 'Guard'}
+                        </button>
+                      </div>
+                      <div className="text-[10px] text-zinc-500">
+                        {isAr ? 'تصد مداهمات المصادرة والتفكيك.' : 'Defends against Site Raids & seizure.'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Line, Production Method & Input Contract Selectors */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                    <div>
+                      <label className="text-[10px] text-zinc-400 block mb-1">
+                        {isAr ? 'خط الإنتاج (تجهيز يومان)' : 'Product Line (2d retool)'}
+                      </label>
+                      <select
+                        disabled={asset.storedQty > 0 || bp.allowedCommodities.length <= 1}
+                        value={asset.commodityId}
+                        onChange={(e) => onSwitchCommodity(asset.id, e.target.value)}
+                        className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-200 disabled:opacity-50"
+                      >
+                        {bp.allowedCommodities.map((cid) => (
+                          <option key={cid} value={cid}>
+                            {isAr ? COMMODITY_MAP[cid]?.nameAr : COMMODITY_MAP[cid]?.nameEn}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] text-zinc-400 block mb-1">
+                        {isAr
+                          ? `أسلوب التشغيل ${methodCooldown > 0 ? `(متاح بعد ${methodCooldown}d)` : ''}`
+                          : `Production Method ${methodCooldown > 0 ? `(${methodCooldown}d cd)` : ''}`}
+                      </label>
+                      <select
+                        disabled={methodCooldown > 0}
+                        value={asset.method}
+                        onChange={(e) =>
+                          onSetMethod(asset.id, e.target.value as ProductionMethod)
+                        }
+                        className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-200 disabled:opacity-50"
+                      >
+                        {(Object.keys(PRODUCTION_METHODS) as ProductionMethod[]).map((m) => {
+                          const cfg = PRODUCTION_METHODS[m];
+                          const locked = state.frontLevel < cfg.minFrontLevel;
+                          return (
+                            <option key={m} value={m} disabled={locked}>
+                              {isAr ? cfg.nameAr : cfg.nameEn}{' '}
+                              {locked ? `(Front Lv.${cfg.minFrontLevel + 1})` : ''}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] text-zinc-400 block mb-1">
+                        {isAr ? 'عقد الإمداد والمدخلات' : 'Input Supply Contract'}
+                      </label>
+                      <select
+                        value={asset.inputContract}
+                        onChange={(e) =>
+                          onSetContract(asset.id, e.target.value as InputContractType)
+                        }
+                        className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-200"
+                      >
+                        {(Object.keys(INPUT_CONTRACTS) as InputContractType[]).map((cId) => {
+                          const cfg = INPUT_CONTRACTS[cId];
+                          const locked = state.frontLevel < cfg.minFrontLevel;
+                          return (
+                            <option key={cId} value={cId} disabled={locked}>
+                              {isAr ? cfg.nameAr : cfg.nameEn}{' '}
+                              {locked ? `(Front Lv.${cfg.minFrontLevel + 1})` : ''}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Build New Production Asset Catalog */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-zinc-100">
+            {isAr
+              ? 'تأسيس أصل إنتاجي جديد (اقتصاد ملوك السوق)'
+              : 'Establish New Production Asset (Market Kings)'}
+          </h3>
+          {maxAssets === 0 && (
+            <span className="text-amber-400 font-bold text-[11px]">
+              {isAr
+                ? 'رقِّ الواجهة الشرعية إلى Lv.2 (Car Wash) لفتح أول أصل إنتاجي.'
+                : 'Upgrade Legal Front to Lv.2 (Car Wash) to unlock your first facility.'}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {ASSET_BLUEPRINTS.map((bp) => {
+            const eligibleCities = bp.agricultural
+              ? CITIES.filter(
+                  (c) =>
+                    bp.idealCities.includes(c.id) &&
+                    (c.unlockMinNetWorth === 0 || netWorth >= c.unlockMinNetWorth)
+                )
+              : CITIES.filter(
+                  (c) => c.unlockMinNetWorth === 0 || netWorth >= c.unlockMinNetWorth
+                );
+
+            const defaultCity =
+              selectedCities[bp.id] &&
+              eligibleCities.some((c) => c.id === selectedCities[bp.id])
+                ? selectedCities[bp.id]
+                : eligibleCities.find((c) => bp.idealCities.includes(c.id))?.id ||
+                  eligibleCities[0]?.id ||
+                  '';
+
+            const unlocked =
+              state.frontLevel >= bp.unlockFrontLevel &&
+              netWorth >= bp.unlockNetWorth;
+            const atCap = assets.length >= maxAssets;
+            const canBuild =
+              unlocked &&
+              !atCap &&
+              Boolean(defaultCity) &&
+              totalFunds >= bp.baseCapEx;
+
+            const defCommodity = COMMODITY_MAP[bp.defaultCommodityId];
+            const estUnitCost = Math.round(
+              (bp.baseDailyOpEx * bp.cycleDays + bp.baseInputPerBatch) /
+                bp.baseBatchOutput
+            );
+
+            return (
+              <div
+                key={bp.id}
+                className={`border rounded-xl p-4 flex flex-col justify-between gap-3 ${
+                  unlocked
+                    ? 'bg-zinc-900/80 border-zinc-800'
+                    : 'bg-zinc-950/70 border-zinc-800/60 opacity-65'
+                }`}
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-sm text-zinc-100">
+                        {isAr ? bp.nameAr : bp.nameEn}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">
+                        {isAr ? bp.descAr : bp.descEn}
+                      </div>
+                    </div>
+                    <span className="font-mono font-bold text-emerald-400 shrink-0">
+                      ${bp.baseCapEx.toLocaleString()}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-mono text-zinc-300 bg-zinc-950 border border-zinc-800 rounded-lg p-2">
+                    <span>
+                      {isAr ? 'السلعة:' : 'Line:'}{' '}
+                      <strong>
+                        {isAr ? defCommodity?.nameAr : defCommodity?.nameEn}
+                      </strong>
+                    </span>
+                    <span>
+                      {isAr ? 'التكلفة/وحدة:' : 'Unit Cost:'} ~${estUnitCost}
+                    </span>
+                    <span>
+                      {isAr ? 'تشغيل:' : 'OpEx:'} ${bp.baseDailyOpEx}/d
+                    </span>
+                    <span>
+                      {isAr ? 'إنتاج:' : 'Batch:'} {bp.baseBatchOutput}/{bp.cycleDays}d
+                    </span>
+                    <span className="text-rose-400">
+                      Heat: +{bp.baseHeatPerDay}/d
+                    </span>
+                    <span className="text-purple-300">
+                      Susp: +{bp.baseSuspPerDay}/d
+                    </span>
+                  </div>
+                </div>
+
+                {!unlocked ? (
+                  <div className="flex items-center gap-1.5 text-[11px] text-amber-400 font-semibold pt-2 border-t border-zinc-800">
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    {isAr
+                      ? `يتطلب ثروة $${bp.unlockNetWorth.toLocaleString()} + واجهة Lv.${bp.unlockFrontLevel + 1}`
+                      : `Requires $${bp.unlockNetWorth.toLocaleString()} Net Worth + Front Lv.${bp.unlockFrontLevel + 1}`}
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 pt-2 border-t border-zinc-800">
+                    <select
+                      value={defaultCity}
+                      onChange={(e) =>
+                        setSelectedCities((prev) => ({
+                          ...prev,
+                          [bp.id]: e.target.value,
+                        }))
+                      }
+                      className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-200"
+                    >
+                      {eligibleCities.map((c) => {
+                        const isIdeal = bp.idealCities.includes(c.id);
+                        return (
+                          <option key={c.id} value={c.id}>
+                            {isAr ? c.nameAr : c.nameEn}{' '}
+                            {isIdeal
+                              ? isAr
+                                ? '(مثالي)'
+                                : '(Ideal)'
+                              : isAr
+                              ? '(+25% مدخلات)'
+                              : '(+25% inputs)'}
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <button
+                      disabled={!canBuild}
+                      onClick={() => onBuild(bp.id, defaultCity)}
+                      className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer shrink-0"
+                    >
+                      {atCap
+                        ? isAr
+                          ? 'الحد الأقصى'
+                          : 'At Cap'
+                        : isAr
+                        ? 'تأسيس'
+                        : 'Build'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
