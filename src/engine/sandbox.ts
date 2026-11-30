@@ -100,7 +100,7 @@ export interface MathXRayData {
   thirstHotspots: { cityId: string; commodityId: string; thirst: number }[];
 }
 
-export function computeMathXRay(state: GameState): MathXRayData {
+export function computeMathXRay(state: GameState, actorId: string = 'player'): MathXRayData {
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const front = FRONT_UPGRADES[state.frontLevel];
   const cargo = CARGO_UPGRADES[state.cargoLevel];
@@ -120,7 +120,7 @@ export function computeMathXRay(state: GameState): MathXRayData {
   const dailyFrontIncome = front.passiveIncome;
   const netDailyCashflow = dailyFrontIncome - dailyUpkeepTotal;
 
-  const netWorth = getNetWorth(state);
+  const netWorth = getNetWorth(state, actorId);
   const heatFloor =
     netWorth >= 10_000_000
       ? diff.heatFloorTenMil
@@ -133,7 +133,7 @@ export function computeMathXRay(state: GameState): MathXRayData {
       2.0 +
       front.heatDecayBonus +
       (state.gang.hasLawyer ? 1.5 : 0) +
-      (state.council.godfatherId === 'player' ? 1.2 : 0)
+      (state.council.godfatherId === actorId ? 1.2 : 0)
     ).toFixed(1)
   );
 

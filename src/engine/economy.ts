@@ -417,6 +417,7 @@ export function withdrawStashToCargo(
 }
 
 export function toggleStashDrip(state: GameState, commodityId: string): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   const house = state.stashHouses?.[state.cityId];
   const stashed = house?.items?.[commodityId];
   if (!house || !stashed) return state;
@@ -440,6 +441,7 @@ export function setCartelPolicy(
   state: GameState,
   policy: CartelPricingPolicy
 ): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   return { ...state, cartelPolicy: policy };
 }
 
@@ -542,6 +544,7 @@ export function postWholesaleListing(
   sellerNameEn: string = 'You (Cartel)'
 ): GameState {
   if (qty <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (!WHOLESALE_TIER_MULT[priceTier]) return state;
   const entry = state.prices[commodityId];
   const item = COMMODITY_MAP[commodityId];
   if (!entry || !item) return state;
@@ -609,13 +612,14 @@ export function postWholesaleListing(
 export function buyWholesaleListing(
   state: GameState,
   listingId: string,
-  qty?: number
+  qty?: number,
+  buyerId: string = 'player'
 ): GameState {
   if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   const list = state.wholesaleListings || [];
   const listing = list.find((l) => l.id === listingId);
   if (!listing || listing.cityId !== state.cityId || listing.qty <= 0) return state;
-  if (listing.sellerId === 'player') return state;
+  if (listing.sellerId === buyerId) return state;
 
   const item = COMMODITY_MAP[listing.commodityId];
   if (!item) return state;
@@ -680,6 +684,7 @@ export function cancelWholesaleListing(
   listingId: string,
   sellerId: string = 'player'
 ): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   const list = state.wholesaleListings || [];
   const listing = list.find((l) => l.id === listingId && l.sellerId === sellerId);
   if (!listing) return state;
@@ -687,7 +692,7 @@ export function cancelWholesaleListing(
   const item = COMMODITY_MAP[listing.commodityId];
   if (!item) return state;
 
-  // Return to local Stash House if present, else pocket cargo
+  // Return to local Stash House if present, else pocket cargo (preserving weighted purity & cost)
   let nextStashHouses = state.stashHouses || {};
   let nextInventory = { ...state.inventory };
   const house = nextStashHouses[listing.cityId];
@@ -699,13 +704,25 @@ export function cancelWholesaleListing(
       purity: listing.purity,
       dripEnabled: false,
     };
+    const nextQty = prev.qty + listing.qty;
+    const nextAvg = Math.round(
+      (prev.qty * prev.avgCost + listing.qty * listing.unitPrice) / nextQty
+    );
+    const nextPurity = Number(
+      ((prev.qty * (prev.purity || 1) + listing.qty * listing.purity) / nextQty).toFixed(3)
+    );
     nextStashHouses = {
       ...nextStashHouses,
       [listing.cityId]: {
         ...house,
         items: {
           ...house.items,
-          [listing.commodityId]: { ...prev, qty: prev.qty + listing.qty },
+          [listing.commodityId]: {
+            ...prev,
+            qty: nextQty,
+            avgCost: nextAvg,
+            purity: nextPurity,
+          },
         },
       },
     };
@@ -715,7 +732,19 @@ export function cancelWholesaleListing(
       avgCost: listing.unitPrice,
       purity: listing.purity,
     };
-    nextInventory[listing.commodityId] = { ...prev, qty: prev.qty + listing.qty };
+    const nextQty = prev.qty + listing.qty;
+    const nextAvg = Math.round(
+      (prev.qty * prev.avgCost + listing.qty * listing.unitPrice) / nextQty
+    );
+    const nextPurity = Number(
+      ((prev.qty * (prev.purity ?? 1) + listing.qty * listing.purity) / nextQty).toFixed(3)
+    );
+    nextInventory[listing.commodityId] = {
+      ...prev,
+      qty: nextQty,
+      avgCost: nextAvg,
+      purity: nextPurity,
+    };
   }
 
   return pushEcoLog(
@@ -831,7 +860,11 @@ export function createInitialMarketMakerListings(
 
 // === 6. Daily Living Economy Tick (Called from turnProcessor.ts) ===
 
-export function processLivingEconomyTick(state: GameState): {
+export function processLivingEconomyTick(
+  state: GameState,
+  actorId: string = 'player',
+  generateMarketMakers: boolean = true
+): {
   stashHouses: Record<string, CityStashHouse>;
   wholesaleListings: WholesaleListing[];
   thirst: Record<string, Record<string, number>>;
@@ -940,8 +973,8 @@ export function processLivingEconomyTick(state: GameState): {
     if (rawL.qty <= 0) continue;
     let l = { ...rawL };
 
-    if (l.isHuman && l.sellerId === 'player') {
-      // Street brokers & AI buyers match against player's wholesale listing
+    if (l.isHuman && l.sellerId === actorId) {
+      // Street brokers & AI buyers match against this player's wholesale listing
       const rBuy = nextRand(rng);
       rng = rBuy.nextState;
       const buyChance =
@@ -966,7 +999,7 @@ export function processLivingEconomyTick(state: GameState): {
       }
 
       if (l.qty > 0 && state.day >= l.expiresDay) {
-        // Return expired unsold units to local Stash House if available, else liquidate at 65%
+        // Return expired unsold units to local Stash House (preserving weighted purity) or liquidate at 65%
         const house = nextHouses[l.cityId];
         if (house) {
           const prev = house.items[l.commodityId] || {
@@ -975,7 +1008,19 @@ export function processLivingEconomyTick(state: GameState): {
             purity: l.purity,
             dripEnabled: false,
           };
-          house.items[l.commodityId] = { ...prev, qty: prev.qty + l.qty };
+          const nextQty = prev.qty + l.qty;
+          const nextAvg = Math.round(
+            (prev.qty * prev.avgCost + l.qty * l.unitPrice) / nextQty
+          );
+          const nextPurity = Number(
+            ((prev.qty * (prev.purity || 1) + l.qty * l.purity) / nextQty).toFixed(3)
+          );
+          house.items[l.commodityId] = {
+            ...prev,
+            qty: nextQty,
+            avgCost: nextAvg,
+            purity: nextPurity,
+          };
         } else {
           dirtyCashDelta += Math.round(l.qty * l.unitPrice * 0.65);
         }
@@ -986,13 +1031,16 @@ export function processLivingEconomyTick(state: GameState): {
         dirtyCashDelta -= Math.round(20 + l.qty * l.unitPrice * 0.005);
         survivingListings.push(l);
       }
-    } else if (state.day < l.expiresDay) {
+    } else if (l.isHuman) {
+      // Preserve other human players' active listings untouched for their own turn tick
+      survivingListings.push(l);
+    } else if (!generateMarketMakers || state.day < l.expiresDay) {
       survivingListings.push(l);
     }
   }
 
-  // C. AI Market Makers post fresh physical wholesale lots (unless disrupted!)
-  for (const r of state.rivals) {
+  // C. AI Market Makers post fresh physical wholesale lots (only once per room turn)
+  if (generateMarketMakers) for (const r of state.rivals) {
     if ((r.disruptedDaysLeft ?? 0) > 0) continue;
     const rPost = nextRand(rng);
     rng = rPost.nextState;

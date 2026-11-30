@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
   DollarSign,
   Flag,
@@ -20,10 +21,12 @@ import { CITY_MAP } from '../data/cities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { DURATION_CONFIGS } from '../data/upgrades';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from '../engine/market';
+import { isBankrupt } from '../engine/turnProcessor';
 
 interface Props {
   state: GameState;
   lang: Lang;
+  myActorId?: string;
   sandboxEnabled?: boolean;
   sandboxPolicy?: SandboxPolicy;
   isOnline?: boolean;
@@ -51,6 +54,7 @@ function formatCompactMoney(amount: number): string {
 export const TopBar: React.FC<Props> = ({
   state,
   lang,
+  myActorId = 'player',
   sandboxEnabled = false,
   sandboxPolicy = 'open',
   isOnline = false,
@@ -67,7 +71,7 @@ export const TopBar: React.FC<Props> = ({
 }) => {
   const isAr = lang === 'ar';
   const city = CITY_MAP[state.cityId];
-  const netWorth = getNetWorth(state);
+  const netWorth = getNetWorth(state, myActorId);
   const cargoUsed = getCargoUsed(state.inventory);
   const cargoCap = getCargoCapacity(state);
 
@@ -142,6 +146,24 @@ export const TopBar: React.FC<Props> = ({
 
   const remainingDebtPreview = Math.max(0, state.debt - parsedAmount);
   const dailyInterestSaved = Math.round(parsedAmount * (state.debtInterestRate || 0));
+
+  const previewDirtyAfterDebt =
+    state.dirtyCash >= parsedAmount ? state.dirtyCash - parsedAmount : 0;
+  const previewCleanAfterDebt =
+    state.dirtyCash >= parsedAmount
+      ? state.cleanCash
+      : Math.max(0, state.cleanCash - (parsedAmount - state.dirtyCash));
+  const willTriggerBankruptcy =
+    parsedAmount > 0 &&
+    isBankrupt(
+      {
+        ...state,
+        dirtyCash: previewDirtyAfterDebt,
+        cleanCash: previewCleanAfterDebt,
+        debt: remainingDebtPreview,
+      },
+      myActorId
+    );
 
   const heatBadgeClass =
     state.heat >= 75
@@ -893,6 +915,17 @@ export const TopBar: React.FC<Props> = ({
                 </span>
               </div>
             </div>
+
+            {willTriggerBankruptcy && (
+              <div className="flex items-start gap-2 bg-rose-950/60 border border-rose-500/60 text-rose-200 rounded-xl p-3 text-[11px] leading-relaxed">
+                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <span>
+                  {isAr
+                    ? 'تحذير إفلاس فوري (Legendary): دفع هذا المبلغ سيُفرغ كامل رصيدك بدون أصول قابلة للاسترداد وسيُنهي الجولة بالخسارة فورًا! اترك جزءًا من الكاش للتداول.'
+                    : 'INSTANT BANKRUPTCY WARNING (Legendary): Paying this amount leaves $0 liquid cash with no recoverable assets and will end your run immediately! Keep cash to trade.'}
+                </span>
+              </div>
+            )}
 
             <div className="flex gap-2 pb-1">
               <button

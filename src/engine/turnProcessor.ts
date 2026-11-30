@@ -317,8 +317,8 @@ export function surrenderGame(state: GameState): GameState {
   );
 }
 
-export function calculateNetWorth(state: GameState): number {
-  return getNetWorth(state);
+export function calculateNetWorth(state: GameState, actorId: string = 'player'): number {
+  return getNetWorth(state, actorId);
 }
 
 export function buyCommodity(
@@ -501,6 +501,7 @@ export function payDebt(
   amount: number,
   actorId: string = 'player'
 ): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   const totalCash = state.dirtyCash + state.cleanCash;
   const amt = Math.floor(Math.min(amount, state.debt, totalCash));
   if (amt <= 0) return state;
@@ -575,6 +576,7 @@ export function doStreetHustle(state: GameState): GameState {
 }
 
 export function launderMoney(state: GameState, amount: number): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   const amt = Math.floor(Math.min(amount, state.dirtyCash));
   if (amt <= 0) return state;
 
@@ -608,6 +610,7 @@ export function launderMoney(state: GameState, amount: number): GameState {
 }
 
 export function upgradeFront(state: GameState): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   const nextLvl = state.frontLevel + 1;
   const target = FRONT_UPGRADES[nextLvl];
   if (!target) return state;
@@ -624,6 +627,7 @@ export function upgradeFront(state: GameState): GameState {
 }
 
 export function upgradeCargo(state: GameState): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   const nextLvl = state.cargoLevel + 1;
   const target = CARGO_UPGRADES[nextLvl];
   if (!target) return state;
@@ -1067,7 +1071,8 @@ export function advanceDays(
   days: number,
   targetCityId?: string,
   withCustomsBribe: boolean = false,
-  actorId: string = 'player'
+  actorId: string = 'player',
+  generateMarketMakers: boolean = true
 ): GameState {
   if (
     state.gameOver ||
@@ -1258,7 +1263,7 @@ export function advanceDays(
     }
 
     // Living Economy daily tick (Stash Houses, Drip, Wholesale Board, Magnet & Thirst)
-    const ecoRes = processLivingEconomyTick(current);
+    const ecoRes = processLivingEconomyTick(current, actorId, generateMarketMakers);
     current.stashHouses = ecoRes.stashHouses;
     current.wholesaleListings = ecoRes.wholesaleListings;
     current.thirst = ecoRes.thirst;
@@ -1301,7 +1306,7 @@ export function advanceDays(
     }
 
     // Heat cooling & Route Heat decay
-    const netWorth = calculateNetWorth(current);
+    const netWorth = calculateNetWorth(current, actorId);
     const heatFloor =
       netWorth >= 10_000_000
         ? diff.heatFloorTenMil
@@ -1310,7 +1315,7 @@ export function advanceDays(
         : 0;
 
     const lawyerCool = current.gang.hasLawyer ? 1.5 : 0;
-    const godfatherCool = current.council.godfatherId === 'player' ? 1.2 : 0;
+    const godfatherCool = current.council.godfatherId === actorId ? 1.2 : 0;
     const heatDecay = 2.0 + front.heatDecayBonus + lawyerCool + godfatherCool;
     current.heat = Math.max(
       heatFloor,

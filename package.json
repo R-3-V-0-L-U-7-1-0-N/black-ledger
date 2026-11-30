@@ -9,6 +9,7 @@
     "start:server": "tsx server/index.ts",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "vitest run",
     "preview": "vite preview"
   },
   "dependencies": {

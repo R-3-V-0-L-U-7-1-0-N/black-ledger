@@ -12,6 +12,10 @@ export type CodexLiveTableId =
   | 'asset_blueprints'
   | 'asset_tiers'
   | 'asset_methods_contracts'
+  | 'combat_ranks'
+  | 'runner_ranks'
+  | 'armory_depots'
+  | 'weapon_arsenal'
   | 'gang_roster'
   | 'gang_tiers';
 
@@ -102,11 +106,13 @@ export const CODEX_PAGES: CodexPage[] = [
         bodyEn:
           'Debt compounds every single day based on (Duration Base Rate × Difficulty Multiplier). If you hit rock bottom, two emergency lifelines exist in the Bank tab depending on difficulty:',
         bulletsAr: [
-          'قرض المرابي (Loan Shark): يمنحك +$3,000 كاش قذر فورًا مقابل +$3,450 دين (+15%) و+5% Heat. متاح في Easy وMedium وHard، ومغلق تمامًا في Legendary.',
+          'قرض المرابي (Loan Shark): يمنحك +$3,000 كاش قذر فورًا مقابل +$3,450 دين (+15%) و+5% Heat. متاح في Easy وMedium وHard، ومغلق تمامًا في Legendary (وفي Legendary يُفعَّل الإفلاس التلقائي إذا وصلت السيولة إلى $0 دون أي أصول قابلة للاسترداد لمنع الـ Softlock).',
+          'سداد الدين المخصّص والاستسلام: اضغط «سداد / Pay» بجانب الدين للدفع بمبلغ مخصّص أو نسب سريعة (25% / 50% / 75% / 100%) مع تحذير إفلاس فوري في Legendary. كما يمكنك إنهاء الجولة طوعًا عبر زر «استسلام / Give Up».',
           'شغلانة الشارع (Street Hustle): تمنحك +$1,000 كاش قذر مقابل +15% Heat مرة واحدة يوميًا فقط بشرط أن يكون إجمالي الكاش أقل من $500 والشنطة فارغة. متاحة في Easy وMedium فقط.',
         ],
         bulletsEn: [
-          'Loan Shark: Grants +$3,000 Dirty Cash immediately for +$3,450 Debt (+15%) and +5% Heat. Available on Easy, Medium, and Hard; disabled on Legendary.',
+          'Loan Shark: Grants +$3,000 Dirty Cash immediately for +$3,450 Debt (+15%) and +5% Heat. Available on Easy, Medium, and Hard; disabled on Legendary (where Automatic Bankruptcy ends the run cleanly if liquid cash hits $0 with zero recoverable assets, preventing softlocks).',
+          'Custom Debt Repayment & Surrender: Click Pay next to Debt to repay any custom amount or 25% / 50% / 75% / 100% presets with a live Legendary bankruptcy warning. You can also forfeit anytime via Surrender / Give Up.',
           'Street Hustle: Grants +$1,000 Dirty Cash for +15% Heat once per day, only when (Dirty + Clean) < $500 and inventory is empty. Available on Easy and Medium only.',
         ],
         callout: {
@@ -515,58 +521,68 @@ export const CODEX_PAGES: CodexPage[] = [
     pageNumber: 9,
     categoryAr: 'العصابة والأمن',
     categoryEn: 'Crew & Security',
-    titleAr: 'العصابة، الترقيات، الترسانة، وقواعد المقر',
-    titleEn: 'Gang, Tiers, Arsenal & HQ Rules',
-    subtitleAr: 'الحدود القصوى للأفراد والأسلحة، القوة النارية، نقل السلاح الثقيل، وإدارة الولاء',
-    subtitleEn: 'Recruitment caps, tier multipliers, firepower formula, weapon transit rules, and loyalty',
+    titleAr: 'العصابة الهرمية، مخزن السلاح والذخيرة، والترسانة',
+    titleEn: 'Hierarchical Gang, Armory, Ammo Depot & 7-Class Arsenal',
+    subtitleAr: '4 رتب قتالية، 4 رتب توزيع، توزيع الأسلحة من الأعلى للأسفل، الذخيرة وصيانة السلاح',
+    subtitleEn: '4 combat ranks, 4 distribution ranks, top-down weapon priority, ammo burn, and maintenance',
     sections: [
       {
-        headingAr: '1. الأفراد والمتخصصون وحدود التجنيد',
-        headingEn: '1. Crew Roles, Specialists & Caps',
+        headingAr: '1. الجناحان الهرميان (4 رتب قتالية + 4 رتب توزيع)',
+        headingEn: '1. Dual 4-Rank Syndicate Structure',
         bodyAr:
-          'يتوسّع حجم عصابتك مع بنيتك التحتية: الحد الأقصى للموزّعين (Runners) يساوي (2 + مستوى الشحن × 2) حتى 12 فردًا، والحد الأقصى للحراس (Enforcers) يساوي (2 + مستوى الواجهة × 2) حتى 12 فردًا، والحد الأقصى لكل فئة سلاح يساوي max(2, عدد الحراس).',
+          'تنقسم عصابتك إلى جناحين احترافيين بـ 4 رتب تصاعدية لكل جناح، مع سقف إجمالي يتوسع بترقية الواجهة الشرعية (للقتال: 4 + Front×6) وأسطول الشحن (للتوزيع: 4 + Cargo×6):',
         bodyEn:
-          'Crew limits scale with your infrastructure: Max Runners = (2 + CargoLv × 2) up to 12, Max Enforcers = (2 + FrontLv × 2) up to 12, and Max Weapons per category = max(2, Enforcers).',
+          'Your syndicate is organized into two 4-rank divisions. Total capacity scales with your Legal Front (Paramilitary cap: 4 + Front×6) and Logistics Fleet (Distribution cap: 4 + Cargo×6):',
         bulletsAr: [
-          'الموزّعون (Runners): +40w سعة شحن لكل فرد مضروبة في معامل ترقيتهم (حتى 2.6× = 104w للفرد!)، وترقيتهم تخفض Heat الصفقات حتى −22%.',
-          'الحراس (Enforcers): +14 قوة نارية لكل فرد مضروبة في معامل الترقية (حتى 2.6×)، ويمكن تعيينهم لحراسة مصانعك (Garrison). عند Tier 3+ تقل خسائرك في الاشتباكات بمقدار حارس واحد.',
-          'سائق الهروب (Getaway Driver): يرفع فرصة الهروب التكتيكي في المداهمات بمقدار +24% ($600/يوم).',
-          'المحامي الفاسد (Corrupt Lawyer): يخفض رشاوى وكفالات وأتعاب المحاكم بنسبة 35%، يبرّد الـ Heat بمقدار −1.5/يوم، يخفض قوة قضية الادعاء −20 نقطة، ويرفع فرص البراءة والدفاع القانوني بشكل كبير ($900/يوم).',
+          'الجناح القتالي (Paramilitary Wing): يبدأ بجنود الشوارع (Soldiers) ثم القتلة المحترفين (Sicarios) ثم الميليشيا المسلحة (Militia) وحتى القوات الخاصة الفاسدة (SpecOps). الرتب الأعلى تملك قوة أساسية أعلى ومضاعف فعالية سلاح يصل إلى 1.95×، كما تمتص الرتب الأدنى الخسائر أولاً في الاشتباكات.',
+          'شبكة التوزيع (Distribution Network): تبدأ بـ Street Mules ثم Couriers ثم Lieutenants وحتى Plaza Capos. كل رتبة أعلى تضاعف سعة الشحن وتخفض حرارة الصفقات وخطر الجمارك.',
+          'عقائد الجناحين (Division Doctrines — Tier 1 إلى 4): مضاعف شامل لقوة كل الرتب (حتى 2.1× قتال و2.15× توزيع)، وتقلّل عقيدة القتال خسائر الأرواح وتآكل الأسلحة حتى −45%.',
+          'المتخصصون: سائق الهروب (+24% فرصة هروب، $600/يوم) والمحامي الفاسد (−35% غرامات وكفالات ورشاوى، −1.5/يوم حرارة، ودعم حاسم في المحاكم، $900/يوم).',
         ],
         bulletsEn: [
-          'Runners: +40w cargo each multiplied by Runner Tier (up to 2.6× = 104w each!), and Runner Tiers cut trade Heat up to −22%.',
-          'Enforcers: +14 firepower each multiplied by Enforcer Tier (up to 2.6×), and can be assigned to Asset Garrisons. Tier 3+ reduces firefight casualties by 1.',
-          'Getaway Driver: Adds +24% to Tactical Escape odds during raids ($600/day).',
-          'Corrupt Lawyer: Cuts raid bribes, bail, plea fines, and legal fees by 35%, cools Heat by −1.5/day, weakens Prosecution Case by −20, and boosts acquittal & defense odds ($900/day).',
+          'Paramilitary Wing: Street Soldiers → Sicarios → Cartel Militia → Corrupt Special Forces. Higher ranks bring higher base power, up to 1.95× weapon synergy, and lower ranks absorb frontline casualties first.',
+          'Distribution Network: Street Mules → Wholesale Couriers → Lieutenants → Plaza Capos. Higher ranks dramatically expand cargo capacity and suppress deal Heat & customs risk.',
+          'Division Doctrines (Tier 1–4): Syndicate-wide multipliers up to 2.1× firepower (and −45% casualties/weapon wear) for Combat, and 2.15× cargo (−22% deal Heat) for Distribution.',
+          'Key Specialists: Getaway Driver (+24% escape odds, $600/day) and Corrupt Lawyer (−35% bribes/bail/fines, −1.5/day Heat decay, and major Trial defense bonuses, $900/day).',
         ],
       },
       {
-        headingAr: '2. معادلة القوة النارية وقواعد المقر الرئيسي (HQ)',
-        headingEn: '2. Firepower Formula & HQ Weapon Transit Rules',
+        headingAr: '2. مخزن السلاح (Armory) مقابل مخزن الذخيرة (Ammo Depot) والترسانة الـ 7',
+        headingEn: '2. Armory vs. Ammo Depot & The 7-Class Arsenal',
         bodyAr:
-          'الأسلحة الخفيفة (9mm، قوة 5) تتحرك معك في كل مدن العالم. أما الأسلحة المتوسطة (قوة 14) والثقيلة (قوة 30) فتبقى في مقرّك المحلي ولا تشارك في المداهمات الدولية إلا بعد ترقية اللوجستيات إلى المستوى 3 (حاويات الشحن البحري) أو أعلى!',
+          'تم فصل تخزين الأسلحة عن تخزين الذخائر بواقعية اقتصادية: مخزن السلاح (Armory) يفتح الفئات الأعلى من T1 (مسدسات 9mm) حتى T7 (قاذفات RPG-7) ويمنح خصم صيانة حتى −35%، بينما مخزن الذخيرة (Ammo Depot) أرخص بكثير في البناء والتشغيل (~25%–30% من تكلفة مخزن السلاح) ويمنح خصم تعبئة ذخيرة حتى −28%.',
         bodyEn:
-          'Light Weapons (9mm, 5 power) deploy with you worldwide. Medium (14 power) and Heavy Weapons (30 power) stay locked in your domestic HQ during international trips until you upgrade Logistics to Lv.3 (Maritime Containers) or higher!',
+          'Weapon storage and munitions storage are separated: the Armory unlocks tiers T1 (9mm Pistols) through T7 (RPG-7 Launchers) and grants up to −35% repair discounts, while the Ammo Depot costs ~25%–30% as much to build/maintain and grants up to −28% bulk ammo discounts.',
+        bulletsAr: [
+          'التسليح التلقائي من الأعلى للأسفل (Top-Down Priority): يسلّم المحرك أقوى الأسلحة الجاهزة تلقائيًا لأعلى رتبة قتالية أولاً (SpecOps ثم Militia ثم Sicarios ثم Soldiers) لتعظيم مضاعف السلاح.',
+          'الذخيرة وحالة السلاح (Ammo & Condition): أي سلاح بلا ذخيرة كافية للاشتباك أو بحالة ≤ 10% (معطّل/Jammed) يُستبعد تلقائيًا من القوة النارية الفعلية حتى تعبّئه أو تصونه.',
+          'قواعد النقل الدولي (HQ Transit): المسدسات (9mm) ورشاشات (MP5/Uzi) محمولة دوليًا دائمًا. باقي الأسلحة الثقيلة تبقى في المقر المحلي أثناء السفر الخارجي حتى تفتح Cargo Lv.3+ (حاويات الشحن البحري).',
+        ],
+        bulletsEn: [
+          'Top-Down Auto-Assignment: The engine automatically equips your strongest ready weapons to your highest combat ranks first (SpecOps → Militia → Sicarios → Soldiers) to maximize weapon synergy.',
+          'Ammo & Weapon Condition: Unloaded guns or jammed weapons (Condition ≤ 10%) are excluded from Active Firepower until restocked or maintained.',
+          'International Transit Rules: 9mm Pistols and Uzi/MP5 SMGs are portable worldwide. Shotguns, Rifles, .50 BMG Snipers, M2 HMGs, and RPG-7s remain at domestic HQ during international flights until Logistics Cargo Lv.3+.',
+        ],
         callout: {
           kind: 'formula',
-          titleAr: 'معادلة القوة النارية النشطة',
-          titleEn: 'Active Firepower Formula',
+          titleAr: 'معادلة القوة النارية لكل مقاتل مسلّح',
+          titleEn: 'Armed Fighter Firepower Formula',
           textAr:
-            'Active Firepower = (Enforcers×14 + Light×5 + [Med×14 + Heavy×30 محليًا أو Cargo Lv.3+]) × EnforcerTierMultiplier.',
+            'Fighter FP = (RankBaseFP + WeaponFP × ConditionMult × RankWeaponSynergy) × EnforcerDoctrineMult — حيث ConditionMult = 1.0 عند حالة ≥ 75% وينخفض تدريجيًا حتى 0.42، ويعطّل السلاح تمامًا عند ≤ 10%.',
           textEn:
-            'Active Firepower = (Enforcers×14 + Light×5 + [Med×14 + Heavy×30 if Local or Cargo Lv.3+]) × EnforcerTierMultiplier.',
+            'Fighter FP = (RankBaseFP + WeaponFP × ConditionMult × RankWeaponSynergy) × EnforcerDoctrineMult — ConditionMult is 1.0 at ≥75% condition, drops toward 0.42 below 75%, and jams completely at ≤10%.',
         },
       },
       {
-        headingAr: '3. معدات النجاة وإدارة الولاء',
-        headingEn: '3. Escape Gear & Loyalty Management',
+        headingAr: '3. معدات النجاة ومكافأة الولاء المرتبطة بالثروة',
+        headingEn: '3. Escape Gear & Wealth-Scaled Loyalty Bonuses',
         bodyAr:
-          'المخبأ السري (+16% هروب)، جواز السفر المزوّر (+14% هروب + كسر حظر الطيران عند Heat 80%+)، ومركبة الهروب (+14% هروب) استثمارات لمرة واحدة بلا مصروف يومي. وزّع المكافآت (Bonus: +20 ولاء بتكلفة $1,500 لكل فرد) كلما اقترب الولاء من 40%.',
+          'المخبأ السري (+16% هروب)، جواز السفر المزوّر (+14% هروب + كسر حظر الطيران عند Heat 80%+)، ومركبة الهروب (+14% هروب) ترقيات دائمة بلا مصاريف يومية. أما مكافأة الولاء (+20 ولاء) فتتناسب تكلفتها مع رواتب العصابة وصافي ثروتك، وتُقفل تلقائيًا عند 100% لمنع إهدار الكاش.',
         bodyEn:
-          'Safe House (+16% escape), Fake Passport (+14% escape + bypasses Heat 80%+ No-Fly Alert), and Escape Vehicle (+14% escape) are permanent one-time upgrades with $0 upkeep. Pay Bonuses (+20 loyalty at $1,500/member) whenever loyalty dips near 40%.',
+          'Safe House (+16% escape), Fake Passport (+14% escape + bypasses Heat 80%+ No-Fly Alert), and Escape Rig (+14% escape) are permanent zero-upkeep upgrades. Loyalty Bonus (+20 loyalty) scales with syndicate payroll & Net Worth and locks cleanly at 100% so you never waste funds.',
       },
     ],
-    liveTables: ['gang_roster', 'gang_tiers'],
+    liveTables: ['combat_ranks', 'runner_ranks', 'armory_depots', 'weapon_arsenal', 'gang_roster', 'gang_tiers'],
   },
   {
     id: 'legal',
@@ -596,13 +612,13 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsAr: [
           '1) الهروب التكتيكي (Escape): احتمال أساسي 38% (شرطة) أو 20% (FBI) + سائق (+24%) + مخبأ (+16%) + جواز (+14%) + مركبة (+14%)، ناقص 5% في Hard و10% في Legendary (محصور 10%–90%). النجاح ينقلك إلى البرونكس ويحفظ البنك والأوفشور مقابل خسارة بضاعة الجيب و45% من الكاش القذر و−25% حرارة.',
           '2) الاشتباك المسلح (Firefight): فرصته = (قوتك النارية ÷ القوة المطلوبة) × 65% (محصورة 8%–90%). الفوز يحفظ بضاعتك 100% لكنه يكلفك حراسًا (أقل عند Tier 3+)، يخصم −8 ولاء، ويرفع الحرارة إلى 100%.',
-          '3) كبش الفداء + الكفالة (Fall Guy): مضمون 100% إذا امتلكت فرد عصابة واحدًا على الأقل ورصيد الكفالة (كاش أو جاري). يخفض الحرارة −35% مقابل خسارة فرد وانهيار الولاء −30.',
+          '3) كبش الفداء المتناسب + التسوية (Proportional Fall Guy): مضمون 100% بشرط تقديم رتبة تتناسب مع خطورة المداهمة (الشرطة تقبل فردًا من الرتب الدنيا، بينما الـ FBI يتطلب رتبة قيادية مثل Sicario/Courier أو Lieutenant/Militia أو Capo/SpecOps مع تسوية مالية متناسبة). يخفض الحرارة −35% مقابل التضحية بالكوادر والولاء.',
           '4) الرشوة الطارئة (Emergency Bribe): نسبة قبولها 88% لدى الشرطة و60% لدى الـ FBI. القبول يخفض الحرارة −40% ويغلق الملف؛ الرفض يصادر مبلغ الرشوة ويحيلك فورًا للحجز أو المحكمة!',
         ],
         bulletsEn: [
           '1) Tactical Escape: Base 38% (Police) or 20% (FBI) + Driver (+24%) + Safe House (+16%) + Passport (+14%) + Vehicle (+14%), minus 5% on Hard / 10% on Legendary (clamped 10%–90%). Success relocates you to The Bronx, keeps Bank & Offshore safe, forfeits pocket cargo & 45% Dirty Cash, and cools −25% Heat.',
           '2) Armed Firefight: Odds = (Active Firepower ÷ Required Power) × 65% (clamped 8%–90%). Victory keeps 100% of cargo, loses Enforcers (reduced at Tier 3+), drops Loyalty −8, and maxes Heat at 100%.',
-          '3) Fall Guy + Bail: 100% guaranteed if you have ≥1 gang member and bail funds (Cash/Checking). Cuts Heat −35% at the cost of 1 member and −30 Loyalty.',
+          '3) Proportional Fall Guy + Settlement: 100% guaranteed when sacrificing rank(s) proportional to agency severity (Police accept frontline ranks, while FBI federal raids require higher syndicate ranks such as Sicarios/Couriers, Militia/Lieutenants, or SpecOps/Capos plus scaled settlement funds). Cuts Heat −35% at the cost of personnel and Loyalty.',
           '4) Emergency Bribe: 88% acceptance (Police) / 60% (FBI). Success cuts Heat −40%; rejection forfeits the bribe cash and sends you straight to Custody/Trial!',
         ],
       },
@@ -740,13 +756,13 @@ export const CODEX_PAGES: CodexPage[] = [
           'الاسم المستعار والصعوبة: إدخال Nickname إجباري عند الإنشاء أو الانضمام. يختار الهوست مدة الجولة ومستوى الصعوبة (Easy–Legendary) وتُطبّق نفس القواعد والأرصدة على جميع المنضمين.',
           'إنهاء الدور والسفر: ينتقل الدور فور ضغط جميع اللاعبين النشطين على End Day (Ready) أو حجز السفر. اللاعبون الذين أنهوا جولتهم (Finished / Game Over) لا يعطّلون باقي الغرفة، ويمكنك تفعيل Auto-Ready بعدّاد أيام محدد (0 = ∞).',
           'الانتخابات المشتركة وForce Tally: يمكن للاعبين التصويت لأنفسهم أو لبعضهم أو للبوتات. إذا تنافس لاعبان على رشوة نفس المنافس ينحاز المنافس للأكثر ثروة! وإذا انقطع اتصال لاعب أثناء التصويت يمكن تخطيه عبر Force Tally.',
-          'شات الغرفة والاتصال: شات مباشر بآخر 50 رسالة (حتى 200 حرف) مع نغمة تنبيه صوتية تلقائية، ومهلة إعادة اتصال 3 دقائق تحفظ مكانك في الغرفة عند تحديث الصفحة.',
+          'شات الغرفة، الأمان والحفظ الدائم: شات مباشر (آخر 50 رسالة) مع تنبيه صوتي، مهلة إعادة اتصال 5 دقائق مع توكن مصادقة آمن لكل لاعب، وحفظ دائم للغرف على Neon PostgreSQL. كما تدعم الغرف وضع Sandbox (Open Lab أو Host GM) وتعمل بسلاسة كاملة على الهاتف عبر شريط التنقل السفلي والـ Pager Sheet.',
         ],
         bulletsEn: [
           'Mandatory Nickname & Room Difficulty: A nickname is required to create or join. The Host chooses Duration and Difficulty (Easy–Legendary), applied identically to every player.',
           'Turn Sync & Auto-Ready: Turns advance once all active (non-Game Over) players mark Ready or queue Travel. Finished players never block remaining turns, and Auto-Ready supports a custom day count (0 = ∞).',
           'Shared Elections & Force Tally: Humans can vote for themselves, each other, or bots. If two humans lobby the same bot, it backs the wealthier briber. Disconnected voters can be skipped via Force Tally.',
-          'Room Chat & Reconnect Grace: Live chat (50-message buffer, 200-char limit) with automatic audio notification beep, plus a 3-minute reconnect grace window if your connection drops.',
+          'Room Chat, Security & Persistence: Live chat (50-message buffer) with audio ping, 5-minute reconnect grace with per-player authToken security, and Neon PostgreSQL room persistence. Rooms also support Online Sandbox (Open Lab or Host GM) and a dedicated Phone-First Bottom Dock & Pager Sheet.',
         ],
       },
       {
@@ -774,6 +790,86 @@ export const CODEX_PAGES: CodexPage[] = [
             'السيولة الميتة تخسرك والجشع يقتلك: حافظ على Heat تحت 55% قبل إنهاء اليوم ما لم تكن مسلّحًا بالكامل، وحافظ على Suspicion تحت 65%، ولا تترك شنطتك فارغة في رحلة العودة من مدن المنبع!',
           textEn:
             'Idle cash loses to rivals and greed triggers raids: keep Heat below 55% before ending days unless heavily armed, keep Suspicion under 65%, and never fly back empty from a source city!',
+        },
+      },
+    ],
+  }
+  ,
+  {
+    id: 'faqs',
+    pageNumber: 13,
+    categoryAr: 'الأسئلة الشائعة',
+    categoryEn: 'FAQs',
+    titleAr: 'الأسئلة الشائعة (FAQs) — إجابات سريعة لكل ما يهمك',
+    titleEn: 'Frequently Asked Questions (FAQs)',
+    subtitleAr: 'حلول فورية لأكثر الأسئلة والمواقف شيوعًا أثناء اللعب الفردي والأونلاين',
+    subtitleEn: 'Quick answers to the most common mechanics, survival, and multiplayer questions',
+    sections: [
+      {
+        headingAr: '1. الاقتصاد، الديون، والإفلاس',
+        headingEn: '1. Economy, Debt & Bankruptcy',
+        bodyAr: 'أهم الأسئلة حول السيولة، السداد المخصّص، والنجاة المالية:',
+        bodyEn: 'Key answers about liquidity, custom debt repayment, and financial survival:',
+        bulletsAr: [
+          'س: لماذا انتهت جولتي فجأة بإعلان «إفلاس تام» في Legendary؟ — ج: لأن مستوى Legendary لا يحتوي على Loan Shark ولا Street Hustle؛ فعندما تصل سيولتك إلى $0 (أو مبلغ أقل من أرخص سلعة ومصاريف اليوم) بدون أي بضاعة أو مخزن سري أو عروض جملة أو ودائع/سندات أو مصانع، تنهي اللعبة الجولة تلقائيًا بدل حبسك في Softlock.',
+          'س: كيف أسدد جزءًا محددًا من الدين دون أن أصفّر الكاش؟ — ج: اضغط على زر «سداد / Pay» بجانب الدين في الشريط العلوي (أو شريط الهاتف)، وستفتح نافذة السداد المخصّص بنسب سريعة (25% / 50% / 75% / 100%) أو رقم تكتبه بنفسك مع تحذير أحمر لو كان المبلغ سيفلسك في Legendary.',
+          'س: ما الفرق بين الكاش القذر والكاش النظيف؟ — ج: الكاش القذر يأتي من التداول والبيع ويُصادَر جزئيًا في المداهمات؛ الكاش النظيف ينتج من غسيل الأموال عبر الواجهة الشرعية (Front) ويلزم للإيداع في البنك وشراء الشهادات والسندات وفتح الأوفشور.',
+          'س: كيف أستفيد من المخزن السري (Stash House) والعطش (Thirst)؟ — ج: افتح مخزنًا سريًا في مدينة ما، ثم استخدم زر «تخزين / Hoard» لشفط البضاعة من السوق وتعطيش المدينة (يرتفع السعر حتى 2.6×)، ثم فعّل «التقطير الذكي / Auto Drip» للبيع اليومي الهادئ أو «تفريغ الذروة / Peak Dump» للربح الفوري.',
+        ],
+        bulletsEn: [
+          'Q: Why did my Legendary run end with Automatic Bankruptcy? — A: Legendary disables Loan Shark and Street Hustle. If your liquid cash hits $0 (or hopeless dust cash below the cheapest commodity & upkeep) with zero recoverable cargo, stash, wholesale lots, CDs, bonds, or facilities, the engine ends the run cleanly instead of softlocking you.',
+          'Q: How do I pay only part of my debt? — A: Click Pay next to your Debt in the top HUD to open the Custom Debt Repayment modal with 25% / 50% / 75% / 100% quick buttons or any custom amount, plus a live Legendary bankruptcy warning.',
+          'Q: What is the difference between Dirty Cash and Clean Cash? — A: Dirty Cash comes from street/wholesale sales and can be seized during raids; Clean Cash comes from laundering through your Legal Front and is required for Checking deposits, CDs, Bonds, and Offshore accounts.',
+          'Q: How do Stash Houses and Drought Thirst work? — A: Open a city Stash House, use Hoard in the Market to pull supply off-market and drive Drought Thirst up (pushing prices up to 2.6×), then enable Auto Drip for steady sales or Peak Dump at maximum price.',
+        ],
+      },
+      {
+        headingAr: '2. المصانع، النقاء، والعصابة والترسانة',
+        headingEn: '2. Facilities, Purity, Gang & Arsenal',
+        bodyAr: 'توضيحات سريعة حول المصانع والأسلحة والمداهمات:',
+        bodyEn: 'Quick clarifications on production facilities, weapons, and combat:',
+        bulletsAr: [
+          'س: لماذا لا تظهر أسلحتي الثقيلة أو لا تدخل في القوة النارية أثناء السفر؟ — ج: لثلاثة أسباب محتملة: (1) أنت في مدينة دولية ولم ترقِّ الشحن إلى Cargo Lv.3+ (فالأسلحة غير المحمولة تبقى في HQ)، أو (2) نفدت ذخيرة السلاح، أو (3) حالة السلاح وصلت ≤ 10% (معطّل ويحتاج صيانة).',
+          'س: هل أحتاج لتخصيص كل سلاح لكل جندي يدويًا؟ — ج: لا! المحرك يسلّح تلقائيًا من الأعلى للأسفل (Top-Down): أقوى سلاح جاهز بالذخيرة يُعطى أولاً لـ SpecOps ثم Militia ثم Sicarios ثم Soldiers لتحقيق أعلى قوة نارية ممكنة.',
+          'س: لماذا لا أستطيع استخدام كبش فداء (Fall Guy) من الرتبة الأولى ضد مداهمة FBI؟ — ج: نظام كبش الفداء متناسب مع خطورة الجهة: الشرطة المحلية تقبل موزع شارع أو جنديًا بسيطًا، أما مداهمات الـ FBI الفيدرالية فتتطلب التضحية برتبة قيادية أعلى (Sicarios/Couriers فأعلى) مع تسوية مالية مناسبة.',
+          'س: ما فائدة السلائف الكيميائية (Precursors)؟ — ج: تُشترى من الموانئ والمحاور الصناعية (مثل روتردام، أنتويرب، هونج كونج، والميناء المحلي) وتُخفض تكلفة تشغيل دفعات المصانع الكيميائية (Meth/LSD/Fentanyl) بنسبة 25% وتمنع تعطل الإنتاج.',
+          'س: كيف أحمي نفسي من الخسارة الفورية (Game Over) في محكمة الـ FBI؟ — ج: طريقتان مضمونتان: (1) أودِع $10,000 على الأقل في حساب الأوفشور (يحول خسارة المحاكمة إلى 10 أيام سجن بدل Game Over)، أو (2) اختر صفقة الإقرار بالذنب (Plea Deal) أو الوشاية (Flip) داخل المحكمة.',
+        ],
+        bulletsEn: [
+          'Q: Why are my heavy weapons not counting toward Active Firepower? — A: Three possible reasons: (1) You are abroad without Cargo Lv.3+ (non-portable guns stay at domestic HQ), (2) the weapon lacks enough ammo for a firefight, or (3) its Condition dropped to ≤10% (jammed — needs Maintain).',
+          'Q: Do I manually assign guns to each soldier? — A: No. The engine runs automatic Top-Down Assignment: your strongest loaded, non-jammed weapons go to SpecOps first, then Militia, Sicarios, and Street Soldiers to maximize weapon synergy.',
+          'Q: Why is Fall Guy locked during an FBI raid even though I have Street Mules? — A: Fall Guy is proportional to agency severity: local Police accept low-tier crew, whereas FBI federal raids require higher syndicate ranks (Sicarios/Couriers or higher) plus a scaled settlement.',
+          'Q: Where do I buy Precursor Drums and why do they matter? — A: Buy Precursors in port/industrial hubs (Local Docks, Rotterdam, Antwerp, Schiphol, Hong Kong, Prague, Tijuana). Chemical labs consume them per batch for a −25% batch input cost discount.',
+          'Q: How do I prevent instant Game Over in an FBI Federal Trial? — A: Keep at least $10,000 inside your Offshore Account (converts a Legal Defense loss into 10 days prison instead of Game Over), or take a Plea Deal / Flip on a rival for guaranteed survival.',
+        ],
+      },
+      {
+        headingAr: '3. اللعب الأونلاين، المختبر (Sandbox)، واللعب على الهاتف',
+        headingEn: '3. Online Multiplayer, Sandbox Lab & Phone Controls',
+        bodyAr: 'كل ما يخص السيرفر الجماعي، وضع المختبر، وتجربة الموبايل:',
+        bodyEn: 'Everything about multiplayer rooms, Sandbox testing, and playing on mobile:',
+        bulletsAr: [
+          'س: لماذا يستغرق فتح غرفة أونلاين 20–50 ثانية أحيانًا عند أول محاولة؟ — ج: السيرفر المستضاف على Render يدخل وضع السكون بعد فترة خمول، وتقوم نافذة الأونلاين الآن بإيقاظه تلقائيًا وإظهار شارة الحالة الحية («جاري إيقاظ السيرفر...» ← «السيرفر جاهز 🟢»). بمجرد استيقاظه يصبح الاتصال فوريًا.',
+          'س: هل تضيع غرفتي الأونلاين لو أُعيد تشغيل السيرفر أو حدّثت الصفحة؟ — ج: لا! الغرف محفوظة تلقائيًا في قاعدة بيانات Neon PostgreSQL، ولكل لاعب Auth Token خاص ومهلة إعادة اتصال 5 دقائق تحفظ مقعده وحالته.',
+          'س: كيف أفتح لوحة مختبر Sandbox؟ — ج: على الكمبيوتر اضغط «مختبر / Sandbox» في الشريط العلوي فيتحول فورًا إلى «لوحة المختبر / Lab Console | ×». وعلى الهاتف فعّله من قائمة «☰» وسيظهر زر «المختبر / Lab» مباشرة في الشريط السفلي جنب البيجر.',
+          'س: أين أجد الشات، ترتيب اللاعبين، وزر إنهاء اليوم على الهاتف؟ — ج: في الشريط السفلي الثابت (Bottom Dock) في متناول الإبهام دائمًا: زر «اليوم التالي / End Day» على اليمين، وزر «البيجر / Comms» يفتح لوحة سفلية منظّمة بـ 3 تبويبات للأحداث والشات واللاعبين.',
+          'س: كيف أستسلم أو أبدأ جولة جديدة في أي وقت؟ — ج: على الكمبيوتر استخدم زر «استسلام / Give Up» أو «إعادة الجولة» في الشريط العلوي؛ وعلى الهاتف افتح قائمة «☰» في أعلى الزاوية وستجد كل الإعدادات واللغة والصعوبة والاستسلام.',
+        ],
+        bulletsEn: [
+          'Q: Why does Online Multiplayer sometimes take 20–50s on the very first room? — A: The free Render backend sleeps after idle periods. Opening the Online modal automatically wakes it up and shows a live status indicator ("Waking up server..." → "Server online & ready"). Once awake, turns are instant.',
+          'Q: Do online rooms survive disconnects or server restarts? — A: Yes. Active rooms are persisted to Neon PostgreSQL, and each player receives a secure authToken with a 5-minute reconnect grace window.',
+          'Q: Where is the Sandbox Lab Console button? — A: On PC, click Sandbox in the top bar — it transforms cleanly into a "Lab Console | ×" pill. On phones, enable Sandbox from the ☰ Menu and a dedicated "Lab" button docks into the bottom action bar.',
+          'Q: Where are Chat, Leaderboard, and End Day on phones? — A: Right at your thumb in the Fixed Bottom Dock: End Day / +1 Day sits directly above the 6 bottom tabs, and the Pager / Comms button opens a clean bottom sheet with Log, Chat, and Players sub-tabs.',
+          'Q: How do I surrender or restart a run? — A: On PC, click Give Up or Restart in the top toolbar; on phones, tap ☰ in the top corner for full financial stats, Difficulty, Duration, Codex, Language, Restart, and Give Up.',
+        ],
+        callout: {
+          kind: 'tip',
+          titleAr: 'نصيحة سريعة للاعب الجديد',
+          titleEn: 'Quick Tip for New Players',
+          textAr:
+            'تستطيع استخدام شريط البحث في أعلى هذه الموسوعة للوصول الفوري لأي مصطلح (مثل: FBI، نقاء، أوفشور، عطش، RPG، جمارك) خلال ثانية واحدة!',
+          textEn:
+            'Use the search bar at the top of this Codex to jump straight to any formula or topic (e.g., FBI, purity, offshore, thirst, RPG, customs) in one second!',
         },
       },
     ],

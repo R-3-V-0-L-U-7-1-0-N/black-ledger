@@ -121,7 +121,7 @@ export function getCargoCapacity(state: GameState): number {
   return baseCap + Math.round(rankCargo * tierMult);
 }
 
-export function getNetWorth(state: GameState): number {
+export function getNetWorth(state: GameState, actorId: string = 'player'): number {
   let invValue = 0;
   for (const [id, item] of Object.entries(state.inventory)) {
     if (item.qty > 0) {
@@ -155,7 +155,11 @@ export function getNetWorth(state: GameState): number {
 
   let listingEquity = 0;
   for (const l of state.wholesaleListings || []) {
-    if (l.isHuman && (l.sellerId === 'player' || l.sellerId === 'self') && l.qty > 0) {
+    if (
+      l.isHuman &&
+      (l.sellerId === actorId || (actorId === 'player' && l.sellerId === 'self')) &&
+      l.qty > 0
+    ) {
       listingEquity += Math.round(l.qty * l.unitPrice);
     }
   }

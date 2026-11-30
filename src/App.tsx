@@ -502,6 +502,7 @@ export default function App() {
       <TopBar
         state={state}
         lang={lang}
+        myActorId={myActorId}
         sandboxEnabled={sandboxEnabled}
         sandboxPolicy={mpRoom?.sandboxPolicy ?? 'open'}
         isOnline={Boolean(mpRoom)}
@@ -1149,7 +1150,7 @@ export default function App() {
             </p>
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 font-mono text-lg text-sky-300 font-bold">
               {isAr ? 'صافي الثروة النهائي:' : 'Final Net Worth:'} $
-              {getNetWorth(state).toLocaleString()}
+              {getNetWorth(state, myActorId).toLocaleString()}
             </div>
             <button
               onClick={() => handleNewGame(state.durationMode)}

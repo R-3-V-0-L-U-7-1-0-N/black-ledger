@@ -564,7 +564,15 @@ export function resolveMultiplayerElection(
 
 export function lobbyRival(state: GameState, rivalId: string): GameState {
   const rival = state.rivals.find((r) => r.id === rivalId);
-  if (!rival || state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (
+    !rival ||
+    rival.bribedForElection ||
+    state.gameOver ||
+    state.activeRaid ||
+    state.activeTrial
+  ) {
+    return state;
+  }
 
   const cost = Math.max(3000, Math.round(rival.netWorth * 0.12));
   const paid = spendCash(state, cost);

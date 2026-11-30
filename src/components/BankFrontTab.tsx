@@ -8,7 +8,7 @@ import {
   Truck,
   Zap,
 } from 'lucide-react';
-import { CARGO_UPGRADES, FRONT_UPGRADES } from '../data/upgrades';
+import { CARGO_UPGRADES, CD_OPTIONS, FRONT_UPGRADES } from '../data/upgrades';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { GameState, Lang } from '../engine/types';
 
@@ -20,7 +20,7 @@ interface Props {
   onUpgradeCargo: () => void;
   onDepositChecking: (amount: number) => void;
   onWithdrawChecking: (amount: number) => void;
-  onOpenCD: (amount: number, termDays: 30 | 90 | 365) => void;
+  onOpenCD: (amount: number, termDays: number) => void;
   onBreakCD: (id: string) => void;
   onBuyBond: (kind: 'gov' | 'corp', amount: number) => void;
   onSellBond: (id: string) => void;
@@ -57,7 +57,7 @@ export const BankFrontTab: React.FC<Props> = ({
   const isAr = lang === 'ar';
   const [launderInput, setLaunderInput] = useState<string>('5000');
   const [bankInput, setBankInput] = useState<string>('1000');
-  const [cdTerm, setCdTerm] = useState<30 | 90 | 365>(30);
+  const [cdTerm, setCdTerm] = useState<number>(30);
 
   const front = FRONT_UPGRADES[state.frontLevel];
   const nextFront = FRONT_UPGRADES[state.frontLevel + 1];
@@ -406,18 +406,14 @@ export const BankFrontTab: React.FC<Props> = ({
               <div className="flex flex-col sm:flex-row gap-2">
                 <select
                   value={cdTerm}
-                  onChange={(e) => setCdTerm(Number(e.target.value) as 30 | 90 | 365)}
+                  onChange={(e) => setCdTerm(Number(e.target.value))}
                   className="flex-1 min-h-[42px] md:min-h-0 bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-2 md:py-1.5 text-sm md:text-xs text-zinc-100"
                 >
-                  <option value={30}>
-                    {isAr ? 'شهادة 30 يوم (3%)' : '30-Day CD (3%)'}
-                  </option>
-                  <option value={90}>
-                    {isAr ? 'شهادة 90 يوم (8%)' : '90-Day CD (8%)'}
-                  </option>
-                  <option value={365}>
-                    {isAr ? 'شهادة سنة (18%)' : '1-Year CD (18%)'}
-                  </option>
+                  {CD_OPTIONS.map((opt) => (
+                    <option key={opt.termDays} value={opt.termDays}>
+                      {isAr ? opt.labelAr : opt.labelEn}
+                    </option>
+                  ))}
                 </select>
                 <button
                   disabled={!canOpenCD}

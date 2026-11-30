@@ -120,8 +120,8 @@ export const SandboxPanel: React.FC<Props> = ({
   }, [isOpen, onOpenChange]);
 
   const xray = useMemo(
-    () => (isOpen && tab === 'lab' ? computeMathXRay(state) : null),
-    [isOpen, tab, state]
+    () => (isOpen && tab === 'lab' ? computeMathXRay(state, myActorId || 'player') : null),
+    [isOpen, tab, state, myActorId]
   );
 
   if (!enabled) return null;

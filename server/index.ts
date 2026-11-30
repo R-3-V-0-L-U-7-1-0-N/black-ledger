@@ -82,6 +82,7 @@ import { resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
 import { getNetWorth } from '../src/engine/market';
 import { CITY_MAP } from '../src/data/cities';
 import { COMMODITY_MAP } from '../src/data/commodities';
+import { ASSET_BLUEPRINT_MAP, INPUT_CONTRACTS, PRODUCTION_METHODS } from '../src/data/assets';
 import { createRoomStore } from './store';
 
 // === Security: CORS Policy ===
@@ -261,6 +262,8 @@ const VALID_DURATIONS: DurationMode[] = [
   '10y',
   'endless',
 ];
+const VALID_WHOLESALE_TIERS = new Set(['undercut', 'market', 'premium']);
+const VALID_DECREES = new Set(['market_tax', 'bribe_precinct', 'martial_law', 'fbi_tipoff']);
 
 function serializeRoom(room: Room): Omit<Room, 'electionTimer'> {
   const { electionTimer: _ignored, ...rest } = room;
@@ -285,7 +288,7 @@ function removeRoom(code: string): void {
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
-    version: 'hardened-v3',
+    version: 'release-v4',
     sandboxSupported: true,
     persistence: roomStore.mode,
     corsLocked: ALLOWED_ORIGINS.length > 0,
@@ -367,7 +370,7 @@ function buildElectionCandidates(room: Room): ElectionCandidate[] {
       nameAr: p.name,
       nameEn: p.name,
       isHuman: true,
-      netWorth: getNetWorth(p.state),
+      netWorth: getNetWorth(p.state, p.playerId),
       influence: 15 + p.state.frontLevel * 10,
     }));
 
@@ -488,7 +491,7 @@ function broadcastRoom(room: Room) {
     ready: p.ready,
     gameOver: p.state.gameOver,
     cityId: p.state.cityId,
-    netWorth: getNetWorth(p.state),
+    netWorth: getNetWorth(p.state, p.playerId),
     pendingCity: p.pendingTravel?.cityId ?? null,
   }));
 
@@ -565,7 +568,7 @@ function checkAndFinalizeSharedElection(
   const humanPlayers = activePlayers.map((p) => ({
     socketId: p.playerId,
     name: p.name,
-    netWorth: getNetWorth(p.state),
+    netWorth: getNetWorth(p.state, p.playerId),
     frontLevel: p.state.frontLevel,
     bribedRivalIds: p.bribedRivals,
   }));
@@ -618,7 +621,7 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
 
     p.state.saturation = room.sharedSaturation;
     p.state.thirst = room.sharedThirst;
-    p.state.wholesaleListings = idx === 0 ? room.sharedWholesaleListings : [];
+    p.state.wholesaleListings = room.sharedWholesaleListings;
     p.state.council = {
       ...room.council,
       autoVoteMode: p.autoVoteMode,
@@ -631,14 +634,13 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
       daysToStep,
       travel?.cityId,
       travel?.withBribe ?? false,
-      p.playerId
+      p.playerId,
+      idx === 0
     );
 
     room.sharedSaturation = p.state.saturation;
     room.sharedThirst = p.state.thirst || room.sharedThirst;
-    if (idx === 0) {
-      room.sharedWholesaleListings = p.state.wholesaleListings || [];
-    }
+    room.sharedWholesaleListings = p.state.wholesaleListings || [];
     p.ready = false;
     p.pendingTravel = null;
   }
@@ -1103,13 +1105,14 @@ io.on('connection', (socket) => {
         case 'wholesale_post': {
           const qty = posInt(p.qty, 100_000);
           const id = cleanStr(p.id, 32);
-          if (!qty || !id) break;
+          const tier = cleanStr(p.tier, 16);
+          if (!qty || !id || !VALID_WHOLESALE_TIERS.has(tier)) break;
           slot.state.wholesaleListings = room.sharedWholesaleListings;
           slot.state = postWholesaleListing(
             slot.state,
             id,
             qty,
-            p.tier,
+            tier as any,
             Boolean(p.fromStash),
             slot.playerId,
             slot.name,
@@ -1127,7 +1130,7 @@ io.on('connection', (socket) => {
           const prevQty = listing.qty;
           const reqQty = p.qty !== undefined ? posInt(p.qty, 100_000) ?? undefined : undefined;
           slot.state.wholesaleListings = room.sharedWholesaleListings;
-          slot.state = buyWholesaleListing(slot.state, listingId, reqQty);
+          slot.state = buyWholesaleListing(slot.state, listingId, reqQty, slot.playerId);
           room.sharedWholesaleListings = slot.state.wholesaleListings || [];
           room.sharedThirst = slot.state.thirst || room.sharedThirst;
 
@@ -1281,9 +1284,13 @@ io.on('connection', (socket) => {
         case 'street_hustle':
           slot.state = doStreetHustle(slot.state);
           break;
-        case 'asset_build':
-          slot.state = buildAsset(slot.state, p.typeId, cleanStr(p.cityId, 32));
+        case 'asset_build': {
+          const typeId = cleanStr(p.typeId, 32);
+          const cityId = cleanStr(p.cityId, 32);
+          if (!ASSET_BLUEPRINT_MAP[typeId as keyof typeof ASSET_BLUEPRINT_MAP] || !CITY_MAP[cityId]) break;
+          slot.state = buildAsset(slot.state, typeId as any, cityId);
           break;
+        }
         case 'asset_upgrade':
           slot.state = upgradeAsset(slot.state, cleanStr(p.assetId, 64));
           break;
@@ -1294,12 +1301,18 @@ io.on('connection', (socket) => {
             cleanStr(p.commodityId, 32)
           );
           break;
-        case 'asset_set_method':
-          slot.state = setAssetMethod(slot.state, cleanStr(p.assetId, 64), p.method);
+        case 'asset_set_method': {
+          const method = cleanStr(p.method, 32);
+          if (!(method in PRODUCTION_METHODS)) break;
+          slot.state = setAssetMethod(slot.state, cleanStr(p.assetId, 64), method as any);
           break;
-        case 'asset_set_contract':
-          slot.state = setAssetContract(slot.state, cleanStr(p.assetId, 64), p.contract);
+        }
+        case 'asset_set_contract': {
+          const contract = cleanStr(p.contract, 32);
+          if (!(contract in INPUT_CONTRACTS)) break;
+          slot.state = setAssetContract(slot.state, cleanStr(p.assetId, 64), contract as any);
           break;
+        }
         case 'asset_toggle_mothball':
           slot.state = toggleMothballAsset(slot.state, cleanStr(p.assetId, 64));
           break;
@@ -1335,11 +1348,13 @@ io.on('connection', (socket) => {
           break;
         }
         case 'council_decree': {
+          const decree = cleanStr(p.decree, 32);
+          if (!VALID_DECREES.has(decree)) break;
           const prevCooldown = slot.state.council.decreeCooldownUntil;
           slot.state.wholesaleListings = room.sharedWholesaleListings;
           slot.state = issueGodfatherDecree(
             slot.state,
-            p.decree,
+            decree as any,
             cleanStr(p.targetRivalId, 32) || undefined,
             slot.playerId
           );

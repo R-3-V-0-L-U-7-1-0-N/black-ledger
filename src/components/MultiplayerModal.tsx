@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { FlaskConical, Plus, ShieldAlert, Users, Wifi, X } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { FlaskConical, Loader2, Plus, RefreshCw, ShieldAlert, Users, Wifi, WifiOff, X } from 'lucide-react';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { DifficultyLevel, DurationMode, Lang } from '../engine/types';
 import { SandboxPolicy } from '../engine/sandbox';
@@ -18,6 +18,8 @@ interface Props {
   ) => void;
   onJoinRoom: (code: string, playerName: string) => void;
 }
+
+const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:3001';
 
 const DURATION_OPTIONS: { id: DurationMode; ar: string; en: string }[] = [
   { id: '30d', ar: '30 يوم', en: '30 Days' },
@@ -46,6 +48,41 @@ export const MultiplayerModal: React.FC<Props> = ({
   const [sandboxPolicy, setSandboxPolicy] = useState<SandboxPolicy>('open');
   const [roomCode, setRoomCode] = useState('');
   const [localError, setLocalError] = useState('');
+  const [serverStatus, setServerStatus] = useState<'checking' | 'online' | 'waking' | 'offline'>('checking');
+
+  const pingServer = useCallback(() => {
+    setServerStatus('checking');
+    const slowTimer = setTimeout(() => {
+      setServerStatus((prev) => (prev === 'checking' ? 'waking' : prev));
+    }, 2200);
+
+    const controller = new AbortController();
+    const abortTimer = setTimeout(() => controller.abort(), 55000);
+
+    fetch(`${SERVER_URL.replace(/\/+$/, '')}/health`, { signal: controller.signal })
+      .then((res) => {
+        if (res.ok) setServerStatus('online');
+        else setServerStatus('offline');
+      })
+      .catch(() => {
+        setServerStatus('offline');
+      })
+      .finally(() => {
+        clearTimeout(slowTimer);
+        clearTimeout(abortTimer);
+      });
+
+    return () => {
+      clearTimeout(slowTimer);
+      clearTimeout(abortTimer);
+      controller.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    return pingServer();
+  }, [open, pingServer]);
 
   if (!open) return null;
 
@@ -90,6 +127,54 @@ export const MultiplayerModal: React.FC<Props> = ({
           >
             <X className="w-5 h-5" />
           </button>
+        </div>
+
+        {/* Live Backend Server Status (Render Cold-Start Helper) */}
+        <div
+          className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-[11px] ${
+            serverStatus === 'online'
+              ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-300'
+              : serverStatus === 'offline'
+              ? 'bg-rose-950/40 border-rose-500/40 text-rose-300'
+              : 'bg-amber-950/35 border-amber-500/40 text-amber-200'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {serverStatus === 'online' ? (
+              <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+            ) : serverStatus === 'offline' ? (
+              <WifiOff className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            ) : (
+              <Loader2 className="w-3.5 h-3.5 text-amber-300 animate-spin shrink-0" />
+            )}
+            <span className="truncate font-semibold">
+              {serverStatus === 'online'
+                ? isAr
+                  ? 'السيرفر جاهز ومتصل 🟢'
+                  : 'Server online & ready'
+                : serverStatus === 'waking'
+                ? isAr
+                  ? 'جاري إيقاظ السيرفر (20–50 ثانية)...'
+                  : 'Waking up server (20–50s)...'
+                : serverStatus === 'checking'
+                ? isAr
+                  ? 'جاري فحص اتصال السيرفر...'
+                  : 'Checking server connection...'
+                : isAr
+                ? 'تعذّر الاتصال بالسيرفر — اضغط إعادة'
+                : 'Server unreachable — tap retry'}
+            </span>
+          </div>
+          {serverStatus === 'offline' && (
+            <button
+              type="button"
+              onClick={pingServer}
+              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 font-bold shrink-0 cursor-pointer"
+            >
+              <RefreshCw className="w-3 h-3" />
+              {isAr ? 'إعادة' : 'Retry'}
+            </button>
+          )}
         </div>
 
         {/* Mode Switch */}

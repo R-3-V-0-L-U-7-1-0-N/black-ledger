@@ -25,6 +25,7 @@ function spendCleanOrChecking(
 }
 
 export function depositChecking(state: GameState, amount: number): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   const amt = Math.floor(Math.min(amount, state.cleanCash));
   if (amt <= 0) return state;
   return {
@@ -35,6 +36,7 @@ export function depositChecking(state: GameState, amount: number): GameState {
 }
 
 export function withdrawChecking(state: GameState, amount: number): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   const amt = Math.floor(Math.min(amount, state.bank.checking));
   if (amt <= 0) return state;
   // High Heat large bank withdrawals raise minor suspicion
@@ -52,6 +54,7 @@ export function openCD(
   amount: number,
   termDays: number
 ): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   const opt = CD_OPTIONS.find((o) => o.termDays === termDays);
   const available = state.cleanCash + state.bank.checking;
   const amt = Math.floor(Math.min(amount, available));
@@ -84,6 +87,7 @@ export function openCD(
 }
 
 export function breakCD(state: GameState, cdId: string): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   const cd = state.bank.cds.find((c) => c.id === cdId);
   if (!cd) return state;
 
@@ -103,6 +107,7 @@ export function buyBond(
   kind: 'gov' | 'corp',
   amount: number
 ): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   const available = state.cleanCash + state.bank.checking;
   const amt = Math.floor(Math.min(amount, available));
   if (amt < 2500) return state;
@@ -140,6 +145,7 @@ export function buyBond(
 }
 
 export function sellBondEarly(state: GameState, bondId: string): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   const bond = state.bank.bonds.find((b) => b.id === bondId);
   if (!bond) return state;
 
@@ -157,6 +163,7 @@ export function sellBondEarly(state: GameState, bondId: string): GameState {
 }
 
 export function unlockOffshore(state: GameState): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   if (state.bank.offshoreUnlocked) return state;
   const paid = spendCleanOrChecking(state, BANK_CONSTANTS.offshoreUnlockCost);
   if (!paid) return state;
@@ -168,6 +175,7 @@ export function unlockOffshore(state: GameState): GameState {
 }
 
 export function depositOffshore(state: GameState, amount: number): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   if (!state.bank.offshoreUnlocked) return state;
   const available = state.cleanCash + state.bank.checking;
   const amt = Math.floor(Math.min(amount, available));
@@ -189,6 +197,7 @@ export function depositOffshore(state: GameState, amount: number): GameState {
 }
 
 export function withdrawOffshore(state: GameState, amount: number): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   const amt = Math.floor(Math.min(amount, state.bank.offshore));
   if (amt <= 0) return state;
   return {

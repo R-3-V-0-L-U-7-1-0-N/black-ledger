@@ -20,14 +20,19 @@ import { COMMODITIES } from '../data/commodities';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import {
+  AMMO_DEPOT_UPGRADES,
+  ARMORY_UPGRADES,
   BANK_CONSTANTS,
   CARGO_UPGRADES,
   CD_OPTIONS,
+  COMBAT_RANKS,
   DURATION_CONFIGS,
   ENFORCER_TIERS,
   FRONT_UPGRADES,
   GANG_PRICES,
+  RUNNER_RANKS,
   RUNNER_TIERS,
+  WEAPON_CATALOG,
   getMaxEnforcers,
   getMaxRunners,
 } from '../data/upgrades';
@@ -747,24 +752,183 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
     );
   }
 
+  if (id === 'combat_ranks') {
+    return (
+      <TableCard
+        title={isAr ? 'رتب الجناح القتالي الأربعة (بيانات حية)' : 'Paramilitary Wing — 4 Combat Ranks (Live Data)'}
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2 text-start">R</th>
+              <th className="p-2 text-start">{isAr ? 'الرتبة' : 'Rank'}</th>
+              <th className="p-2 text-start">{isAr ? 'التكلفة' : 'Hire'}</th>
+              <th className="p-2 text-start">{isAr ? 'الأجر/يوم' : 'Wage/d'}</th>
+              <th className="p-2 text-start">{isAr ? 'قوة أساسية' : 'Base FP'}</th>
+              <th className="p-2 text-start">{isAr ? 'مضاعف السلاح' : 'Wpn Synergy'}</th>
+              <th className="p-2 text-start">{isAr ? 'شرط الواجهة' : 'Front Req'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {COMBAT_RANKS.map((r) => (
+              <tr key={r.id} className="hover:bg-zinc-800/30">
+                <td className="p-2 font-mono font-bold text-rose-400">R{r.rankLevel}</td>
+                <td className="p-2 font-bold">{isAr ? r.nameAr : r.nameEn}</td>
+                <td className="p-2 font-mono text-amber-300">${r.hireCost.toLocaleString()}</td>
+                <td className="p-2 font-mono text-rose-300">${r.dailyWage.toLocaleString()}</td>
+                <td className="p-2 font-mono">{r.baseFirepower}</td>
+                <td className="p-2 font-mono font-bold text-emerald-400">{r.weaponSynergy}×</td>
+                <td className="p-2 font-mono">Lv.{r.minFrontLevel + 1}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableCard>
+    );
+  }
+
+  if (id === 'runner_ranks') {
+    return (
+      <TableCard
+        title={isAr ? 'رتب شبكة التوزيع الأربعة (بيانات حية)' : 'Distribution Network — 4 Runner Ranks (Live Data)'}
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2 text-start">R</th>
+              <th className="p-2 text-start">{isAr ? 'الرتبة' : 'Rank'}</th>
+              <th className="p-2 text-start">{isAr ? 'التكلفة' : 'Hire'}</th>
+              <th className="p-2 text-start">{isAr ? 'الأجر/يوم' : 'Wage/d'}</th>
+              <th className="p-2 text-start">{isAr ? 'الشحن+' : '+Cargo'}</th>
+              <th className="p-2 text-start">{isAr ? 'تخفّي الصفقات' : 'Deal Heat -'}</th>
+              <th className="p-2 text-start">{isAr ? 'شرط الشحن' : 'Cargo Req'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {RUNNER_RANKS.map((r) => (
+              <tr key={r.id} className="hover:bg-zinc-800/30">
+                <td className="p-2 font-mono font-bold text-sky-400">R{r.rankLevel}</td>
+                <td className="p-2 font-bold">{isAr ? r.nameAr : r.nameEn}</td>
+                <td className="p-2 font-mono text-amber-300">${r.hireCost.toLocaleString()}</td>
+                <td className="p-2 font-mono text-rose-300">${r.dailyWage.toLocaleString()}</td>
+                <td className="p-2 font-mono font-bold text-sky-300">+{r.cargoBonus}w</td>
+                <td className="p-2 font-mono text-emerald-400">
+                  -{(r.dealHeatReduction * 100).toFixed(1)}%
+                </td>
+                <td className="p-2 font-mono">Lv.{r.minCargoLevel + 1}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableCard>
+    );
+  }
+
+  if (id === 'armory_depots') {
+    return (
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <TableCard title={isAr ? 'مخزن السلاح (Armory Lv.1–6)' : 'Armory Upgrades (Lv.1–6)'}>
+          <table className="w-full text-[11px] text-start border-collapse">
+            <thead className="bg-zinc-950/70 text-zinc-400">
+              <tr>
+                <th className="p-2 text-start">Lv</th>
+                <th className="p-2 text-start">{isAr ? 'الاسم' : 'Name'}</th>
+                <th className="p-2 text-start">{isAr ? 'التكلفة' : 'Cost'}</th>
+                <th className="p-2 text-start">{isAr ? 'السعة' : 'Slots'}</th>
+                <th className="p-2 text-start">{isAr ? 'أقصى فئة' : 'Max Tier'}</th>
+                <th className="p-2 text-start">{isAr ? 'خصم صيانة' : 'Repair -'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+              {ARMORY_UPGRADES.map((a) => (
+                <tr key={a.level} className="hover:bg-zinc-800/30">
+                  <td className="p-2 font-mono font-bold text-rose-400">{a.level + 1}</td>
+                  <td className="p-2 font-bold">{isAr ? a.nameAr : a.nameEn}</td>
+                  <td className="p-2 font-mono">${a.cost.toLocaleString()}</td>
+                  <td className="p-2 font-mono text-sky-300">{a.weaponCapacity}</td>
+                  <td className="p-2 font-mono text-amber-300">T{a.maxWeaponTier}</td>
+                  <td className="p-2 font-mono text-emerald-400">-{Math.round(a.repairDiscount * 100)}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableCard>
+
+        <TableCard title={isAr ? 'مخزن الذخيرة (Ammo Depot Lv.1–6)' : 'Ammo Depot Upgrades (Lv.1–6)'}>
+          <table className="w-full text-[11px] text-start border-collapse">
+            <thead className="bg-zinc-950/70 text-zinc-400">
+              <tr>
+                <th className="p-2 text-start">Lv</th>
+                <th className="p-2 text-start">{isAr ? 'الاسم' : 'Name'}</th>
+                <th className="p-2 text-start">{isAr ? 'التكلفة' : 'Cost'}</th>
+                <th className="p-2 text-start">{isAr ? 'السعة' : 'Ammo Cap'}</th>
+                <th className="p-2 text-start">{isAr ? 'تشغيل/يوم' : 'Upkeep/d'}</th>
+                <th className="p-2 text-start">{isAr ? 'خصم ذخيرة' : 'Ammo -'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+              {AMMO_DEPOT_UPGRADES.map((d) => (
+                <tr key={d.level} className="hover:bg-zinc-800/30">
+                  <td className="p-2 font-mono font-bold text-amber-400">{d.level + 1}</td>
+                  <td className="p-2 font-bold">{isAr ? d.nameAr : d.nameEn}</td>
+                  <td className="p-2 font-mono">${d.cost.toLocaleString()}</td>
+                  <td className="p-2 font-mono text-amber-300">{d.ammoCapacity}</td>
+                  <td className="p-2 font-mono text-rose-300">${d.dailyUpkeep.toLocaleString()}</td>
+                  <td className="p-2 font-mono text-emerald-400">-{Math.round(d.ammoDiscount * 100)}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableCard>
+      </div>
+    );
+  }
+
+  if (id === 'weapon_arsenal') {
+    return (
+      <TableCard
+        title={isAr ? 'ترسانة الأسلحة الـ 7 فئات (بيانات حية)' : 'The 7-Class Syndicate Weapon Arsenal (Live Data)'}
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2 text-start">T</th>
+              <th className="p-2 text-start">{isAr ? 'السلاح' : 'Weapon'}</th>
+              <th className="p-2 text-start">{isAr ? 'السعر' : 'Cost'}</th>
+              <th className="p-2 text-start">{isAr ? 'القوة' : 'FP'}</th>
+              <th className="p-2 text-start">{isAr ? 'ذخيرة/قتال' : 'Ammo/Fight'}</th>
+              <th className="p-2 text-start">{isAr ? 'عبوة الذخيرة' : 'Restock Pack'}</th>
+              <th className="p-2 text-start">{isAr ? 'النقل الدولي' : 'Intl Transit'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {WEAPON_CATALOG.map((w) => (
+              <tr key={w.id} className="hover:bg-zinc-800/30">
+                <td className="p-2 font-mono font-bold text-rose-400">T{w.tier}</td>
+                <td className="p-2 font-bold">{isAr ? w.nameAr : w.nameEn}</td>
+                <td className="p-2 font-mono text-amber-300">${w.unitCost.toLocaleString()}</td>
+                <td className="p-2 font-mono font-bold text-rose-300">+{w.firepower}</td>
+                <td className="p-2 font-mono">{w.ammoPerFight}</td>
+                <td className="p-2 font-mono">
+                  +{w.ammoPackSize} (${w.ammoPackCost.toLocaleString()})
+                </td>
+                <td className="p-2">
+                  {w.portable ? (
+                    <span className="text-emerald-400 font-bold">{isAr ? 'محمول دائمًا' : 'Always Portable'}</span>
+                  ) : (
+                    <span className="text-zinc-400">Cargo Lv.3+</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableCard>
+    );
+  }
+
   if (id === 'gang_roster') {
     const items = [
-      {
-        nameAr: 'موزّع (Runner)',
-        nameEn: 'Runner',
-        cost: GANG_PRICES.runnerHire,
-        wage: `$${GANG_PRICES.runnerDailyWage}/d`,
-        effectAr: `+${GANG_PRICES.runnerCargoBonus}w سعة (×معامل الترقية)`,
-        effectEn: `+${GANG_PRICES.runnerCargoBonus}w cargo (×Tier)`,
-      },
-      {
-        nameAr: 'حارس مسلح (Enforcer)',
-        nameEn: 'Enforcer',
-        cost: GANG_PRICES.enforcerHire,
-        wage: `$${GANG_PRICES.enforcerDailyWage}/d`,
-        effectAr: `+${GANG_PRICES.enforcerFirepower} قوة نارية (×معامل الترقية) + حامية مصانع`,
-        effectEn: `+${GANG_PRICES.enforcerFirepower} firepower (×Tier) + Site Garrison`,
-      },
       {
         nameAr: 'سائق هروب (Driver)',
         nameEn: 'Getaway Driver',
@@ -780,30 +944,6 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
         wage: `$${GANG_PRICES.lawyerDailyWage}/d`,
         effectAr: '-35% غرامات/كفالات/رشاوى • -1.5/d حرارة • دعم المحكمة',
         effectEn: '-35% bribes/bail/fines • -1.5/d Heat • Court defense boost',
-      },
-      {
-        nameAr: 'سلاح خفيف (9mm)',
-        nameEn: 'Light Weapon (9mm)',
-        cost: GANG_PRICES.lightWeaponCost,
-        wage: '$0',
-        effectAr: `+${GANG_PRICES.lightWeaponPower} قوة (يتحرك دوليًا دائمًا)`,
-        effectEn: `+${GANG_PRICES.lightWeaponPower} power (travels worldwide)`,
-      },
-      {
-        nameAr: 'سلاح متوسط (SMG/Rifle)',
-        nameEn: 'Medium Weapon',
-        cost: GANG_PRICES.mediumWeaponCost,
-        wage: '$0',
-        effectAr: `+${GANG_PRICES.mediumWeaponPower} قوة (دوليًا عند Cargo Lv.3+)`,
-        effectEn: `+${GANG_PRICES.mediumWeaponPower} power (Intl at Cargo Lv.3+)`,
-      },
-      {
-        nameAr: 'سلاح ثقيل (Heavy)',
-        nameEn: 'Heavy Weapon',
-        cost: GANG_PRICES.heavyWeaponCost,
-        wage: '$0',
-        effectAr: `+${GANG_PRICES.heavyWeaponPower} قوة (دوليًا عند Cargo Lv.3+)`,
-        effectEn: `+${GANG_PRICES.heavyWeaponPower} power (Intl at Cargo Lv.3+)`,
       },
       {
         nameAr: 'مخبأ سري (Safe House)',
@@ -832,7 +972,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
     ];
     return (
       <TableCard
-        title={isAr ? 'أسعار وتأثيرات العصابة والترسانة والمعدات' : 'Gang, Arsenal & Escape Gear Costs'}
+        title={isAr ? 'المتخصصون ومعدات الهروب التكتيكي' : 'Key Specialists & Tactical Escape Gear'}
       >
         <table className="w-full text-[11px] text-start border-collapse">
           <thead className="bg-zinc-950/70 text-zinc-400">
