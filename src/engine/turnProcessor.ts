@@ -183,6 +183,140 @@ export function createInitialState(
   };
 }
 
+
+export function isBankrupt(
+  state: GameState,
+  actorId: string = 'player'
+): boolean {
+  if (state.gameOver || state.activeRaid || state.activeTrial) return false;
+
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+  if (diff.allowLoanShark || diff.allowStreetHustle) return false;
+
+  // 1. Recoverable cargo inventory
+  if (Object.values(state.inventory || {}).some((item) => item && item.qty > 0)) {
+    return false;
+  }
+
+  // 2. Recoverable bank investments (CDs / Bonds can be broken or sold early)
+  if ((state.bank.cds?.length ?? 0) > 0 || (state.bank.bonds?.length ?? 0) > 0) {
+    return false;
+  }
+
+  // 3. Production assets (can collect output or liquidate)
+  if ((state.assets?.length ?? 0) > 0) {
+    return false;
+  }
+
+  // 4. Stash house inventory across all cities
+  const hasStashStock = Object.values(state.stashHouses || {}).some((sh) =>
+    Object.values(sh?.items || {}).some((it) => it && it.qty > 0)
+  );
+  if (hasStashStock) return false;
+
+  // 5. Active wholesale listings owned by the player (can cancel to reclaim goods)
+  if (
+    (state.wholesaleListings || []).some(
+      (l) => l.sellerId === actorId && l.qty > 0
+    )
+  ) {
+    return false;
+  }
+
+  // 6. Net positive daily passive income or active Godfather tribute
+  const front = FRONT_UPGRADES[state.frontLevel];
+  const cargo = CARGO_UPGRADES[state.cargoLevel];
+  const stashUpkeep = Object.values(state.stashHouses || {}).reduce(
+    (sum, sh) => sum + (sh?.dailyUpkeep || 0),
+    0
+  );
+  const totalUpkeep =
+    front.dailyUpkeep +
+    cargo.dailyUpkeep +
+    getGangDailyWages(state.gang) +
+    stashUpkeep;
+
+  if (front.passiveIncome > totalUpkeep) return false;
+
+  if (
+    state.council?.godfatherId === actorId &&
+    state.day <= (state.council.marketTaxActiveUntil || 0)
+  ) {
+    return false;
+  }
+
+  // 7. Liquid cash across Dirty Cash, Clean Cash, Checking, and Offshore
+  const totalLiquid =
+    state.dirtyCash +
+    state.cleanCash +
+    (state.bank.checking || 0) +
+    (state.bank.offshore || 0);
+
+  if (totalLiquid <= 0) return true;
+
+  // Also detect hopeless dust cash: cannot buy a single in-stock unit today
+  // AND advancing 1 day drains remaining cash to $0 (or cash is below $5 market floor)
+  const heatFx = getHeatEffects(state.heat);
+  let cheapestBuyPrice = Infinity;
+  for (const entry of Object.values(state.prices || {})) {
+    if (!entry || (entry.stock ?? 0) <= 0) continue;
+    const eff = Math.round(entry.price * (1 + heatFx.brokerTax));
+    if (eff < cheapestBuyPrice) cheapestBuyPrice = eff;
+  }
+
+  const netDailyDrain = Math.max(0, totalUpkeep - front.passiveIncome);
+  if (
+    cheapestBuyPrice !== Infinity &&
+    totalLiquid < cheapestBuyPrice &&
+    (netDailyDrain >= totalLiquid || totalLiquid < 5)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+export function checkBankruptcy(
+  state: GameState,
+  actorId: string = 'player'
+): GameState {
+  if (!isBankrupt(state, actorId)) return state;
+  return appendLog(
+    {
+      ...state,
+      gameOver: true,
+      victory: false,
+      activeRaid: null,
+      activeTrial: null,
+      endReasonAr:
+        'إفلاس تام! نفدت أموالك وبضائعك وأصولك بالكامل دون أي مخرج للنجاة في هذا المستوى.',
+      endReasonEn:
+        'Total Bankruptcy! You ran out of all cash, inventory, and recoverable assets with no bailouts available.',
+    },
+    'danger',
+    'إفلاس تام! انتهت الجولة لعدم وجود أموال أو أصول قابلة للاسترداد.',
+    'BANKRUPTCY! Run ended automatically — zero recoverable cash or assets left.'
+  );
+}
+
+export function surrenderGame(state: GameState): GameState {
+  if (state.gameOver) return state;
+  return appendLog(
+    {
+      ...state,
+      gameOver: true,
+      victory: false,
+      activeRaid: null,
+      activeTrial: null,
+      endReasonAr: 'أعلنت استسلامك وأنهيت الجولة طوعًا.',
+      endReasonEn: 'You surrendered and forfeited the run voluntarily.',
+    },
+    'danger',
+    'أعلنت استسلامك وأنهيت الجولة.',
+    'You surrendered and forfeited the run.'
+  );
+}
+
 export function calculateNetWorth(state: GameState): number {
   return getNetWorth(state);
 }
@@ -362,7 +496,11 @@ export function sellCommodity(
   };
 }
 
-export function payDebt(state: GameState, amount: number): GameState {
+export function payDebt(
+  state: GameState,
+  amount: number,
+  actorId: string = 'player'
+): GameState {
   const totalCash = state.dirtyCash + state.cleanCash;
   const amt = Math.floor(Math.min(amount, state.debt, totalCash));
   if (amt <= 0) return state;
@@ -377,12 +515,13 @@ export function payDebt(state: GameState, amount: number): GameState {
     cleanCash -= rem;
   }
 
-  return appendLog(
+  const next = appendLog(
     { ...state, dirtyCash, cleanCash, debt: state.debt - amt },
     'success',
     `سددت $${amt.toLocaleString()} من الدين.`,
     `Paid $${amt.toLocaleString()} toward your debt.`
   );
+  return checkBankruptcy(next, actorId);
 }
 
 export function takeEmergencyLoan(state: GameState): GameState {
@@ -927,7 +1066,8 @@ export function advanceDays(
   state: GameState,
   days: number,
   targetCityId?: string,
-  withCustomsBribe: boolean = false
+  withCustomsBribe: boolean = false,
+  actorId: string = 'player'
 ): GameState {
   if (
     state.gameOver ||
@@ -1294,6 +1434,15 @@ export function advanceDays(
         break;
       }
     }
+
+    current = checkBankruptcy(current, actorId);
+    if (current.gameOver) {
+      break;
+    }
+  }
+
+  if (!current.gameOver) {
+    current = checkBankruptcy(current, actorId);
   }
 
   return current;

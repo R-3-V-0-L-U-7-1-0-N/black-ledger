@@ -17,12 +17,14 @@ import {
   advanceDays,
   appendLog,
   buyCommodity,
+  checkBankruptcy,
   createInitialState,
   doStreetHustle,
   gangAction,
   launderMoney,
   payDebt,
   sellCommodity,
+  surrenderGame,
   takeEmergencyLoan,
   upgradeCargo,
   upgradeFront,
@@ -628,7 +630,8 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
       p.state,
       daysToStep,
       travel?.cityId,
-      travel?.withBribe ?? false
+      travel?.withBribe ?? false,
+      p.playerId
     );
 
     room.sharedSaturation = p.state.saturation;
@@ -1258,7 +1261,18 @@ io.on('connection', (socket) => {
         case 'pay_debt': {
           const amt = posInt(p.amount);
           if (!amt) break;
-          slot.state = payDebt(slot.state, amt);
+          slot.state = payDebt(slot.state, amt, slot.playerId);
+          break;
+        }
+        case 'surrender': {
+          slot.state = surrenderGame(slot.state);
+          slot.ready = false;
+          slot.pendingTravel = null;
+          delete room.electionVotes[slot.playerId];
+          if (room.council.electionPending) {
+            room.council.candidates = buildElectionCandidates(room);
+            checkAndFinalizeSharedElection(room);
+          }
           break;
         }
         case 'emergency_loan':
@@ -1500,6 +1514,20 @@ io.on('connection', (socket) => {
             slot.ready = !slot.ready;
           }
           break;
+      }
+
+      if (type !== 'sandbox_action') {
+        const wasOver = slot.state.gameOver;
+        slot.state = checkBankruptcy(slot.state, slot.playerId);
+        if (!wasOver && slot.state.gameOver) {
+          slot.ready = false;
+          slot.pendingTravel = null;
+          delete room.electionVotes[slot.playerId];
+          if (room.council.electionPending) {
+            room.council.candidates = buildElectionCandidates(room);
+            checkAndFinalizeSharedElection(room);
+          }
+        }
       }
 
       tryAdvanceRoomTurn(room);

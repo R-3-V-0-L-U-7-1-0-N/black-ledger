@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   advanceDays,
   buyCommodity,
+  checkBankruptcy,
   createInitialState,
   gangAction,
+  isBankrupt,
   launderMoney,
   payDebt,
   sellCommodity,
+  surrenderGame,
 } from '../turnProcessor';
 import {
   computeCombatDeployment,
@@ -167,4 +170,48 @@ describe('Black Ledger Core Engine', () => {
     expect(voted.council.electionPending).toBe(false);
     expect(voted.council.nextElectionDay).toBe(voted.day + ELECTION_CYCLE_DAYS);
   });
+  it('triggers automatic bankruptcy in Legendary when cash hits $0 with no recoverable assets', () => {
+    let leg = createInitialState('90d', 5555, 'legendary');
+    // Paying all starting cash toward debt leaves $0 and no assets -> instant bankruptcy
+    const wiped = payDebt(leg, leg.dirtyCash);
+    expect(wiped.dirtyCash).toBe(0);
+    expect(wiped.gameOver).toBe(true);
+    expect(wiped.victory).toBe(false);
+
+    // Hopeless dust cash ($3 < $5 market floor & below $100 upkeep) also triggers bankruptcy
+    const dust = checkBankruptcy({ ...leg, dirtyCash: 3, cleanCash: 0 });
+    expect(dust.gameOver).toBe(true);
+
+    // Having recoverable inventory or bank checking prevents bankruptcy
+    const withChecking = {
+      ...leg,
+      dirtyCash: 0,
+      cleanCash: 0,
+      bank: { ...leg.bank, checking: 500 },
+    };
+    expect(isBankrupt(withChecking)).toBe(false);
+
+    const withInv = {
+      ...leg,
+      dirtyCash: 0,
+      cleanCash: 0,
+      inventory: { weed: { qty: 1, avgCost: 40, purity: 1 } },
+    };
+    expect(isBankrupt(withInv)).toBe(false);
+
+    // Medium/Hard have Loan Shark bailout so $0 cash does NOT force bankruptcy
+    const medZero = { ...createInitialState('90d', 5556, 'medium'), dirtyCash: 0, cleanCash: 0 };
+    expect(isBankrupt(medZero)).toBe(false);
+  });
+
+  it('allows voluntary surrender even during an active raid', () => {
+    let state = createInitialState('90d', 6666, 'legendary');
+    state = { ...state, activeRaid: createRaidEncounter(state, 'fbi', 'test', 'test') };
+
+    const surrendered = surrenderGame(state);
+    expect(surrendered.gameOver).toBe(true);
+    expect(surrendered.victory).toBe(false);
+    expect(surrendered.activeRaid).toBeNull();
+  });
 });
+

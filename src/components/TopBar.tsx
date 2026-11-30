@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   DollarSign,
+  Flag,
   Flame,
   FlaskConical,
   Globe,
@@ -26,6 +27,7 @@ interface Props {
   onOpenCodex: () => void;
   onNewGame: (mode: DurationMode) => void;
   onPayDebt: (amount: number) => void;
+  onSurrender: () => void;
 }
 
 export const TopBar: React.FC<Props> = ({
@@ -39,6 +41,7 @@ export const TopBar: React.FC<Props> = ({
   onOpenCodex,
   onNewGame,
   onPayDebt,
+  onSurrender,
 }) => {
   const isAr = lang === 'ar';
   const city = CITY_MAP[state.cityId];
@@ -51,6 +54,7 @@ export const TopBar: React.FC<Props> = ({
 
   const [debtModalOpen, setDebtModalOpen] = useState(false);
   const [customDebtAmt, setCustomDebtAmt] = useState<string>('');
+  const [surrenderModalOpen, setSurrenderModalOpen] = useState(false);
 
   useEffect(() => {
     if (state.debt <= 0 && debtModalOpen) {
@@ -59,13 +63,22 @@ export const TopBar: React.FC<Props> = ({
   }, [state.debt, debtModalOpen]);
 
   useEffect(() => {
-    if (!debtModalOpen) return;
+    if (state.gameOver && surrenderModalOpen) {
+      setSurrenderModalOpen(false);
+    }
+  }, [state.gameOver, surrenderModalOpen]);
+
+  useEffect(() => {
+    if (!debtModalOpen && !surrenderModalOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDebtModalOpen(false);
+      if (e.key === 'Escape') {
+        setDebtModalOpen(false);
+        setSurrenderModalOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [debtModalOpen]);
+  }, [debtModalOpen, surrenderModalOpen]);
 
   const openDebtModal = () => {
     const defaultAmt = Math.min(maxPayable, Math.max(1, Math.round(state.debt * 0.25)));
@@ -281,6 +294,17 @@ export const TopBar: React.FC<Props> = ({
             >
               <RefreshCw className="w-3.5 h-3.5" />
             </button>
+
+            {!state.gameOver && (
+              <button
+                onClick={() => setSurrenderModalOpen(true)}
+                title={isAr ? 'استسلام وإنهاء الجولة' : 'Surrender / Give Up'}
+                className="flex items-center gap-1 bg-rose-950/50 hover:bg-rose-900/60 text-rose-300 border border-rose-500/40 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition"
+              >
+                <Flag className="w-3.5 h-3.5" />
+                {isAr ? 'استسلام' : 'Give Up'}
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -437,6 +461,73 @@ export const TopBar: React.FC<Props> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Surrender / Give Up Confirmation Modal */}
+      {surrenderModalOpen && !state.gameOver && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSurrenderModalOpen(false);
+          }}
+        >
+          <div className="bg-zinc-950 border border-rose-500/50 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl text-xs">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-rose-500/20 text-rose-400 flex items-center justify-center">
+                  <Flag className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="font-black text-sm text-rose-300">
+                    {isAr ? 'تأكيد الاستسلام' : 'Confirm Surrender'}
+                  </h2>
+                  <p className="text-[11px] text-zinc-400">
+                    {isAr
+                      ? `اليوم ${state.day} • صافي الثروة $${netWorth.toLocaleString()}`
+                      : `Day ${state.day} • Net Worth $${netWorth.toLocaleString()}`}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSurrenderModalOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-zinc-300 leading-relaxed">
+              {isOnline
+                ? isAr
+                  ? 'هل أنت متأكد من الاستسلام؟ ستُعلن خسارتك وخروجك من المنافسة في هذه الغرفة فورًا دون إمكانية التراجع.'
+                  : 'Are you sure you want to surrender? You will immediately forfeit and be eliminated from this online room.'
+                : isAr
+                ? 'هل أنت متأكد من الاستسلام؟ ستنتهي جولتك الحالية كخسارة فورًا ولن تتمكن من التراجع.'
+                : 'Are you sure you want to give up? Your current run will end immediately as a defeat.'}
+            </p>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setSurrenderModalOpen(false)}
+                className="flex-1 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold cursor-pointer"
+              >
+                {isAr ? 'تراجع' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSurrenderModalOpen(false);
+                  onSurrender();
+                }}
+                className="flex-[1.5] py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black cursor-pointer shadow"
+              >
+                {isAr ? 'نعم، أستسلم' : 'Yes, Surrender'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </>

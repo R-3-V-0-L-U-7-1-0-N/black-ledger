@@ -27,12 +27,14 @@ import {
   advanceDays,
   appendLog,
   buyCommodity,
+  checkBankruptcy,
   createInitialState,
   doStreetHustle,
   gangAction,
   launderMoney,
   payDebt,
   sellCommodity,
+  surrenderGame,
   takeEmergencyLoan,
   upgradeCargo,
   upgradeFront,
@@ -307,6 +309,20 @@ export default function App() {
     ? mpRoom.sandbox && (mpRoom.sandboxPolicy === 'open' || isHost)
     : localSandbox;
 
+  const applyLocalWithBankruptcy = (updater: (s: GameState) => GameState) => {
+    setLocalState((s) => checkBankruptcy(updater(s), 'player'));
+  };
+
+  const handleSurrender = () => {
+    SFX.danger();
+    stopAutoEndDay();
+    if (mpRoom) {
+      emitMp('surrender');
+      return;
+    }
+    setLocalState((s) => surrenderGame(s));
+  };
+
   const handleNewGame = (mode: DurationMode, diff?: DifficultyLevel) => {
     if (mpRoom) handleLeaveRoom();
     const targetDiff = diff || localState.difficulty || 'medium';
@@ -342,7 +358,10 @@ export default function App() {
       const res = resolveRaidChoice(s, choice);
       if (res.logType === 'danger') SFX.danger();
       else SFX.pager();
-      return appendLog(res.nextState, res.logType, res.ar, res.en);
+      return checkBankruptcy(
+        appendLog(res.nextState, res.logType, res.ar, res.en),
+        'player'
+      );
     });
   };
 
@@ -359,7 +378,10 @@ export default function App() {
       const res = resolveTrialChoice(s, choice, targetRivalId);
       if (res.logType === 'danger') SFX.danger();
       else SFX.pager();
-      return appendLog(res.nextState, res.logType, res.ar, res.en);
+      return checkBankruptcy(
+        appendLog(res.nextState, res.logType, res.ar, res.en),
+        'player'
+      );
     });
   };
 
@@ -404,8 +426,9 @@ export default function App() {
         onPayDebt={(amt) => {
           SFX.cash();
           if (mpRoom) emitMp('pay_debt', { amount: amt });
-          else setLocalState((s) => payDebt(s, amt));
+          else applyLocalWithBankruptcy((s) => payDebt(s, amt));
         }}
+        onSurrender={handleSurrender}
       />
 
       {sandboxMismatchWarn && mpRoom && (
@@ -508,7 +531,7 @@ export default function App() {
               onOpenOrUpgradeStash={() => {
                 SFX.cash();
                 if (mpRoom) emitMp('stash_open_upgrade');
-                else setLocalState((s) => openOrUpgradeStashHouse(s));
+                else applyLocalWithBankruptcy((s) => openOrUpgradeStashHouse(s));
               }}
               onHoardStash={(id, qty) => {
                 SFX.cash();
@@ -543,7 +566,7 @@ export default function App() {
               onBuyPrecursors={(drums) => {
                 SFX.cash();
                 if (mpRoom) emitMp('buy_precursors', { drums });
-                else setLocalState((s) => buyPrecursors(s, drums));
+                else applyLocalWithBankruptcy((s) => buyPrecursors(s, drums));
               }}
               onPostWholesale={(
                 id: string,
@@ -636,12 +659,12 @@ export default function App() {
               onUpgradeFront={() => {
                 SFX.cash();
                 if (mpRoom) emitMp('upgrade_front');
-                else setLocalState((s) => upgradeFront(s));
+                else applyLocalWithBankruptcy((s) => upgradeFront(s));
               }}
               onUpgradeCargo={() => {
                 SFX.cash();
                 if (mpRoom) emitMp('upgrade_cargo');
-                else setLocalState((s) => upgradeCargo(s));
+                else applyLocalWithBankruptcy((s) => upgradeCargo(s));
               }}
               onDepositChecking={(amt) =>
                 mpRoom
@@ -708,7 +731,7 @@ export default function App() {
               onAction={(act) => {
                 SFX.cash();
                 if (mpRoom) emitMp('gang', { action: act });
-                else setLocalState((s) => gangAction(s, act));
+                else applyLocalWithBankruptcy((s) => gangAction(s, act));
               }}
             />
           )}
@@ -721,7 +744,7 @@ export default function App() {
               onLobby={(rivalId) => {
                 SFX.cash();
                 if (mpRoom) emitMp('council_lobby', { rivalId });
-                else setLocalState((s) => lobbyRival(s, rivalId));
+                else applyLocalWithBankruptcy((s) => lobbyRival(s, rivalId));
               }}
               onDecree={(decree, targetRivalId) => {
                 SFX.pager();
@@ -731,7 +754,7 @@ export default function App() {
               onSabotage={(rivalId) => {
                 SFX.danger();
                 if (mpRoom) emitMp('council_sabotage', { rivalId });
-                else setLocalState((s) => sabotageRivalSupply(s, rivalId));
+                else applyLocalWithBankruptcy((s) => sabotageRivalSupply(s, rivalId));
               }}
               onSetAutoVoteMode={handleSetAutoVoteMode}
             />
@@ -869,7 +892,13 @@ export default function App() {
               onClick={() => handleNewGame(state.durationMode)}
               className="w-full bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-xl font-bold cursor-pointer"
             >
-              {isAr ? 'ابدأ جولة جديدة' : 'Start New Run'}
+              {mpRoom
+                ? isAr
+                  ? 'مغادرة الغرفة وبدء جولة جديدة'
+                  : 'Leave Room & Start New Run'
+                : isAr
+                ? 'ابدأ جولة جديدة'
+                : 'Start New Run'}
             </button>
           </div>
         </div>
