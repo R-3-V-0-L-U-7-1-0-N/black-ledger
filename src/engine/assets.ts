@@ -20,6 +20,7 @@ import {
 import { getCargoCapacity, getCargoUsed, getNetWorth } from './market';
 import { getAssetPhysicsKind, getPrecursorsPerBatch } from './economy';
 import { nextRand } from './prng';
+import { awardReputation } from './reputation';
 
 function pushLog(
   state: GameState,
@@ -251,7 +252,7 @@ export function buildAsset(
     investedCapEx: bp.baseCapEx,
   };
 
-  return pushLog(
+  let next = pushLog(
     {
       ...state,
       dirtyCash: paid.dirtyCash,
@@ -263,6 +264,20 @@ export function buildAsset(
     `تم تأسيس ${bp.nameAr} في ${city.nameAr} مقابل $${bp.baseCapEx.toLocaleString()}!`,
     `Established ${bp.nameEn} in ${city.nameEn} for $${bp.baseCapEx.toLocaleString()}!`
   );
+  next = awardReputation(
+    next,
+    25,
+    `تأسيس منشأة ${bp.nameAr}`,
+    `Established ${bp.nameEn}`
+  );
+  next = awardReputation(
+    next,
+    80,
+    'إنجاز: تأسيس أول أصل إنتاجي',
+    'Milestone: Established your first production facility',
+    { milestoneKey: 'first_asset' }
+  );
+  return next;
 }
 
 export function upgradeAsset(state: GameState, assetId: string): GameState {
@@ -280,7 +295,7 @@ export function upgradeAsset(state: GameState, assetId: string): GameState {
   const tierCfg = getAssetTierConfig(nextTier);
   const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
 
-  return pushLog(
+  let next = pushLog(
     {
       ...state,
       dirtyCash: paid.dirtyCash,
@@ -300,6 +315,22 @@ export function upgradeAsset(state: GameState, assetId: string): GameState {
     `تمت ترقية ${bp.nameAr} إلى المستوى ${nextTier} (${tierCfg.nameAr} • نقاء ${tierCfg.purity}x)!`,
     `Upgraded ${bp.nameEn} to Tier ${nextTier} (${tierCfg.nameEn} • ${tierCfg.purity}x Purity)!`
   );
+  next = awardReputation(
+    next,
+    30,
+    `ترقية ${bp.nameAr} إلى Tier ${nextTier}`,
+    `Upgraded ${bp.nameEn} to Tier ${nextTier}`
+  );
+  if (nextTier >= 4) {
+    next = awardReputation(
+      next,
+      120,
+      'إنجاز: تشغيل مصنع بمستوى Tier 4 الفائق',
+      'Milestone: Reached Tier 4 Industrial Production',
+      { milestoneKey: 'tier4_asset' }
+    );
+  }
+  return next;
 }
 
 export function switchAssetCommodity(
@@ -523,6 +554,8 @@ export function processDailyAssetsTick(state: GameState): {
   heatDelta: number;
   suspicionDelta: number;
   loyaltyDelta: number;
+  repelledSiteRaids: number;
+  dismantledSites: number;
   nextPrng: number;
   logs: { type: PagerMessage['type']; ar: string; en: string }[];
 } {
@@ -534,6 +567,8 @@ export function processDailyAssetsTick(state: GameState): {
   let heatDelta = 0;
   let suspicionDelta = 0;
   let loyaltyDelta = 0;
+  let repelledSiteRaids = 0;
+  let dismantledSites = 0;
   let rng = state.prngState;
   const logs: { type: PagerMessage['type']; ar: string; en: string }[] = [];
 
@@ -825,6 +860,7 @@ export function processDailyAssetsTick(state: GameState): {
           enforcersLost += loss;
           asset.assetHeat = 38;
           heatDelta += 10;
+          repelledSiteRaids += 1;
           logs.push({
             type: 'warn',
             ar: `صدّت حامية ${bp.nameAr} (${city.nameAr}) مداهمة أمنية! ${
@@ -843,6 +879,7 @@ export function processDailyAssetsTick(state: GameState): {
           const dismantleProb = dismantleProbByDiff[diff.id] ?? 0.5;
           if (rDis.value < dismantleProb) {
             dismantled = true;
+            dismantledSites += 1;
             logs.push({
               type: 'danger',
               ar: `كارثة! داهمت السلطات ${bp.nameAr} (${city.nameAr}) وصادرت ${seized} وحدة وفككت المنشأة نهائيًا!`,
@@ -876,6 +913,8 @@ export function processDailyAssetsTick(state: GameState): {
     heatDelta,
     suspicionDelta: Math.round(suspicionDelta * 10) / 10,
     loyaltyDelta,
+    repelledSiteRaids,
+    dismantledSites,
     nextPrng: rng,
     logs,
   };

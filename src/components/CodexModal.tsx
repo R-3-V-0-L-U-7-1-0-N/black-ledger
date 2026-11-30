@@ -43,6 +43,7 @@ import {
   PRODUCTION_METHODS,
   getMaxAssets,
 } from '../data/assets';
+import { REPUTATION_RANKS } from '../data/reputation';
 import { Lang } from '../engine/types';
 
 interface Props {
@@ -1055,6 +1056,58 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
           </table>
         </TableCard>
       </div>
+    );
+  }
+
+  if (id === 'reputation_ranks') {
+    return (
+      <TableCard
+        title={isAr ? 'سلم الرتب والسمعة الكامل (Lv.0 – Lv.9)' : 'Complete Reputation & Cartel Rank Ladder (Lv.0 – Lv.9)'}
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2 text-start">Lv</th>
+              <th className="p-2 text-start">{isAr ? 'اللقب' : 'Rank Title'}</th>
+              <th className="p-2 text-start">Min RP</th>
+              <th className="p-2 text-start">{isAr ? 'شروط الإمبراطورية' : 'Empire Gates'}</th>
+              <th className="p-2 text-start">{isAr ? 'ثقة الجملة' : 'Wholesale'}</th>
+              <th className="p-2 text-start">{isAr ? 'نفوذ المجلس' : 'Council'}</th>
+              <th className="p-2 text-start">{isAr ? 'خصم اللوبي' : 'Discount'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {REPUTATION_RANKS.map((r) => {
+              const parts: string[] = [];
+              if (r.gates.minNetWorth > 0)
+                parts.push(`$${(r.gates.minNetWorth / 1000).toLocaleString()}K NW`);
+              if (r.gates.minFrontLevel > 0) parts.push(`Front Lv.${r.gates.minFrontLevel + 1}`);
+              if (r.gates.minEnforcers > 0) parts.push(`${r.gates.minEnforcers} Fighters`);
+              if (r.gates.minAssets > 0) parts.push(`${r.gates.minAssets} Assets`);
+              if (r.gates.requireOffshore) parts.push('Offshore $10K+');
+              return (
+                <tr key={r.level} className="hover:bg-zinc-800/30">
+                  <td className="p-2 font-mono font-bold text-amber-300">R{r.level}</td>
+                  <td className="p-2 font-bold">
+                    {isAr ? `${r.nameAr} (${r.nameEn})` : r.nameEn}
+                  </td>
+                  <td className="p-2 font-mono">{r.minRp.toLocaleString()}</td>
+                  <td className="p-2 font-mono text-zinc-300">
+                    {parts.length > 0 ? parts.join(' • ') : '—'}
+                  </td>
+                  <td className="p-2 font-mono text-emerald-400">
+                    +{Math.round(r.wholesaleSaleBonus * 100)}%
+                  </td>
+                  <td className="p-2 font-mono text-sky-300">+{r.councilInfluenceBonus}</td>
+                  <td className="p-2 font-mono text-amber-300">
+                    -{Math.round(r.lobbyDiscount * 100)}%
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </TableCard>
     );
   }
 

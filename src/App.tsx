@@ -92,6 +92,7 @@ import {
 import { SandboxAction, applySandboxAction } from './engine/sandbox';
 import { resolveRaidChoice, resolveTrialChoice } from './engine/combat';
 import { generateCityPrices, getNetWorth } from './engine/market';
+import { getReputationEffects, normalizeReputationState } from './engine/reputation';
 import { CITY_MAP } from './data/cities';
 import { SFX } from './utils/sound';
 import { useMultiplayer } from './hooks/useMultiplayer';
@@ -107,6 +108,7 @@ import { RaidModal } from './components/RaidModal';
 import { TrialModal } from './components/TrialModal';
 import { ElectionModal } from './components/ElectionModal';
 import { MultiplayerModal } from './components/MultiplayerModal';
+import { ReputationModal } from './components/ReputationModal';
 
 const CodexModal = lazy(() =>
   import('./components/CodexModal').then((m) => ({ default: m.CodexModal }))
@@ -171,6 +173,7 @@ function hydrateSavedState(parsed: GameState): GameState {
           electionInterval: ELECTION_CYCLE_DAYS,
         }
       : createInitialCouncil(),
+    reputation: normalizeReputationState(parsed.reputation),
   };
 }
 
@@ -178,6 +181,7 @@ export default function App() {
   const [lang, setLang] = useState<Lang>('en');
   const [tab, setTab] = useState<TabId>('market');
   const [codexOpen, setCodexOpen] = useState(false);
+  const [repModalOpen, setRepModalOpen] = useState(false);
   const [localSandbox, setLocalSandbox] = useState(false);
   const [sandboxPanelOpen, setSandboxPanelOpen] = useState(false);
 
@@ -518,6 +522,7 @@ export default function App() {
         onChangeDifficulty={handleChangeDifficulty}
         onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
         onOpenCodex={() => setCodexOpen(true)}
+        onOpenReputation={() => setRepModalOpen(true)}
         onNewGame={(mode) => handleNewGame(mode)}
         onPayDebt={(amt) => {
           SFX.cash();
@@ -1120,6 +1125,14 @@ export default function App() {
         )}
       </Suspense>
 
+      <ReputationModal
+        open={repModalOpen}
+        state={state}
+        lang={lang}
+        myActorId={myActorId}
+        onClose={() => setRepModalOpen(false)}
+      />
+
       <MultiplayerModal
         open={mpModalOpen}
         lang={lang}
@@ -1148,9 +1161,19 @@ export default function App() {
             <p className="text-sm text-zinc-300">
               {isAr ? state.endReasonAr : state.endReasonEn}
             </p>
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 font-mono text-lg text-sky-300 font-bold">
-              {isAr ? 'صافي الثروة النهائي:' : 'Final Net Worth:'} $
-              {getNetWorth(state, myActorId).toLocaleString()}
+            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-1">
+              <div className="font-mono text-lg text-sky-300 font-bold">
+                {isAr ? 'صافي الثروة النهائي:' : 'Final Net Worth:'} $
+                {getNetWorth(state, myActorId).toLocaleString()}
+              </div>
+              <div className="text-xs font-mono text-amber-300">
+                {(() => {
+                  const rfx = getReputationEffects(state, myActorId);
+                  return isAr
+                    ? `الرتبة النهائية: R${rfx.rank} ${rfx.rankConfig.nameAr} (${rfx.rp.toLocaleString()} RP)`
+                    : `Final Rank: R${rfx.rank} ${rfx.rankConfig.nameEn} (${rfx.rp.toLocaleString()} RP)`;
+                })()}
+              </div>
             </div>
             <button
               onClick={() => handleNewGame(state.durationMode)}

@@ -27,6 +27,11 @@ import {
 } from './combat';
 import { getAssetDailyOpEx, getAssetMaxStorage } from './assets';
 import { ELECTION_WINDOW_SECONDS } from './council';
+import {
+  awardReputation,
+  normalizeReputationState,
+  reconcileReputationRank,
+} from './reputation';
 
 export type SandboxPolicy = 'open' | 'host_gm';
 
@@ -80,6 +85,8 @@ export type SandboxAction =
   | { kind: 'heat_assets'; assetHeat: number }
   | { kind: 'become_godfather'; actorId?: string; actorName?: string }
   | { kind: 'reset_decree_cooldown' }
+  | { kind: 'add_rp'; amount: number }
+  | { kind: 'clear_snitch' }
   | { kind: 'apply_preset'; presetId: SandboxPresetId }
   | { kind: 'load_snapshot'; snapshot: GameState };
 
@@ -596,6 +603,26 @@ export function applySandboxAction(
         ...state,
         council: { ...state.council, decreeCooldownUntil: state.day },
       };
+    }
+
+    case 'add_rp': {
+      const amt = Math.round(Number(action.amount) || 0);
+      if (amt <= 0) return state;
+      return awardReputation(
+        state,
+        amt,
+        `[Sandbox] حقن +${amt.toLocaleString()} RP`,
+        `[Sandbox] Injected +${amt.toLocaleString()} RP`,
+        { skipDiffMult: true }
+      );
+    }
+
+    case 'clear_snitch': {
+      const rep = normalizeReputationState(state.reputation);
+      return reconcileReputationRank({
+        ...state,
+        reputation: { ...rep, snitchUntilDay: 0 },
+      });
     }
 
     case 'apply_preset': {

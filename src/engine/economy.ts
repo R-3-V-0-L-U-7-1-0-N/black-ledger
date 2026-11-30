@@ -19,6 +19,11 @@ import {
   getHeatEffects,
 } from './market';
 import { nextRand } from './prng';
+import {
+  awardReputation,
+  computeTradeProfitRp,
+  getReputationEffects,
+} from './reputation';
 
 export const AGRICULTURAL_COMMODITIES = new Set<string>([
   'weed',
@@ -476,7 +481,9 @@ export function peakDumpStash(state: GameState, commodityId: string): GameState 
   const nextSat = applyTradeSaturation(state.saturation, state.cityId, commodityId, sellQty * 1.15);
   const heatGain = Math.min(18, Math.round((sellQty * item.weight * 0.14 + 3) * item.heatFactor));
 
-  return pushEcoLog(
+  const thirstBefore = state.thirst?.[state.cityId]?.[commodityId] ?? entry.thirst ?? 0;
+  const profit = (unitPrice - stashed.avgCost) * sellQty;
+  let nextState = pushEcoLog(
     {
       ...state,
       dirtyCash: state.dirtyCash + revenue,
@@ -500,6 +507,28 @@ export function peakDumpStash(state: GameState, commodityId: string): GameState 
     `تفريغ ذروة (Peak Dump): بعت ${sellQty} ${item.nameAr} من المخزن مقابل $${revenue.toLocaleString()}!`,
     `Peak Dump: Sold ${sellQty}x ${item.nameEn} from Stash for $${revenue.toLocaleString()}!`
   );
+
+  if (thirstBefore >= 45 && profit > 0) {
+    nextState = awardReputation(
+      nextState,
+      35,
+      `تفريغ ذروة عطش (${item.nameAr})`,
+      `Drought Peak Dump (${item.nameEn})`,
+      { isTradeProfit: true }
+    );
+  } else {
+    const tradeRp = computeTradeProfitRp(profit, stashed.purity);
+    if (tradeRp > 0) {
+      nextState = awardReputation(
+        nextState,
+        tradeRp,
+        `أرباح تفريغ المخزن (${item.nameAr})`,
+        `Stash sale profit (${item.nameEn})`,
+        { isTradeProfit: true }
+      );
+    }
+  }
+  return nextState;
 }
 
 // === 2. Chemical Precursors ===
@@ -794,7 +823,7 @@ export function sabotageRivalSupply(state: GameState, rivalId: string): GameStat
       : r
   );
 
-  return pushEcoLog(
+  const nextState = pushEcoLog(
     {
       ...state,
       dirtyCash: paid.dirtyCash,
@@ -808,6 +837,12 @@ export function sabotageRivalSupply(state: GameState, rivalId: string): GameStat
     'warn',
     `ضربة إمداد ناجحة ضد ${rival.nameAr} ($${cost.toLocaleString()})! توقفت شحناته لـ 4 أيام وبدأ السوق يعطش!`,
     `Sabotaged ${rival.nameEn}'s supply line ($${cost.toLocaleString()})! Shipments halted 4d — city Thirst spiking!`
+  );
+  return awardReputation(
+    nextState,
+    30,
+    `تخريب قوافل ${rival.nameAr}`,
+    `Sabotaged ${rival.nameEn}'s supply line`
   );
 }
 
@@ -872,6 +907,7 @@ export function processLivingEconomyTick(
   dirtyCashDelta: number;
   heatDelta: number;
   loyaltyDelta: number;
+  tradeRpEarned: number;
   nextPrng: number;
   logs: { type: PagerMessage['type']; ar: string; en: string }[];
 } {
@@ -879,6 +915,8 @@ export function processLivingEconomyTick(
   let dirtyCashDelta = 0;
   let heatDelta = 0;
   let loyaltyDelta = 0;
+  let tradeRpEarned = 0;
+  const repFx = getReputationEffects(state, actorId);
   let nextSaturation = state.saturation;
   let nextThirst: Record<string, Record<string, number>> = { ...(state.thirst || {}) };
   const logs: { type: PagerMessage['type']; ar: string; en: string }[] = [];
@@ -940,6 +978,10 @@ export function processLivingEconomyTick(
         );
         const rev = dripQty * estUnit;
         dirtyCashDelta += rev;
+        const dripProfit = (estUnit - stashed.avgCost) * dripQty;
+        if (dripProfit > 0) {
+          tradeRpEarned += computeTradeProfitRp(dripProfit, stashed.purity);
+        }
         stashed.qty -= dripQty;
         nextSaturation = applyTradeSaturation(nextSaturation, cid, itemId, dripQty * 0.55);
         nextThirst = adjustCityThirst(nextThirst, cid, itemId, -3);
@@ -980,14 +1022,19 @@ export function processLivingEconomyTick(
       const buyChance =
         l.priceTier === 'undercut' ? 0.85 : l.priceTier === 'market' ? 0.58 : 0.34;
       const purityBonus = l.purity > 1.05 ? 0.14 : 0;
+      const effectiveBuyChance = Math.max(
+        0.15,
+        Math.min(0.95, buyChance + purityBonus + repFx.wholesaleSaleBonus)
+      );
 
-      if (rBuy.value < buyChance + purityBonus) {
+      if (rBuy.value < effectiveBuyChance) {
         const sellQty = Math.min(
           l.qty,
           Math.max(1, Math.round(l.qty * (0.35 + rBuy.value * 0.5)))
         );
         const rev = sellQty * l.unitPrice;
         dirtyCashDelta += rev;
+        tradeRpEarned += computeTradeProfitRp(Math.round(rev * 0.25), l.purity);
         l.qty -= sellQty;
         const item = COMMODITY_MAP[l.commodityId];
         const city = CITY_MAP[l.cityId];
@@ -1142,6 +1189,7 @@ export function processLivingEconomyTick(
     dirtyCashDelta,
     heatDelta,
     loyaltyDelta,
+    tradeRpEarned,
     nextPrng: rng,
     logs,
   };

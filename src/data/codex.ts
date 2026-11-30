@@ -17,7 +17,8 @@ export type CodexLiveTableId =
   | 'armory_depots'
   | 'weapon_arsenal'
   | 'gang_roster'
-  | 'gang_tiers';
+  | 'gang_tiers'
+  | 'reputation_ranks';
 
 export interface CodexCallout {
   kind: CodexCalloutKind;
@@ -796,8 +797,61 @@ export const CODEX_PAGES: CodexPage[] = [
   }
   ,
   {
-    id: 'faqs',
+    id: 'reputation',
     pageNumber: 13,
+    categoryAr: 'الهيبة والسمعة',
+    categoryEn: 'Reputation & Rank',
+    titleAr: 'نظام السمعة والرتب (Lv.0 – Lv.9)',
+    titleEn: 'Reputation & Cartel Rank System (Lv.0 – Lv.9)',
+    subtitleAr: 'من نكرة إلى سيد الظل — كيف تُبنى الهيبة، المزايا التجارية والسياسية، وعقوبة الوشاية',
+    subtitleEn: 'From Nobody to Shadow Sovereign — how RP, Empire Gates, perks, and the Snitch mark work',
+    sections: [
+      {
+        headingAr: '1. النموذج الهجين: نقاط السمعة (RP) + شروط القوة الحقيقية',
+        headingEn: '1. Hybrid Model: Reputation Points (RP) + Empire Gates',
+        bodyAr:
+          'نظام السمعة يعكس هيبتك الفعلية داخل عالم الجريمة (منفصل تمامًا عن الـ Heat الحكومي). ترتقي عبر 10 مستويات من Lv.0 (Nobody) حتى Lv.9 (Shadow Sovereign) بتحقيق شرطين معًا للرتب الوسطى والعليا: جمع نقاط السمعة المطلوبة (RP) وامتلاك قوة فعلية على الأرض (صافي ثروة، واجهة شرعية، مقاتلين، مصانع، وأوفشور للقمة).',
+        bodyEn:
+          'Reputation measures your real standing in the underworld (completely distinct from law-enforcement Heat). You climb 10 ranks from Lv.0 (Nobody) to Lv.9 (Shadow Sovereign) by meeting both Reputation Points (RP) and concrete Empire Gates (Net Worth, Legal Front, Fighters, Facilities, and Offshore for Lv.9).',
+        bulletsAr: [
+          'مضاعف الصعوبة العادل: اللعب على Hard يمنحك +20% RP، وعلى Legendary يمنحك +45% RP مكافأة للصمود تحت الضغط.',
+          'حماية كاملة ضد الاستغلال (Anti-Farming): التداول المربح فقط يمنح RP بمعادلة لوغاريتمية وبسقف يومي 85 RP/يوم (البيع بخسارة أو تدوير الشراء والبيع يمنح 0 RP).',
+          'أهم مصادر السمعة: الصفقات المربحة، التهريب الدولي ببضاعة 25w+ (مكافأة أعلى بدون رشوة)، الفوز بالاشتباكات المسلحة (+60 شرطة / +140 FBI)، تأسيس وترقية المصانع، تفريغ ذروة العطش، تخريب قوافل المنافسين، الفوز بانتخابات العرّاب، وإنجازات المرة الواحدة (سداد الدين، أول مصنع، Tier 4).',
+          'ثبات الرتبة (Anti-Jitter): صرف الكاش على البضاعة أو المصانع لا يُنزّلك في الرتبة أبدًا؛ النزول يحدث فقط عند عقوبة سمعة حقيقية تهبط بنقاطك تحت 85% من عتبة رتبتك.',
+        ],
+        bulletsEn: [
+          'Difficulty Scaling: Hard grants 1.2× RP and Legendary grants 1.45× RP for thriving under brutal odds.',
+          'Strict Anti-Farming: Only realized positive trade profit earns RP via a logarithmic curve capped at 85 RP/day (loss/churn trades award 0 RP).',
+          'Core RP Sources: Profitable sales, cross-border smuggling with 25w+ cargo (higher without bribes), winning firefights (+60 Police / +140 FBI), building/upgrading facilities, drought Peak Dumps, rival sabotage, winning Godfather elections, and one-time milestones.',
+          'Anti-Jitter Stability: Spending cash on cargo or assets never demotes you; demotion only occurs if a real reputation penalty drops your RP below 85% of your current rank threshold.',
+        ],
+      },
+      {
+        headingAr: '2. التأثيرات الواقعية ووصمة «الوشّاي / Snitch»',
+        headingEn: '2. Realistic Perks & The Snitch Mark',
+        bodyAr:
+          'ارتفاع رتبتك لا يصنع عداوة مصطنعة مع باقي زعماء المجلس؛ بل يمنحك احترامًا وثقلاً ملموسًا في السوق والانتخابات، مقابل رقابة فيدرالية أغلى فقط عند التعامل مع الـ FBI في الرتب العليا (Lv.6+):',
+        bodyEn:
+          'Climbing ranks never creates artificial rival hostility; instead, it earns respect and commercial/political weight, balanced only by higher federal scrutiny on FBI settlements from Lv.6+:',
+        bulletsAr: [
+          'ثقة سماسرة الجملة: تزيد سرعة تصريف عروضك في بورصة الجملة بمقدار +2% لكل رتبة (حتى +18% عند Lv.9).',
+          'الوزن السياسي والخصومات: ترفع قوتك الانتخابية في مجلس العرّاب (حتى +50 نفوذ) وتخفض تكلفة اللوبي ومكافآت ولاء العصابة حتى −18%.',
+          'الوشاية الفيدرالية (Flip / Informant): تسليم منافس للـ FBI يضرب سمعتك بخصم −35% RP (بحد أدنى −120) ويضع عليك وسم «وشّاي / Snitch» لمدة 15 يومًا (يخفض ثقة الجملة −15% ونفوذ المجلس −15 ويرفع تكلفة اللوبي +50%).',
+          'عقوبات أخرى منطقية: الاقتراض من المرابي (−25 RP)، التضحية بكبش فداء (−20 RP)، تفكيك مصنع في مداهمة (−80 RP)، والإدانة الفيدرالية (−15% RP).',
+        ],
+        bulletsEn: [
+          'Wholesale Broker Trust: Boosts daily wholesale buyer match chance by +2% per rank (up to +18% at Lv.9).',
+          'Political Weight & Discounts: Adds up to +50 Godfather Council election weight and discounts Lobbying & Gang Loyalty Bonus costs by up to −18%.',
+          'Federal Snitch Penalty (Flip): Flipping on a rival slashes −35% RP (min −120) and marks you as SNITCH for 15 days (−15% wholesale trust, −15 Council influence, +50% Lobbying cost).',
+          'Other Realistic Penalties: Loan Shark (−25 RP), Fall Guy (−20 RP), dismantled facility (−80 RP), and Federal conviction (−15% RP).',
+        ],
+      },
+    ],
+    liveTables: ['reputation_ranks'],
+  },
+  {
+    id: 'faqs',
+    pageNumber: 14,
     categoryAr: 'الأسئلة الشائعة',
     categoryEn: 'FAQs',
     titleAr: 'الأسئلة الشائعة (FAQs) — إجابات سريعة لكل ما يهمك',

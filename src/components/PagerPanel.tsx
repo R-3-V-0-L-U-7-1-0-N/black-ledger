@@ -12,12 +12,14 @@ import {
   Users,
 } from 'lucide-react';
 import { CITY_MAP } from '../data/cities';
+import { getRankConfig } from '../data/reputation';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { DifficultyLevel, GameState, Lang } from '../engine/types';
 
 export interface ChatMessage {
   id: string;
   sender: string;
+  senderRank?: number;
   text: string;
   time: string;
 }
@@ -29,6 +31,8 @@ export interface LeaderboardEntry {
   gameOver?: boolean;
   cityId: string;
   netWorth: number;
+  rank?: number;
+  isSnitch?: boolean;
   pendingCity: string | null;
 }
 
@@ -329,8 +333,21 @@ export const PagerPanel: React.FC<Props> = ({
                     }`}
                   >
                     <div className="min-w-0">
-                      <div className="font-bold text-zinc-100 truncate">
-                        {p.name} {isMe && (isAr ? '(أنت)' : '(You)')}
+                      <div className="font-bold text-zinc-100 truncate flex items-center gap-1">
+                        {typeof p.rank === 'number' && (
+                          <span
+                            className={`text-[9px] font-mono font-black px-1 py-0.5 rounded border shrink-0 ${
+                              p.isSnitch
+                                ? 'bg-rose-950/80 text-rose-300 border-rose-500/70'
+                                : getRankConfig(p.rank).badgeColor
+                            }`}
+                          >
+                            R{p.rank}
+                          </span>
+                        )}
+                        <span className="truncate">
+                          {p.name} {isMe && (isAr ? '(أنت)' : '(You)')}
+                        </span>
                       </div>
                       <div className="text-[10px] text-zinc-500 truncate">
                         {c ? (isAr ? c.nameAr : c.nameEn) : p.cityId}
@@ -393,6 +410,11 @@ export const PagerPanel: React.FC<Props> = ({
                   <span className="text-[10px] font-mono text-zinc-500 me-1">
                     [{m.time}]
                   </span>
+                  {typeof m.senderRank === 'number' && (
+                    <span className="text-[9px] font-mono font-bold text-amber-300 me-1">
+                      [R{m.senderRank}]
+                    </span>
+                  )}
                   <span className="font-bold text-sky-300 me-1">{m.sender}:</span>
                   <span className="text-zinc-200">{m.text}</span>
                 </div>

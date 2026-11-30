@@ -13,6 +13,11 @@ import { nextRand } from './prng';
 import { applyTradeSaturation } from './market';
 import { DIFFICULTY_MARKET_MAKER_MULT, adjustCityThirst } from './economy';
 import { appendLog, calculateNetWorth, spendCash } from './turnProcessor';
+import {
+  awardReputation,
+  getEffectiveLobbyCost,
+  getReputationEffects,
+} from './reputation';
 
 export const ELECTION_CYCLE_DAYS = 30;
 export const ELECTION_WINDOW_SECONDS = 10;
@@ -398,6 +403,7 @@ export function castElectionVote(state: GameState, candidateId: string): GameSta
 
   let rng = state.prngState;
   const playerNet = calculateNetWorth(state);
+  const repFx = getReputationEffects(state);
 
   const candidates = [
     {
@@ -405,7 +411,12 @@ export function castElectionVote(state: GameState, candidateId: string): GameSta
       nameAr: 'أنت (الزعيم)',
       nameEn: 'You (Boss)',
       isHuman: true,
-      score: Math.max(5, Math.sqrt(Math.max(0, playerNet)) / 8 + state.frontLevel * 12),
+      score: Math.max(
+        5,
+        Math.sqrt(Math.max(0, playerNet)) / 8 +
+          state.frontLevel * 12 +
+          repFx.councilInfluenceBonus
+      ),
       votes: 0,
     },
     ...state.rivals.map((r) => ({
@@ -456,7 +467,7 @@ export function castElectionVote(state: GameState, candidateId: string): GameSta
     lastElectionSummaryEn: `${winner.nameEn} won the Godfather Election (${winner.votes}/${totalVoters} votes)!`,
   };
 
-  return appendLog(
+  let next = appendLog(
     {
       ...state,
       prngState: rng,
@@ -467,6 +478,22 @@ export function castElectionVote(state: GameState, candidateId: string): GameSta
     `نتيجة الانتخابات: ${nextCouncil.lastElectionSummaryAr}`,
     `Election Result: ${nextCouncil.lastElectionSummaryEn}`
   );
+  if (winner.id === 'player') {
+    next = awardReputation(
+      next,
+      120,
+      'الفوز بانتخابات مجلس العرّاب!',
+      'Won the Godfather Council Election!'
+    );
+    next = awardReputation(
+      next,
+      100,
+      'إنجاز: تنصيبك عرّابًا للمرة الأولى',
+      'Milestone: First Godfather Election Victory',
+      { milestoneKey: 'first_godfather' }
+    );
+  }
+  return next;
 }
 
 export function resolveMultiplayerElection(
@@ -479,6 +506,7 @@ export function resolveMultiplayerElection(
     netWorth: number;
     frontLevel: number;
     bribedRivalIds: string[];
+    reputationBonus?: number;
   }[],
   humanVotes: Record<string, string>,
   prngState: number
@@ -496,8 +524,13 @@ export function resolveMultiplayerElection(
       nameEn: p.name,
       isHuman: true,
       netWorth: p.netWorth,
-      influence: 15 + p.frontLevel * 10,
-      score: Math.max(6, Math.sqrt(Math.max(0, p.netWorth)) / 8 + p.frontLevel * 12),
+      influence: Math.max(5, 15 + p.frontLevel * 10 + (p.reputationBonus || 0)),
+      score: Math.max(
+        6,
+        Math.sqrt(Math.max(0, p.netWorth)) / 8 +
+          p.frontLevel * 12 +
+          (p.reputationBonus || 0)
+      ),
       votes: 0,
     })),
     ...rivals.map((r) => ({
@@ -574,7 +607,7 @@ export function lobbyRival(state: GameState, rivalId: string): GameState {
     return state;
   }
 
-  const cost = Math.max(3000, Math.round(rival.netWorth * 0.12));
+  const cost = getEffectiveLobbyCost(rival.netWorth, state);
   const paid = spendCash(state, cost);
   if (!paid) return state;
 
@@ -619,19 +652,25 @@ export function issueGodfatherDecree(
       ...r,
       relation: Math.max(-100, r.relation - 15),
     }));
-    return appendLog(
-      {
-        ...state,
-        rivals: nextRivals,
-        council: {
-          ...state.council,
-          decreeCooldownUntil: nextCooldown,
-          marketTaxActiveUntil: state.day + 5,
+    return awardReputation(
+      appendLog(
+        {
+          ...state,
+          rivals: nextRivals,
+          council: {
+            ...state.council,
+            decreeCooldownUntil: nextCooldown,
+            marketTaxActiveUntil: state.day + 5,
+          },
         },
-      },
-      'success',
-      'قرار العرّاب: فرضت إتاوة على السوق لمدة 5 أيام (دخل يومي من المنافسين، لكن غضبهم زاد).',
-      'Godfather Decree: Imposed Market Tax for 5 days (daily tribute from rivals, lowered relations).'
+        'success',
+        'قرار العرّاب: فرضت إتاوة على السوق لمدة 5 أيام (دخل يومي من المنافسين، لكن غضبهم زاد).',
+        'Godfather Decree: Imposed Market Tax for 5 days (daily tribute from rivals, lowered relations).'
+      ),
+      20,
+      'إصدار مرسوم إتاوة السوق كعرّاب',
+      'Issued Market Tax Godfather Decree',
+      { actorId: myActorId }
     );
   }
 
@@ -702,17 +741,23 @@ export function issueGodfatherDecree(
         : r
     );
 
-    return appendLog(
-      {
-        ...paid,
-        rivals: nextRivals,
-        thirst: nextThirst,
-        wholesaleListings: nextListings,
-        council: { ...paid.council, decreeCooldownUntil: nextCooldown },
-      },
-      'warn',
-      `قرار العرّاب: وجّهت مداهمة FBI ضد ${target.nameAr} (-18% ثروة + تعطيل إمداده 5 أيام وإشعال العطش في سوقه)!`,
-      `Godfather Decree: Ordered FBI raid on ${target.nameEn} (-18% net worth, 5d supply halt & local drought)!`
+    return awardReputation(
+      appendLog(
+        {
+          ...paid,
+          rivals: nextRivals,
+          thirst: nextThirst,
+          wholesaleListings: nextListings,
+          council: { ...paid.council, decreeCooldownUntil: nextCooldown },
+        },
+        'warn',
+        `قرار العرّاب: وجّهت مداهمة FBI ضد ${target.nameAr} (-18% ثروة + تعطيل إمداده 5 أيام وإشعال العطش في سوقه)!`,
+        `Godfather Decree: Ordered FBI raid on ${target.nameEn} (-18% net worth, 5d supply halt & local drought)!`
+      ),
+      25,
+      `مرسوم العرّاب: ضربة FBI ضد ${target.nameAr}`,
+      `Godfather Decree: FBI Strike on ${target.nameEn}`,
+      { actorId: myActorId }
     );
   }
 

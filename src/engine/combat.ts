@@ -20,6 +20,12 @@ import {
 } from './types';
 import { nextRand } from './prng';
 import {
+  awardReputation,
+  getReputationEffects,
+  penalizeReputation,
+} from './reputation';
+import { REPUTATION_CONSTANTS } from '../data/reputation';
+import {
   decayAllSaturation,
   decayRouteHeat,
   generateCityPrices,
@@ -468,10 +474,14 @@ export function createRaidEncounter(
   firefightChance = Math.max(8, Math.min(96, firefightChance));
 
   const lawyerDiscount = state.gang.hasLawyer ? 0.65 : 1.0;
+  const repFx = getReputationEffects(state);
+  const fbiProfileMult = isFBI ? repFx.federalScrutinyMult : 1.0;
   const bribeCost = Math.round(
     (isFBI
       ? 45000 + severity * 16000 + Math.min(350000, netWorth * 0.03)
-      : 8000 + severity * 3500 + Math.min(60000, netWorth * 0.01)) * lawyerDiscount
+      : 8000 + severity * 3500 + Math.min(60000, netWorth * 0.01)) *
+      lawyerDiscount *
+      fbiProfileMult
   );
   const bailCost = Math.round(
     (isFBI
@@ -489,7 +499,9 @@ export function createRaidEncounter(
       : Math.min(
           Math.max(120000, netWorth * 0.06),
           Math.max(5000, bailCost + netWorth * 0.015)
-        )) * lawyerDiscount
+        )) *
+      lawyerDiscount *
+      fbiProfileMult
   );
 
   return {
@@ -714,14 +726,28 @@ export function resolveRaidChoice(
     const attr = applyFirefightAttrition(state, raid, won, rng);
 
     if (won) {
+      let winState: GameState = {
+        ...state,
+        prngState: attr.nextPrng,
+        heat: 100,
+        gang: attr.nextGang,
+        activeRaid: null,
+      };
+      winState = awardReputation(
+        winState,
+        raid.agency === 'fbi' ? 140 : 60,
+        raid.agency === 'fbi' ? 'انتصار في اشتباك مسلح مع الـ FBI!' : 'انتصار في اشتباك مع الشرطة',
+        raid.agency === 'fbi' ? 'Won armed firefight against FBI!' : 'Won armed firefight vs Police'
+      );
+      winState = awardReputation(
+        winState,
+        50,
+        'إنجاز: أول انتصار في اشتباك مسلح',
+        'Milestone: First armed firefight victory',
+        { milestoneKey: 'first_firefight_win' }
+      );
       return {
-        nextState: {
-          ...state,
-          prngState: attr.nextPrng,
-          heat: 100,
-          gang: attr.nextGang,
-          activeRaid: null,
-        },
+        nextState: winState,
         logType: 'success',
         ar: `كسرت الحصار في اشتباك مسلح! احتفظت بكامل بضاعتك — الخسائر: ${attr.casualties} قتلى، ${attr.weaponsLost} أسلحة تالفة/مفقودة، استهلاك ${attr.ammoSpent} ذخيرة. الـ Heat وصل 100%.`,
         en: `Broke the siege in a firefight! Kept all cargo — Losses: ${attr.casualties} KIA, ${attr.weaponsLost} weapons lost/broken, ${attr.ammoSpent} ammo spent. Heat maxed at 100%.`,
@@ -793,8 +819,8 @@ export function resolveRaidChoice(
         ? ` ($${paid.usedFromChecking.toLocaleString()} drawn from Checking)`
         : '';
 
-    return {
-      nextState: {
+    const fgState = penalizeReputation(
+      {
         ...state,
         prngState: rng,
         dirtyCash: paid.dirtyCash,
@@ -804,6 +830,14 @@ export function resolveRaidChoice(
         gang: syncedGang,
         activeRaid: null,
       },
+      {
+        flatPenalty: REPUTATION_CONSTANTS.fallGuyRpPenalty,
+        reasonAr: 'التضحية بكبش فداء من رجالك',
+        reasonEn: 'Sacrificed crew as Fall Guy',
+      }
+    );
+    return {
+      nextState: fgState,
       logType: 'warn',
       ar: `أغلقت القضية عبر كبش فداء! ${evalFg.summaryAr}${bankNoteAr}`,
       en: `Closed the raid via Fall Guy! ${evalFg.summaryEn}${bankNoteEn}`,
@@ -1112,8 +1146,8 @@ export function resolveTrialChoice(
       };
     });
 
-    return {
-      nextState: {
+    const flippedState = penalizeReputation(
+      {
         ...state,
         ...relocated,
         dirtyCash: paid ? paid.dirtyCash : state.dirtyCash,
@@ -1128,6 +1162,16 @@ export function resolveTrialChoice(
         },
         activeTrial: null,
       },
+      {
+        ratioPenalty: REPUTATION_CONSTANTS.flipRpPenaltyRatio,
+        flatPenalty: REPUTATION_CONSTANTS.flipFlatPenalty,
+        markSnitch: true,
+        reasonAr: `وشاية فيدرالية ضد ${target.nameAr} (وسم وشّاي 15 يومًا)`,
+        reasonEn: `Flipped on ${target.nameEn} (Marked Snitch for 15d)`,
+      }
+    );
+    return {
+      nextState: flippedState,
       logType: 'warn',
       ar: `سلّمت ملف ${target.nameAr} للـ FBI! خرجت بعد يومين بغرامة مخففة ($${actualFine.toLocaleString()})، لكن سمعتك تضررت وانهار ولاء العصابة (-35).`,
       en: `Flipped on ${target.nameEn} to the FBI! Out in 2 days with a light fine ($${actualFine.toLocaleString()}), but Council hates you and Gang Loyalty plunged (-35).`,
@@ -1140,8 +1184,8 @@ export function resolveTrialChoice(
       trial.defenseLegalFee
     );
     const paid = spendCashOrChecking(state, fee);
-    return {
-      nextState: {
+    const acquittedState = awardReputation(
+      {
         ...state,
         prngState: rng,
         dirtyCash: paid ? paid.dirtyCash : state.dirtyCash,
@@ -1151,6 +1195,12 @@ export function resolveTrialChoice(
         suspicion: 10,
         activeTrial: null,
       },
+      90,
+      'براءة فيدرالية أمام محكمة الـ FBI',
+      'Federal Trial Acquittal against FBI'
+    );
+    return {
+      nextState: acquittedState,
       logType: 'success',
       ar: `براءة فيدرالية! نجح دفاعك القانوني في إسقاط التهم مقابل أتعاب $${fee.toLocaleString()} وحساباتك البنكية سليمة بالكامل.`,
       en: `FEDERAL ACQUITTAL! Your defense beat the charges for $${fee.toLocaleString()} in legal fees. All bank accounts remain intact!`,
@@ -1159,8 +1209,8 @@ export function resolveTrialChoice(
 
   if (state.bank.offshore >= 10000) {
     const relocated = applyRelocationAndTime(state, rng, 'bronx', 10);
-    return {
-      nextState: {
+    const prisonState = penalizeReputation(
+      {
         ...state,
         ...relocated,
         dirtyCash: 0,
@@ -1174,6 +1224,15 @@ export function resolveTrialChoice(
         },
         activeTrial: null,
       },
+      {
+        ratioPenalty: REPUTATION_CONSTANTS.federalPrisonRpPenaltyRatio,
+        flatPenalty: REPUTATION_CONSTANTS.federalPrisonFlatPenalty,
+        reasonAr: 'إدانة فيدرالية وتجميد الأصول المحلية',
+        reasonEn: 'Federal conviction & domestic asset freeze',
+      }
+    );
+    return {
+      nextState: prisonState,
       logType: 'danger',
       ar: 'خسرت المحاكمة الفيدرالية! تم تجميد حسابك الجاري ومصادرة كاشك، لكن حساب الأوفشور أنقذك بعد 10 أيام سجن للعودة من جديد.',
       en: 'Convicted in Federal Court! Cash & Checking frozen, but your Offshore account rescued you after 10 days to rebuild.',

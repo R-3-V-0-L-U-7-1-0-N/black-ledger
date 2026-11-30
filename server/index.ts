@@ -80,6 +80,7 @@ import {
 } from '../src/engine/sandbox';
 import { resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
 import { getNetWorth } from '../src/engine/market';
+import { awardReputation, getReputationEffects } from '../src/engine/reputation';
 import { CITY_MAP } from '../src/data/cities';
 import { COMMODITY_MAP } from '../src/data/commodities';
 import { ASSET_BLUEPRINT_MAP, INPUT_CONTRACTS, PRODUCTION_METHODS } from '../src/data/assets';
@@ -123,7 +124,7 @@ const app = express();
 const statusHandler = (_req: express.Request, res: express.Response) => {
   res.json({
     ok: true,
-    version: 'release-v4',
+    version: 'release-v5-reputation',
     sandboxSupported: true,
     persistence: roomStore.mode,
     corsLocked: ALLOWED_ORIGINS.length > 0,
@@ -216,6 +217,7 @@ function cleanStr(val: unknown, maxLen: number = 64): string {
 interface ChatMessage {
   id: string;
   sender: string;
+  senderRank?: number;
   text: string;
   time: string;
 }
@@ -375,7 +377,10 @@ function buildElectionCandidates(room: Room): ElectionCandidate[] {
       nameEn: p.name,
       isHuman: true,
       netWorth: getNetWorth(p.state, p.playerId),
-      influence: 15 + p.state.frontLevel * 10,
+      influence: Math.max(
+        5,
+        15 + p.state.frontLevel * 10 + getReputationEffects(p.state, p.playerId).councilInfluenceBonus
+      ),
     }));
 
   const bots: ElectionCandidate[] = room.rivals.map((r) => ({
@@ -489,15 +494,20 @@ function broadcastRoom(room: Room) {
   const allPlayers = Object.values(room.players);
   const activePlayers = allPlayers.filter((p) => !p.state.gameOver);
 
-  const leaderboard = allPlayers.map((p) => ({
-    socketId: p.playerId,
-    name: p.connected ? p.name : `${p.name} (Offline)`,
-    ready: p.ready,
-    gameOver: p.state.gameOver,
-    cityId: p.state.cityId,
-    netWorth: getNetWorth(p.state, p.playerId),
-    pendingCity: p.pendingTravel?.cityId ?? null,
-  }));
+  const leaderboard = allPlayers.map((p) => {
+    const repFx = getReputationEffects(p.state, p.playerId);
+    return {
+      socketId: p.playerId,
+      name: p.connected ? p.name : `${p.name} (Offline)`,
+      ready: p.ready,
+      gameOver: p.state.gameOver,
+      cityId: p.state.cityId,
+      netWorth: getNetWorth(p.state, p.playerId),
+      rank: repFx.rank,
+      isSnitch: repFx.isSnitch,
+      pendingCity: p.pendingTravel?.cityId ?? null,
+    };
+  });
 
   const votedPlayerIds = activePlayers
     .filter((p) => Boolean(room.electionVotes[p.playerId]))
@@ -575,6 +585,7 @@ function checkAndFinalizeSharedElection(
     netWorth: getNetWorth(p.state, p.playerId),
     frontLevel: p.state.frontLevel,
     bribedRivalIds: p.bribedRivals,
+    reputationBonus: getReputationEffects(p.state, p.playerId).councilInfluenceBonus,
   }));
 
   const res = resolveMultiplayerElection(
@@ -599,6 +610,22 @@ function checkAndFinalizeSharedElection(
       `نتيجة الانتخابات: ${room.council.lastElectionSummaryAr}`,
       `Election Result: ${room.council.lastElectionSummaryEn}`
     );
+    if (room.council.godfatherId === p.playerId) {
+      p.state = awardReputation(
+        p.state,
+        120,
+        'الفوز بانتخابات مجلس العرّاب المشتركة!',
+        'Won the Shared Godfather Council Election!',
+        { actorId: p.playerId }
+      );
+      p.state = awardReputation(
+        p.state,
+        100,
+        'إنجاز: تنصيبك عرّابًا للمرة الأولى',
+        'Milestone: First Godfather Election Victory',
+        { milestoneKey: 'first_godfather', actorId: p.playerId }
+      );
+    }
   }
 
   syncRoomCouncilToPlayers(room);
@@ -996,6 +1023,7 @@ io.on('connection', (socket) => {
         {
           id: `${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
           sender: slot.name,
+          senderRank: getReputationEffects(slot.state, slot.playerId).rank,
           text: cleanText,
           time,
         },

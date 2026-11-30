@@ -332,6 +332,25 @@ export interface CouncilState {
   electionDeadlineTs?: number | null;
 }
 
+export interface ReputationEvent {
+  id: string;
+  day: number;
+  delta: number;
+  reasonAr: string;
+  reasonEn: string;
+}
+
+export interface ReputationState {
+  rp: number;
+  rank: number; // 0..9
+  peakRank: number;
+  tradeRpDay: number;
+  tradeRpToday: number;
+  milestones: string[];
+  snitchUntilDay: number;
+  history: ReputationEvent[];
+}
+
 export interface GameState {
   seed: number;
   prngState: number;
@@ -372,6 +391,7 @@ export interface GameState {
   rival: RivalState;
   rivals: CouncilRival[];
   council: CouncilState;
+  reputation?: ReputationState;
 
   activeRaid: RaidEncounter | null;
   activeTrial: LegalCase | null;

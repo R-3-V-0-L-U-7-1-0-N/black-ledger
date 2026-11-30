@@ -25,7 +25,6 @@ import {
   RUNNER_TIERS,
   WEAPON_CATALOG,
   WEAPON_MAP,
-  getGangBonusCost,
   getGangDailyWages,
   getMaxEnforcers,
   getMaxRunners,
@@ -39,6 +38,7 @@ import { GameState, Lang } from '../engine/types';
 import { GangActionType } from '../engine/turnProcessor';
 import { computeCombatDeployment, getEscapeChance } from '../engine/combat';
 import { getNetWorth } from '../engine/market';
+import { getEffectiveGangBonusCost } from '../engine/reputation';
 
 interface Props {
   state: GameState;
@@ -77,7 +77,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
   const freeAmmoSpace = Math.max(0, ammoDepot.ammoCapacity - usedAmmo);
 
   const dailyPayroll = getGangDailyWages(norm);
-  const bonusCost = getGangBonusCost(norm, netWorth);
+  const bonusCost = getEffectiveGangBonusCost(norm, netWorth, state);
   const isMaxLoyalty = norm.loyalty >= 100;
 
   // Bulk repair & restock cost previews

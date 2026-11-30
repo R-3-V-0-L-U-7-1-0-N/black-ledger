@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Award,
   BookOpen,
   DollarSign,
   Flag,
@@ -22,6 +23,7 @@ import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { DURATION_CONFIGS } from '../data/upgrades';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from '../engine/market';
 import { isBankrupt } from '../engine/turnProcessor';
+import { getReputationEffects } from '../engine/reputation';
 
 interface Props {
   state: GameState;
@@ -37,6 +39,7 @@ interface Props {
   onChangeDifficulty?: (diff: DifficultyLevel) => void;
   onToggleLang: () => void;
   onOpenCodex: () => void;
+  onOpenReputation: () => void;
   onNewGame: (mode: DurationMode) => void;
   onPayDebt: (amount: number) => void;
   onSurrender: () => void;
@@ -65,6 +68,7 @@ export const TopBar: React.FC<Props> = ({
   onChangeDifficulty,
   onToggleLang,
   onOpenCodex,
+  onOpenReputation,
   onNewGame,
   onPayDebt,
   onSurrender,
@@ -74,6 +78,7 @@ export const TopBar: React.FC<Props> = ({
   const netWorth = getNetWorth(state, myActorId);
   const cargoUsed = getCargoUsed(state.inventory);
   const cargoCap = getCargoCapacity(state);
+  const repFx = getReputationEffects(state, myActorId);
 
   const totalCash = state.dirtyCash + state.cleanCash;
   const maxPayable = Math.floor(Math.min(state.debt, totalCash));
@@ -183,6 +188,18 @@ export const TopBar: React.FC<Props> = ({
               <span className="font-black text-xs tracking-wider text-emerald-400 shrink-0">
                 BL
               </span>
+              <button
+                type="button"
+                onClick={onOpenReputation}
+                title={isAr ? repFx.rankConfig.nameAr : repFx.rankConfig.nameEn}
+                className={`text-[10px] font-mono font-black border rounded-md px-1.5 py-0.5 shrink-0 cursor-pointer transition ${
+                  repFx.isSnitch
+                    ? 'bg-rose-950/80 text-rose-300 border-rose-500/70'
+                    : repFx.rankConfig.badgeColor
+                }`}
+              >
+                R{repFx.rank}
+              </button>
               <span className="text-[11px] font-mono font-bold text-zinc-300 bg-zinc-900 border border-zinc-800 rounded-md px-1.5 py-0.5 shrink-0">
                 {isAr ? `ي${state.day}` : `D${state.day}`}
                 {state.maxDays ? `/${state.maxDays}` : ''}
@@ -321,6 +338,31 @@ export const TopBar: React.FC<Props> = ({
                   <h1 className="text-lg font-black tracking-wider text-emerald-400">
                     BLACK LEDGER
                   </h1>
+                  <button
+                    type="button"
+                    onClick={onOpenReputation}
+                    title={
+                      isAr
+                        ? 'عرض تفاصيل السمعة والرتبة'
+                        : 'Inspect Reputation & Rank Progress'
+                    }
+                    className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border cursor-pointer transition hover:brightness-110 ${
+                      repFx.isSnitch
+                        ? 'bg-rose-950/75 text-rose-200 border-rose-500/60'
+                        : repFx.rankConfig.badgeColor
+                    }`}
+                  >
+                    <Award className="w-3 h-3 shrink-0" />
+                    <span className="font-mono font-black">R{repFx.rank}</span>
+                    <span>
+                      {isAr ? repFx.rankConfig.nameAr : repFx.rankConfig.nameEn}
+                    </span>
+                    {repFx.isSnitch && (
+                      <span className="font-mono text-rose-300">
+                        • {isAr ? 'وشّاي' : 'SNITCH'}
+                      </span>
+                    )}
+                  </button>
                   {sandboxEnabled && (
                     <button
                       type="button"
@@ -561,6 +603,42 @@ export const TopBar: React.FC<Props> = ({
             </div>
 
             <div className="overflow-y-auto overscroll-contain p-4 space-y-4 text-xs">
+              {/* Reputation & Rank Quick Card */}
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenReputation();
+                }}
+                className="w-full flex items-center justify-between gap-2 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-xl p-3 text-start cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`w-9 h-9 rounded-lg border flex items-center justify-center font-mono font-black text-xs shrink-0 ${
+                      repFx.isSnitch
+                        ? 'bg-rose-950/80 text-rose-300 border-rose-500/70'
+                        : repFx.rankConfig.badgeColor
+                    }`}
+                  >
+                    R{repFx.rank}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="font-bold text-zinc-100 truncate">
+                      {isAr ? repFx.rankConfig.nameAr : repFx.rankConfig.nameEn}
+                    </div>
+                    <div className="text-[10px] font-mono text-zinc-400">
+                      {repFx.rp.toLocaleString()} RP
+                      {repFx.nextRankConfig
+                        ? ` / ${repFx.nextRankConfig.minRp.toLocaleString()}`
+                        : ' (MAX)'}
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[11px] font-bold text-emerald-400 shrink-0">
+                  {isAr ? 'التفاصيل ←' : 'Details →'}
+                </span>
+              </button>
+
               {/* Exact Full Financial Summary */}
               <div className="grid grid-cols-2 gap-2 font-mono">
                 <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5">

@@ -17,7 +17,6 @@ import {
   createDefaultGangState,
   deductCombatUnits,
   getDistributionStealthReduction,
-  getGangBonusCost,
   getGangDailyWages,
   getMaxEnforcers,
   getMaxRunners,
@@ -66,6 +65,15 @@ import {
   processRivalsAndCouncilTurn,
 } from './council';
 import { processDailyAssetsTick } from './assets';
+import {
+  awardReputation,
+  computeTradeProfitRp,
+  createInitialReputation,
+  getEffectiveGangBonusCost,
+  penalizeReputation,
+  reconcileReputationRank,
+} from './reputation';
+import { REPUTATION_CONSTANTS } from '../data/reputation';
 
 export function appendLog(
   state: GameState,
@@ -160,6 +168,7 @@ export function createInitialState(
     },
     rivals,
     council,
+    reputation: createInitialReputation(),
 
     activeRaid: null,
     activeTrial: null,
@@ -478,7 +487,7 @@ export function sellCommodity(
     thirstRelief
   );
 
-  return {
+  let nextState: GameState = {
     ...state,
     dirtyCash: state.dirtyCash + revenue,
     heat: Math.min(100, Math.round((state.heat + heatGain) * 10) / 10),
@@ -494,6 +503,29 @@ export function sellCommodity(
     saturation: nextSat,
     thirst: nextThirst,
   };
+
+  const realizedProfit = (effectiveUnitPrice - owned.avgCost) * actualQty;
+  const tradeRp = computeTradeProfitRp(realizedProfit, purityMult);
+  if (tradeRp > 0) {
+    nextState = awardReputation(
+      nextState,
+      tradeRp,
+      `صفقة مربحة (${item.nameAr})`,
+      `Profitable sale (${item.nameEn})`,
+      { isTradeProfit: true }
+    );
+  }
+  if (purityMult >= 1.2 && realizedProfit > 0) {
+    nextState = awardReputation(
+      nextState,
+      40,
+      'إنجاز: أول صفقة بضاعة فائقة النقاء (1.2x+)',
+      'Milestone: First high-purity (1.2x+) sale',
+      { milestoneKey: 'pure_sale' }
+    );
+  }
+
+  return nextState;
 }
 
 export function payDebt(
@@ -516,12 +548,22 @@ export function payDebt(
     cleanCash -= rem;
   }
 
-  const next = appendLog(
-    { ...state, dirtyCash, cleanCash, debt: state.debt - amt },
+  const nextDebt = state.debt - amt;
+  let next = appendLog(
+    { ...state, dirtyCash, cleanCash, debt: nextDebt },
     'success',
     `سددت $${amt.toLocaleString()} من الدين.`,
     `Paid $${amt.toLocaleString()} toward your debt.`
   );
+  if (state.debt > 0 && nextDebt === 0) {
+    next = awardReputation(
+      next,
+      65,
+      'إنجاز: سداد كامل الديون والتحرر المالي',
+      'Milestone: Cleared all Debt completely',
+      { milestoneKey: 'debt_free', actorId }
+    );
+  }
   return checkBankruptcy(next, actorId);
 }
 
@@ -533,7 +575,7 @@ export function takeEmergencyLoan(state: GameState): GameState {
 
   const loanAmount = 3000;
   const debtAdded = Math.round(loanAmount * 1.15);
-  return appendLog(
+  const loaned = appendLog(
     {
       ...state,
       dirtyCash: state.dirtyCash + loanAmount,
@@ -544,6 +586,11 @@ export function takeEmergencyLoan(state: GameState): GameState {
     `اقترضت $${loanAmount.toLocaleString()} من المرابي (+$${debtAdded.toLocaleString()} للدين).`,
     `Borrowed $${loanAmount.toLocaleString()} from Loan Shark (+$${debtAdded.toLocaleString()} debt).`
   );
+  return penalizeReputation(loaned, {
+    flatPenalty: REPUTATION_CONSTANTS.loanSharkRpPenalty,
+    reasonAr: 'الاقتراض من المرابي يضعف هيبتك',
+    reasonEn: 'Borrowed from Loan Shark',
+  });
 }
 
 export function doStreetHustle(state: GameState): GameState {
@@ -1022,7 +1069,7 @@ export function gangAction(state: GameState, action: GangActionType): GameState 
   // 11. Loyalty Bonus — strictly blocked at 100% & scales with Wealth + Payroll!
   if (action === 'pay_bonus') {
     if (norm.loyalty >= 100) return state;
-    const cost = getGangBonusCost(norm, getNetWorth(state));
+    const cost = getEffectiveGangBonusCost(norm, getNetWorth(state), state);
     const paid = spendCash(state, cost, true);
     if (!paid) return state;
     return appendLog(
@@ -1100,8 +1147,13 @@ export function advanceDays(
     council: state.council || createInitialCouncil(),
   };
 
-  let pendingArrival: { nameAr: string; nameEn: string; bribed: boolean } | null =
-    null;
+  let pendingArrival: {
+    nameAr: string;
+    nameEn: string;
+    bribed: boolean;
+    crossBorder: boolean;
+    cargoWeight: number;
+  } | null = null;
 
   if (targetCityId && targetCityId !== current.cityId) {
     const target = CITY_MAP[targetCityId];
@@ -1178,6 +1230,8 @@ export function advanceDays(
       nameAr: target.nameAr,
       nameEn: target.nameEn,
       bribed: bribeApplicable,
+      crossBorder,
+      cargoWeight: cargoUsed,
     };
   }
 
@@ -1188,16 +1242,33 @@ export function advanceDays(
     const diff = DIFFICULTY_CONFIGS[current.difficulty || 'medium'];
 
     if (pendingArrival && i === days - 1) {
+      const arr = pendingArrival;
       current = appendLog(
         current,
         'info',
-        `وصلت إلى ${pendingArrival.nameAr}${
-          pendingArrival.bribed ? ' (بعد رشوة الجمارك)' : ''
-        }.`,
-        `Arrived in ${pendingArrival.nameEn}${
-          pendingArrival.bribed ? ' (customs bribed)' : ''
-        }.`
+        `وصلت إلى ${arr.nameAr}${arr.bribed ? ' (بعد رشوة الجمارك)' : ''}.`,
+        `Arrived in ${arr.nameEn}${arr.bribed ? ' (customs bribed)' : ''}.`
       );
+      if (arr.crossBorder && arr.cargoWeight >= 25) {
+        const smuggleRp = Math.min(
+          45,
+          Math.round((15 + arr.cargoWeight / 28) * (arr.bribed ? 0.7 : 1.0))
+        );
+        current = awardReputation(
+          current,
+          smuggleRp,
+          `تهريب دولي ناجح إلى ${arr.nameAr}`,
+          `Successful international smuggle to ${arr.nameEn}`,
+          { actorId }
+        );
+        current = awardReputation(
+          current,
+          45,
+          'إنجاز: أول عملية تهريب دولية ناجحة',
+          'Milestone: First successful international smuggling run',
+          { milestoneKey: 'first_intl_smuggle', actorId }
+        );
+      }
       pendingArrival = null;
     }
 
@@ -1260,6 +1331,23 @@ export function advanceDays(
       for (const l of assetRes.logs) {
         current = appendLog(current, l.type, l.ar, l.en);
       }
+      if (assetRes.repelledSiteRaids > 0) {
+        current = awardReputation(
+          current,
+          40 * assetRes.repelledSiteRaids,
+          'صدّ مداهمة أمنية على منشأتك',
+          'Garrison repelled a facility Site Raid',
+          { actorId }
+        );
+      }
+      if (assetRes.dismantledSites > 0) {
+        current = penalizeReputation(current, {
+          flatPenalty: REPUTATION_CONSTANTS.siteDismantledRpPenalty * assetRes.dismantledSites,
+          reasonAr: 'تفكيك منشأة إنتاجية في مداهمة',
+          reasonEn: 'Production facility dismantled in raid',
+          actorId,
+        });
+      }
     }
 
     // Living Economy daily tick (Stash Houses, Drip, Wholesale Board, Magnet & Thirst)
@@ -1295,6 +1383,15 @@ export function advanceDays(
     }
     for (const l of ecoRes.logs) {
       current = appendLog(current, l.type, l.ar, l.en);
+    }
+    if (ecoRes.tradeRpEarned > 0) {
+      current = awardReputation(
+        current,
+        ecoRes.tradeRpEarned,
+        'أرباح التقطير وبورصة الجملة',
+        'Drip & Wholesale trade profits',
+        { isTradeProfit: true, actorId }
+      );
     }
 
     // Bank tick
@@ -1440,6 +1537,7 @@ export function advanceDays(
       }
     }
 
+    current = reconcileReputationRank(current, actorId);
     current = checkBankruptcy(current, actorId);
     if (current.gameOver) {
       break;
@@ -1447,6 +1545,7 @@ export function advanceDays(
   }
 
   if (!current.gameOver) {
+    current = reconcileReputationRank(current, actorId);
     current = checkBankruptcy(current, actorId);
   }
 

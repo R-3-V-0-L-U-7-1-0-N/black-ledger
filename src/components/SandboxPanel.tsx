@@ -314,6 +314,27 @@ export const SandboxPanel: React.FC<Props> = ({
                       >
                         +100 {isAr ? 'سلائف' : 'Precursors'}
                       </button>
+                      <button
+                        disabled={!canControl}
+                        onClick={() => onAction({ kind: 'add_rp', amount: 500 })}
+                        className="bg-indigo-600/20 hover:bg-indigo-600/35 disabled:opacity-30 text-indigo-300 border border-indigo-500/30 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        +500 RP
+                      </button>
+                      <button
+                        disabled={!canControl}
+                        onClick={() => onAction({ kind: 'add_rp', amount: 2500 })}
+                        className="bg-amber-600/20 hover:bg-amber-600/35 disabled:opacity-30 text-amber-200 border border-amber-500/35 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        +2.5K RP
+                      </button>
+                      <button
+                        disabled={!canControl}
+                        onClick={() => onAction({ kind: 'clear_snitch' })}
+                        className="bg-rose-600/20 hover:bg-rose-600/35 disabled:opacity-30 text-rose-300 border border-rose-500/30 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'إزالة الوشّاي' : 'Clear Snitch'}
+                      </button>
                     </div>
                   </div>
 

@@ -13,6 +13,7 @@ import {
 import { CITY_MAP } from '../data/cities';
 import { COMMODITY_MAP } from '../data/commodities';
 import { AutoVoteMode, GameState, GodfatherDecree, Lang } from '../engine/types';
+import { getEffectiveLobbyCost } from '../engine/reputation';
 
 interface Props {
   state: GameState;
@@ -240,7 +241,7 @@ export const CouncilTab: React.FC<Props> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {state.rivals.map((r) => {
-            const lobbyCost = Math.max(3000, Math.round(r.netWorth * 0.12));
+            const lobbyCost = getEffectiveLobbyCost(r.netWorth, state);
             const sabotageCost = Math.max(
               6000,
               Math.min(25000, Math.round(r.netWorth * 0.08))
