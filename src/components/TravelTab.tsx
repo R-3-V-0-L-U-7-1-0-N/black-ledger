@@ -18,27 +18,55 @@ interface Props {
   onTravel: (cityId: string, withBribe: boolean) => void;
 }
 
-const GROUPS: { type: CityType; ar: string; en: string }[] = [
-  { type: 'local', ar: 'الأحياء المحلية (مجاني)', en: 'Local Districts (Free)' },
-  { type: 'source', ar: 'مناطق المنبع والإنتاج', en: 'Global Source Regions' },
-  { type: 'hub', ar: 'المواني والمطارات الاستراتيجية', en: 'Ports & Airport Hubs' },
-  { type: 'luxury', ar: 'الأسواق الفاخرة (أعلى بيع)', en: 'Luxury Markets (Top Selling)' },
+const GROUPS: { type: CityType; ar: string; en: string; shortAr: string; shortEn: string }[] = [
+  {
+    type: 'local',
+    ar: 'الأحياء المحلية (مجاني)',
+    en: 'Local Districts (Free)',
+    shortAr: 'محلي',
+    shortEn: 'Local',
+  },
+  {
+    type: 'source',
+    ar: 'مناطق المنبع والإنتاج',
+    en: 'Global Source Regions',
+    shortAr: 'المنبع',
+    shortEn: 'Source',
+  },
+  {
+    type: 'hub',
+    ar: 'المواني والمطارات الاستراتيجية',
+    en: 'Ports & Airport Hubs',
+    shortAr: 'المواني',
+    shortEn: 'Hubs',
+  },
+  {
+    type: 'luxury',
+    ar: 'الأسواق الفاخرة (أعلى بيع)',
+    en: 'Luxury Markets (Top Selling)',
+    shortAr: 'الفاخرة',
+    shortEn: 'Luxury',
+  },
 ];
 
 export const TravelTab: React.FC<Props> = ({ state, lang, onTravel }) => {
   const isAr = lang === 'ar';
   const [withBribe, setWithBribe] = useState(false);
+  const [groupFilter, setGroupFilter] = useState<'all' | CityType>('all');
 
   const netWorth = getNetWorth(state);
   const totalFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
   const heatFx = getHeatEffects(state.heat);
   const currentCity = CITY_MAP[state.cityId];
 
+  const visibleGroups =
+    groupFilter === 'all' ? GROUPS : GROUPS.filter((g) => g.type === groupFilter);
+
   return (
-    <div className="space-y-4 text-xs">
+    <div className="space-y-3.5 md:space-y-4 text-xs">
       {/* Customs Bribe & Route Heat Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-zinc-900/80 border border-zinc-800 rounded-xl p-3">
-        <div className="text-zinc-300">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 bg-zinc-900/80 border border-zinc-800 rounded-xl p-3">
+        <div className="text-zinc-300 leading-relaxed">
           {isAr
             ? 'تكرار نفس مسار التهريب يرفع حرارة المسار (Route Heat)، مما يزيد خطر الجمارك وتكلفة الرشوة.'
             : 'Repeating the same smuggling route builds Route Heat, increasing customs danger & bribe costs.'}
@@ -51,32 +79,61 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel }) => {
           )}
         </div>
 
-        <label className="flex items-center gap-2 bg-zinc-950 border border-zinc-700 px-3 py-2 rounded-lg cursor-pointer select-none">
+        <label className="w-full sm:w-auto min-h-[44px] sm:min-h-0 flex items-center justify-center sm:justify-start gap-2 bg-zinc-950 border border-zinc-700 px-3 py-2 rounded-xl sm:rounded-lg cursor-pointer select-none shrink-0">
           <input
             type="checkbox"
             checked={withBribe}
             onChange={(e) => setWithBribe(e.target.checked)}
             className="accent-emerald-500 w-4 h-4 cursor-pointer"
           />
-          <ShieldCheck className="w-4 h-4 text-emerald-400" />
+          <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
           <span className="font-semibold text-emerald-300">
             {isAr ? 'دفع رشوة جمارك (-55% خطر)' : 'Pay Customs Bribe (-55% risk)'}
           </span>
         </label>
       </div>
 
+      {/* Quick Region Filter Pills (1-tap jump on phones, clean bar on desktop) */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        <button
+          type="button"
+          onClick={() => setGroupFilter('all')}
+          className={`shrink-0 min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition ${
+            groupFilter === 'all'
+              ? 'bg-emerald-600 text-white'
+              : 'bg-zinc-900 border border-zinc-800 text-zinc-300 hover:bg-zinc-800'
+          }`}
+        >
+          {isAr ? `الكل (${CITIES.length})` : `All (${CITIES.length})`}
+        </button>
+        {GROUPS.map((g) => (
+          <button
+            key={g.type}
+            type="button"
+            onClick={() => setGroupFilter(g.type)}
+            className={`shrink-0 min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition ${
+              groupFilter === g.type
+                ? 'bg-emerald-600 text-white'
+                : 'bg-zinc-900 border border-zinc-800 text-zinc-300 hover:bg-zinc-800'
+            }`}
+          >
+            {isAr ? g.shortAr : g.shortEn}
+          </button>
+        ))}
+      </div>
+
       {/* City Groups */}
-      {GROUPS.map((group) => {
+      {visibleGroups.map((group) => {
         const list = CITIES.filter((c) => c.type === group.type);
         if (list.length === 0) return null;
 
         return (
           <div key={group.type} className="space-y-2">
-            <h3 className="text-sm font-bold text-zinc-200">
+            <h3 className="text-sm font-bold text-zinc-200 px-0.5">
               {isAr ? group.ar : group.en}
             </h3>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3">
               {list.map((city) => {
                 const isHere = city.id === state.cityId;
                 const lockedByWealth =
@@ -122,7 +179,7 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel }) => {
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-start justify-between gap-2">
-                        <div>
+                        <div className="min-w-0">
                           <span className="font-bold text-sm text-zinc-100">
                             {isAr ? city.nameAr : city.nameEn}
                           </span>{' '}
@@ -130,20 +187,20 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel }) => {
                             ({isAr ? city.regionAr : city.regionEn})
                           </span>
                         </div>
-                        <span className="font-mono text-zinc-300 shrink-0">
+                        <span className="font-mono text-zinc-300 bg-zinc-950/80 border border-zinc-800 rounded-md px-1.5 py-0.5 text-[11px] shrink-0">
                           {city.travelDays}d • ${city.travelCost.toLocaleString()}
                         </span>
                       </div>
 
-                      <div className="text-[11px] text-emerald-400">
+                      <div className="text-[11px] text-emerald-400 leading-snug">
                         + {isAr ? city.prosAr : city.prosEn}
                       </div>
-                      <div className="text-[11px] text-rose-400">
+                      <div className="text-[11px] text-rose-400 leading-snug">
                         - {isAr ? city.consAr : city.consEn}
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/80">
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 pt-2.5 border-t border-zinc-800/80">
                       <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
                         {!crossBorder ? (
                           <span className="text-zinc-500">
@@ -169,6 +226,12 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel }) => {
                             {isAr ? `مسار ${rHeat}%` : `Route ${rHeat}%`}
                           </span>
                         )}
+
+                        {bribeApplies && bribeCost > 0 && (
+                          <span className="text-[10px] text-emerald-400">
+                            (+${bribeCost.toLocaleString()} {isAr ? 'رشوة' : 'bribe'})
+                          </span>
+                        )}
                       </div>
 
                       {isHere ? (
@@ -191,16 +254,18 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel }) => {
                         <button
                           disabled={!canTravel}
                           onClick={() => onTravel(city.id, bribeApplies)}
-                          className="inline-flex items-center gap-1.5 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer"
+                          className="w-full sm:w-auto min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 bg-sky-600 hover:bg-sky-500 active:bg-sky-400 disabled:opacity-30 text-white px-3.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg font-bold cursor-pointer"
                         >
-                          <Plane className="w-3.5 h-3.5" />
-                          {totalFare > 0
-                            ? isAr
-                              ? `سفر ($${totalFare.toLocaleString()})`
-                              : `Travel ($${totalFare.toLocaleString()})`
-                            : isAr
-                            ? 'سفر'
-                            : 'Travel'}
+                          <Plane className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {totalFare > 0
+                              ? isAr
+                                ? `سفر ($${totalFare.toLocaleString()})`
+                                : `Travel ($${totalFare.toLocaleString()})`
+                              : isAr
+                              ? 'سفر'
+                              : 'Travel'}
+                          </span>
                         </button>
                       )}
                     </div>
