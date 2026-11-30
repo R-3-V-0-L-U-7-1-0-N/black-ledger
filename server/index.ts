@@ -119,6 +119,17 @@ const corsOptions: cors.CorsOptions = {
 };
 
 const app = express();
+// Public read-only health endpoint (always reachable by status pings & uptime monitors)
+app.get('/health', cors(), (_req, res) => {
+  res.json({
+    ok: true,
+    version: 'release-v4',
+    sandboxSupported: true,
+    persistence: roomStore.mode,
+    corsLocked: ALLOWED_ORIGINS.length > 0,
+    activeRooms: Object.keys(rooms).length,
+  });
+});
 app.use(cors(corsOptions));
 
 const server = http.createServer(app);
@@ -285,16 +296,7 @@ function removeRoom(code: string): void {
   });
 }
 
-app.get('/health', (_req, res) => {
-  res.json({
-    ok: true,
-    version: 'release-v4',
-    sandboxSupported: true,
-    persistence: roomStore.mode,
-    corsLocked: ALLOWED_ORIGINS.length > 0,
-    activeRooms: Object.keys(rooms).length,
-  });
-});
+
 
 function sanitizeDifficulty(val?: DifficultyLevel): DifficultyLevel {
   return val && VALID_DIFFICULTIES.includes(val) ? val : 'medium';

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FlaskConical, Loader2, Plus, RefreshCw, ShieldAlert, Users, Wifi, WifiOff, X } from 'lucide-react';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { DifficultyLevel, DurationMode, Lang } from '../engine/types';
@@ -50,34 +50,82 @@ export const MultiplayerModal: React.FC<Props> = ({
   const [localError, setLocalError] = useState('');
   const [serverStatus, setServerStatus] = useState<'checking' | 'online' | 'waking' | 'offline'>('checking');
 
-  const pingServer = useCallback(() => {
-    setServerStatus('checking');
-    const slowTimer = setTimeout(() => {
-      setServerStatus((prev) => (prev === 'checking' ? 'waking' : prev));
-    }, 2200);
+  const pingSessionRef = useRef<number>(0);
+  const activeControllerRef = useRef<AbortController | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const controller = new AbortController();
-    const abortTimer = setTimeout(() => controller.abort(), 55000);
-
-    fetch(`${SERVER_URL.replace(/\/+$/, '')}/health`, { signal: controller.signal })
-      .then((res) => {
-        if (res.ok) setServerStatus('online');
-        else setServerStatus('offline');
-      })
-      .catch(() => {
-        setServerStatus('offline');
-      })
-      .finally(() => {
-        clearTimeout(slowTimer);
-        clearTimeout(abortTimer);
-      });
-
-    return () => {
-      clearTimeout(slowTimer);
-      clearTimeout(abortTimer);
-      controller.abort();
-    };
+  const cancelPendingPing = useCallback(() => {
+    pingSessionRef.current += 1;
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+    if (activeControllerRef.current) {
+      activeControllerRef.current.abort();
+      activeControllerRef.current = null;
+    }
   }, []);
+
+  const pingServer = useCallback(() => {
+    cancelPendingPing();
+    const sessionId = pingSessionRef.current;
+    const baseUrl = SERVER_URL.trim().replace(/\/+$/, '');
+    const MAX_ATTEMPTS = 4;
+
+    setServerStatus('checking');
+
+    const runAttempt = (attempt: number) => {
+      if (pingSessionRef.current !== sessionId) return;
+
+      const controller = new AbortController();
+      activeControllerRef.current = controller;
+
+      const slowTimer = setTimeout(() => {
+        if (pingSessionRef.current === sessionId) {
+          setServerStatus((prev) => (prev === 'checking' ? 'waking' : prev));
+        }
+      }, 2200);
+
+      const abortTimer = setTimeout(() => controller.abort(), 25000);
+
+      fetch(`${baseUrl}/health`, {
+        signal: controller.signal,
+        cache: 'no-store',
+        mode: 'cors',
+      })
+        .then((res) => {
+          if (pingSessionRef.current !== sessionId) return;
+          if (res.ok) {
+            setServerStatus('online');
+            return;
+          }
+          // Render often returns 502/503/504 briefly while spinning up from sleep
+          if (attempt < MAX_ATTEMPTS) {
+            setServerStatus('waking');
+            retryTimerRef.current = setTimeout(() => runAttempt(attempt + 1), 3500);
+          } else {
+            setServerStatus('offline');
+          }
+        })
+        .catch(() => {
+          // Ignore intentional aborts (StrictMode double-mount, modal close, or new Retry)
+          if (pingSessionRef.current !== sessionId) return;
+          if (attempt < MAX_ATTEMPTS) {
+            setServerStatus('waking');
+            retryTimerRef.current = setTimeout(() => runAttempt(attempt + 1), 3500);
+          } else {
+            setServerStatus('offline');
+          }
+        })
+        .finally(() => {
+          clearTimeout(slowTimer);
+          clearTimeout(abortTimer);
+        });
+    };
+
+    runAttempt(1);
+    return cancelPendingPing;
+  }, [cancelPendingPing]);
 
   useEffect(() => {
     if (!open) return;
@@ -168,7 +216,7 @@ export const MultiplayerModal: React.FC<Props> = ({
           {serverStatus === 'offline' && (
             <button
               type="button"
-              onClick={pingServer}
+              onClick={() => { pingServer(); }}
               className="flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 font-bold shrink-0 cursor-pointer"
             >
               <RefreshCw className="w-3 h-3" />
