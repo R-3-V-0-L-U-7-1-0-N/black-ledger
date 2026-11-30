@@ -171,23 +171,11 @@ export const SandboxPanel: React.FC<Props> = ({
     }
   };
 
+  if (!isOpen) return null;
+
   return (
     <>
-      {/* Floating Lab Trigger Button */}
-      <button
-        onClick={() => setIsOpen(true)}
-        className="fixed bottom-5 end-5 z-40 flex items-center gap-2 px-4 py-2.5 rounded-full bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-black text-xs shadow-2xl border border-fuchsia-300/40 cursor-pointer transition hover:scale-105"
-      >
-        <FlaskConical className="w-4 h-4" />
-        <span>{isAr ? 'مختبر Sandbox' : 'Lab Console'}</span>
-        {isOnline && (
-          <span className="text-[10px] font-mono bg-black/35 px-1.5 py-0.5 rounded-full">
-            {sandboxPolicy === 'host_gm' ? 'GM' : 'OPEN'}
-          </span>
-        )}
-      </button>
-
-      {/* Lab Drawer Modal */}
+      {/* Lab Drawer Modal (Triggered cleanly from TopBar on PC & Bottom Dock / Top HUD on Phone) */}
       {isOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-end"
@@ -195,7 +183,7 @@ export const SandboxPanel: React.FC<Props> = ({
             if (e.target === e.currentTarget) setIsOpen(false);
           }}
         >
-          <div className="bg-zinc-950 border-s border-fuchsia-500/40 w-full max-w-xl h-full flex flex-col shadow-2xl text-xs">
+          <div className="bg-zinc-950 border-s border-fuchsia-500/40 w-full max-w-xl h-[100dvh] flex flex-col shadow-2xl text-xs pt-safe pb-safe">
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 bg-fuchsia-950/30">
               <div className="flex items-center gap-2">
@@ -225,7 +213,7 @@ export const SandboxPanel: React.FC<Props> = ({
               </div>
               <button
                 onClick={() => setIsOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+                className="w-9 h-9 sm:w-auto sm:h-auto flex items-center justify-center p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -247,7 +235,7 @@ export const SandboxPanel: React.FC<Props> = ({
                   <button
                     key={t.id}
                     onClick={() => setTab(t.id)}
-                    className={`flex flex-col items-center gap-1 py-1.5 rounded-lg font-bold cursor-pointer transition ${
+                    className={`min-h-[44px] sm:min-h-0 flex flex-col items-center justify-center gap-1 py-1.5 rounded-lg font-bold cursor-pointer transition ${
                       tab === t.id
                         ? 'bg-fuchsia-600 text-white'
                         : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
@@ -461,11 +449,11 @@ export const SandboxPanel: React.FC<Props> = ({
                     <div className="font-bold text-emerald-300">
                       {isAr ? 'مولّد البضاعة والنقاء (Cargo Spawner)' : 'Cargo & Purity Spawner'}
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       <select
                         value={spawnItem}
                         onChange={(e) => setSpawnItem(e.target.value)}
-                        className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-100"
+                        className="col-span-2 sm:col-span-1 min-h-[40px] sm:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-sm sm:text-xs text-zinc-100"
                       >
                         {COMMODITIES.map((c) => (
                           <option key={c.id} value={c.id}>
@@ -479,7 +467,7 @@ export const SandboxPanel: React.FC<Props> = ({
                         max={500}
                         value={spawnQty}
                         onChange={(e) => setSpawnQty(Math.max(1, Number(e.target.value) || 1))}
-                        className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono text-zinc-100"
+                        className="min-h-[40px] sm:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono text-base sm:text-xs text-zinc-100"
                         placeholder="Qty"
                       />
                       <input
@@ -489,7 +477,7 @@ export const SandboxPanel: React.FC<Props> = ({
                         max={1.5}
                         value={spawnPurity}
                         onChange={(e) => setSpawnPurity(Number(e.target.value) || 1)}
-                        className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono text-zinc-100"
+                        className="min-h-[40px] sm:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono text-base sm:text-xs text-zinc-100"
                         placeholder="Purity"
                       />
                     </div>
@@ -735,7 +723,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <select
                         value={assetTier}
                         onChange={(e) => setAssetTier(Number(e.target.value))}
-                        className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono text-zinc-100"
+                        className="min-h-[40px] sm:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono text-base sm:text-xs text-zinc-100"
                       >
                         {[1, 2, 3, 4].map((t) => (
                           <option key={t} value={t}>

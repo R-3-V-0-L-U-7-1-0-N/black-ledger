@@ -23,9 +23,9 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
   const hasOffshoreSafety = state.bank.offshore >= 10000;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div
-        className={`bg-zinc-950 border-2 rounded-2xl max-w-xl w-full p-5 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto ${
+        className={`bg-zinc-950 border-t-2 sm:border-2 rounded-t-2xl sm:rounded-2xl max-w-xl w-full p-4 sm:p-5 pb-safe space-y-3.5 sm:space-y-4 shadow-2xl max-h-[92dvh] overflow-y-auto overscroll-contain ${
           isFBI ? 'border-rose-600' : 'border-amber-500'
         }`}
       >
@@ -136,7 +136,7 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
             <button
               disabled={totalFunds < trial.bailCost}
               onClick={() => onChoice('bail')}
-              className="w-full flex items-center justify-between p-3 rounded-xl bg-sky-950/40 hover:bg-sky-900/50 disabled:opacity-35 border border-sky-600/50 text-start cursor-pointer"
+              className="w-full min-h-[54px] flex items-center justify-between p-3 rounded-xl bg-sky-950/40 hover:bg-sky-900/50 disabled:opacity-35 border border-sky-600/50 text-start cursor-pointer"
             >
               <div>
                 <div className="font-bold text-sky-300">
@@ -155,7 +155,7 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
 
             <button
               onClick={() => onChoice('acquittal')}
-              className="w-full flex items-center justify-between p-3 rounded-xl bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-600/50 text-start cursor-pointer"
+              className="w-full min-h-[54px] flex items-center justify-between p-3 rounded-xl bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-600/50 text-start cursor-pointer"
             >
               <div>
                 <div className="font-bold text-emerald-300">
@@ -176,7 +176,7 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
 
             <button
               onClick={() => onChoice('detention')}
-              className="w-full flex items-center justify-between p-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-start cursor-pointer"
+              className="w-full min-h-[54px] flex items-center justify-between p-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-start cursor-pointer"
             >
               <div>
                 <div className="font-bold text-zinc-200">
@@ -198,7 +198,7 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
           <div className="space-y-2.5 text-xs">
             <button
               onClick={() => onChoice('defense')}
-              className="w-full flex items-center justify-between p-3 rounded-xl bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-600/50 text-start cursor-pointer"
+              className="w-full min-h-[54px] flex items-center justify-between p-3 rounded-xl bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-600/50 text-start cursor-pointer"
             >
               <div>
                 <div className="font-bold text-emerald-300">
@@ -217,7 +217,7 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
 
             <button
               onClick={() => onChoice('plea')}
-              className="w-full flex items-center justify-between p-3 rounded-xl bg-amber-950/40 hover:bg-amber-900/50 border border-amber-600/50 text-start cursor-pointer"
+              className="w-full min-h-[54px] flex items-center justify-between p-3 rounded-xl bg-amber-950/40 hover:bg-amber-900/50 border border-amber-600/50 text-start cursor-pointer"
             >
               <div className="flex items-center gap-2">
                 <Handshake className="w-5 h-5 text-amber-400 shrink-0" />
@@ -262,11 +262,11 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
                 </div>
               </div>
 
-              <div className="flex gap-2 pt-1">
+              <div className="flex flex-col sm:flex-row gap-2 pt-1">
                 <select
                   value={flipTarget}
                   onChange={(e) => setFlipTarget(e.target.value)}
-                  className="flex-1 bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-zinc-200"
+                  className="flex-1 min-h-[42px] sm:min-h-0 bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-2 sm:py-1.5 text-sm sm:text-xs text-zinc-200"
                 >
                   {state.rivals.map((r) => (
                     <option key={r.id} value={r.id}>
@@ -276,7 +276,7 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
                 </select>
                 <button
                   onClick={() => onChoice('flip', flipTarget)}
-                  className="bg-rose-600 hover:bg-rose-500 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer"
+                  className="min-h-[42px] sm:min-h-0 bg-rose-600 hover:bg-rose-500 text-white px-3.5 py-2 sm:py-1.5 rounded-lg font-bold cursor-pointer"
                 >
                   {isAr ? 'تسليم الملف' : 'Flip Rival'}
                 </button>

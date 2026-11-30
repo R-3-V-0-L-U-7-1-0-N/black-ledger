@@ -131,8 +131,8 @@ export const ElectionModal: React.FC<Props> = ({
   const pct = Math.max(0, Math.min(100, (secondsLeft / ELECTION_WINDOW_SECONDS) * 100));
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-      <div className="bg-zinc-950 border border-amber-500/50 rounded-2xl max-w-lg w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="bg-zinc-950 border-t sm:border border-amber-500/50 rounded-t-2xl sm:rounded-2xl max-w-lg w-full p-4 sm:p-5 pb-safe space-y-3.5 sm:space-y-4 max-h-[92dvh] overflow-y-auto overscroll-contain">
         <div className="text-center space-y-1">
           <div className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-amber-500/20 text-amber-400">
             <Crown className="w-5 h-5" />
@@ -193,7 +193,7 @@ export const ElectionModal: React.FC<Props> = ({
                 <button
                   key={opt.id}
                   onClick={() => onSetAutoVoteMode(opt.id)}
-                  className={`flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg border font-bold cursor-pointer transition ${
+                  className={`min-h-[40px] sm:min-h-0 flex items-center justify-center gap-1 py-1.5 px-1.5 sm:px-2 rounded-lg border font-bold cursor-pointer transition text-[10px] sm:text-[11px] ${
                     autoMode === opt.id
                       ? 'bg-amber-500/25 border-amber-400 text-amber-200'
                       : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
@@ -343,7 +343,7 @@ export const ElectionModal: React.FC<Props> = ({
                 <button
                   key={r.id}
                   onClick={() => onVote(r.id)}
-                  className="flex items-center justify-between bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg p-2.5 text-start cursor-pointer transition"
+                  className="min-h-[48px] sm:min-h-0 flex items-center justify-between bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg p-2.5 text-start cursor-pointer transition"
                 >
                   <div>
                     <div className="font-bold text-zinc-100">

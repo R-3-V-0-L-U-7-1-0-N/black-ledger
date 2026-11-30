@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { DifficultyLevel, DurationMode, GameState, Lang } from '../engine/types';
+import { SandboxPolicy } from '../engine/sandbox';
 import { CITY_MAP } from '../data/cities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { DURATION_CONFIGS } from '../data/upgrades';
@@ -24,6 +25,7 @@ interface Props {
   state: GameState;
   lang: Lang;
   sandboxEnabled?: boolean;
+  sandboxPolicy?: SandboxPolicy;
   isOnline?: boolean;
   roomCode?: string;
   onToggleSandbox?: () => void;
@@ -50,6 +52,7 @@ export const TopBar: React.FC<Props> = ({
   state,
   lang,
   sandboxEnabled = false,
+  sandboxPolicy = 'open',
   isOnline = false,
   roomCode,
   onToggleSandbox,
@@ -172,9 +175,15 @@ export const TopBar: React.FC<Props> = ({
                 </span>
               )}
               {sandboxEnabled && (
-                <span className="inline-flex items-center text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-fuchsia-600/25 text-fuchsia-300 border border-fuchsia-500/40 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onOpenSandbox?.()}
+                  title={isAr ? 'فتح لوحة المختبر' : 'Open Lab Console'}
+                  className="inline-flex items-center gap-0.5 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-fuchsia-600/30 active:bg-fuchsia-600/50 text-fuchsia-200 border border-fuchsia-400/50 shrink-0 cursor-pointer"
+                >
+                  <FlaskConical className="w-2.5 h-2.5 shrink-0" />
                   LAB
-                </span>
+                </button>
               )}
             </div>
 
@@ -291,10 +300,15 @@ export const TopBar: React.FC<Props> = ({
                     BLACK LEDGER
                   </h1>
                   {sandboxEnabled && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-fuchsia-600/25 text-fuchsia-300 border border-fuchsia-500/40">
+                    <button
+                      type="button"
+                      onClick={() => onOpenSandbox?.()}
+                      title={isAr ? 'فتح لوحة المختبر' : 'Open Lab Console'}
+                      className="inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-fuchsia-600/25 hover:bg-fuchsia-600/40 text-fuchsia-300 border border-fuchsia-500/40 cursor-pointer transition"
+                    >
                       <FlaskConical className="w-3 h-3" />
                       SANDBOX
-                    </span>
+                    </button>
                   )}
                 </div>
                 <p className="text-xs text-zinc-400">
@@ -387,33 +401,57 @@ export const TopBar: React.FC<Props> = ({
 
             {/* Actions */}
             <div className="flex flex-wrap items-center gap-2">
-              {!isOnline && onToggleSandbox && (
+              {!isOnline && onToggleSandbox && !sandboxEnabled && (
                 <button
+                  type="button"
                   onClick={onToggleSandbox}
                   title={
                     isAr
-                      ? 'تفعيل/إيقاف وضع المختبر الحر (Sandbox)'
-                      : 'Toggle Solo Sandbox Lab Mode'
+                      ? 'تفعيل وضع المختبر الحر (Sandbox)'
+                      : 'Enable Solo Sandbox Lab Mode'
                   }
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition ${
-                    sandboxEnabled
-                      ? 'bg-fuchsia-600 text-white border-fuchsia-400'
-                      : 'bg-zinc-900 hover:bg-zinc-800 text-fuchsia-300 border-fuchsia-500/40'
-                  }`}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border bg-zinc-900 hover:bg-zinc-800 text-fuchsia-300 border-fuchsia-500/40 cursor-pointer transition"
                 >
                   <FlaskConical className="w-3.5 h-3.5" />
                   {isAr ? 'مختبر' : 'Sandbox'}
                 </button>
               )}
 
+              {!isOnline && sandboxEnabled && onOpenSandbox && onToggleSandbox && (
+                <div className="inline-flex items-stretch rounded-lg border border-fuchsia-400/70 bg-fuchsia-600 overflow-hidden shadow-sm">
+                  <button
+                    type="button"
+                    onClick={onOpenSandbox}
+                    title={isAr ? 'فتح لوحة المختبر' : 'Open Lab Console'}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-fuchsia-500 cursor-pointer transition"
+                  >
+                    <FlaskConical className="w-3.5 h-3.5" />
+                    {isAr ? 'لوحة المختبر' : 'Lab Console'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onToggleSandbox}
+                    title={isAr ? 'إيقاف وضع المختبر' : 'Disable Sandbox Mode'}
+                    aria-label={isAr ? 'إيقاف وضع المختبر' : 'Disable Sandbox Mode'}
+                    className="px-2 py-1.5 border-s border-fuchsia-400/50 bg-fuchsia-700/80 hover:bg-rose-600 text-fuchsia-100 hover:text-white cursor-pointer transition flex items-center justify-center"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
               {isOnline && sandboxEnabled && onOpenSandbox && (
                 <button
+                  type="button"
                   onClick={onOpenSandbox}
                   title={isAr ? 'فتح لوحة المختبر' : 'Open Sandbox Lab Console'}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-fuchsia-600 hover:bg-fuchsia-500 text-white border border-fuchsia-400 cursor-pointer transition"
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-fuchsia-600 hover:bg-fuchsia-500 text-white border border-fuchsia-400 cursor-pointer transition shadow-sm"
                 >
                   <FlaskConical className="w-3.5 h-3.5" />
-                  {isAr ? 'مختبر Sandbox' : 'Lab Console'}
+                  <span>{isAr ? 'لوحة المختبر' : 'Lab Console'}</span>
+                  <span className="text-[10px] font-mono bg-black/30 px-1.5 py-0.5 rounded">
+                    {sandboxPolicy === 'host_gm' ? 'GM' : 'OPEN'}
+                  </span>
                 </button>
               )}
 
@@ -587,41 +625,47 @@ export const TopBar: React.FC<Props> = ({
                   {isAr ? 'Switch to English' : 'التبديل للعربية'}
                 </button>
 
-                {!isOnline && onToggleSandbox && (
+                {!isOnline && onToggleSandbox && !sandboxEnabled && (
                   <button
                     type="button"
                     onClick={() => {
                       onToggleSandbox();
                       setMobileMenuOpen(false);
                     }}
-                    className={`min-h-[44px] flex items-center justify-center gap-2 rounded-xl border font-bold cursor-pointer ${
-                      sandboxEnabled
-                        ? 'bg-fuchsia-600 text-white border-fuchsia-400'
-                        : 'bg-zinc-900 text-fuchsia-300 border-fuchsia-500/40'
-                    }`}
+                    className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl border bg-zinc-900 text-fuchsia-300 border-fuchsia-500/40 font-bold cursor-pointer"
                   >
                     <FlaskConical className="w-4 h-4" />
-                    {sandboxEnabled
-                      ? isAr
-                        ? 'إيقاف المختبر'
-                        : 'Disable Sandbox'
-                      : isAr
-                      ? 'تفعيل المختبر'
-                      : 'Enable Sandbox'}
+                    {isAr ? 'تفعيل المختبر' : 'Enable Sandbox'}
                   </button>
                 )}
 
-                {isOnline && sandboxEnabled && onOpenSandbox && (
+                {sandboxEnabled && onOpenSandbox && (
                   <button
                     type="button"
                     onClick={() => {
                       setMobileMenuOpen(false);
                       onOpenSandbox();
                     }}
-                    className="col-span-2 min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-fuchsia-600 text-white border border-fuchsia-400 font-bold cursor-pointer"
+                    className={`${
+                      isOnline ? 'col-span-2' : ''
+                    } min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-fuchsia-600 active:bg-fuchsia-500 text-white border border-fuchsia-400 font-bold cursor-pointer`}
                   >
                     <FlaskConical className="w-4 h-4" />
-                    {isAr ? 'فتح لوحة المختبر (Sandbox)' : 'Open Sandbox Lab Console'}
+                    {isAr ? 'لوحة المختبر' : 'Lab Console'}
+                  </button>
+                )}
+
+                {!isOnline && sandboxEnabled && onToggleSandbox && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onToggleSandbox();
+                      setMobileMenuOpen(false);
+                    }}
+                    className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-zinc-900 active:bg-zinc-800 text-fuchsia-300 border border-fuchsia-500/40 font-bold cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                    {isAr ? 'إيقاف المختبر' : 'Disable Sandbox'}
                   </button>
                 )}
               </div>

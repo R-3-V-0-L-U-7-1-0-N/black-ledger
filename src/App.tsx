@@ -3,6 +3,7 @@ import {
   Crown,
   Factory,
   FastForward,
+  FlaskConical,
   Landmark,
   Plane,
   Radio,
@@ -502,6 +503,7 @@ export default function App() {
         state={state}
         lang={lang}
         sandboxEnabled={sandboxEnabled}
+        sandboxPolicy={mpRoom?.sandboxPolicy ?? 'open'}
         isOnline={Boolean(mpRoom)}
         roomCode={mpRoom?.code}
         onToggleSandbox={() =>
@@ -871,8 +873,20 @@ export default function App() {
 
       {/* ================= PHONE FIXED BOTTOM DOCK (< 1024px) ================= */}
       <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 pb-safe shadow-[0_-6px_24px_rgba(0,0,0,0.6)]">
-        {/* Thumb Quick Action Strip: Pager/Chat + Turn Controls */}
+        {/* Thumb Quick Action Strip: (Lab Console) + Pager/Chat + Turn Controls */}
         <div className="px-2.5 pt-2 pb-1.5 flex items-center gap-1.5 border-b border-zinc-900">
+          {sandboxEnabled && (
+            <button
+              type="button"
+              onClick={() => setSandboxPanelOpen(true)}
+              aria-label={isAr ? 'فتح لوحة المختبر' : 'Open Lab Console'}
+              className="min-h-[40px] px-2.5 rounded-xl bg-fuchsia-600 active:bg-fuchsia-500 border border-fuchsia-400/70 text-white text-xs font-black flex items-center justify-center gap-1 shrink-0 cursor-pointer shadow-sm"
+            >
+              <FlaskConical className="w-3.5 h-3.5 shrink-0" />
+              <span>{isAr ? 'المختبر' : 'Lab'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {

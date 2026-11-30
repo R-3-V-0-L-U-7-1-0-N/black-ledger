@@ -152,7 +152,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
           <div className="text-lg font-mono font-bold text-emerald-400">{escapeOdds}%</div>
         </div>
 
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
+        <div className="col-span-2 md:col-span-1 bg-zinc-900 border border-zinc-800 rounded-xl p-3">
           <div className="text-zinc-400">{isAr ? 'نقل السلاح دوليًا' : 'Heavy Transit'}</div>
           <div
             className={`text-sm font-bold mt-1 ${
@@ -165,11 +165,11 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
       </div>
 
       {/* Sub-Navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-2 rounded-xl">
-        <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-2 rounded-xl">
+        <div className="grid grid-cols-3 md:flex md:flex-wrap gap-1.5">
           <button
             onClick={() => setSubTab('crew')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold cursor-pointer transition ${
+            className={`min-h-[40px] md:min-h-0 flex items-center justify-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 rounded-lg font-bold cursor-pointer transition text-[11px] md:text-xs ${
               subTab === 'crew'
                 ? 'bg-emerald-600 text-white'
                 : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
@@ -183,7 +183,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
 
           <button
             onClick={() => setSubTab('arsenal')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold cursor-pointer transition ${
+            className={`min-h-[40px] md:min-h-0 flex items-center justify-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 rounded-lg font-bold cursor-pointer transition text-[11px] md:text-xs ${
               subTab === 'arsenal'
                 ? 'bg-rose-600 text-white'
                 : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
@@ -197,7 +197,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
 
           <button
             onClick={() => setSubTab('specialists')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold cursor-pointer transition ${
+            className={`min-h-[40px] md:min-h-0 flex items-center justify-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 rounded-lg font-bold cursor-pointer transition text-[11px] md:text-xs ${
               subTab === 'specialists'
                 ? 'bg-sky-600 text-white'
                 : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
@@ -221,7 +221,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
               ? 'تكلفة المكافأة تتناسب مع رواتب العصابة وثروتك'
               : 'Bonus scales with syndicate payroll and Net Worth'
           }
-          className="flex items-center gap-1.5 bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-35 text-amber-300 border border-amber-500/30 px-3 py-1.5 rounded-lg font-bold cursor-pointer"
+          className="w-full md:w-auto min-h-[40px] md:min-h-0 flex items-center justify-center gap-1.5 bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-35 text-amber-300 border border-amber-500/30 px-3 py-1.5 rounded-lg font-bold cursor-pointer"
         >
           <HeartHandshake className="w-3.5 h-3.5" />
           {isMaxLoyalty
@@ -721,11 +721,11 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                         : `Requires Armory Lv.${Math.max(1, w.tier - 1)}`}
                     </div>
                   ) : (
-                    <div className="grid grid-cols-3 gap-1.5 font-mono text-[11px]">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 font-mono text-[11px]">
                       <button
                         disabled={armoryFull || totalFunds < w.unitCost}
                         onClick={() => onAction(`buy_weapon:${w.id}`)}
-                        className="bg-rose-600 hover:bg-rose-500 disabled:opacity-30 text-white py-1.5 px-2 rounded-lg font-bold cursor-pointer"
+                        className="col-span-2 sm:col-span-1 min-h-[40px] sm:min-h-0 bg-rose-600 hover:bg-rose-500 disabled:opacity-30 text-white py-1.5 px-2 rounded-lg font-bold cursor-pointer"
                       >
                         {armoryFull
                           ? isAr
@@ -737,7 +737,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                       <button
                         disabled={freeAmmoSpace <= 0 || totalFunds < restockCost}
                         onClick={() => onAction(`restock_ammo:${w.id}`)}
-                        className="bg-amber-600/25 hover:bg-amber-600/40 disabled:opacity-30 text-amber-200 border border-amber-500/40 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
+                        className="min-h-[40px] sm:min-h-0 bg-amber-600/25 hover:bg-amber-600/40 disabled:opacity-30 text-amber-200 border border-amber-500/40 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
                       >
                         +{Math.min(w.ammoPackSize, freeAmmoSpace || w.ammoPackSize)} ($
                         {restockCost.toLocaleString()})
@@ -748,7 +748,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                           st.qty <= 0 || st.condition >= 100 || totalFunds < maintainCost
                         }
                         onClick={() => onAction(`maintain_weapon:${w.id}`)}
-                        className="flex items-center justify-center gap-1 bg-sky-600/25 hover:bg-sky-600/40 disabled:opacity-30 text-sky-200 border border-sky-500/40 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
+                        className="min-h-[40px] sm:min-h-0 flex items-center justify-center gap-1 bg-sky-600/25 hover:bg-sky-600/40 disabled:opacity-30 text-sky-200 border border-sky-500/40 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
                       >
                         <Wrench className="w-3 h-3" />
                         {st.condition >= 100
@@ -821,11 +821,11 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
             <h3 className="font-bold text-sm text-zinc-100">
               {isAr ? 'معدات الهروب التكتيكي' : 'Tactical Escape Gear'}
             </h3>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
               <button
                 disabled={norm.hasSafeHouse || totalFunds < GANG_PRICES.safeHouseCost}
                 onClick={() => onAction('buy_safehouse')}
-                className="p-3 rounded-lg border border-zinc-700 bg-zinc-950 hover:bg-zinc-800 disabled:opacity-40 text-center cursor-pointer"
+                className="p-2.5 sm:p-3 rounded-lg border border-zinc-700 bg-zinc-950 hover:bg-zinc-800 disabled:opacity-40 text-center cursor-pointer"
               >
                 <ShieldAlert className="w-5 h-5 mx-auto mb-1 text-emerald-400" />
                 <div className="font-bold">{isAr ? 'مخبأ سري' : 'Safe House'}</div>
@@ -838,7 +838,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
               <button
                 disabled={norm.hasFakePassport || totalFunds < GANG_PRICES.fakePassportCost}
                 onClick={() => onAction('buy_passport')}
-                className="p-3 rounded-lg border border-zinc-700 bg-zinc-950 hover:bg-zinc-800 disabled:opacity-40 text-center cursor-pointer"
+                className="p-2.5 sm:p-3 rounded-lg border border-zinc-700 bg-zinc-950 hover:bg-zinc-800 disabled:opacity-40 text-center cursor-pointer"
               >
                 <ShieldAlert className="w-5 h-5 mx-auto mb-1 text-sky-400" />
                 <div className="font-bold">{isAr ? 'جواز مزور' : 'Fake Passport'}</div>
@@ -851,7 +851,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
               <button
                 disabled={norm.hasEscapeVehicle || totalFunds < GANG_PRICES.escapeVehicleCost}
                 onClick={() => onAction('buy_vehicle')}
-                className="p-3 rounded-lg border border-zinc-700 bg-zinc-950 hover:bg-zinc-800 disabled:opacity-40 text-center cursor-pointer"
+                className="p-2.5 sm:p-3 rounded-lg border border-zinc-700 bg-zinc-950 hover:bg-zinc-800 disabled:opacity-40 text-center cursor-pointer"
               >
                 <ShieldAlert className="w-5 h-5 mx-auto mb-1 text-amber-400" />
                 <div className="font-bold">{isAr ? 'مركبة هروب' : 'Escape Rig'}</div>

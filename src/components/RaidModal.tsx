@@ -19,8 +19,8 @@ export const RaidModal: React.FC<Props> = ({ state, lang, onChoice }) => {
   const fallGuy = evaluateFallGuy(state, raid);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-zinc-950 border-2 border-rose-600 rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="bg-zinc-950 border-t-2 sm:border-2 border-rose-600 rounded-t-2xl sm:rounded-2xl max-w-lg w-full p-4 sm:p-5 pb-safe space-y-3.5 sm:space-y-4 shadow-2xl max-h-[92dvh] overflow-y-auto overscroll-contain">
         <div className="flex items-center gap-3 text-rose-400">
           <AlertTriangle className="w-7 h-7 shrink-0 animate-pulse" />
           <div>
@@ -64,7 +64,7 @@ export const RaidModal: React.FC<Props> = ({ state, lang, onChoice }) => {
         <div className="grid grid-cols-1 gap-2.5 text-xs">
           <button
             onClick={() => onChoice('escape')}
-            className="flex items-center justify-between p-3 rounded-xl bg-emerald-950/50 hover:bg-emerald-900/60 border border-emerald-600/50 text-start cursor-pointer"
+            className="min-h-[54px] flex items-center justify-between p-3 rounded-xl bg-emerald-950/50 hover:bg-emerald-900/60 border border-emerald-600/50 text-start cursor-pointer"
           >
             <div className="flex items-center gap-2.5">
               <Footprints className="w-5 h-5 text-emerald-400 shrink-0" />
@@ -86,7 +86,7 @@ export const RaidModal: React.FC<Props> = ({ state, lang, onChoice }) => {
 
           <button
             onClick={() => onChoice('firefight')}
-            className="flex items-center justify-between p-3 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 border border-rose-600/50 text-start cursor-pointer"
+            className="min-h-[54px] flex items-center justify-between p-3 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 border border-rose-600/50 text-start cursor-pointer"
           >
             <div className="flex items-center gap-2.5">
               <Crosshair className="w-5 h-5 text-rose-400 shrink-0" />
@@ -109,7 +109,7 @@ export const RaidModal: React.FC<Props> = ({ state, lang, onChoice }) => {
           <button
             disabled={!fallGuy.eligible}
             onClick={() => onChoice('fallguy')}
-            className="flex items-center justify-between p-3 rounded-xl bg-amber-950/40 hover:bg-amber-900/50 disabled:opacity-35 border border-amber-600/50 text-start cursor-pointer"
+            className="min-h-[54px] flex items-center justify-between p-3 rounded-xl bg-amber-950/40 hover:bg-amber-900/50 disabled:opacity-35 border border-amber-600/50 text-start cursor-pointer"
           >
             <div className="flex items-center gap-2.5">
               <UserMinus className="w-5 h-5 text-amber-400 shrink-0" />
@@ -136,7 +136,7 @@ export const RaidModal: React.FC<Props> = ({ state, lang, onChoice }) => {
           <button
             disabled={totalFunds < raid.bribeCost}
             onClick={() => onChoice('bribe')}
-            className="flex items-center justify-between p-3 rounded-xl bg-sky-950/40 hover:bg-sky-900/50 disabled:opacity-35 border border-sky-600/50 text-start cursor-pointer"
+            className="min-h-[54px] flex items-center justify-between p-3 rounded-xl bg-sky-950/40 hover:bg-sky-900/50 disabled:opacity-35 border border-sky-600/50 text-start cursor-pointer"
           >
             <div className="flex items-center gap-2.5">
               <DollarSign className="w-5 h-5 text-sky-400 shrink-0" />

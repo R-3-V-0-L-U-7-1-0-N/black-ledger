@@ -70,7 +70,7 @@ export const CouncilTab: React.FC<Props> = ({
             </p>
           </div>
 
-          <div className="flex gap-3 font-mono">
+          <div className="w-full sm:w-auto grid grid-cols-2 sm:flex gap-2 sm:gap-3 font-mono">
             <div className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-center">
               <div className="text-[10px] text-zinc-400">
                 {isAr ? 'الانتخابات بعد' : 'Next Election'}
@@ -98,7 +98,7 @@ export const CouncilTab: React.FC<Props> = ({
                 ? 'وضع التصويت التلقائي (عند الغياب / AFK):'
                 : 'Auto-Vote Preference (AFK-Safe):'}
             </span>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="w-full sm:w-auto grid grid-cols-3 sm:flex sm:flex-wrap gap-1.5">
               {(
                 [
                   { id: 'manual', icon: Clock, ar: 'يدوي (مهلة 10ث)', en: 'Manual (10s)' },
@@ -111,7 +111,7 @@ export const CouncilTab: React.FC<Props> = ({
                   <button
                     key={opt.id}
                     onClick={() => onSetAutoVoteMode(opt.id)}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition ${
+                    className={`min-h-[38px] sm:min-h-0 flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg border font-bold cursor-pointer transition text-[10px] sm:text-xs ${
                       autoMode === opt.id
                         ? 'bg-amber-500 text-zinc-950 border-amber-300'
                         : 'bg-zinc-950 text-zinc-300 border-zinc-700 hover:bg-zinc-800'
@@ -203,7 +203,7 @@ export const CouncilTab: React.FC<Props> = ({
               <select
                 value={targetId}
                 onChange={(e) => setTargetId(e.target.value)}
-                className="flex-1 bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-zinc-200"
+                className="flex-1 min-h-[42px] md:min-h-0 bg-zinc-900 border border-zinc-700 rounded-lg md:rounded px-2.5 py-1.5 md:py-1 text-sm md:text-xs text-zinc-200"
               >
                 {state.rivals.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -214,7 +214,7 @@ export const CouncilTab: React.FC<Props> = ({
               <button
                 disabled={!isGodfather || cooldownLeft > 0 || totalCash < 10000}
                 onClick={() => onDecree('fbi_tipoff', targetId)}
-                className="bg-rose-600 hover:bg-rose-500 disabled:opacity-35 text-white px-3 py-1 rounded font-bold cursor-pointer"
+                className="min-h-[42px] md:min-h-0 bg-rose-600 hover:bg-rose-500 disabled:opacity-35 text-white px-3.5 py-1.5 md:py-1 rounded-lg md:rounded font-bold cursor-pointer shrink-0"
               >
                 {isAr ? 'تنفيذ' : 'Strike'}
               </button>
@@ -301,7 +301,7 @@ export const CouncilTab: React.FC<Props> = ({
                   {isAr ? r.lastActionAr : r.lastActionEn}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-zinc-800">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 pt-2 border-t border-zinc-800">
                   <span
                     className={`font-mono text-[11px] ${
                       r.bribedForElection || r.relation >= 45
@@ -318,7 +318,7 @@ export const CouncilTab: React.FC<Props> = ({
                       : `${isAr ? 'العلاقة:' : 'Rel:'} ${r.relation}`}
                   </span>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="w-full sm:w-auto grid grid-cols-2 sm:flex items-center gap-1.5">
                     {onSabotage && (
                       <button
                         disabled={disrupted || totalWithChecking < sabotageCost}
@@ -328,7 +328,7 @@ export const CouncilTab: React.FC<Props> = ({
                             ? 'تخريب قوافل الإمداد 4 أيام لإشعال العطش'
                             : 'Sabotage supply convoys (4d) to spark a drought'
                         }
-                        className="flex items-center gap-1 bg-rose-600/20 hover:bg-rose-600/35 disabled:opacity-30 text-rose-300 border border-rose-500/40 px-2 py-1 rounded font-semibold cursor-pointer"
+                        className="min-h-[40px] sm:min-h-0 flex items-center justify-center gap-1 bg-rose-600/20 hover:bg-rose-600/35 disabled:opacity-30 text-rose-300 border border-rose-500/40 px-2 py-1.5 sm:py-1 rounded-lg sm:rounded font-semibold cursor-pointer"
                       >
                         <Flame className="w-3 h-3" />
                         {isAr
@@ -340,7 +340,7 @@ export const CouncilTab: React.FC<Props> = ({
                     <button
                       disabled={r.bribedForElection || totalCash < lobbyCost}
                       onClick={() => onLobby(r.id)}
-                      className="flex items-center gap-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-2.5 py-1 rounded font-semibold cursor-pointer"
+                      className="min-h-[40px] sm:min-h-0 flex items-center justify-center gap-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-2.5 py-1.5 sm:py-1 rounded-lg sm:rounded font-semibold cursor-pointer"
                     >
                       <Handshake className="w-3.5 h-3.5" />
                       {isAr

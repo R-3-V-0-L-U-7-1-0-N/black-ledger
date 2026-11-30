@@ -166,7 +166,7 @@ const TableCard: React.FC<{ title: string; children: React.ReactNode }> = ({
       <Table2 className="w-4 h-4 text-emerald-400 shrink-0" />
       <span>{title}</span>
     </div>
-    <div className="overflow-x-auto">{children}</div>
+    <div className="overflow-x-auto overscroll-x-contain">{children}</div>
   </div>
 );
 
@@ -924,6 +924,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
 export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
   const [pageIdx, setPageIdx] = useState(0);
   const [search, setSearch] = useState('');
+  const [mobileChaptersOpen, setMobileChaptersOpen] = useState(false);
   const contentRef = useRef<HTMLDivElement | null>(null);
 
   const isAr = lang === 'ar';
@@ -962,14 +963,14 @@ export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 md:p-5"
+      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-0 md:p-5"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-zinc-950 border border-zinc-700/80 rounded-2xl max-w-6xl w-full h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+      <div className="bg-zinc-950 md:border border-zinc-700/80 rounded-none md:rounded-2xl max-w-6xl w-full h-[100dvh] md:h-[90vh] flex flex-col overflow-hidden shadow-2xl pt-safe pb-safe">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-zinc-800 bg-zinc-900/90">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 md:gap-3 px-3.5 md:px-5 py-3 md:py-3.5 border-b border-zinc-800 bg-zinc-900/90 shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="p-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30">
               <BookOpen className="w-5 h-5 text-emerald-400" />
@@ -996,7 +997,7 @@ export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
                 placeholder={
                   isAr ? 'ابحث في الموسوعة (FBI، نقاء، جمارك...)' : 'Search codex (FBI, purity, customs...)'
                 }
-                className="w-full ps-8 pe-7 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[40px] md:min-h-0 ps-8 pe-8 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-base md:text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500"
               />
               {search && (
                 <button
@@ -1011,7 +1012,7 @@ export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
             <button
               onClick={onClose}
               aria-label="Close"
-              className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+              className="w-9 h-9 md:w-auto md:h-auto flex items-center justify-center p-1.5 rounded-lg bg-zinc-800/80 md:bg-transparent hover:bg-zinc-800 text-zinc-300 md:text-zinc-400 hover:text-white cursor-pointer shrink-0"
             >
               <X className="w-5 h-5" />
             </button>
@@ -1020,8 +1021,32 @@ export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
 
         {/* Body */}
         <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
-          {/* Sidebar Chapters */}
-          <div className="md:w-72 border-b md:border-b-0 md:border-e border-zinc-800 bg-zinc-900/40 p-2.5 overflow-y-auto space-y-1 max-h-44 md:max-h-none shrink-0">
+          {/* Phone Compact Chapter Toggle Bar (< md) */}
+          <div className="md:hidden px-3 py-2 border-b border-zinc-800 bg-zinc-900/70 flex items-center justify-between gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMobileChaptersOpen((v) => !v)}
+              className="flex-1 min-w-0 min-h-[38px] flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs font-bold text-emerald-300 cursor-pointer"
+            >
+              <span className="truncate">
+                {activePage
+                  ? `${String(activePage.pageNumber).padStart(2, '0')}. ${isAr ? activePage.titleAr : activePage.titleEn}`
+                  : isAr
+                  ? 'اختر فصلاً'
+                  : 'Select Chapter'}
+              </span>
+              <span className="text-[10px] text-zinc-400 shrink-0">
+                {mobileChaptersOpen ? (isAr ? 'إخفاء ▲' : 'Hide ▲') : (isAr ? 'الفصول ▼' : 'Chapters ▼')}
+              </span>
+            </button>
+          </div>
+
+          {/* Sidebar Chapters (Always visible on Desktop md+, Toggleable on Phone) */}
+          <div
+            className={`${
+              mobileChaptersOpen || Boolean(query) ? 'block' : 'hidden'
+            } md:block md:w-72 border-b md:border-b-0 md:border-e border-zinc-800 bg-zinc-900/40 p-2.5 overflow-y-auto overscroll-contain space-y-1 max-h-56 md:max-h-none shrink-0`}
+          >
             {query && (
               <div className="px-2.5 py-1 text-[11px] font-mono text-emerald-400">
                 {isAr
@@ -1036,7 +1061,10 @@ export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
               return (
                 <button
                   key={p.id}
-                  onClick={() => setPageIdx(masterIdx)}
+                  onClick={() => {
+                    setPageIdx(masterIdx);
+                    setMobileChaptersOpen(false);
+                  }}
                   className={`w-full text-start px-3 py-2 rounded-lg text-xs transition cursor-pointer ${
                     isSelected
                       ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 font-semibold'
@@ -1064,7 +1092,7 @@ export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
           </div>
 
           {/* Active Page Content */}
-          <div ref={contentRef} className="flex-1 p-5 md:p-6 overflow-y-auto space-y-5">
+          <div ref={contentRef} className="flex-1 p-3.5 sm:p-5 md:p-6 overflow-y-auto overscroll-contain space-y-4 md:space-y-5">
             {!activePage ? (
               <div className="h-full flex items-center justify-center text-sm text-zinc-500">
                 {isAr ? 'جرّب كلمة بحث أخرى.' : 'Try a different search term.'}

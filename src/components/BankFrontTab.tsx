@@ -138,22 +138,23 @@ export const BankFrontTab: React.FC<Props> = ({
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="number"
+              inputMode="numeric"
               min={0}
               value={launderInput}
               onChange={(e) => setLaunderInput(e.target.value)}
-              className="flex-1 min-w-[100px] bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 font-mono text-zinc-100"
+              className="flex-1 min-w-[110px] min-h-[42px] md:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 font-mono text-base md:text-xs text-zinc-100"
             />
             <button
               disabled={launderAmt <= 0 || launderAmt > state.dirtyCash}
               onClick={() => onLaunder(launderAmt)}
-              className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer"
+              className="min-h-[42px] md:min-h-0 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white px-3.5 py-1.5 rounded-lg font-bold cursor-pointer"
             >
               {isAr ? 'غسيل' : 'Launder'}
             </button>
             <button
               disabled={safeMaxLaunder <= 0}
               onClick={() => onLaunder(safeMaxLaunder)}
-              className="bg-emerald-600/20 hover:bg-emerald-600/40 disabled:opacity-30 text-emerald-300 border border-emerald-500/40 px-2.5 py-1.5 rounded-lg font-bold cursor-pointer"
+              className="min-h-[42px] md:min-h-0 bg-emerald-600/20 hover:bg-emerald-600/40 disabled:opacity-30 text-emerald-300 border border-emerald-500/40 px-3 py-1.5 rounded-lg font-bold cursor-pointer"
             >
               {isAr ? 'الحد الآمن' : 'Safe Max'}
             </button>
@@ -163,7 +164,7 @@ export const BankFrontTab: React.FC<Props> = ({
             <button
               disabled={totalAllFunds < nextFront.cost}
               onClick={onUpgradeFront}
-              className="w-full bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 border border-zinc-700 text-zinc-100 py-2 rounded-lg font-bold cursor-pointer flex items-center justify-between px-3"
+              className="w-full min-h-[44px] md:min-h-0 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 border border-zinc-700 text-zinc-100 py-2 rounded-xl md:rounded-lg font-bold cursor-pointer flex items-center justify-between gap-2 px-3"
             >
               <span>
                 {isAr
@@ -215,7 +216,7 @@ export const BankFrontTab: React.FC<Props> = ({
             <button
               disabled={totalAllFunds < nextCargo.cost}
               onClick={onUpgradeCargo}
-              className="w-full bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 border border-zinc-700 text-zinc-100 py-2 rounded-lg font-bold cursor-pointer flex items-center justify-between px-3"
+              className="w-full min-h-[44px] md:min-h-0 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 border border-zinc-700 text-zinc-100 py-2 rounded-xl md:rounded-lg font-bold cursor-pointer flex items-center justify-between gap-2 px-3"
             >
               <span>
                 {isAr
@@ -242,14 +243,14 @@ export const BankFrontTab: React.FC<Props> = ({
               <button
                 disabled={!diff.allowLoanShark}
                 onClick={onEmergencyLoan}
-                className="bg-rose-950/50 hover:bg-rose-900/60 disabled:opacity-30 border border-rose-500/40 text-rose-200 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
+                className="min-h-[42px] md:min-h-0 bg-rose-950/50 hover:bg-rose-900/60 disabled:opacity-30 border border-rose-500/40 text-rose-200 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
               >
                 {isAr ? 'قرض مرابي (+$3,000)' : 'Loan Shark (+$3,000)'}
               </button>
               <button
                 disabled={!canStreetHustle}
                 onClick={onStreetHustle}
-                className="bg-amber-950/50 hover:bg-amber-900/60 disabled:opacity-30 border border-amber-500/40 text-amber-200 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
+                className="min-h-[42px] md:min-h-0 bg-amber-950/50 hover:bg-amber-900/60 disabled:opacity-30 border border-amber-500/40 text-amber-200 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
               >
                 {isAr ? 'شغلانة شارع (+$1,000)' : 'Street Hustle (+$1,000)'}
               </button>
@@ -276,18 +277,19 @@ export const BankFrontTab: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-zinc-400">{isAr ? 'المبلغ:' : 'Amount:'}</span>
+          <div className="w-full sm:w-auto flex items-center gap-2">
+            <span className="text-zinc-400 shrink-0">{isAr ? 'المبلغ:' : 'Amount:'}</span>
             <input
               type="number"
+              inputMode="numeric"
               min={0}
               value={bankInput}
               onChange={(e) => setBankInput(e.target.value)}
-              className="w-32 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 font-mono text-zinc-100"
+              className="flex-1 sm:w-32 sm:flex-none min-h-[42px] md:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 font-mono text-base md:text-xs text-zinc-100"
             />
             <button
               onClick={() => setBankInput(String(bankInvestable))}
-              className="px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold cursor-pointer"
+              className="min-h-[42px] md:min-h-0 px-3 sm:px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold cursor-pointer shrink-0"
             >
               {isAr ? 'الأقصى' : 'Max'}
             </button>
@@ -311,14 +313,14 @@ export const BankFrontTab: React.FC<Props> = ({
                 <button
                   disabled={!canDepositChecking}
                   onClick={() => onDepositChecking(bankAmt)}
-                  className="flex-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white py-1.5 rounded-lg font-bold cursor-pointer"
+                  className="flex-1 min-h-[42px] md:min-h-0 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white py-1.5 rounded-lg font-bold cursor-pointer"
                 >
                   {isAr ? 'إيداع' : 'Deposit'}
                 </button>
                 <button
                   disabled={!canWithdrawChecking}
                   onClick={() => onWithdrawChecking(bankAmt)}
-                  className="flex-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 py-1.5 rounded-lg font-bold cursor-pointer"
+                  className="flex-1 min-h-[42px] md:min-h-0 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 py-1.5 rounded-lg font-bold cursor-pointer"
                 >
                   {isAr ? 'سحب' : 'Withdraw'}
                 </button>
@@ -359,14 +361,14 @@ export const BankFrontTab: React.FC<Props> = ({
                     <button
                       disabled={!canDepositOffshore}
                       onClick={() => onDepositOffshore(bankAmt)}
-                      className="flex-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white py-1.5 rounded-lg font-bold cursor-pointer"
+                      className="flex-1 min-h-[42px] md:min-h-0 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white py-1.5 rounded-lg font-bold cursor-pointer"
                     >
                       {isAr ? 'تحويل للأوفشور' : 'Deposit'}
                     </button>
                     <button
                       disabled={!canWithdrawOffshore}
                       onClick={() => onWithdrawOffshore(bankAmt)}
-                      className="flex-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 py-1.5 rounded-lg font-bold cursor-pointer"
+                      className="flex-1 min-h-[42px] md:min-h-0 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 py-1.5 rounded-lg font-bold cursor-pointer"
                     >
                       {isAr ? 'سحب' : 'Withdraw'}
                     </button>
@@ -401,11 +403,11 @@ export const BankFrontTab: React.FC<Props> = ({
                 </span>
               </div>
 
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <select
                   value={cdTerm}
                   onChange={(e) => setCdTerm(Number(e.target.value) as 30 | 90 | 365)}
-                  className="flex-1 bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-100"
+                  className="flex-1 min-h-[42px] md:min-h-0 bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-2 md:py-1.5 text-sm md:text-xs text-zinc-100"
                 >
                   <option value={30}>
                     {isAr ? 'شهادة 30 يوم (3%)' : '30-Day CD (3%)'}
@@ -420,7 +422,7 @@ export const BankFrontTab: React.FC<Props> = ({
                 <button
                   disabled={!canOpenCD}
                   onClick={() => onOpenCD(bankAmt, cdTerm)}
-                  className="bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer shrink-0"
+                  className="min-h-[42px] md:min-h-0 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3.5 py-2 md:py-1.5 rounded-lg font-bold cursor-pointer shrink-0"
                 >
                   {isAr ? 'فتح شهادة' : 'Open CD'}
                 </button>
@@ -440,7 +442,7 @@ export const BankFrontTab: React.FC<Props> = ({
                   {state.bank.cds.map((cd) => (
                     <div
                       key={cd.id}
-                      className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded px-2 py-1 font-mono text-[11px]"
+                      className="flex items-center justify-between gap-2 bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-2 md:py-1 font-mono text-[11px]"
                     >
                       <span className="text-zinc-200">
                         ${cd.principal.toLocaleString()} (+{Math.round(cd.rate * 100)}%) •{' '}
@@ -477,14 +479,14 @@ export const BankFrontTab: React.FC<Props> = ({
                 <button
                   disabled={!canBuyBond}
                   onClick={() => onBuyBond('gov', bankAmt)}
-                  className="bg-emerald-700 hover:bg-emerald-600 disabled:opacity-30 text-white py-1.5 rounded-lg font-bold cursor-pointer"
+                  className="min-h-[42px] md:min-h-0 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-30 text-white py-1.5 px-2 rounded-lg font-bold cursor-pointer"
                 >
                   {isAr ? 'سندات حكومية (1.2%/ش)' : 'Gov Bond (1.2%/m)'}
                 </button>
                 <button
                   disabled={!canBuyBond}
                   onClick={() => onBuyBond('corp', bankAmt)}
-                  className="bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 py-1.5 rounded-lg font-bold cursor-pointer"
+                  className="min-h-[42px] md:min-h-0 bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
                 >
                   {isAr ? 'سندات شركات (2.8%/ش)' : 'Corp Bond (2.8%/m)'}
                 </button>
@@ -504,7 +506,7 @@ export const BankFrontTab: React.FC<Props> = ({
                   {state.bank.bonds.map((b) => (
                     <div
                       key={b.id}
-                      className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded px-2 py-1 font-mono text-[11px]"
+                      className="flex items-center justify-between gap-2 bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-2 md:py-1 font-mono text-[11px]"
                     >
                       <span className="text-zinc-200">
                         {b.kind === 'gov'

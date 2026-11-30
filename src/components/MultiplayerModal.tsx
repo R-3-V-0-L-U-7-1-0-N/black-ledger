@@ -77,8 +77,8 @@ export const MultiplayerModal: React.FC<Props> = ({
   const displayError = localError || error;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-      <div className="bg-zinc-950 border border-zinc-800 rounded-2xl max-w-md w-full p-5 space-y-4 text-xs">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="bg-zinc-950 border-t sm:border border-zinc-800 rounded-t-2xl sm:rounded-2xl max-w-md w-full p-4 sm:p-5 pb-safe space-y-4 text-xs max-h-[92dvh] overflow-y-auto overscroll-contain">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-black text-sky-400 flex items-center gap-2">
             <Wifi className="w-5 h-5" />
@@ -86,7 +86,7 @@ export const MultiplayerModal: React.FC<Props> = ({
           </h2>
           <button
             onClick={onClose}
-            className="text-zinc-400 hover:text-zinc-100 p-1 cursor-pointer"
+            className="w-9 h-9 sm:w-auto sm:h-auto flex items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 sm:hover:bg-transparent p-1 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -100,7 +100,7 @@ export const MultiplayerModal: React.FC<Props> = ({
               setMode('create');
               setLocalError('');
             }}
-            className={`py-2 rounded-lg font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`min-h-[42px] sm:min-h-0 py-2 rounded-lg font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
               mode === 'create'
                 ? 'bg-emerald-600 text-white'
                 : 'text-zinc-400 hover:text-zinc-200'
@@ -115,7 +115,7 @@ export const MultiplayerModal: React.FC<Props> = ({
               setMode('join');
               setLocalError('');
             }}
-            className={`py-2 rounded-lg font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`min-h-[42px] sm:min-h-0 py-2 rounded-lg font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
               mode === 'join'
                 ? 'bg-sky-600 text-white'
                 : 'text-zinc-400 hover:text-zinc-200'
@@ -147,7 +147,7 @@ export const MultiplayerModal: React.FC<Props> = ({
                   ? 'اكتب اسمك المستعار (إجباري)...'
                   : 'Enter your nickname (required)...'
               }
-              className="w-full bg-zinc-900 border border-zinc-700 focus:border-sky-500 focus:outline-none rounded-lg px-3 py-2 text-zinc-100"
+              className="w-full min-h-[44px] sm:min-h-0 bg-zinc-900 border border-zinc-700 focus:border-sky-500 focus:outline-none rounded-lg px-3 py-2 text-base sm:text-xs text-zinc-100"
             />
           </div>
 
@@ -160,7 +160,7 @@ export const MultiplayerModal: React.FC<Props> = ({
                 <select
                   value={durationMode}
                   onChange={(e) => setDurationMode(e.target.value as DurationMode)}
-                  className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100"
+                  className="w-full min-h-[44px] sm:min-h-0 bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-2 text-sm sm:text-xs text-zinc-100"
                 >
                   {DURATION_OPTIONS.map((opt) => (
                     <option key={opt.id} value={opt.id}>
@@ -180,7 +180,7 @@ export const MultiplayerModal: React.FC<Props> = ({
                   onChange={(e) =>
                     setDifficulty(e.target.value as DifficultyLevel)
                   }
-                  className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100"
+                  className="w-full min-h-[44px] sm:min-h-0 bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-2 text-sm sm:text-xs text-zinc-100"
                 >
                   {(Object.keys(DIFFICULTY_CONFIGS) as DifficultyLevel[]).map((d) => (
                     <option key={d} value={d}>
@@ -256,7 +256,7 @@ export const MultiplayerModal: React.FC<Props> = ({
                 value={roomCode}
                 onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
                 placeholder="BL-XXXX"
-                className="w-full bg-zinc-900 border border-zinc-700 focus:border-sky-500 focus:outline-none rounded-lg px-3 py-2 font-mono uppercase text-zinc-100"
+                className="w-full min-h-[44px] sm:min-h-0 bg-zinc-900 border border-zinc-700 focus:border-sky-500 focus:outline-none rounded-lg px-3 py-2 font-mono uppercase text-base sm:text-xs text-zinc-100"
               />
             </div>
           )}
@@ -270,7 +270,7 @@ export const MultiplayerModal: React.FC<Props> = ({
           <button
             type="submit"
             disabled={!trimmedName || (mode === 'join' && !trimmedCode)}
-            className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white py-2.5 rounded-xl font-bold cursor-pointer"
+            className="w-full min-h-[46px] sm:min-h-0 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white py-2.5 rounded-xl font-bold cursor-pointer"
           >
             {mode === 'create'
               ? isAr

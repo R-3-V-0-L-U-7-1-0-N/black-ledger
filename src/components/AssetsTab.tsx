@@ -155,7 +155,7 @@ export const AssetsTab: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
+        <div className="col-span-2 md:col-span-1 bg-zinc-900 border border-zinc-800 rounded-xl p-3">
           <div className="text-zinc-400">
             {isAr ? 'قيمة محفظة الأصول' : 'Asset Equity'}
           </div>
@@ -241,7 +241,7 @@ export const AssetsTab: React.FC<Props> = ({
                         <button
                           disabled={asset.sealedDaysLeft > 0 || totalFunds < upgradeCost}
                           onClick={() => onUpgrade(asset.id)}
-                          className="flex items-center gap-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-2.5 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
+                          className="min-h-[38px] sm:min-h-0 flex items-center gap-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-2.5 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
                         >
                           <ArrowUpCircle className="w-3.5 h-3.5" />
                           T{asset.tier + 1} (${upgradeCost.toLocaleString()})
@@ -251,7 +251,7 @@ export const AssetsTab: React.FC<Props> = ({
                       <button
                         disabled={asset.sealedDaysLeft > 0}
                         onClick={() => onToggleMothball(asset.id)}
-                        className="flex items-center gap-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-amber-300 border border-zinc-700 px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer"
+                        className="min-h-[38px] sm:min-h-0 flex items-center gap-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-amber-300 border border-zinc-700 px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer"
                       >
                         {asset.mothballed ? (
                           <>
@@ -274,7 +274,7 @@ export const AssetsTab: React.FC<Props> = ({
                             ? `تصفية مقابل $${Math.round(asset.investedCapEx * 0.55).toLocaleString()}`
                             : `Liquidate for $${Math.round(asset.investedCapEx * 0.55).toLocaleString()}`
                         }
-                        className="flex items-center gap-1 bg-rose-950/60 hover:bg-rose-900/70 disabled:opacity-30 text-rose-300 border border-rose-600/40 px-2.5 py-1.5 rounded-lg cursor-pointer"
+                        className="min-h-[38px] sm:min-h-0 flex items-center gap-1 bg-rose-950/60 hover:bg-rose-900/70 disabled:opacity-30 text-rose-300 border border-rose-600/40 px-2.5 py-1.5 rounded-lg cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         {isAr ? 'تصفية (55%)' : 'Sell (55%)'}
@@ -406,7 +406,7 @@ export const AssetsTab: React.FC<Props> = ({
                         disabled={asset.storedQty > 0 || bp.allowedCommodities.length <= 1}
                         value={asset.commodityId}
                         onChange={(e) => onSwitchCommodity(asset.id, e.target.value)}
-                        className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-200 disabled:opacity-50"
+                        className="w-full min-h-[42px] md:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-2 md:py-1.5 text-sm md:text-xs text-zinc-200 disabled:opacity-50"
                       >
                         {bp.allowedCommodities.map((cid) => (
                           <option key={cid} value={cid}>
@@ -428,7 +428,7 @@ export const AssetsTab: React.FC<Props> = ({
                         onChange={(e) =>
                           onSetMethod(asset.id, e.target.value as ProductionMethod)
                         }
-                        className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-200 disabled:opacity-50"
+                        className="w-full min-h-[42px] md:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-2 md:py-1.5 text-sm md:text-xs text-zinc-200 disabled:opacity-50"
                       >
                         {(Object.keys(PRODUCTION_METHODS) as ProductionMethod[]).map((m) => {
                           const cfg = PRODUCTION_METHODS[m];
@@ -452,7 +452,7 @@ export const AssetsTab: React.FC<Props> = ({
                         onChange={(e) =>
                           onSetContract(asset.id, e.target.value as InputContractType)
                         }
-                        className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-200"
+                        className="w-full min-h-[42px] md:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-2 md:py-1.5 text-sm md:text-xs text-zinc-200"
                       >
                         {(Object.keys(INPUT_CONTRACTS) as InputContractType[]).map((cId) => {
                           const cfg = INPUT_CONTRACTS[cId];
@@ -587,7 +587,7 @@ export const AssetsTab: React.FC<Props> = ({
                       : `Requires $${bp.unlockNetWorth.toLocaleString()} Net Worth + Front Lv.${bp.unlockFrontLevel + 1}`}
                   </div>
                 ) : (
-                  <div className="flex items-center gap-2 pt-2 border-t border-zinc-800">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-zinc-800">
                     <select
                       value={defaultCity}
                       onChange={(e) =>
@@ -596,7 +596,7 @@ export const AssetsTab: React.FC<Props> = ({
                           [bp.id]: e.target.value,
                         }))
                       }
-                      className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-200"
+                      className="w-full sm:flex-1 min-h-[42px] sm:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-2 sm:py-1.5 text-sm sm:text-xs text-zinc-200"
                     >
                       {eligibleCities.map((c) => {
                         const isIdeal = bp.idealCities.includes(c.id);
@@ -617,7 +617,7 @@ export const AssetsTab: React.FC<Props> = ({
                     <button
                       disabled={!canBuild}
                       onClick={() => onBuild(bp.id, defaultCity)}
-                      className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer shrink-0"
+                      className="w-full sm:w-auto min-h-[42px] sm:min-h-0 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white px-3.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg font-bold cursor-pointer shrink-0"
                     >
                       {atCap
                         ? isAr
