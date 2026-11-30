@@ -119,8 +119,8 @@ const corsOptions: cors.CorsOptions = {
 };
 
 const app = express();
-// Public read-only health endpoint (always reachable by status pings & uptime monitors)
-app.get('/health', cors(), (_req, res) => {
+// Public read-only status endpoints (/health for Render/monitors, /api/status to avoid adblocker /health filters)
+const statusHandler = (_req: express.Request, res: express.Response) => {
   res.json({
     ok: true,
     version: 'release-v4',
@@ -129,7 +129,9 @@ app.get('/health', cors(), (_req, res) => {
     corsLocked: ALLOWED_ORIGINS.length > 0,
     activeRooms: Object.keys(rooms).length,
   });
-});
+};
+app.get('/health', cors(), statusHandler);
+app.get('/api/status', cors(), statusHandler);
 app.use(cors(corsOptions));
 
 const server = http.createServer(app);

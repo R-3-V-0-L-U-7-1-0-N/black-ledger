@@ -88,14 +88,30 @@ export const MultiplayerModal: React.FC<Props> = ({
 
       const abortTimer = setTimeout(() => controller.abort(), 25000);
 
-      fetch(`${baseUrl}/health`, {
-        signal: controller.signal,
-        cache: 'no-store',
-        mode: 'cors',
-      })
-        .then((res) => {
+      const probe = async (): Promise<boolean> => {
+        try {
+          const res = await fetch(`${baseUrl}/api/status`, {
+            signal: controller.signal,
+            cache: 'no-store',
+            mode: 'cors',
+          });
+          if (res.ok) return true;
+        } catch {
+          if (controller.signal.aborted) throw new Error('aborted');
+        }
+        // Fallback: probe the exact Socket.IO polling endpoint (immune to /health adblock filters)
+        const sockRes = await fetch(`${baseUrl}/socket.io/?EIO=4&transport=polling`, {
+          signal: controller.signal,
+          cache: 'no-store',
+          mode: 'cors',
+        });
+        return sockRes.ok;
+      };
+
+      probe()
+        .then((ok) => {
           if (pingSessionRef.current !== sessionId) return;
-          if (res.ok) {
+          if (ok) {
             setServerStatus('online');
             return;
           }
