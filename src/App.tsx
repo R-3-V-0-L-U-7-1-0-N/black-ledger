@@ -28,7 +28,6 @@ import {
   WholesalePriceTier,
 } from './engine/types';
 import { DIFFICULTY_CONFIGS } from './data/difficulty';
-import { normalizeGangState } from './data/upgrades';
 import {
   advanceDays,
   appendLog,
@@ -46,10 +45,7 @@ import {
   upgradeFront,
 } from './engine/turnProcessor';
 import {
-  ELECTION_CYCLE_DAYS,
   castElectionVote,
-  createInitialCouncil,
-  createInitialRivals,
   issueGodfatherDecree,
   lobbyRival,
   setAutoVoteMode,
@@ -92,8 +88,13 @@ import {
 } from './engine/economy';
 import { SandboxAction, applySandboxAction } from './engine/sandbox';
 import { resolveRaidChoice, resolveTrialChoice } from './engine/combat';
-import { generateCityPrices, getNetWorth } from './engine/market';
-import { getReputationEffects, normalizeReputationState } from './engine/reputation';
+import { getNetWorth } from './engine/market';
+import { getReputationEffects } from './engine/reputation';
+import {
+  SaveEnvelope,
+  readAutoSave,
+  writeAutoSave,
+} from './utils/saveManager';
 import { CITY_MAP } from './data/cities';
 import { SFX } from './utils/sound';
 import { useMultiplayer } from './hooks/useMultiplayer';
@@ -111,6 +112,7 @@ import { ElectionModal } from './components/ElectionModal';
 import { MultiplayerModal } from './components/MultiplayerModal';
 import { ReputationModal } from './components/ReputationModal';
 import { RankEmblem } from './components/RankEmblem';
+import { SaveLoadModal } from './components/SaveLoadModal';
 
 const CodexModal = lazy(() =>
   import('./components/CodexModal').then((m) => ({ default: m.CodexModal }))
@@ -118,8 +120,6 @@ const CodexModal = lazy(() =>
 const SandboxPanel = lazy(() =>
   import('./components/SandboxPanel').then((m) => ({ default: m.SandboxPanel }))
 );
-
-const SAVE_KEY = 'black_ledger_v03_save';
 
 type TabId = 'market' | 'travel' | 'assets' | 'bank' | 'gang' | 'council';
 
@@ -132,59 +132,21 @@ const NAV_TABS = [
   { id: 'council', icon: Crown, ar: 'مجلس العرّاب', en: 'Council', shortAr: 'المجلس', shortEn: 'Council' },
 ] as const;
 
-function hydrateSavedState(parsed: GameState): GameState {
-  const diff: DifficultyLevel = parsed.difficulty || 'medium';
-  const firstPrice = Object.values(parsed.prices || {})[0];
-  let prices = parsed.prices;
-  let prngState = parsed.prngState;
-
-  if (!firstPrice || typeof firstPrice.stock !== 'number') {
-    const gen = generateCityPrices(
-      parsed.cityId || 'bronx',
-      parsed.saturation || {},
-      parsed.prices || null,
-      prngState || 12345,
-      diff,
-      false,
-      parsed.thirst || {}
-    );
-    prices = gen.prices;
-    prngState = gen.nextPrng;
-  }
-
-  return {
-    ...parsed,
-    prngState,
-    prices,
-    difficulty: diff,
-    hustledToday: parsed.hustledToday ?? false,
-    routeHeat: parsed.routeHeat || {},
-    thirst: parsed.thirst || {},
-    stashHouses: parsed.stashHouses || {},
-    wholesaleListings: parsed.wholesaleListings || [],
-    cartelPolicy: parsed.cartelPolicy || 'balanced',
-    precursors: parsed.precursors ?? 0,
-    assets: parsed.assets || [],
-    activeTrial: parsed.activeTrial ?? null,
-    gang: normalizeGangState(parsed.gang),
-    rivals: parsed.rivals?.length ? parsed.rivals : createInitialRivals(diff),
-    council: parsed.council
-      ? {
-          ...createInitialCouncil(),
-          ...parsed.council,
-          electionInterval: ELECTION_CYCLE_DAYS,
-        }
-      : createInitialCouncil(),
-    reputation: normalizeReputationState(parsed.reputation),
-  };
-}
-
 export default function App() {
   const [lang, setLang] = useState<Lang>('en');
   const [tab, setTab] = useState<TabId>('market');
   const [codexOpen, setCodexOpen] = useState(false);
   const [repModalOpen, setRepModalOpen] = useState(false);
+  const [savesModalOpen, setSavesModalOpen] = useState(false);
+  const [pendingNewGame, setPendingNewGame] = useState<{
+    mode: DurationMode;
+    diff?: DifficultyLevel;
+  } | null>(null);
   const [localSandbox, setLocalSandbox] = useState(false);
+  const [sandboxEverUsed, setSandboxEverUsed] = useState<boolean>(() => {
+    const auto = readAutoSave();
+    return auto?.meta?.integrity === 'sandbox';
+  });
   const [sandboxPanelOpen, setSandboxPanelOpen] = useState(false);
 
   // Desktop Floating Smart Dock (appears smoothly on scroll past top tab bar)
@@ -206,24 +168,14 @@ export default function App() {
   const autoDaysRemainingRef = useRef<number | null>(null);
 
   const [localState, setLocalState] = useState<GameState>(() => {
-    try {
-      const raw = localStorage.getItem(SAVE_KEY);
-      if (raw) {
-        return hydrateSavedState(JSON.parse(raw) as GameState);
-      }
-    } catch {
-      // ignore corrupted save
-    }
+    const auto = readAutoSave();
+    if (auto?.state) return auto.state;
     return createInitialState('90d', undefined, 'medium');
   });
 
   useEffect(() => {
-    try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(localState));
-    } catch {
-      // ignore storage quota
-    }
-  }, [localState]);
+    writeAutoSave(localState, sandboxEverUsed);
+  }, [localState, sandboxEverUsed]);
 
   useEffect(() => {
     autoEndDayRef.current = autoEndDay;
@@ -377,6 +329,8 @@ export default function App() {
       if (
         codexOpen ||
         repModalOpen ||
+        savesModalOpen ||
+        Boolean(pendingNewGame) ||
         mpModalOpen ||
         sandboxPanelOpen ||
         mobilePagerOpen ||
@@ -410,6 +364,8 @@ export default function App() {
   }, [
     codexOpen,
     repModalOpen,
+    savesModalOpen,
+    pendingNewGame,
     mpModalOpen,
     sandboxPanelOpen,
     mobilePagerOpen,
@@ -473,11 +429,33 @@ export default function App() {
     setLocalState((s) => surrenderGame(s));
   };
 
-  const handleNewGame = (mode: DurationMode, diff?: DifficultyLevel) => {
+  const startFreshRun = (mode: DurationMode, diff?: DifficultyLevel) => {
     if (mpRoom) handleLeaveRoom();
     const targetDiff = diff || localState.difficulty || 'medium';
     setLocalState(createInitialState(mode, undefined, targetDiff));
+    setSandboxEverUsed(localSandbox);
+    setPendingNewGame(null);
     stopAutoEndDay();
+    setTab('market');
+  };
+
+  const handleNewGame = (mode: DurationMode, diff?: DifficultyLevel) => {
+    if (!mpRoom && localState.day > 1 && !localState.gameOver) {
+      setPendingNewGame({ mode, diff });
+      return;
+    }
+    startFreshRun(mode, diff);
+  };
+
+  const handleLoadSave = (envelope: SaveEnvelope) => {
+    SFX.pager();
+    stopAutoEndDay();
+    setLocalState(envelope.state);
+    setSandboxEverUsed(envelope.meta.integrity === 'sandbox');
+    if (envelope.meta.integrity !== 'sandbox') {
+      setLocalSandbox(false);
+      setSandboxPanelOpen(false);
+    }
     setTab('market');
   };
 
@@ -594,6 +572,7 @@ export default function App() {
         onToggleSandbox={() =>
           setLocalSandbox((v) => {
             if (v) setSandboxPanelOpen(false);
+            else setSandboxEverUsed(true);
             return !v;
           })
         }
@@ -603,6 +582,7 @@ export default function App() {
         onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
         onOpenCodex={() => setCodexOpen(true)}
         onOpenReputation={() => setRepModalOpen(true)}
+        onOpenSaves={() => setSavesModalOpen(true)}
         onNewGame={(mode) => handleNewGame(mode)}
         onPayDebt={(amt) => {
           SFX.cash();
@@ -1278,6 +1258,64 @@ export default function App() {
         myActorId={myActorId}
         onClose={() => setRepModalOpen(false)}
       />
+
+      <SaveLoadModal
+        open={savesModalOpen}
+        state={state}
+        lang={lang}
+        isOnline={Boolean(mpRoom)}
+        sandboxUsed={sandboxEverUsed}
+        onClose={() => setSavesModalOpen(false)}
+        onLoadSave={handleLoadSave}
+      />
+
+      {pendingNewGame && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPendingNewGame(null);
+          }}
+        >
+          <div className="bg-zinc-950 border-t sm:border border-amber-500/50 rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 pb-safe-modal space-y-4 text-xs shadow-2xl">
+            <h2 className="font-black text-sm text-amber-300">
+              {isAr ? 'بدء جولة جديدة — تنبيه حفظ!' : 'Start New Run — Save Warning'}
+            </h2>
+            <p className="text-zinc-300 leading-relaxed">
+              {isAr
+                ? `جولتك الحالية وصلت إلى اليوم ${localState.day} بصافي ثروة $${getNetWorth(localState, 'player').toLocaleString()}. بدء جولة جديدة سيستبدل الحفظ التلقائي الحالي.`
+                : `Your current run is on Day ${localState.day} with $${getNetWorth(localState, 'player').toLocaleString()} Net Worth. Starting a new run will overwrite your current Auto-Save.`}
+            </p>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingNewGame(null);
+                  setSavesModalOpen(true);
+                }}
+                className="w-full min-h-[42px] bg-sky-600/25 hover:bg-sky-600/35 text-sky-200 border border-sky-500/45 rounded-xl font-bold cursor-pointer"
+              >
+                {isAr ? 'فتح نافذة الحفظ أولاً' : 'Open Save Manager First'}
+              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingNewGame(null)}
+                  className="min-h-[42px] bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-xl font-bold cursor-pointer"
+                >
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startFreshRun(pendingNewGame.mode, pendingNewGame.diff)}
+                  className="min-h-[42px] bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-black cursor-pointer"
+                >
+                  {isAr ? 'تجاهل والبدء' : 'Discard & Start'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <MultiplayerModal
         open={mpModalOpen}

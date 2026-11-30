@@ -10,6 +10,7 @@ import {
   Menu,
   Package,
   RefreshCw,
+  Save,
   ShieldAlert,
   Wallet,
   Wifi,
@@ -40,6 +41,7 @@ interface Props {
   onToggleLang: () => void;
   onOpenCodex: () => void;
   onOpenReputation: () => void;
+  onOpenSaves: () => void;
   onNewGame: (mode: DurationMode) => void;
   onPayDebt: (amount: number) => void;
   onSurrender: () => void;
@@ -69,6 +71,7 @@ export const TopBar: React.FC<Props> = ({
   onToggleLang,
   onOpenCodex,
   onOpenReputation,
+  onOpenSaves,
   onNewGame,
   onPayDebt,
   onSurrender,
@@ -435,6 +438,16 @@ export const TopBar: React.FC<Props> = ({
               )}
 
               <button
+                type="button"
+                onClick={onOpenSaves}
+                title={isAr ? 'حفظ وتحميل الجولات' : 'Save & Load Runs'}
+                className="flex items-center gap-1.5 bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {isAr ? 'حفظ' : 'Saves'}
+              </button>
+
+              <button
                 onClick={onOpenCodex}
                 className="flex items-center gap-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
               >
@@ -696,6 +709,18 @@ export const TopBar: React.FC<Props> = ({
                     {isAr ? 'لعب أونلاين' : 'Online MP'}
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenSaves();
+                  }}
+                  className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 font-bold cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  {isAr ? 'الحفظ والتحميل' : 'Save & Load'}
+                </button>
 
                 <button
                   type="button"
