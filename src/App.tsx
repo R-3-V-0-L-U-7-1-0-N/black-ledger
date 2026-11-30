@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import {
   AssetTypeId,
+  AutoVoteMode,
   CartelPricingPolicy,
   DifficultyLevel,
   DurationMode,
@@ -22,6 +23,7 @@ import {
   WholesalePriceTier,
 } from './engine/types';
 import { DIFFICULTY_CONFIGS } from './data/difficulty';
+import { normalizeGangState } from './data/upgrades';
 import {
   advanceDays,
   appendLog,
@@ -37,11 +39,13 @@ import {
   upgradeFront,
 } from './engine/turnProcessor';
 import {
+  ELECTION_CYCLE_DAYS,
   castElectionVote,
   createInitialCouncil,
   createInitialRivals,
   issueGodfatherDecree,
   lobbyRival,
+  setAutoVoteMode,
 } from './engine/council';
 import {
   breakCD,
@@ -179,14 +183,14 @@ function hydrateSavedState(parsed: GameState): GameState {
     precursors: parsed.precursors ?? 0,
     assets: parsed.assets || [],
     activeTrial: parsed.activeTrial ?? null,
-    gang: {
-      ...parsed.gang,
-      runnerTier: parsed.gang?.runnerTier || 1,
-      enforcerTier: parsed.gang?.enforcerTier || 1,
-    },
+    gang: normalizeGangState(parsed.gang),
     rivals: parsed.rivals?.length ? parsed.rivals : createInitialRivals(diff),
     council: parsed.council
-      ? { ...createInitialCouncil(), ...parsed.council }
+      ? {
+          ...createInitialCouncil(),
+          ...parsed.council,
+          electionInterval: ELECTION_CYCLE_DAYS,
+        }
       : createInitialCouncil(),
   };
 }
@@ -577,6 +581,14 @@ export default function App() {
     });
   };
 
+  const handleSetAutoVoteMode = (mode: AutoVoteMode) => {
+    if (mpRoom) {
+      emitMp('council_set_autovote', { mode });
+      return;
+    }
+    setLocalState((s) => setAutoVoteMode(s, mode));
+  };
+
   const handleSandboxAction = (action: SandboxAction) => {
     if (!canControlSandbox) return;
     SFX.pager();
@@ -939,6 +951,7 @@ export default function App() {
                 if (mpRoom) emitMp('council_sabotage', { rivalId });
                 else setLocalState((s) => sabotageRivalSupply(s, rivalId));
               }}
+              onSetAutoVoteMode={handleSetAutoVoteMode}
             />
           )}
         </section>
@@ -1027,6 +1040,7 @@ export default function App() {
           if (mpRoom) emitMp('council_vote', { candidateId });
           else setLocalState((s) => castElectionVote(s, candidateId));
         }}
+        onSetAutoVoteMode={handleSetAutoVoteMode}
         onForceTally={
           mpRoom
             ? () => {

@@ -4,13 +4,11 @@ import { ASSET_BLUEPRINT_MAP, ASSET_TIERS } from '../data/assets';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import {
   CARGO_UPGRADES,
-  ENFORCER_TIERS,
   FRONT_UPGRADES,
-  GANG_PRICES,
-  RUNNER_TIERS,
+  getGangDailyWages,
   getMaxEnforcers,
   getMaxRunners,
-  getMaxWeaponsPerCategory,
+  normalizeGangState,
 } from '../data/upgrades';
 import {
   AssetTypeId,
@@ -28,6 +26,7 @@ import {
   getEscapeChance,
 } from './combat';
 import { getAssetDailyOpEx, getAssetMaxStorage } from './assets';
+import { ELECTION_WINDOW_SECONDS } from './council';
 
 export type SandboxPolicy = 'open' | 'host_gm';
 
@@ -105,16 +104,7 @@ export function computeMathXRay(state: GameState): MathXRayData {
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const front = FRONT_UPGRADES[state.frontLevel];
   const cargo = CARGO_UPGRADES[state.cargoLevel];
-  const runnerTier = RUNNER_TIERS[Math.max(0, (state.gang.runnerTier || 1) - 1)];
-  const enforcerTier = ENFORCER_TIERS[Math.max(0, (state.gang.enforcerTier || 1) - 1)];
-
-  const gangWages =
-    state.gang.runners *
-      (GANG_PRICES.runnerDailyWage + (runnerTier?.extraWagePerMember ?? 0)) +
-    state.gang.enforcers *
-      (GANG_PRICES.enforcerDailyWage + (enforcerTier?.extraWagePerMember ?? 0)) +
-    (state.gang.hasDriver ? GANG_PRICES.driverDailyWage : 0) +
-    (state.gang.hasLawyer ? GANG_PRICES.lawyerDailyWage : 0);
+  const gangWages = getGangDailyWages(state.gang);
 
   const assetOpEx = (state.assets || []).reduce(
     (sum, a) => sum + getAssetDailyOpEx(a),
@@ -256,13 +246,13 @@ export function applySandboxAction(
           action.cargoLevel !== undefined
             ? Math.max(0, Math.min(CARGO_UPGRADES.length - 1, Math.round(action.cargoLevel)))
             : state.cargoLevel,
-        gang: {
+        gang: normalizeGangState({
           ...state.gang,
           loyalty:
             action.loyalty !== undefined
               ? Math.max(0, Math.min(100, Math.round(action.loyalty)))
               : state.gang.loyalty,
-        },
+        }),
       };
     }
 
@@ -390,6 +380,7 @@ export function applySandboxAction(
           ...state.council,
           nextElectionDay: state.day,
           electionPending: true,
+          electionDeadlineTs: Date.now() + ELECTION_WINDOW_SECONDS * 1000,
         },
       };
     }
@@ -469,29 +460,50 @@ export function applySandboxAction(
     case 'max_gang_gear': {
       const maxR = getMaxRunners(state.cargoLevel);
       const maxE = getMaxEnforcers(state.frontLevel);
-      const maxW = getMaxWeaponsPerCategory(maxE);
+
+      const specops = state.frontLevel >= 4 ? Math.ceil(maxE * 0.45) : 0;
+      const militia = state.frontLevel >= 3 ? Math.ceil((maxE - specops) * 0.5) : 0;
+      const sicarios = state.frontLevel >= 1 ? Math.ceil((maxE - specops - militia) * 0.6) : 0;
+      const soldiers = Math.max(0, maxE - specops - militia - sicarios);
+
+      const capos = state.cargoLevel >= 4 ? Math.ceil(maxR * 0.45) : 0;
+      const lieutenants = state.cargoLevel >= 3 ? Math.ceil((maxR - capos) * 0.5) : 0;
+      const couriers = state.cargoLevel >= 1 ? Math.ceil((maxR - capos - lieutenants) * 0.6) : 0;
+      const mules = Math.max(0, maxR - capos - lieutenants - couriers);
+
+      const nextGang = normalizeGangState({
+        ...state.gang,
+        runnerTier: 4,
+        enforcerTier: 4,
+        hasDriver: true,
+        hasLawyer: true,
+        loyalty: 100,
+        hasSafeHouse: true,
+        hasFakePassport: true,
+        hasEscapeVehicle: true,
+        armoryLevel: 5,
+        ammoDepotLevel: 5,
+        combatUnits: { soldiers, sicarios, militia, specops },
+        runnerUnits: { mules, couriers, lieutenants, capos },
+        arsenal: {
+          pistol_9mm: { qty: 10, ammo: 100, condition: 100 },
+          shotgun_tac: { qty: 10, ammo: 100, condition: 100 },
+          smg_mp5: { qty: 15, ammo: 180, condition: 100 },
+          rifle_ak: { qty: 20, ammo: 240, condition: 100 },
+          sniper_50: { qty: 15, ammo: 150, condition: 100 },
+          hmg_m2: { qty: 15, ammo: 240, condition: 100 },
+          rpg_7: { qty: 15, ammo: 180, condition: 100 },
+        },
+      });
+
       return appendLog(
         {
           ...state,
-          gang: {
-            runners: maxR,
-            enforcers: maxE,
-            runnerTier: 4,
-            enforcerTier: 4,
-            hasDriver: true,
-            hasLawyer: true,
-            loyalty: 100,
-            lightWeapons: maxW,
-            mediumWeapons: maxW,
-            heavyWeapons: maxW,
-            hasSafeHouse: true,
-            hasFakePassport: true,
-            hasEscapeVehicle: true,
-          },
+          gang: nextGang,
         },
         'success',
-        '[Sandbox] تم تجهيز العصابة والترسانة ومعدات الهروب بالكامل!',
-        '[Sandbox] Maxed out Gang, Tiers, Arsenal & Escape Gear!'
+        '[Sandbox] تم تجهيز الجيش الهرمي ومخزن السلاح والذخيرة (Lv.6) بالكامل!',
+        '[Sandbox] Maxed out Hierarchical Syndicate, Armory Lv.6, Ammo Depot Lv.6 & Full Arsenal!'
       );
     }
 
@@ -570,6 +582,7 @@ export function applySandboxAction(
             godfatherNameEn: nameEn,
             decreeCooldownUntil: state.day,
             electionPending: false,
+            electionDeadlineTs: null,
           },
         },
         'success',

@@ -4,8 +4,9 @@ import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import {
   CARGO_UPGRADES,
   FRONT_UPGRADES,
-  GANG_PRICES,
+  RUNNER_RANKS,
   RUNNER_TIERS,
+  normalizeGangState,
 } from '../data/upgrades';
 import {
   DifficultyLevel,
@@ -109,15 +110,15 @@ export function getCargoUsed(inventory: GameState['inventory']): number {
 
 export function getCargoCapacity(state: GameState): number {
   const baseCap = CARGO_UPGRADES[state.cargoLevel]?.capacity ?? 100;
-  const tierIdx = Math.max(
-    0,
-    Math.min(RUNNER_TIERS.length - 1, (state.gang.runnerTier || 1) - 1)
-  );
-  const tierMult = RUNNER_TIERS[tierIdx].multiplier;
-  const runnerBonus = Math.round(
-    state.gang.runners * GANG_PRICES.runnerCargoBonus * tierMult
-  );
-  return baseCap + runnerBonus;
+  const norm = normalizeGangState(state.gang);
+  const tierMult = RUNNER_TIERS[norm.runnerTier - 1]?.multiplier ?? 1.0;
+
+  let rankCargo = 0;
+  for (const r of RUNNER_RANKS) {
+    rankCargo += (norm.runnerUnits[r.id] || 0) * r.cargoBonus;
+  }
+
+  return baseCap + Math.round(rankCargo * tierMult);
 }
 
 export function getNetWorth(state: GameState): number {
@@ -421,9 +422,14 @@ export function calculateCustomsRisk(
     avgCustomsFactor *
     diff.customsRiskMult;
 
+  const normGang = normalizeGangState(state.gang);
   const frontRed = FRONT_UPGRADES[state.frontLevel]?.customsReduction ?? 0;
   const cargoRed = CARGO_UPGRADES[state.cargoLevel]?.customsReduction ?? 0;
-  risk *= Math.max(0.28, 1 - frontRed - cargoRed);
+  const syndicateCover = Math.min(
+    0.16,
+    normGang.runnerUnits.lieutenants * 0.015 + normGang.runnerUnits.capos * 0.03
+  );
+  risk *= Math.max(0.24, 1 - frontRed - cargoRed - syndicateCover);
 
   if (withBribe) {
     risk *= 0.45;

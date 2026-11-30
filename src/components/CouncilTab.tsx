@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
 import {
+  Clock,
   Crown,
   Flame,
   Gavel,
   Handshake,
   ShieldAlert,
+  Shuffle,
   Siren,
+  UserCheck,
 } from 'lucide-react';
 import { CITY_MAP } from '../data/cities';
 import { COMMODITY_MAP } from '../data/commodities';
-import { GameState, GodfatherDecree, Lang } from '../engine/types';
+import { AutoVoteMode, GameState, GodfatherDecree, Lang } from '../engine/types';
 
 interface Props {
   state: GameState;
@@ -18,6 +21,7 @@ interface Props {
   onLobby: (rivalId: string) => void;
   onDecree: (decree: GodfatherDecree, targetRivalId?: string) => void;
   onSabotage?: (rivalId: string) => void;
+  onSetAutoVoteMode?: (mode: AutoVoteMode) => void;
 }
 
 export const CouncilTab: React.FC<Props> = ({
@@ -27,6 +31,7 @@ export const CouncilTab: React.FC<Props> = ({
   onLobby,
   onDecree,
   onSabotage,
+  onSetAutoVoteMode,
 }) => {
   const isAr = lang === 'ar';
   const [targetId, setTargetId] = useState(state.rivals[0]?.id || 'marco');
@@ -36,6 +41,7 @@ export const CouncilTab: React.FC<Props> = ({
   const cooldownLeft = Math.max(0, state.council.decreeCooldownUntil - state.day);
   const totalCash = state.dirtyCash + state.cleanCash;
   const totalWithChecking = totalCash + state.bank.checking;
+  const autoMode: AutoVoteMode = state.council.autoVoteMode || 'manual';
 
   const totalSeats = state.council.candidates?.length || 1 + state.rivals.length;
   const expectedVotes =
@@ -44,41 +50,81 @@ export const CouncilTab: React.FC<Props> = ({
   return (
     <div className="space-y-4 text-xs">
       {/* Godfather Status Banner */}
-      <div className="bg-amber-950/30 border border-amber-500/40 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
-          <h3 className="font-bold text-sm text-amber-400 flex items-center gap-1.5">
-            <Crown className="w-4 h-4" />
-            {isAr ? 'مجلس العرّاب (The Godfather Council)' : 'The Godfather Council'}
-          </h3>
-          <p className="text-zinc-200">
-            {isAr ? 'العرّاب الحالي:' : 'Current Godfather:'}{' '}
-            <span className="font-bold text-amber-300">
-              {isAr ? state.council.godfatherNameAr : state.council.godfatherNameEn}
-            </span>
-          </p>
-          <p className="text-[11px] text-zinc-400">
-            {isAr ? state.council.lastElectionSummaryAr : state.council.lastElectionSummaryEn}
-          </p>
+      <div className="bg-amber-950/30 border border-amber-500/40 rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <h3 className="font-bold text-sm text-amber-400 flex items-center gap-1.5">
+              <Crown className="w-4 h-4" />
+              {isAr
+                ? 'مجلس العرّاب (انتخابات شهرية كل 30 يوم • مهلة 10 ثوانٍ)'
+                : 'The Godfather Council (Monthly 30d Cycle • 10s Window)'}
+            </h3>
+            <p className="text-zinc-200">
+              {isAr ? 'العرّاب الحالي:' : 'Current Godfather:'}{' '}
+              <span className="font-bold text-amber-300">
+                {isAr ? state.council.godfatherNameAr : state.council.godfatherNameEn}
+              </span>
+            </p>
+            <p className="text-[11px] text-zinc-400">
+              {isAr ? state.council.lastElectionSummaryAr : state.council.lastElectionSummaryEn}
+            </p>
+          </div>
+
+          <div className="flex gap-3 font-mono">
+            <div className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-center">
+              <div className="text-[10px] text-zinc-400">
+                {isAr ? 'الانتخابات بعد' : 'Next Election'}
+              </div>
+              <div className="text-sm font-bold text-sky-300">
+                {daysToElection} {isAr ? 'يوم' : 'd'}
+              </div>
+            </div>
+            <div className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-center">
+              <div className="text-[10px] text-zinc-400">
+                {isAr ? 'أصوات مضمونة' : 'Secured Votes'}
+              </div>
+              <div className="text-sm font-bold text-emerald-400">
+                {expectedVotes} / {totalSeats}
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div className="flex gap-3 font-mono">
-          <div className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-center">
-            <div className="text-[10px] text-zinc-400">
-              {isAr ? 'الانتخابات بعد' : 'Next Election'}
-            </div>
-            <div className="text-sm font-bold text-sky-300">
-              {daysToElection} {isAr ? 'يوم' : 'd'}
+        {/* Auto-Vote Preference Bar (AFK-Safe) */}
+        {onSetAutoVoteMode && (
+          <div className="pt-2.5 border-t border-amber-500/25 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] text-zinc-300 font-semibold">
+              {isAr
+                ? 'وضع التصويت التلقائي (عند الغياب / AFK):'
+                : 'Auto-Vote Preference (AFK-Safe):'}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { id: 'manual', icon: Clock, ar: 'يدوي (مهلة 10ث)', en: 'Manual (10s)' },
+                  { id: 'self', icon: UserCheck, ar: 'تلقائي: لنفسي', en: 'Auto: Myself' },
+                  { id: 'random', icon: Shuffle, ar: 'تلقائي: عشوائي', en: 'Auto: Random' },
+                ] as const
+              ).map((opt) => {
+                const Icon = opt.icon;
+                return (
+                  <button
+                    key={opt.id}
+                    onClick={() => onSetAutoVoteMode(opt.id)}
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition ${
+                      autoMode === opt.id
+                        ? 'bg-amber-500 text-zinc-950 border-amber-300'
+                        : 'bg-zinc-950 text-zinc-300 border-zinc-700 hover:bg-zinc-800'
+                    }`}
+                  >
+                    <Icon className="w-3 h-3" />
+                    <span>{isAr ? opt.ar : opt.en}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
-          <div className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-center">
-            <div className="text-[10px] text-zinc-400">
-              {isAr ? 'أصوات مضمونة' : 'Secured Votes'}
-            </div>
-            <div className="text-sm font-bold text-emerald-400">
-              {expectedVotes} / {totalSeats}
-            </div>
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Godfather Decrees Panel */}

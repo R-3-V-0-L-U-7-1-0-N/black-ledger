@@ -3,16 +3,331 @@ import { COMMODITY_MAP } from '../data/commodities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import {
   CARGO_UPGRADES,
+  COMBAT_RANKS,
+  COMBAT_RANK_MAP,
   ENFORCER_TIERS,
-  GANG_PRICES,
+  WEAPON_CATALOG,
+  WEAPON_MAP,
+  normalizeGangState,
 } from '../data/upgrades';
-import { GameState, LegalCase, RaidEncounter } from './types';
+import {
+  CombatRankId,
+  GameState,
+  LegalCase,
+  RaidEncounter,
+  RunnerRankId,
+  WeaponId,
+} from './types';
 import { nextRand } from './prng';
 import {
   decayAllSaturation,
   decayRouteHeat,
   generateCityPrices,
+  getNetWorth,
 } from './market';
+
+export interface WeaponAssignment {
+  rankId: CombatRankId;
+  weaponId: WeaponId;
+  count: number;
+  ammoPerFight: number;
+  condition: number;
+  firepower: number;
+}
+
+export interface CombatDeployment {
+  totalFirepower: number;
+  totalFighters: number;
+  armedFighters: number;
+  unarmedFighters: number;
+  unloadedWeapons: number;
+  jammedWeapons: number;
+  canUseHeavy: boolean;
+  divisionMult: number;
+  assignments: WeaponAssignment[];
+}
+
+/**
+ * Top-Down Tactical Weapon Assignment:
+ * Strongest ready weapons go to the HIGHEST available combat rank first
+ * (SpecOps -> Militia -> Sicarios -> Soldiers). If top rank is unavailable
+ * or already armed, remaining strongest weapons cascade down to lower ranks.
+ */
+export function computeCombatDeployment(state: GameState): CombatDeployment {
+  const norm = normalizeGangState(state.gang);
+  const city = CITY_MAP[state.cityId];
+  const canUseHeavy =
+    !city?.isInternational ||
+    (CARGO_UPGRADES[state.cargoLevel]?.allowsHeavyWeaponTransit ?? false);
+
+  const tierCfg = ENFORCER_TIERS[norm.enforcerTier - 1];
+  const divisionMult = tierCfg?.multiplier ?? 1.0;
+
+  // Build available weapon pools sorted STRONGEST -> WEAKEST
+  const weaponsDesc = [...WEAPON_CATALOG].sort((a, b) => b.firepower - a.firepower);
+  const readyPools: { id: WeaponId; remaining: number; condMult: number; condition: number }[] = [];
+  let unloadedWeapons = 0;
+  let jammedWeapons = 0;
+
+  for (const w of weaponsDesc) {
+    const st = norm.arsenal[w.id];
+    if (!st || st.qty <= 0) continue;
+    if (!w.portable && !canUseHeavy) continue;
+
+    if (st.condition <= 10) {
+      jammedWeapons += st.qty;
+      continue;
+    }
+
+    const ammoSupported = Math.floor(st.ammo / Math.max(1, w.ammoPerFight));
+    const readyCount = Math.min(st.qty, ammoSupported);
+    if (st.qty > readyCount) {
+      unloadedWeapons += st.qty - readyCount;
+    }
+
+    if (readyCount > 0) {
+      const condMult =
+        st.condition >= 75
+          ? 1.0
+          : st.condition >= 40
+          ? 0.65 + ((st.condition - 40) / 35) * 0.35
+          : 0.42;
+      readyPools.push({
+        id: w.id,
+        remaining: readyCount,
+        condMult,
+        condition: st.condition,
+      });
+    }
+  }
+
+  // Assign from HIGHEST combat rank down to LOWEST combat rank
+  const ranksDesc = [...COMBAT_RANKS].sort((a, b) => b.rankLevel - a.rankLevel);
+  const assignments: WeaponAssignment[] = [];
+  let rawFirepower = 0;
+  let totalFighters = 0;
+  let armedFighters = 0;
+
+  for (const rank of ranksDesc) {
+    let fightersLeft = norm.combatUnits[rank.id] || 0;
+    totalFighters += fightersLeft;
+    if (fightersLeft <= 0) continue;
+
+    for (const pool of readyPools) {
+      if (fightersLeft <= 0) break;
+      if (pool.remaining <= 0) continue;
+
+      const assignCount = Math.min(fightersLeft, pool.remaining);
+      const wCfg = WEAPON_MAP[pool.id];
+      const unitPower =
+        (rank.baseFirepower + wCfg.firepower * pool.condMult * rank.weaponSynergy) *
+        divisionMult;
+      const groupFP = Math.round(assignCount * unitPower);
+
+      assignments.push({
+        rankId: rank.id,
+        weaponId: pool.id,
+        count: assignCount,
+        ammoPerFight: wCfg.ammoPerFight,
+        condition: pool.condition,
+        firepower: groupFP,
+      });
+
+      rawFirepower += assignCount * unitPower;
+      fightersLeft -= assignCount;
+      pool.remaining -= assignCount;
+      armedFighters += assignCount;
+    }
+
+    // Remaining fighters in this rank fight with sidearms / bare minimum
+    if (fightersLeft > 0) {
+      rawFirepower += fightersLeft * rank.baseFirepower * 0.72 * divisionMult;
+    }
+  }
+
+  return {
+    totalFirepower: Math.round(rawFirepower),
+    totalFighters,
+    armedFighters,
+    unarmedFighters: Math.max(0, totalFighters - armedFighters),
+    unloadedWeapons,
+    jammedWeapons,
+    canUseHeavy,
+    divisionMult,
+    assignments,
+  };
+}
+
+export function getActiveFirepower(state: GameState): number {
+  return computeCombatDeployment(state).totalFirepower;
+}
+
+export function getEscapeChance(state: GameState, isFBI: boolean): number {
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+  let chance = isFBI ? 20 : 38;
+  if (state.gang.hasDriver) chance += 24;
+  if (state.gang.hasSafeHouse) chance += 16;
+  if (state.gang.hasFakePassport) chance += 14;
+  if (state.gang.hasEscapeVehicle) chance += 14;
+  if (diff.id === 'legendary') chance -= 10;
+  else if (diff.id === 'hard') chance -= 5;
+  return Math.max(10, Math.min(90, chance));
+}
+
+export interface FallGuyAssessment {
+  eligible: boolean;
+  cost: number;
+  loyaltyHit: number;
+  summaryAr: string;
+  summaryEn: string;
+  reasonIfLockedAr: string;
+  reasonIfLockedEn: string;
+  sacrificeCombat: Partial<Record<CombatRankId, number>>;
+  sacrificeRunners: Partial<Record<RunnerRankId, number>>;
+}
+
+/**
+ * Evaluates proportional Fall Guy requirements so players cannot sacrifice
+ * a cheap street runner to dodge a half-million dollar FBI federal case.
+ */
+export function evaluateFallGuy(
+  state: GameState,
+  raid: RaidEncounter
+): FallGuyAssessment {
+  const norm = normalizeGangState(state.gang);
+  const netWorth = getNetWorth(state);
+  const lawyerDisc = norm.hasLawyer ? 0.65 : 1.0;
+
+  const isFBI = raid.agency === 'fbi';
+  const severity = raid.severity;
+
+  const cost =
+    raid.fallGuyCost ??
+    Math.round(
+      (isFBI
+        ? Math.min(
+            Math.max(420000, netWorth * 0.14),
+            Math.max(35000, raid.bailCost * 0.65 + netWorth * 0.035)
+          )
+        : Math.min(
+            Math.max(120000, netWorth * 0.06),
+            Math.max(5000, raid.bailCost + netWorth * 0.015)
+          )) * lawyerDisc
+    );
+
+  const loyaltyHit =
+    raid.fallGuyLoyaltyHit ?? (isFBI ? (severity >= 8 ? 44 : 36) : severity >= 5 ? 30 : 24);
+
+  const totalFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
+  const sacrificeCombat: Partial<Record<CombatRankId, number>> = {};
+  const sacrificeRunners: Partial<Record<RunnerRankId, number>> = {};
+
+  const pickUnits = (
+    needed: number,
+    combatOrder: CombatRankId[],
+    runnerOrder: RunnerRankId[]
+  ): boolean => {
+    let rem = needed;
+    // Prefer consuming from runners then combat (lowest qualifying rank first)
+    for (const rId of runnerOrder) {
+      if (rem <= 0) break;
+      const avail = norm.runnerUnits[rId] || 0;
+      if (avail > 0) {
+        const take = Math.min(rem, avail);
+        sacrificeRunners[rId] = (sacrificeRunners[rId] || 0) + take;
+        rem -= take;
+      }
+    }
+    for (const cId of combatOrder) {
+      if (rem <= 0) break;
+      const avail = norm.combatUnits[cId] || 0;
+      if (avail > 0) {
+        const take = Math.min(rem, avail);
+        sacrificeCombat[cId] = (sacrificeCombat[cId] || 0) + take;
+        rem -= take;
+      }
+    }
+    return rem <= 0;
+  };
+
+  let hasPersonnel = false;
+  let summaryAr = '';
+  let summaryEn = '';
+  let lockAr = '';
+  let lockEn = '';
+
+  if (!isFBI && severity <= 4) {
+    const reqCount = netWorth >= 500_000 ? 2 : 1;
+    hasPersonnel = pickUnits(
+      reqCount,
+      ['soldiers', 'sicarios', 'militia', 'specops'],
+      ['mules', 'couriers', 'lieutenants', 'capos']
+    );
+    summaryAr = `تضحية بـ ${reqCount} فرد + تسوية $${cost.toLocaleString()} (-${loyaltyHit} ولاء).`;
+    summaryEn = `Sacrifice ${reqCount} member(s) + $${cost.toLocaleString()} settlement (-${loyaltyHit} loyalty).`;
+    lockAr = `تحتاج ${reqCount} من أفراد العصابة على الأقل.`;
+    lockEn = `Requires at least ${reqCount} gang member(s).`;
+  } else if (!isFBI) {
+    // Heavy Police Raid: requires 2 operatives (Rank 2+ preferred/required)
+    const reqCount = 2;
+    hasPersonnel = pickUnits(
+      reqCount,
+      ['sicarios', 'militia', 'specops'],
+      ['couriers', 'lieutenants', 'capos']
+    );
+    summaryAr = `تضحية بـ ${reqCount} عناصر متوسطة/عليا (رتبة 2+) + تسوية $${cost.toLocaleString()} (-${loyaltyHit} ولاء).`;
+    summaryEn = `Sacrifice ${reqCount} Rank 2+ operatives + $${cost.toLocaleString()} settlement (-${loyaltyHit} loyalty).`;
+    lockAr = `القضية ثقيلة: الشرطة ترفض صغار الشارع وتحتاج ${reqCount} عناصر رتبة 2+ (سعاة/قتلة أو أعلى).`;
+    lockEn = `Heavy case: Police refuse street mules — requires ${reqCount} Rank 2+ operatives.`;
+  } else {
+    // FBI Federal Raid: demands Senior Officer(s) Rank 3+ OR a large Rank 2+ squad
+    const seniorNeed = severity >= 8 ? 2 : 1;
+    const altNeed = severity >= 8 ? 6 : 4;
+
+    const seniorCount =
+      norm.runnerUnits.lieutenants +
+      norm.runnerUnits.capos +
+      norm.combatUnits.militia +
+      norm.combatUnits.specops;
+
+    if (seniorCount >= seniorNeed) {
+      hasPersonnel = pickUnits(
+        seniorNeed,
+        ['militia', 'specops'],
+        ['lieutenants', 'capos']
+      );
+      summaryAr = `تسليم ${seniorNeed} قيادي كبير (رتبة 3+: ملازم/ميليشيا/كابو) + تسوية $${cost.toLocaleString()} (-${loyaltyHit} ولاء).`;
+      summaryEn = `Hand over ${seniorNeed} Senior Officer(s) (Rank 3+) + $${cost.toLocaleString()} settlement (-${loyaltyHit} loyalty).`;
+    } else {
+      hasPersonnel = pickUnits(
+        altNeed,
+        ['sicarios', 'militia', 'specops'],
+        ['couriers', 'lieutenants', 'capos']
+      );
+      summaryAr = `تسليم خلية كاملة (${altNeed} عناصر رتبة 2+) + تسوية $${cost.toLocaleString()} (-${loyaltyHit} ولاء).`;
+      summaryEn = `Hand over a full cell (${altNeed} Rank 2+ operatives) + $${cost.toLocaleString()} settlement (-${loyaltyHit} loyalty).`;
+      lockAr = `الـ FBI يرفض صغار الشارع! يحتاج ${seniorNeed} قيادي (رتبة 3+) أو ${altNeed} عناصر (رتبة 2+).`;
+      lockEn = `FBI refuses low-level mules! Demands ${seniorNeed} Senior Officer(s) (Rank 3+) or ${altNeed} Rank 2+ operatives.`;
+    }
+  }
+
+  if (hasPersonnel && totalFunds < cost) {
+    lockAr = `رصيدك غير كافٍ لدفع تسوية الإغلاق ($${cost.toLocaleString()}).`;
+    lockEn = `Insufficient funds for settlement ($${cost.toLocaleString()}).`;
+  }
+
+  return {
+    eligible: hasPersonnel && totalFunds >= cost,
+    cost,
+    loyaltyHit,
+    summaryAr,
+    summaryEn,
+    reasonIfLockedAr: lockAr,
+    reasonIfLockedEn: lockEn,
+    sacrificeCombat,
+    sacrificeRunners,
+  };
+}
 
 function applyRelocationAndTime(
   state: GameState,
@@ -48,7 +363,9 @@ function applyRelocationAndTime(
     nextSat,
     null,
     rng,
-    state.difficulty || 'medium'
+    state.difficulty || 'medium',
+    false,
+    state.thirst
   );
 
   return {
@@ -115,42 +432,6 @@ export function spendCashOrChecking(
   return { dirtyCash, cleanCash, checking, usedFromChecking };
 }
 
-export function getActiveFirepower(state: GameState): number {
-  const city = CITY_MAP[state.cityId];
-  const canUseHeavy =
-    !city.isInternational ||
-    (CARGO_UPGRADES[state.cargoLevel]?.allowsHeavyWeaponTransit ?? false);
-
-  const tierIdx = Math.max(
-    0,
-    Math.min(ENFORCER_TIERS.length - 1, (state.gang.enforcerTier || 1) - 1)
-  );
-  const tierMult = ENFORCER_TIERS[tierIdx].multiplier;
-
-  const enforcerPower = state.gang.enforcers * GANG_PRICES.enforcerFirepower;
-  const lightPower = state.gang.lightWeapons * GANG_PRICES.lightWeaponPower;
-  const mediumPower = canUseHeavy
-    ? state.gang.mediumWeapons * GANG_PRICES.mediumWeaponPower
-    : 0;
-  const heavyPower = canUseHeavy
-    ? state.gang.heavyWeapons * GANG_PRICES.heavyWeaponPower
-    : 0;
-
-  return Math.round((enforcerPower + lightPower + mediumPower + heavyPower) * tierMult);
-}
-
-export function getEscapeChance(state: GameState, isFBI: boolean): number {
-  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
-  let chance = isFBI ? 20 : 38;
-  if (state.gang.hasDriver) chance += 24;
-  if (state.gang.hasSafeHouse) chance += 16;
-  if (state.gang.hasFakePassport) chance += 14;
-  if (state.gang.hasEscapeVehicle) chance += 14;
-  if (diff.id === 'legendary') chance -= 10;
-  else if (diff.id === 'hard') chance -= 5;
-  return Math.max(10, Math.min(90, chance));
-}
-
 export function createRaidEncounter(
   state: GameState,
   agency: 'police' | 'fbi',
@@ -159,24 +440,57 @@ export function createRaidEncounter(
 ): RaidEncounter {
   const isFBI = agency === 'fbi';
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+  const netWorth = getNetWorth(state);
+
   const severity = isFBI
     ? Math.min(10, Math.max(5, Math.round(state.heat / 10)))
     : Math.min(6, Math.max(2, Math.round(state.heat / 16)));
 
-  const baseReq = isFBI ? 65 + severity * 18 : 25 + severity * 10;
+  // Fair Combat ROI scaling: investing in elite troops & top weapons yields up to 96% dominance!
+  const wealthScale = isFBI
+    ? Math.min(2600, Math.floor(Math.sqrt(Math.max(0, netWorth) / 1000) * 14))
+    : Math.min(240, Math.floor(Math.sqrt(Math.max(0, netWorth) / 1000) * 3.5));
+
+  const baseReq = isFBI ? 140 + severity * 55 + wealthScale : 28 + severity * 24 + wealthScale;
   const requiredFirepower = Math.round(baseReq * diff.raidPowerMult);
+
   const myPower = getActiveFirepower(state);
   const ratio = myPower / Math.max(1, requiredFirepower);
-  const firefightChance = Math.max(8, Math.min(90, Math.round(ratio * 65)));
+
+  let firefightChance: number;
+  if (ratio <= 0) {
+    firefightChance = 8;
+  } else if (ratio < 1.0) {
+    firefightChance = Math.round(10 + ratio * 60); // 10% -> 70%
+  } else {
+    firefightChance = Math.round(70 + (ratio - 1) * 28); // 70% -> 96%
+  }
+  firefightChance = Math.max(8, Math.min(96, firefightChance));
 
   const lawyerDiscount = state.gang.hasLawyer ? 0.65 : 1.0;
   const bribeCost = Math.round(
-    (isFBI ? 45000 + severity * 14000 : 8000 + severity * 3000) * lawyerDiscount
+    (isFBI
+      ? 45000 + severity * 16000 + Math.min(350000, netWorth * 0.03)
+      : 8000 + severity * 3500 + Math.min(60000, netWorth * 0.01)) * lawyerDiscount
   );
   const bailCost = Math.round(
-    (isFBI ? 25000 + severity * 7000 : 5000 + severity * 1500) * lawyerDiscount
+    (isFBI
+      ? 28000 + severity * 9000 + Math.min(280000, netWorth * 0.025)
+      : 5000 + severity * 2000 + Math.min(45000, netWorth * 0.008)) * lawyerDiscount
   );
   const bribeChance = isFBI ? 60 : 88;
+
+  const fallGuyCost = Math.round(
+    (isFBI
+      ? Math.min(
+          Math.max(420000, netWorth * 0.14),
+          Math.max(35000, bailCost * 0.65 + netWorth * 0.035)
+        )
+      : Math.min(
+          Math.max(120000, netWorth * 0.06),
+          Math.max(5000, bailCost + netWorth * 0.015)
+        )) * lawyerDiscount
+  );
 
   return {
     agency,
@@ -189,6 +503,11 @@ export function createRaidEncounter(
     firefightChance,
     reasonAr,
     reasonEn,
+    fallGuyCost,
+    fallGuyCount: isFBI ? (severity >= 8 ? 2 : 1) : severity >= 5 ? 2 : 1,
+    fallGuyMinRank: isFBI ? 3 : severity >= 5 ? 2 : 1,
+    fallGuyAltCount: isFBI ? (severity >= 8 ? 6 : 4) : 2,
+    fallGuyLoyaltyHit: isFBI ? (severity >= 8 ? 44 : 36) : severity >= 5 ? 30 : 24,
   };
 }
 
@@ -199,6 +518,154 @@ function getInventoryValue(state: GameState): number {
     total += item.qty * p;
   }
   return Math.round(total);
+}
+
+/**
+ * Applies realistic firefight attrition:
+ * - Consumes ammo per deployed weapon
+ * - Degrades weapon condition
+ * - Kills fighters (frontline lowest ranks absorb losses first)
+ * - Breaks heavily degraded guns & drops weapons carried by fallen fighters
+ */
+function applyFirefightAttrition(
+  state: GameState,
+  raid: RaidEncounter,
+  won: boolean,
+  rngStart: number
+): {
+  nextGang: GameState['gang'];
+  nextPrng: number;
+  casualties: number;
+  weaponsLost: number;
+  ammoSpent: number;
+} {
+  let rng = rngStart;
+  const norm = normalizeGangState(state.gang);
+  const deployment = computeCombatDeployment(state);
+  const tierCfg = ENFORCER_TIERS[norm.enforcerTier - 1];
+  const mitigation = tierCfg?.casualtyMitigation ?? 0;
+
+  const nextCombat = { ...norm.combatUnits };
+  const nextArsenal = { ...norm.arsenal };
+  for (const w of WEAPON_CATALOG) {
+    nextArsenal[w.id] = { ...norm.arsenal[w.id] };
+  }
+
+  let ammoSpent = 0;
+  let weaponsLost = 0;
+
+  // 1. Consume Ammo & Degrade Weapon Condition
+  const baseWear = (raid.agency === 'fbi' ? 16 : 10) + raid.severity;
+  const effectiveWear = Math.max(6, Math.round(baseWear * (1 - mitigation * 0.6)));
+  const weaponUsedByType: Partial<Record<WeaponId, number>> = {};
+
+  for (const asgn of deployment.assignments) {
+    const spent = asgn.count * asgn.ammoPerFight;
+    const st = nextArsenal[asgn.weaponId];
+    const actualSpent = Math.min(st.ammo, spent);
+    st.ammo -= actualSpent;
+    ammoSpent += actualSpent;
+    weaponUsedByType[asgn.weaponId] =
+      (weaponUsedByType[asgn.weaponId] || 0) + asgn.count;
+  }
+
+  for (const [wIdStr, usedCount] of Object.entries(weaponUsedByType)) {
+    const wId = wIdStr as WeaponId;
+    const st = nextArsenal[wId];
+    if (!st || !usedCount) continue;
+
+    // Degrade condition proportional to how many of that gun fired
+    const ratioUsed = Math.min(1, usedCount / Math.max(1, st.qty));
+    const wear = Math.max(4, Math.round(effectiveWear * (0.45 + 0.55 * ratioUsed)));
+    st.condition = Math.max(0, st.condition - wear);
+
+    // Poorly maintained weapons (< 35%) risk catastrophic failure / destruction
+    if (st.condition < 35 && st.qty > 0) {
+      const rBreak = nextRand(rng);
+      rng = rBreak.nextState;
+      if (rBreak.value < (st.condition < 15 ? 0.75 : 0.45)) {
+        const broken = Math.min(st.qty, Math.max(1, Math.ceil(usedCount * 0.25)));
+        st.qty -= broken;
+        weaponsLost += broken;
+      }
+    }
+  }
+
+  // 2. Combat Casualties (Lowest ranks absorb frontline fire first)
+  let casualties = 0;
+  if (deployment.totalFighters > 0) {
+    const ratio = deployment.totalFirepower / Math.max(1, raid.requiredFirepower);
+    const baseLoss = won
+      ? Math.max(
+          0,
+          Math.round(
+            (raid.severity * (raid.agency === 'fbi' ? 0.34 : 0.2) / Math.max(0.75, ratio)) *
+              (1 - mitigation)
+          )
+        )
+      : Math.max(
+          1,
+          Math.round((1 + raid.severity * (raid.agency === 'fbi' ? 0.48 : 0.32)) * (1 - mitigation * 0.5))
+        );
+
+    const targetDeaths = Math.min(deployment.totalFighters, baseLoss);
+    let deathsLeft = targetDeaths;
+
+    const casualtyOrder: CombatRankId[] = ['soldiers', 'sicarios', 'militia', 'specops'];
+    for (const rankId of casualtyOrder) {
+      if (deathsLeft <= 0) break;
+      const avail = nextCombat[rankId];
+      if (avail <= 0) continue;
+
+      const rankCfg = COMBAT_RANK_MAP[rankId];
+      // High-survivability elite ranks resist single stray casualties on decisive wins
+      const rSurv = nextRand(rng);
+      rng = rSurv.nextState;
+      let take = Math.min(avail, deathsLeft);
+      if (won && rankCfg.survivability >= 2.0 && take === 1 && rSurv.value < 0.45) {
+        take = 0;
+      }
+
+      if (take > 0) {
+        nextCombat[rankId] -= take;
+        casualties += take;
+        deathsLeft -= take;
+
+        // Fallen fighters may drop/lose their assigned weapon in the firefight
+        const rankWeapons = deployment.assignments.filter((a) => a.rankId === rankId);
+        let droppedForRank = 0;
+        for (let i = 0; i < take; i++) {
+          const rDrop = nextRand(rng);
+          rng = rDrop.nextState;
+          if (rDrop.value < (won ? 0.45 : 0.72)) {
+            const targetAsgn = rankWeapons[droppedForRank % Math.max(1, rankWeapons.length)];
+            if (targetAsgn && nextArsenal[targetAsgn.weaponId].qty > 0) {
+              nextArsenal[targetAsgn.weaponId].qty -= 1;
+              weaponsLost += 1;
+              droppedForRank += 1;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const loyaltyLoss = won ? Math.min(12, 3 + casualties * 2) : Math.min(20, 8 + casualties * 2);
+
+  const syncedGang = normalizeGangState({
+    ...norm,
+    combatUnits: nextCombat,
+    arsenal: nextArsenal,
+    loyalty: Math.max(5, norm.loyalty - loyaltyLoss),
+  });
+
+  return {
+    nextGang: syncedGang,
+    nextPrng: rng,
+    casualties,
+    weaponsLost,
+    ammoSpent,
+  };
 }
 
 export function resolveRaidChoice(
@@ -241,55 +708,85 @@ export function resolveRaidChoice(
     return initiateLegalCase(state, rng, raid.agency, raid.reasonAr, raid.reasonEn);
   }
 
-  // 2. Armed Firefight
+  // 2. Armed Firefight (with Ammo, Condition Wear, Deaths & Dropped Weapons!)
   if (choice === 'firefight') {
-    if (roll <= raid.firefightChance) {
-      const tierReduction = (state.gang.enforcerTier || 1) >= 3 ? 1 : 0;
-      const rawLoss = Math.max(1, Math.floor(raid.severity / 3) - tierReduction);
-      const lostEnforcers = Math.min(state.gang.enforcers, rawLoss);
+    const won = roll <= raid.firefightChance;
+    const attr = applyFirefightAttrition(state, raid, won, rng);
+
+    if (won) {
       return {
         nextState: {
           ...state,
-          prngState: rng,
+          prngState: attr.nextPrng,
           heat: 100,
-          gang: {
-            ...state.gang,
-            enforcers: state.gang.enforcers - lostEnforcers,
-            loyalty: Math.max(10, state.gang.loyalty - 8),
-          },
+          gang: attr.nextGang,
           activeRaid: null,
         },
         logType: 'success',
-        ar: `كسرت الحصار في اشتباك مسلح! احتفظت ببضاعتك، لكنك فقدت ${lostEnforcers} من الحراس والـ Heat وصل 100%.`,
-        en: `Broke the siege in a firefight! Kept all cargo, lost ${lostEnforcers} enforcers, Heat maxed at 100%.`,
+        ar: `كسرت الحصار في اشتباك مسلح! احتفظت بكامل بضاعتك — الخسائر: ${attr.casualties} قتلى، ${attr.weaponsLost} أسلحة تالفة/مفقودة، استهلاك ${attr.ammoSpent} ذخيرة. الـ Heat وصل 100%.`,
+        en: `Broke the siege in a firefight! Kept all cargo — Losses: ${attr.casualties} KIA, ${attr.weaponsLost} weapons lost/broken, ${attr.ammoSpent} ammo spent. Heat maxed at 100%.`,
       };
     }
-    return initiateLegalCase(state, rng, raid.agency, raid.reasonAr, raid.reasonEn);
+
+    const battleState: GameState = {
+      ...state,
+      gang: attr.nextGang,
+    };
+    const legalRes = initiateLegalCase(
+      battleState,
+      attr.nextPrng,
+      raid.agency,
+      `${raid.reasonAr} (خسرت الاشتباك: ${attr.casualties} قتلى و${attr.weaponsLost} أسلحة مفقودة)`,
+      `${raid.reasonEn} (Lost firefight: ${attr.casualties} KIA & ${attr.weaponsLost} weapons lost)`
+    );
+    return legalRes;
   }
 
-  // 3. Fall Guy + Lawyer Bail (uses Cash + Checking)
+  // 3. Dynamic Proportional Fall Guy + Settlement
   if (choice === 'fallguy') {
-    const hasMember = state.gang.runners > 0 || state.gang.enforcers > 0;
-    const paid = spendCashOrChecking(state, raid.bailCost);
-    if (!hasMember || !paid) {
+    const evalFg = evaluateFallGuy(state, raid);
+    if (!evalFg.eligible) {
       return {
         nextState: state,
         logType: 'warn',
-        ar: 'تحتاج لفرد عصابة على الأقل ورصيد كافٍ (كاش أو بنك جاري) لدفع الكفالة.',
-        en: 'You need at least one gang member and enough funds (cash or checking) for bail.',
+        ar: evalFg.reasonIfLockedAr || 'شروط كبش الفداء غير مكتملة.',
+        en: evalFg.reasonIfLockedEn || 'Fall Guy requirements not met.',
       };
     }
 
-    const nextRunners =
-      state.gang.runners > 0 ? state.gang.runners - 1 : state.gang.runners;
-    const nextEnforcers =
-      state.gang.runners === 0 && state.gang.enforcers > 0
-        ? state.gang.enforcers - 1
-        : state.gang.enforcers;
+    const paid = spendCashOrChecking(state, evalFg.cost);
+    if (!paid) {
+      return {
+        nextState: state,
+        logType: 'warn',
+        ar: 'لا تملك رصيدًا كافيًا لدفع تسوية الإغلاق.',
+        en: 'Insufficient funds for settlement.',
+      };
+    }
+
+    const norm = normalizeGangState(state.gang);
+    const nextCombat = { ...norm.combatUnits };
+    const nextRunners = { ...norm.runnerUnits };
+
+    for (const [k, v] of Object.entries(evalFg.sacrificeCombat)) {
+      const id = k as CombatRankId;
+      nextCombat[id] = Math.max(0, nextCombat[id] - (v || 0));
+    }
+    for (const [k, v] of Object.entries(evalFg.sacrificeRunners)) {
+      const id = k as RunnerRankId;
+      nextRunners[id] = Math.max(0, nextRunners[id] - (v || 0));
+    }
+
+    const syncedGang = normalizeGangState({
+      ...norm,
+      combatUnits: nextCombat,
+      runnerUnits: nextRunners,
+      loyalty: Math.max(5, norm.loyalty - evalFg.loyaltyHit),
+    });
 
     const bankNoteAr =
       paid.usedFromChecking > 0
-        ? ` (سُحب $${paid.usedFromChecking.toLocaleString()} من الحساب الجاري)`
+        ? ` (سُحب $${paid.usedFromChecking.toLocaleString()} من البنك الجاري)`
         : '';
     const bankNoteEn =
       paid.usedFromChecking > 0
@@ -304,17 +801,12 @@ export function resolveRaidChoice(
         cleanCash: paid.cleanCash,
         bank: { ...state.bank, checking: paid.checking },
         heat: Math.max(15, state.heat - 35),
-        gang: {
-          ...state.gang,
-          runners: nextRunners,
-          enforcers: nextEnforcers,
-          loyalty: Math.max(5, state.gang.loyalty - 30),
-        },
+        gang: syncedGang,
         activeRaid: null,
       },
       logType: 'warn',
-      ar: `ضحّيت بأحد رجالك ككبش فداء ودفعت كفالة $${raid.bailCost.toLocaleString()}${bankNoteAr}. انخفض الولاء (-30).`,
-      en: `Sacrificed a gang member as fall guy and paid $${raid.bailCost.toLocaleString()} bail${bankNoteEn}. Loyalty dropped (-30).`,
+      ar: `أغلقت القضية عبر كبش فداء! ${evalFg.summaryAr}${bankNoteAr}`,
+      en: `Closed the raid via Fall Guy! ${evalFg.summaryEn}${bankNoteEn}`,
     };
   }
 
@@ -355,7 +847,6 @@ export function resolveRaidChoice(
     };
   }
 
-  // Bribe rejected -> arrested & sent to Custody / Federal Trial!
   return initiateLegalCase(
     {
       ...state,
@@ -549,7 +1040,6 @@ export function resolveTrialChoice(
       };
     }
 
-    // Short Detention (guaranteed non-lethal)
     const relocated = applyRelocationAndTime(state, rng, 'bronx', 3);
     return {
       nextState: {
@@ -565,8 +1055,6 @@ export function resolveTrialChoice(
   }
 
   // === FBI FEDERAL TRIAL OPTIONS ===
-
-  // 1. Plea Deal
   if (choice === 'plea') {
     const available = state.dirtyCash + state.cleanCash + state.bank.checking;
     const actualFine = Math.min(available, trial.pleaFine);
@@ -590,7 +1078,6 @@ export function resolveTrialChoice(
     };
   }
 
-  // 2. Flip / Informant against a Council Rival
   if (choice === 'flip' && targetRivalId) {
     const target = state.rivals.find((rv) => rv.id === targetRivalId);
     if (!target) {
@@ -647,7 +1134,6 @@ export function resolveTrialChoice(
     };
   }
 
-  // 3. Full Legal Defense
   if (roll <= trial.defenseWinChance) {
     const fee = Math.min(
       state.dirtyCash + state.cleanCash + state.bank.checking,
@@ -671,7 +1157,6 @@ export function resolveTrialChoice(
     };
   }
 
-  // Lost Federal Trial -> Asset Freeze! Survive ONLY if Offshore >= $10,000
   if (state.bank.offshore >= 10000) {
     const relocated = applyRelocationAndTime(state, rng, 'bronx', 10);
     return {

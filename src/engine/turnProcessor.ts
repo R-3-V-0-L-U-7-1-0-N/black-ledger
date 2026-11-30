@@ -2,17 +2,39 @@ import { CITY_MAP } from '../data/cities';
 import { COMMODITY_MAP } from '../data/commodities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import {
+  AMMO_DEPOT_UPGRADES,
+  ARMORY_UPGRADES,
   CARGO_UPGRADES,
+  COMBAT_RANK_MAP,
   DURATION_CONFIGS,
   ENFORCER_TIERS,
   FRONT_UPGRADES,
   GANG_PRICES,
+  RUNNER_RANK_MAP,
   RUNNER_TIERS,
+  WEAPON_CATALOG,
+  WEAPON_MAP,
+  createDefaultGangState,
+  getDistributionStealthReduction,
+  getGangBonusCost,
+  getGangDailyWages,
   getMaxEnforcers,
   getMaxRunners,
-  getMaxWeaponsPerCategory,
+  getTotalArsenalAmmo,
+  getTotalArsenalWeapons,
+  getWeaponMaintainCost,
+  getWeaponRestockCost,
+  normalizeGangState,
 } from '../data/upgrades';
-import { DifficultyLevel, DurationMode, GameState, PagerMessage } from './types';
+import {
+  CombatRankId,
+  DifficultyLevel,
+  DurationMode,
+  GameState,
+  PagerMessage,
+  RunnerRankId,
+  WeaponId,
+} from './types';
 import { nextRand } from './prng';
 import {
   applyTradeSaturation,
@@ -125,21 +147,7 @@ export function createInitialState(
       cds: [],
       bonds: [],
     },
-    gang: {
-      runners: 0,
-      enforcers: 0,
-      runnerTier: 1,
-      enforcerTier: 1,
-      hasDriver: false,
-      hasLawyer: false,
-      loyalty: 80,
-      lightWeapons: 0,
-      mediumWeapons: 0,
-      heavyWeapons: 0,
-      hasSafeHouse: false,
-      hasFakePassport: false,
-      hasEscapeVehicle: false,
-    },
+    gang: createDefaultGangState(),
     assets: [],
     rival: {
       name: rivals[0].nameEn,
@@ -165,8 +173,10 @@ export function createInitialState(
         id: 'log-1-1',
         day: 1,
         type: 'info',
-        textAr: 'أهلاً بك في Black Ledger. ابنِ إمبراطورية أصولك الإنتاجية، عطّش الأسواق، ونافس على كرسي العرّاب!',
-        textEn: 'Welcome to Black Ledger. Build your cartel empire, squeeze markets, and claim the Godfather seat!',
+        textAr:
+          'أهلاً بك في Black Ledger. ابنِ إمبراطورية أصولك الإنتاجية، وسّع ترسانتك وذخيرتك، ونافس على كرسي العرّاب!',
+        textEn:
+          'Welcome to Black Ledger. Build your cartel empire, expand your Armory & Ammo Depot, and claim the Godfather seat!',
       },
     ],
   };
@@ -219,8 +229,7 @@ export function buyCommodity(
 
   const city = CITY_MAP[state.cityId];
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
-  const runnerTier = RUNNER_TIERS[Math.max(0, (state.gang.runnerTier || 1) - 1)];
-  const stealthMult = 1 - (runnerTier?.heatReduction ?? 0);
+  const stealthMult = 1 - getDistributionStealthReduction(state.gang);
 
   const volumeHeat = actualQty * item.weight * 0.08;
   const valueHeat = Math.pow(cost / 12000, 0.78) * 3.2;
@@ -238,7 +247,10 @@ export function buyCommodity(
     -actualQty
   );
 
-  const thirstDelta = Math.min(22, (actualQty / Math.max(15, city.marketCapacity * 0.65)) * 18);
+  const thirstDelta = Math.min(
+    22,
+    (actualQty / Math.max(15, city.marketCapacity * 0.65)) * 18
+  );
   const nextThirst = adjustCityThirst(state.thirst, state.cityId, commodityId, thirstDelta);
 
   return {
@@ -302,8 +314,7 @@ export function sellCommodity(
 
   const city = CITY_MAP[state.cityId];
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
-  const runnerTier = RUNNER_TIERS[Math.max(0, (state.gang.runnerTier || 1) - 1)];
-  const stealthMult = 1 - (runnerTier?.heatReduction ?? 0);
+  const stealthMult = 1 - getDistributionStealthReduction(state.gang);
 
   const volumeHeat = actualQty * item.weight * 0.1;
   const valueHeat = Math.pow(revenue / 10000, 0.8) * 3.8;
@@ -321,8 +332,16 @@ export function sellCommodity(
     actualQty
   );
 
-  const thirstRelief = -Math.min(28, (actualQty / Math.max(15, city.marketCapacity * 0.5)) * 20);
-  const nextThirst = adjustCityThirst(state.thirst, state.cityId, commodityId, thirstRelief);
+  const thirstRelief = -Math.min(
+    28,
+    (actualQty / Math.max(15, city.marketCapacity * 0.5)) * 20
+  );
+  const nextThirst = adjustCityThirst(
+    state.thirst,
+    state.cityId,
+    commodityId,
+    thirstRelief
+  );
 
   return {
     ...state,
@@ -527,14 +546,23 @@ export function spendCash(
 export type GangActionType =
   | 'hire_runner'
   | 'hire_enforcer'
+  | `hire_combat:${CombatRankId}`
+  | `hire_runner_rank:${RunnerRankId}`
   | 'upgrade_runner_tier'
   | 'upgrade_enforcer_tier'
+  | 'upgrade_armory'
+  | 'upgrade_ammo_depot'
   | 'hire_driver'
   | 'hire_lawyer'
   | 'pay_bonus'
   | 'buy_light'
   | 'buy_medium'
   | 'buy_heavy'
+  | `buy_weapon:${WeaponId}`
+  | `restock_ammo:${WeaponId}`
+  | `maintain_weapon:${WeaponId}`
+  | 'restock_all_ammo'
+  | 'maintain_all_weapons'
   | 'buy_safehouse'
   | 'buy_passport'
   | 'buy_vehicle';
@@ -542,146 +570,355 @@ export type GangActionType =
 export function gangAction(state: GameState, action: GangActionType): GameState {
   if (state.gameOver || state.activeRaid || state.activeTrial) return state;
 
+  const norm = normalizeGangState(state.gang);
   const maxRunners = getMaxRunners(state.cargoLevel);
   const maxEnforcers = getMaxEnforcers(state.frontLevel);
-  const maxWeapons = getMaxWeaponsPerCategory(state.gang.enforcers);
+  const armory = ARMORY_UPGRADES[norm.armoryLevel];
+  const ammoDepot = AMMO_DEPOT_UPGRADES[norm.ammoDepotLevel];
 
+  // Legacy aliases mapped cleanly
   if (action === 'hire_runner') {
-    if (state.gang.runners >= maxRunners) return state;
-    const paid = spendCash(state, GANG_PRICES.runnerHire, true);
-    if (!paid) return state;
-    return appendLog(
-      { ...paid, gang: { ...paid.gang, runners: paid.gang.runners + 1 } },
-      'success',
-      `تم تجنيد موزّع جديد (${paid.gang.runners + 1}/${maxRunners}).`,
-      `Hired a new Runner (${paid.gang.runners + 1}/${maxRunners}).`
-    );
+    return gangAction(state, 'hire_runner_rank:mules');
   }
-
   if (action === 'hire_enforcer') {
-    if (state.gang.enforcers >= maxEnforcers) return state;
-    const paid = spendCash(state, GANG_PRICES.enforcerHire, true);
+    return gangAction(state, 'hire_combat:soldiers');
+  }
+  if (action === 'buy_light') {
+    return gangAction(state, 'buy_weapon:pistol_9mm');
+  }
+  if (action === 'buy_medium') {
+    return gangAction(state, 'buy_weapon:smg_mp5');
+  }
+  if (action === 'buy_heavy') {
+    return gangAction(state, 'buy_weapon:rifle_ak');
+  }
+
+  // 1. Hire Hierarchical Combat Units
+  if (action.startsWith('hire_combat:')) {
+    const rankId = action.slice('hire_combat:'.length) as CombatRankId;
+    const cfg = COMBAT_RANK_MAP[rankId];
+    if (!cfg || state.frontLevel < cfg.minFrontLevel) return state;
+    if (norm.enforcers >= maxEnforcers) return state;
+
+    const paid = spendCash(state, cfg.hireCost, true);
     if (!paid) return state;
+
+    const nextGang = normalizeGangState({
+      ...norm,
+      combatUnits: {
+        ...norm.combatUnits,
+        [rankId]: norm.combatUnits[rankId] + 1,
+      },
+    });
     return appendLog(
-      { ...paid, gang: { ...paid.gang, enforcers: paid.gang.enforcers + 1 } },
+      { ...paid, gang: nextGang },
       'success',
-      `تم تجنيد حارس مسلح جديد (${paid.gang.enforcers + 1}/${maxEnforcers}).`,
-      `Hired a new Enforcer (${paid.gang.enforcers + 1}/${maxEnforcers}).`
+      `تم تجنيد ${cfg.nameAr} (${nextGang.enforcers}/${maxEnforcers}).`,
+      `Recruited ${cfg.nameEn} (${nextGang.enforcers}/${maxEnforcers}).`
     );
   }
 
+  // 2. Hire Hierarchical Distribution Units
+  if (action.startsWith('hire_runner_rank:')) {
+    const rankId = action.slice('hire_runner_rank:'.length) as RunnerRankId;
+    const cfg = RUNNER_RANK_MAP[rankId];
+    if (!cfg || state.cargoLevel < cfg.minCargoLevel) return state;
+    if (norm.runners >= maxRunners) return state;
+
+    const paid = spendCash(state, cfg.hireCost, true);
+    if (!paid) return state;
+
+    const nextGang = normalizeGangState({
+      ...norm,
+      runnerUnits: {
+        ...norm.runnerUnits,
+        [rankId]: norm.runnerUnits[rankId] + 1,
+      },
+    });
+    return appendLog(
+      { ...paid, gang: nextGang },
+      'success',
+      `تم تجنيد ${cfg.nameAr} (${nextGang.runners}/${maxRunners}).`,
+      `Recruited ${cfg.nameEn} (${nextGang.runners}/${maxRunners}).`
+    );
+  }
+
+  // 3. Upgrade Division Doctrine Tiers
   if (action === 'upgrade_runner_tier') {
-    const currentTier = state.gang.runnerTier || 1;
-    const nextTier = RUNNER_TIERS[currentTier];
+    const nextTier = RUNNER_TIERS[norm.runnerTier];
     if (!nextTier) return state;
     const paid = spendCash(state, nextTier.cost, true);
     if (!paid) return state;
     return appendLog(
-      { ...paid, gang: { ...paid.gang, runnerTier: nextTier.tier } },
+      { ...paid, gang: normalizeGangState({ ...norm, runnerTier: nextTier.tier }) },
       'success',
-      `تمت ترقية كفاءة الموزعين إلى: ${nextTier.nameAr} (${nextTier.multiplier}x)!`,
-      `Upgraded Runners to Tier ${nextTier.tier}: ${nextTier.nameEn} (${nextTier.multiplier}x)!`
+      `تمت ترقية عقيدة شبكة التوزيع إلى: ${nextTier.nameAr} (${nextTier.multiplier}x)!`,
+      `Upgraded Distribution Division to Tier ${nextTier.tier}: ${nextTier.nameEn} (${nextTier.multiplier}x)!`
     );
   }
 
   if (action === 'upgrade_enforcer_tier') {
-    const currentTier = state.gang.enforcerTier || 1;
-    const nextTier = ENFORCER_TIERS[currentTier];
+    const nextTier = ENFORCER_TIERS[norm.enforcerTier];
     if (!nextTier) return state;
     const paid = spendCash(state, nextTier.cost, true);
     if (!paid) return state;
     return appendLog(
-      { ...paid, gang: { ...paid.gang, enforcerTier: nextTier.tier } },
+      { ...paid, gang: normalizeGangState({ ...norm, enforcerTier: nextTier.tier }) },
       'success',
-      `تمت ترقية تدريب الحراس إلى: ${nextTier.nameAr} (${nextTier.multiplier}x قوة نارية)!`,
-      `Upgraded Enforcers to Tier ${nextTier.tier}: ${nextTier.nameEn} (${nextTier.multiplier}x firepower)!`
+      `تمت ترقية عقيدة الجناح القتالي إلى: ${nextTier.nameAr} (${nextTier.multiplier}x قوة نارية)!`,
+      `Upgraded Paramilitary Division to Tier ${nextTier.tier}: ${nextTier.nameEn} (${nextTier.multiplier}x firepower)!`
     );
   }
 
-  if (action === 'hire_driver' && !state.gang.hasDriver) {
+  // 4. Upgrade Armory (Weapons Storage) & Ammo Depot (Cheaper Munitions Storage)
+  if (action === 'upgrade_armory') {
+    const nextArmory = ARMORY_UPGRADES[norm.armoryLevel + 1];
+    if (!nextArmory) return state;
+    const paid = spendCash(state, nextArmory.cost, true);
+    if (!paid) return state;
+    return appendLog(
+      {
+        ...paid,
+        gang: normalizeGangState({ ...norm, armoryLevel: nextArmory.level }),
+      },
+      'success',
+      `تم توسيع مخزن السلاح إلى: ${nextArmory.nameAr} (سعة ${nextArmory.weaponCapacity} سلاح)!`,
+      `Expanded Armory to: ${nextArmory.nameEn} (${nextArmory.weaponCapacity} weapon cap)!`
+    );
+  }
+
+  if (action === 'upgrade_ammo_depot') {
+    const nextDepot = AMMO_DEPOT_UPGRADES[norm.ammoDepotLevel + 1];
+    if (!nextDepot) return state;
+    const paid = spendCash(state, nextDepot.cost, true);
+    if (!paid) return state;
+    return appendLog(
+      {
+        ...paid,
+        gang: normalizeGangState({ ...norm, ammoDepotLevel: nextDepot.level }),
+      },
+      'success',
+      `تم توسيع مخزن الذخيرة إلى: ${nextDepot.nameAr} (سعة ${nextDepot.ammoCapacity} مخزن)!`,
+      `Expanded Ammo Depot to: ${nextDepot.nameEn} (${nextDepot.ammoCapacity} ammo cap)!`
+    );
+  }
+
+  // 5. Buy Weapon (Stored in Armory + includes starter ammo if Ammo Depot has room)
+  if (action.startsWith('buy_weapon:')) {
+    const wId = action.slice('buy_weapon:'.length) as WeaponId;
+    const w = WEAPON_MAP[wId];
+    if (!w || w.tier > armory.maxWeaponTier) return state;
+
+    const usedWeapons = getTotalArsenalWeapons(norm.arsenal);
+    if (usedWeapons >= armory.weaponCapacity) return state;
+
+    const paid = spendCash(state, w.unitCost, true);
+    if (!paid) return state;
+
+    const prev = norm.arsenal[wId];
+    const newQty = prev.qty + 1;
+    // New pristine gun lifts average condition smoothly
+    const nextCond =
+      prev.qty === 0 ? 100 : Math.min(100, Math.round((prev.condition * prev.qty + 100) / newQty));
+
+    const usedAmmo = getTotalArsenalAmmo(norm.arsenal);
+    const freeAmmoSpace = Math.max(0, ammoDepot.ammoCapacity - usedAmmo);
+    const starterAmmo = Math.min(freeAmmoSpace, w.ammoPerFight * 2);
+
+    const nextGang = normalizeGangState({
+      ...norm,
+      arsenal: {
+        ...norm.arsenal,
+        [wId]: {
+          qty: newQty,
+          ammo: prev.ammo + starterAmmo,
+          condition: nextCond,
+        },
+      },
+    });
+    return { ...paid, gang: nextGang };
+  }
+
+  // 6. Restock Ammo for Specific Weapon
+  if (action.startsWith('restock_ammo:')) {
+    const wId = action.slice('restock_ammo:'.length) as WeaponId;
+    const w = WEAPON_MAP[wId];
+    if (!w) return state;
+
+    const usedAmmo = getTotalArsenalAmmo(norm.arsenal);
+    const freeSpace = Math.max(0, ammoDepot.ammoCapacity - usedAmmo);
+    if (freeSpace <= 0) return state;
+
+    const addAmt = Math.min(w.ammoPackSize, freeSpace);
+    const packCost = getWeaponRestockCost(wId, norm.ammoDepotLevel);
+    const cost = Math.max(20, Math.round((packCost * addAmt) / w.ammoPackSize));
+
+    const paid = spendCash(state, cost, true);
+    if (!paid) return state;
+
+    const prev = norm.arsenal[wId];
+    const nextGang = normalizeGangState({
+      ...norm,
+      arsenal: {
+        ...norm.arsenal,
+        [wId]: { ...prev, ammo: prev.ammo + addAmt },
+      },
+    });
+    return { ...paid, gang: nextGang };
+  }
+
+  // 7. Restock All Owned Weapons (Top-up to 3 fights worth per owned gun within Ammo Depot cap)
+  if (action === 'restock_all_ammo') {
+    let freeSpace = Math.max(0, ammoDepot.ammoCapacity - getTotalArsenalAmmo(norm.arsenal));
+    if (freeSpace <= 0) return state;
+
+    const nextArsenal = { ...norm.arsenal };
+    let totalCost = 0;
+    let totalAdded = 0;
+
+    // Prioritize strongest weapons first
+    const desc = [...WEAPON_CATALOG].sort((a, b) => b.firepower - a.firepower);
+    for (const w of desc) {
+      const st = norm.arsenal[w.id];
+      if (!st || st.qty <= 0 || freeSpace <= 0) continue;
+      const targetAmmo = st.qty * w.ammoPerFight * 3;
+      const needed = Math.max(0, targetAmmo - st.ammo);
+      const add = Math.min(needed, freeSpace);
+      if (add <= 0) continue;
+
+      const unitPrice = getWeaponRestockCost(w.id, norm.ammoDepotLevel) / w.ammoPackSize;
+      totalCost += Math.round(add * unitPrice);
+      totalAdded += add;
+      freeSpace -= add;
+      nextArsenal[w.id] = { ...st, ammo: st.ammo + add };
+    }
+
+    if (totalAdded <= 0 || totalCost <= 0) return state;
+    const paid = spendCash(state, totalCost, true);
+    if (!paid) return state;
+
+    return appendLog(
+      { ...paid, gang: normalizeGangState({ ...norm, arsenal: nextArsenal }) },
+      'success',
+      `تمت تعبئة الذخيرة بالكامل (+${totalAdded} مخزن مقابل $${totalCost.toLocaleString()}).`,
+      `Restocked all weapon ammo (+${totalAdded} rounds for $${totalCost.toLocaleString()}).`
+    );
+  }
+
+  // 8. Maintain Specific Weapon
+  if (action.startsWith('maintain_weapon:')) {
+    const wId = action.slice('maintain_weapon:'.length) as WeaponId;
+    const st = norm.arsenal[wId];
+    if (!st || st.qty <= 0 || st.condition >= 100) return state;
+
+    const cost = getWeaponMaintainCost(wId, st, norm.armoryLevel);
+    const paid = spendCash(state, cost, true);
+    if (!paid) return state;
+
+    const nextGang = normalizeGangState({
+      ...norm,
+      arsenal: {
+        ...norm.arsenal,
+        [wId]: { ...st, condition: 100 },
+      },
+    });
+    return appendLog(
+      { ...paid, gang: nextGang },
+      'success',
+      `تمت صيانة ${WEAPON_MAP[wId].nameAr} بالكامل (100% مقابل $${cost.toLocaleString()}).`,
+      `Fully maintained ${WEAPON_MAP[wId].nameEn} (100% for $${cost.toLocaleString()}).`
+    );
+  }
+
+  // 9. Maintain All Weapons
+  if (action === 'maintain_all_weapons') {
+    const nextArsenal = { ...norm.arsenal };
+    let totalCost = 0;
+
+    for (const w of WEAPON_CATALOG) {
+      const st = norm.arsenal[w.id];
+      if (!st || st.qty <= 0 || st.condition >= 100) continue;
+      totalCost += getWeaponMaintainCost(w.id, st, norm.armoryLevel);
+      nextArsenal[w.id] = { ...st, condition: 100 };
+    }
+
+    if (totalCost <= 0) return state;
+    const paid = spendCash(state, totalCost, true);
+    if (!paid) return state;
+
+    return appendLog(
+      { ...paid, gang: normalizeGangState({ ...norm, arsenal: nextArsenal }) },
+      'success',
+      `تمت صيانة كامل الترسانة إلى 100% مقابل $${totalCost.toLocaleString()}.`,
+      `Maintained entire arsenal to 100% condition for $${totalCost.toLocaleString()}.`
+    );
+  }
+
+  // 10. Specialists & Escape Gear
+  if (action === 'hire_driver' && !norm.hasDriver) {
     const paid = spendCash(state, GANG_PRICES.driverHire, true);
     if (!paid) return state;
     return appendLog(
-      { ...paid, gang: { ...paid.gang, hasDriver: true } },
+      { ...paid, gang: normalizeGangState({ ...norm, hasDriver: true }) },
       'success',
       'تم تعيين سائق هروب محترف (+24% فرصة نجاة).',
       'Hired a Getaway Driver (+24% escape odds).'
     );
   }
 
-  if (action === 'hire_lawyer' && !state.gang.hasLawyer) {
+  if (action === 'hire_lawyer' && !norm.hasLawyer) {
     const paid = spendCash(state, GANG_PRICES.lawyerHire, true);
     if (!paid) return state;
     return appendLog(
-      { ...paid, gang: { ...paid.gang, hasLawyer: true } },
+      { ...paid, gang: normalizeGangState({ ...norm, hasLawyer: true }) },
       'success',
       'تم التعاقد مع محامي فاسد (يقلل الغرامات ويدافع عنك في المحكمة الفيدرالية).',
       'Retained a Corrupt Lawyer (reduces fines & strengthens Police/FBI legal defense).'
     );
   }
 
+  // 11. Loyalty Bonus — strictly blocked at 100% & scales with Wealth + Payroll!
   if (action === 'pay_bonus') {
-    const members = Math.max(1, state.gang.runners + state.gang.enforcers);
-    const cost = members * GANG_PRICES.bonusCostPerMember;
+    if (norm.loyalty >= 100) return state;
+    const cost = getGangBonusCost(norm, getNetWorth(state));
     const paid = spendCash(state, cost, true);
     if (!paid) return state;
     return appendLog(
       {
         ...paid,
-        gang: { ...paid.gang, loyalty: Math.min(100, paid.gang.loyalty + 20) },
+        gang: normalizeGangState({
+          ...norm,
+          loyalty: Math.min(100, norm.loyalty + 20),
+        }),
       },
       'success',
-      `وزعت مكافآت ($${cost.toLocaleString()}) وارتفع ولاء العصابة.`,
-      `Paid gang bonuses ($${cost.toLocaleString()}); loyalty increased.`
+      `وزعت مكافآت كارتيل ($${cost.toLocaleString()}) وارتفع ولاء العصابة إلى ${Math.min(
+        100,
+        norm.loyalty + 20
+      )}%.`,
+      `Paid syndicate bonuses ($${cost.toLocaleString()}); loyalty rose to ${Math.min(
+        100,
+        norm.loyalty + 20
+      )}%.`
     );
   }
 
-  if (action === 'buy_light') {
-    if (state.gang.lightWeapons >= maxWeapons) return state;
-    const paid = spendCash(state, GANG_PRICES.lightWeaponCost, true);
-    if (!paid) return state;
-    return {
-      ...paid,
-      gang: { ...paid.gang, lightWeapons: paid.gang.lightWeapons + 1 },
-    };
-  }
-
-  if (action === 'buy_medium') {
-    if (state.gang.mediumWeapons >= maxWeapons) return state;
-    const paid = spendCash(state, GANG_PRICES.mediumWeaponCost, true);
-    if (!paid) return state;
-    return {
-      ...paid,
-      gang: { ...paid.gang, mediumWeapons: paid.gang.mediumWeapons + 1 },
-    };
-  }
-
-  if (action === 'buy_heavy') {
-    if (state.gang.heavyWeapons >= maxWeapons) return state;
-    const paid = spendCash(state, GANG_PRICES.heavyWeaponCost, true);
-    if (!paid) return state;
-    return {
-      ...paid,
-      gang: { ...paid.gang, heavyWeapons: paid.gang.heavyWeapons + 1 },
-    };
-  }
-
-  if (action === 'buy_safehouse' && !state.gang.hasSafeHouse) {
+  if (action === 'buy_safehouse' && !norm.hasSafeHouse) {
     const paid = spendCash(state, GANG_PRICES.safeHouseCost, true);
     if (!paid) return state;
-    return { ...paid, gang: { ...paid.gang, hasSafeHouse: true } };
+    return { ...paid, gang: normalizeGangState({ ...norm, hasSafeHouse: true }) };
   }
 
-  if (action === 'buy_passport' && !state.gang.hasFakePassport) {
+  if (action === 'buy_passport' && !norm.hasFakePassport) {
     const paid = spendCash(state, GANG_PRICES.fakePassportCost, true);
     if (!paid) return state;
-    return { ...paid, gang: { ...paid.gang, hasFakePassport: true } };
+    return { ...paid, gang: normalizeGangState({ ...norm, hasFakePassport: true }) };
   }
 
-  if (action === 'buy_vehicle' && !state.gang.hasEscapeVehicle) {
+  if (action === 'buy_vehicle' && !norm.hasEscapeVehicle) {
     const paid = spendCash(state, GANG_PRICES.escapeVehicleCost, true);
     if (!paid) return state;
-    return { ...paid, gang: { ...paid.gang, hasEscapeVehicle: true } };
+    return { ...paid, gang: normalizeGangState({ ...norm, hasEscapeVehicle: true }) };
   }
 
   return state;
@@ -712,11 +949,7 @@ export function advanceDays(
     precursors: state.precursors ?? 0,
     assets: state.assets || [],
     activeTrial: state.activeTrial ?? null,
-    gang: {
-      ...state.gang,
-      runnerTier: state.gang.runnerTier || 1,
-      enforcerTier: state.gang.enforcerTier || 1,
-    },
+    gang: normalizeGangState(state.gang),
     rivals: state.rivals?.length
       ? state.rivals
       : createInitialRivals(state.difficulty || 'medium'),
@@ -830,16 +1063,7 @@ export function advanceDays(
 
     const front = FRONT_UPGRADES[current.frontLevel];
     const cargo = CARGO_UPGRADES[current.cargoLevel];
-    const runnerTier = RUNNER_TIERS[Math.max(0, (current.gang.runnerTier || 1) - 1)];
-    const enforcerTier = ENFORCER_TIERS[Math.max(0, (current.gang.enforcerTier || 1) - 1)];
-
-    const gangWages =
-      current.gang.runners *
-        (GANG_PRICES.runnerDailyWage + (runnerTier?.extraWagePerMember ?? 0)) +
-      current.gang.enforcers *
-        (GANG_PRICES.enforcerDailyWage + (enforcerTier?.extraWagePerMember ?? 0)) +
-      (current.gang.hasDriver ? GANG_PRICES.driverDailyWage : 0) +
-      (current.gang.hasLawyer ? GANG_PRICES.lawyerDailyWage : 0);
+    const gangWages = getGangDailyWages(current.gang);
 
     const totalUpkeep = front.dailyUpkeep + cargo.dailyUpkeep + gangWages;
     current.cleanCash += front.passiveIncome;
@@ -854,10 +1078,10 @@ export function advanceDays(
           current.cleanCash -= rem;
         } else {
           current.cleanCash = 0;
-          current.gang = {
+          current.gang = normalizeGangState({
             ...current.gang,
             loyalty: Math.max(0, current.gang.loyalty - 8),
-          };
+          });
         }
       }
     }
@@ -877,14 +1101,14 @@ export function advanceDays(
         Math.round((current.suspicion + assetRes.suspicionDelta) * 10) / 10
       );
       if (assetRes.enforcersLost > 0 || assetRes.loyaltyDelta !== 0) {
-        current.gang = {
+        current.gang = normalizeGangState({
           ...current.gang,
           enforcers: Math.max(0, current.gang.enforcers - assetRes.enforcersLost),
           loyalty: Math.max(
             0,
             Math.min(100, current.gang.loyalty + assetRes.loyaltyDelta)
           ),
-        };
+        });
       }
       for (const l of assetRes.logs) {
         current = appendLog(current, l.type, l.ar, l.en);
@@ -910,17 +1134,17 @@ export function advanceDays(
         current.bank = paid.bank;
       } else {
         current.dirtyCash = 0;
-        current.gang = {
+        current.gang = normalizeGangState({
           ...current.gang,
           loyalty: Math.max(0, current.gang.loyalty - 4),
-        };
+        });
       }
     }
     if (ecoRes.loyaltyDelta !== 0) {
-      current.gang = {
+      current.gang = normalizeGangState({
         ...current.gang,
         loyalty: Math.max(0, Math.min(100, current.gang.loyalty + ecoRes.loyaltyDelta)),
-      };
+      });
     }
     for (const l of ecoRes.logs) {
       current = appendLog(current, l.type, l.ar, l.en);
@@ -1061,7 +1285,9 @@ export function advanceDays(
           current,
           'danger',
           isFBI ? 'مداهمة FBI فورية! اختر خطة النجاة.' : 'كبسة شرطة! اختر خطتك.',
-          isFBI ? 'IMMEDIATE FBI RAID! Choose your survival plan.' : 'Police raid! Choose your move.'
+          isFBI
+            ? 'IMMEDIATE FBI RAID! Choose your survival plan.'
+            : 'Police raid! Choose your move.'
         );
         break;
       }

@@ -1,7 +1,7 @@
 import React from 'react';
 import { AlertTriangle, Crosshair, DollarSign, Footprints, UserMinus } from 'lucide-react';
 import { GameState, Lang } from '../engine/types';
-import { getActiveFirepower } from '../engine/combat';
+import { computeCombatDeployment, evaluateFallGuy } from '../engine/combat';
 
 interface Props {
   state: GameState;
@@ -14,10 +14,9 @@ export const RaidModal: React.FC<Props> = ({ state, lang, onChoice }) => {
   if (!raid) return null;
 
   const isAr = lang === 'ar';
-  // Cash + Bank Checking can be used for Bail & Bribe
   const totalFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
-  const hasMember = state.gang.runners > 0 || state.gang.enforcers > 0;
-  const myPower = getActiveFirepower(state);
+  const deployment = computeCombatDeployment(state);
+  const fallGuy = evaluateFallGuy(state, raid);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -43,13 +42,24 @@ export const RaidModal: React.FC<Props> = ({ state, lang, onChoice }) => {
         <div className="flex flex-wrap justify-between gap-2 bg-zinc-900/80 border border-zinc-800 rounded-lg px-3 py-2 text-[11px] font-mono text-zinc-300">
           <span>
             {isAr ? 'قوتك النارية:' : 'Your Power:'}{' '}
-            <strong className="text-rose-400">{myPower}</strong> / {raid.requiredFirepower}
+            <strong className="text-rose-400">
+              {deployment.totalFirepower.toLocaleString()}
+            </strong>{' '}
+            / {raid.requiredFirepower.toLocaleString()}
           </span>
           <span>
             {isAr ? 'الرصيد المتاح (كاش + بنك):' : 'Funds (Cash + Bank):'}{' '}
             <strong className="text-emerald-400">${totalFunds.toLocaleString()}</strong>
           </span>
         </div>
+
+        {(deployment.unloadedWeapons > 0 || deployment.jammedWeapons > 0) && (
+          <div className="bg-amber-950/40 border border-amber-500/40 text-amber-200 rounded-lg px-3 py-1.5 text-[11px]">
+            {isAr
+              ? `ملاحظة تكتيكية: ${deployment.unloadedWeapons} سلاح بدون ذخيرة و${deployment.jammedWeapons} سلاح متعطل لم يدخلوا حساب القوة.`
+              : `Tactical Note: ${deployment.unloadedWeapons} unloaded & ${deployment.jammedWeapons} jammed weapon(s) excluded from firepower.`}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-2.5 text-xs">
           <button
@@ -86,8 +96,8 @@ export const RaidModal: React.FC<Props> = ({ state, lang, onChoice }) => {
                 </div>
                 <div className="text-zinc-400 text-[11px]">
                   {isAr
-                    ? 'تحمي كامل بضاعتك، لكن قد تفقد حراسًا ويصل الـ Heat لـ 100%.'
-                    : 'Keep all cargo; risk losing enforcers and maxing Heat.'}
+                    ? 'تحمي كامل بضاعتك، لكن تستهلك ذخيرة، تتآكل الأسلحة وقد يسقط رجال وأسلحة (Heat 100%).'
+                    : 'Keep all cargo; consumes ammo, wears weapons, and risks casualties & dropped guns.'}
                 </div>
               </div>
             </div>
@@ -97,7 +107,7 @@ export const RaidModal: React.FC<Props> = ({ state, lang, onChoice }) => {
           </button>
 
           <button
-            disabled={!hasMember || totalFunds < raid.bailCost}
+            disabled={!fallGuy.eligible}
             onClick={() => onChoice('fallguy')}
             className="flex items-center justify-between p-3 rounded-xl bg-amber-950/40 hover:bg-amber-900/50 disabled:opacity-35 border border-amber-600/50 text-start cursor-pointer"
           >
@@ -105,17 +115,21 @@ export const RaidModal: React.FC<Props> = ({ state, lang, onChoice }) => {
               <UserMinus className="w-5 h-5 text-amber-400 shrink-0" />
               <div>
                 <div className="font-bold text-amber-300">
-                  {isAr ? '3. كبش فداء + كفالة (100%)' : '3. Fall Guy + Bail (100%)'}
+                  {isAr ? '3. كبش فداء متناسب + تسوية (100%)' : '3. Proportional Fall Guy (100%)'}
                 </div>
                 <div className="text-zinc-400 text-[11px]">
-                  {isAr
-                    ? 'تضحّي بأحد رجالك وتدفع الكفالة من الكاش أو البنك (-30 ولاء).'
-                    : 'Sacrifice 1 gang member & pay bail from Cash or Checking (-30 loyalty).'}
+                  {fallGuy.eligible
+                    ? isAr
+                      ? fallGuy.summaryAr
+                      : fallGuy.summaryEn
+                    : isAr
+                    ? fallGuy.reasonIfLockedAr
+                    : fallGuy.reasonIfLockedEn}
                 </div>
               </div>
             </div>
             <span className="font-mono font-bold text-amber-300 shrink-0 ms-2">
-              ${raid.bailCost.toLocaleString()}
+              ${fallGuy.cost.toLocaleString()}
             </span>
           </button>
 

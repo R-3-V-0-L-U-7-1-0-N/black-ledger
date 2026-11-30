@@ -1,6 +1,7 @@
 import { CITIES, CITY_MAP } from '../data/cities';
 import { COMMODITIES } from '../data/commodities';
 import {
+  AutoVoteMode,
   CouncilRival,
   CouncilState,
   DifficultyLevel,
@@ -12,6 +13,9 @@ import { nextRand } from './prng';
 import { applyTradeSaturation } from './market';
 import { DIFFICULTY_MARKET_MAKER_MULT, adjustCityThirst } from './economy';
 import { appendLog, calculateNetWorth, spendCash } from './turnProcessor';
+
+export const ELECTION_CYCLE_DAYS = 30;
+export const ELECTION_WINDOW_SECONDS = 10;
 
 export function createInitialRivals(
   difficulty: DifficultyLevel = 'medium'
@@ -160,14 +164,37 @@ export function createInitialCouncil(): CouncilState {
     godfatherId: 'carlo',
     godfatherNameAr: 'دون كارلو (السياسي)',
     godfatherNameEn: 'Don Carlo',
-    nextElectionDay: 15,
-    electionInterval: 15,
+    nextElectionDay: ELECTION_CYCLE_DAYS,
+    electionInterval: ELECTION_CYCLE_DAYS,
     electionPending: false,
     decreeCooldownUntil: 1,
     marketTaxActiveUntil: 0,
-    lastElectionSummaryAr: 'دون كارلو يترأس المجلس حاليًا. أول انتخابات في اليوم 15.',
-    lastElectionSummaryEn: 'Don Carlo currently leads the Council. First election on Day 15.',
+    autoVoteMode: 'manual',
+    electionDeadlineTs: null,
+    lastElectionSummaryAr: `دون كارلو يترأس المجلس حاليًا. الانتخابات شهرية (كل ${ELECTION_CYCLE_DAYS} يوم).`,
+    lastElectionSummaryEn: `Don Carlo currently leads the Council. Elections are monthly (every ${ELECTION_CYCLE_DAYS} days).`,
   };
+}
+
+export function setAutoVoteMode(state: GameState, mode: AutoVoteMode): GameState {
+  return {
+    ...state,
+    council: {
+      ...state.council,
+      autoVoteMode: mode,
+    },
+  };
+}
+
+export function pickAutoVoteTarget(
+  candidateIds: string[],
+  myActorId: string,
+  mode: AutoVoteMode
+): string {
+  if (mode === 'random' && candidateIds.length > 0) {
+    return candidateIds[Math.floor(Math.random() * candidateIds.length)];
+  }
+  return myActorId;
 }
 
 export function processRivalsAndCouncilTurn(state: GameState): {
@@ -196,7 +223,6 @@ export function processRivalsAndCouncilTurn(state: GameState): {
     const r3 = nextRand(rng);
     rng = r3.nextState;
 
-    // Disrupted Market Maker: supply line halted -> city thirst rises organically!
     if ((rival.disruptedDaysLeft ?? 0) > 0) {
       const nextDis = (rival.disruptedDaysLeft ?? 1) - 1;
       for (const cid of rival.specialtyCommodities || []) {
@@ -227,7 +253,6 @@ export function processRivalsAndCouncilTurn(state: GameState): {
     const targetCity =
       unlocked[Math.floor(r2.value * unlocked.length)] || CITIES[0];
 
-    // Prefer rival's specialty commodities 65% of the time for realistic identity
     const specs = rival.specialtyCommodities || [];
     const targetCommodity =
       specs.length > 0 && r1.value < 0.3
@@ -299,7 +324,11 @@ export function processRivalsAndCouncilTurn(state: GameState): {
     };
   });
 
-  let nextCouncil = { ...state.council };
+  const nextCouncil: CouncilState = {
+    ...state.council,
+    electionInterval: ELECTION_CYCLE_DAYS,
+  };
+
   if (
     nextCouncil.godfatherId === 'player' &&
     state.day <= nextCouncil.marketTaxActiveUntil
@@ -311,10 +340,11 @@ export function processRivalsAndCouncilTurn(state: GameState): {
 
   if (state.day >= nextCouncil.nextElectionDay && !nextCouncil.electionPending) {
     nextCouncil.electionPending = true;
+    nextCouncil.electionDeadlineTs = Date.now() + ELECTION_WINDOW_SECONDS * 1000;
     logs.push({
       type: 'info',
-      ar: 'حان موعد انتخابات مجلس العرّاب! أدلِ بصوتك الآن.',
-      en: 'Godfather Council Election Day! Cast your vote now.',
+      ar: `حان موعد انتخابات مجلس العرّاب الشهرية (${ELECTION_WINDOW_SECONDS} ثوانٍ للتصويت)!`,
+      en: `Monthly Godfather Election Day (${ELECTION_WINDOW_SECONDS}s voting window)!`,
     });
   }
 
@@ -419,7 +449,9 @@ export function castElectionVote(state: GameState, candidateId: string): GameSta
     godfatherNameAr: winner.nameAr,
     godfatherNameEn: winner.nameEn,
     electionPending: false,
-    nextElectionDay: state.day + state.council.electionInterval,
+    electionDeadlineTs: null,
+    electionInterval: ELECTION_CYCLE_DAYS,
+    nextElectionDay: state.day + ELECTION_CYCLE_DAYS,
     lastElectionSummaryAr: `فاز ${winner.nameAr} بانتخابات العرّاب (${winner.votes} أصوات من ${totalVoters})!`,
     lastElectionSummaryEn: `${winner.nameEn} won the Godfather Election (${winner.votes}/${totalVoters} votes)!`,
   };
@@ -512,7 +544,9 @@ export function resolveMultiplayerElection(
     godfatherNameAr: winner.nameAr,
     godfatherNameEn: winner.nameEn,
     electionPending: false,
-    nextElectionDay: day + council.electionInterval,
+    electionDeadlineTs: null,
+    electionInterval: ELECTION_CYCLE_DAYS,
+    nextElectionDay: day + ELECTION_CYCLE_DAYS,
     candidates: candidates.map(({ id, nameAr, nameEn, isHuman, netWorth, influence }) => ({
       id,
       nameAr,
@@ -638,7 +672,6 @@ export function issueGodfatherDecree(
     const paid = spendCash(state, cost);
     if (!paid) return state;
 
-    // Domino Effect: disrupts rival supply for 5 days, wipes listings, spikes Thirst!
     let nextThirst = paid.thirst || {};
     for (const cid of target.specialtyCommodities || []) {
       nextThirst = adjustCityThirst(nextThirst, target.cityId, cid, 30);

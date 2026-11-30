@@ -1,4 +1,11 @@
-import { DurationMode } from '../engine/types';
+import {
+  CombatRankId,
+  DurationMode,
+  GangState,
+  RunnerRankId,
+  WeaponId,
+  WeaponStock,
+} from '../engine/types';
 
 export interface FrontUpgrade {
   level: number;
@@ -221,12 +228,13 @@ export const BANK_CONSTANTS = {
   offshoreMonthlyRate: 0.002,
 };
 
+// Kept for backward compatibility across legacy callers
 export const GANG_PRICES = {
-  runnerHire: 4500,
-  runnerDailyWage: 180,
+  runnerHire: 2500,
+  runnerDailyWage: 110,
   runnerCargoBonus: 40,
-  enforcerHire: 10000,
-  enforcerDailyWage: 450,
+  enforcerHire: 3500,
+  enforcerDailyWage: 160,
   enforcerFirepower: 14,
   driverHire: 25000,
   driverDailyWage: 600,
@@ -234,25 +242,184 @@ export const GANG_PRICES = {
   lawyerDailyWage: 900,
   bonusCostPerMember: 1500,
 
-  lightWeaponCost: 1800,
-  lightWeaponPower: 5,
-  mediumWeaponCost: 6500,
-  mediumWeaponPower: 14,
-  heavyWeaponCost: 18000,
-  heavyWeaponPower: 30,
+  lightWeaponCost: 1600,
+  lightWeaponPower: 8,
+  mediumWeaponCost: 8500,
+  mediumWeaponPower: 26,
+  heavyWeaponCost: 19500,
+  heavyWeaponPower: 46,
 
   safeHouseCost: 40000,
   fakePassportCost: 22000,
   escapeVehicleCost: 75000,
 };
 
+// === 1. Hierarchical Paramilitary Wing (4 Progressive Ranks) ===
+export interface CombatRankConfig {
+  id: CombatRankId;
+  rankLevel: number; // 1 to 4 (Higher rank gets strongest weapons first!)
+  minFrontLevel: number;
+  nameAr: string;
+  nameEn: string;
+  hireCost: number;
+  dailyWage: number;
+  baseFirepower: number;
+  weaponSynergy: number; // Multiplier applied to their equipped weapon's firepower
+  survivability: number; // Higher = less likely to die when taking hits
+  descAr: string;
+  descEn: string;
+}
+
+export const COMBAT_RANKS: CombatRankConfig[] = [
+  {
+    id: 'soldiers',
+    rankLevel: 1,
+    minFrontLevel: 0,
+    nameAr: 'جنود الشوارع (Halcones)',
+    nameEn: 'Street Soldiers (Halcones)',
+    hireCost: 3500,
+    dailyWage: 160,
+    baseFirepower: 10,
+    weaponSynergy: 1.0,
+    survivability: 1.0,
+    descAr: 'خط الدفاع الأول؛ تكلفة منخفضة ويمتصون الخسائر الأولى في الاشتباكات.',
+    descEn: 'Frontline street muscle; cheap to hire and absorb early casualties.',
+  },
+  {
+    id: 'sicarios',
+    rankLevel: 2,
+    minFrontLevel: 1,
+    nameAr: 'قتلة محترفون (Sicarios)',
+    nameEn: 'Sicarios (Hitmen)',
+    hireCost: 12000,
+    dailyWage: 480,
+    baseFirepower: 24,
+    weaponSynergy: 1.25,
+    survivability: 1.45,
+    descAr: 'مقاتلو شوارع محترفون؛ دقة أعلى (+25% فعالية سلاح) وعمود حراسة الأصول.',
+    descEn: 'Trained cartel hitmen; +25% weapon synergy and strong asset guards.',
+  },
+  {
+    id: 'militia',
+    rankLevel: 3,
+    minFrontLevel: 3,
+    nameAr: 'ميليشيا مسلحة (Cartel Militia)',
+    nameEn: 'Cartel Militia',
+    hireCost: 38000,
+    dailyWage: 1350,
+    baseFirepower: 48,
+    weaponSynergy: 1.55,
+    survivability: 2.0,
+    descAr: 'وحدات شبه عسكرية مدرعة؛ تتسلح بالأسلحة الثقيلة أولاً قبل الرتب الأدنى.',
+    descEn: 'Armored paramilitary squads; prioritized for heavy weaponry.',
+  },
+  {
+    id: 'specops',
+    rankLevel: 4,
+    minFrontLevel: 4,
+    nameAr: 'قوات خاصة فاسدة (Ex-Commandos)',
+    nameEn: 'Corrupt Special Forces',
+    hireCost: 115000,
+    dailyWage: 3600,
+    baseFirepower: 88,
+    weaponSynergy: 1.95,
+    survivability: 2.8,
+    descAr: 'النخبة العسكرية؛ الأولوية القصوى لأقوى الأسلحة (+95% فعالية) ومقاومة عالية للـ FBI.',
+    descEn: 'Elite rogue commandos; top priority for strongest weapons (+95% synergy).',
+  },
+];
+
+export const COMBAT_RANK_MAP: Record<CombatRankId, CombatRankConfig> =
+  Object.fromEntries(COMBAT_RANKS.map((r) => [r.id, r])) as Record<
+    CombatRankId,
+    CombatRankConfig
+  >;
+
+// === 2. Hierarchical Distribution Network (4 Progressive Ranks) ===
+export interface RunnerRankConfig {
+  id: RunnerRankId;
+  rankLevel: number; // 1 to 4
+  minCargoLevel: number;
+  nameAr: string;
+  nameEn: string;
+  hireCost: number;
+  dailyWage: number;
+  cargoBonus: number;
+  dealHeatReduction: number; // Additive stealth per unit (capped globally)
+  descAr: string;
+  descEn: string;
+}
+
+export const RUNNER_RANKS: RunnerRankConfig[] = [
+  {
+    id: 'mules',
+    rankLevel: 1,
+    minCargoLevel: 0,
+    nameAr: 'موزّعو الشوارع (Street Mules)',
+    nameEn: 'Street Mules',
+    hireCost: 2500,
+    dailyWage: 110,
+    cargoBonus: 35,
+    dealHeatReduction: 0.005,
+    descAr: 'توزيع محلي بسيط؛ أجر منخفض وسعة شحن مبدئية.',
+    descEn: 'Entry-level street dealers; cheap wages and starter cargo boost.',
+  },
+  {
+    id: 'couriers',
+    rankLevel: 2,
+    minCargoLevel: 1,
+    nameAr: 'سعاة الجملة (Couriers)',
+    nameEn: 'Wholesale Couriers',
+    hireCost: 9000,
+    dailyWage: 340,
+    cargoBonus: 80,
+    dealHeatReduction: 0.015,
+    descAr: 'شبكة توصيل منظمة تخفّض حرارة الصفقات وتضاعف السعة.',
+    descEn: 'Organized bulk couriers; quieter deals and larger capacity.',
+  },
+  {
+    id: 'lieutenants',
+    rankLevel: 3,
+    minCargoLevel: 3,
+    nameAr: 'ملازمو التهريب (Tenientes)',
+    nameEn: 'Lieutenants (Tenientes)',
+    hireCost: 28000,
+    dailyWage: 950,
+    cargoBonus: 180,
+    dealHeatReduction: 0.025,
+    descAr: 'قيادات ميدانية لإدارة الخطوط؛ سعة ضخمة وغطاء أمني قوي.',
+    descEn: 'Field officers managing smuggling lanes; massive stealth & capacity.',
+  },
+  {
+    id: 'capos',
+    rankLevel: 4,
+    minCargoLevel: 4,
+    nameAr: 'زعماء المناطق (Plaza Capos)',
+    nameEn: 'Plaza Bosses (Capos)',
+    hireCost: 85000,
+    dailyWage: 2600,
+    cargoBonus: 380,
+    dealHeatReduction: 0.04,
+    descAr: 'أعلى رتبة في الشبكة؛ نفوذ ميداني هائل وغطاء ضد الـ FBI.',
+    descEn: 'Top syndicate captains; huge logistics power and high-level cover.',
+  },
+];
+
+export const RUNNER_RANK_MAP: Record<RunnerRankId, RunnerRankConfig> =
+  Object.fromEntries(RUNNER_RANKS.map((r) => [r.id, r])) as Record<
+    RunnerRankId,
+    RunnerRankConfig
+  >;
+
+// === 3. Division Doctrine Tiers (Global Multiplier per Wing) ===
 export interface GangTierUpgrade {
   tier: number;
   nameAr: string;
   nameEn: string;
   cost: number;
   multiplier: number;
-  heatReduction: number; // Used by Runner tiers
+  heatReduction: number; // Distribution Wing stealth bonus
+  casualtyMitigation: number; // Paramilitary Wing casualty reduction
   extraWagePerMember: number;
   descAr: string;
   descEn: string;
@@ -261,105 +428,692 @@ export interface GangTierUpgrade {
 export const RUNNER_TIERS: GangTierUpgrade[] = [
   {
     tier: 1,
-    nameAr: 'موزّعو شوارع',
-    nameEn: 'Street Runners',
+    nameAr: 'شبكة شوارع تقليدية',
+    nameEn: 'Street Network',
     cost: 0,
     multiplier: 1.0,
     heatReduction: 0,
+    casualtyMitigation: 0,
     extraWagePerMember: 0,
-    descAr: 'كفاءة قياسية (1.0x سعة شحن).',
-    descEn: 'Standard efficiency (1.0x cargo bonus).',
+    descAr: 'كفاءة قياسية لكل رتب التوزيع (1.0x).',
+    descEn: 'Baseline efficiency across all distribution ranks (1.0x).',
   },
   {
     tier: 2,
-    nameAr: 'سعاة سريعون',
-    nameEn: 'Fast Couriers',
-    cost: 20000,
-    multiplier: 1.4,
-    heatReduction: 0.06,
-    extraWagePerMember: 90,
-    descAr: 'سعة +40% لكل موزّع وتقليل 6% من Heat الصفقات.',
-    descEn: '+40% cargo per runner & -6% deal Heat.',
+    nameAr: 'اتصالات مشفّرة ومخبأ جوال',
+    nameEn: 'Encrypted Comms & Dead Drops',
+    cost: 28000,
+    multiplier: 1.3,
+    heatReduction: 0.07,
+    casualtyMitigation: 0,
+    extraWagePerMember: 60,
+    descAr: 'يرفع كفاءة التوزيع +30% ويخفض Heat الصفقات -7% لكل الرتب.',
+    descEn: '+30% logistics efficiency & -7% deal Heat across all ranks.',
   },
   {
     tier: 3,
-    nameAr: 'مهربون محترفون',
-    nameEn: 'Pro Smugglers',
-    cost: 85000,
-    multiplier: 1.9,
+    nameAr: 'لوجستيات عابرة للحدود',
+    nameEn: 'Cross-Border Logistics',
+    cost: 110000,
+    multiplier: 1.65,
     heatReduction: 0.14,
-    extraWagePerMember: 220,
-    descAr: 'سعة +90% وتقليل 14% من Heat الصفقات.',
-    descEn: '+90% cargo per runner & -14% deal Heat.',
+    casualtyMitigation: 0,
+    extraWagePerMember: 160,
+    descAr: 'كفاءة 1.65x وتخفيض Heat الصفقات -14% لكل الرتب.',
+    descEn: '1.65x distribution power & -14% deal Heat across all ranks.',
   },
   {
     tier: 4,
-    nameAr: 'شبكة شبحية (Ghost Network)',
-    nameEn: 'Ghost Network',
-    cost: 280000,
-    multiplier: 2.6,
+    nameAr: 'شبكة شبحية (Ghost Cartel)',
+    nameEn: 'Ghost Syndicate Network',
+    cost: 360000,
+    multiplier: 2.15,
     heatReduction: 0.22,
-    extraWagePerMember: 450,
-    descAr: 'سعة 2.6x لكل موزّع وتقليل 22% من Heat الصفقات.',
-    descEn: '2.6x cargo per runner & -22% deal Heat.',
+    casualtyMitigation: 0,
+    extraWagePerMember: 340,
+    descAr: 'ذروة الكفاءة (2.15x) وتخفيض Heat الصفقات -22% لكل الشبكة.',
+    descEn: '2.15x distribution efficiency & -22% deal Heat syndicate-wide.',
   },
 ];
 
 export const ENFORCER_TIERS: GangTierUpgrade[] = [
   {
     tier: 1,
-    nameAr: 'حراس أحياء',
-    nameEn: 'Street Enforcers',
+    nameAr: 'تنظيم عصابات بدائي',
+    nameEn: 'Street Crew Doctrine',
     cost: 0,
     multiplier: 1.0,
     heatReduction: 0,
+    casualtyMitigation: 0,
     extraWagePerMember: 0,
-    descAr: 'قوة نارية قياسية (1.0x).',
-    descEn: 'Standard combat firepower (1.0x).',
+    descAr: 'قوة قتالية قياسية لكل الوحدات والأسلحة (1.0x).',
+    descEn: 'Standard firepower for all combat units & weapons (1.0x).',
   },
   {
     tier: 2,
-    nameAr: 'فرقة تكتيكية',
-    nameEn: 'Tactical Squad',
-    cost: 30000,
-    multiplier: 1.4,
+    nameAr: 'دروع كيفلار وتدريب ميداني',
+    nameEn: 'Kevlar & Tactical Drills',
+    cost: 40000,
+    multiplier: 1.3,
     heatReduction: 0,
-    extraWagePerMember: 160,
-    descAr: 'قوة نارية +40% لكل الحراس والأسلحة.',
-    descEn: '+40% total squad & weapon firepower.',
+    casualtyMitigation: 0.15,
+    extraWagePerMember: 110,
+    descAr: '+30% قوة نارية لجميع الوحدات وتقليل خسائر الأرواح وتآكل السلاح 15%.',
+    descEn: '+30% squad firepower & -15% casualties and weapon wear.',
   },
   {
     tier: 3,
-    nameAr: 'مرتزقة سابقون',
-    nameEn: 'Ex-Mercenaries',
-    cost: 120000,
-    multiplier: 1.9,
+    nameAr: 'عقيدة شبه عسكرية',
+    nameEn: 'Paramilitary Command',
+    cost: 160000,
+    multiplier: 1.65,
     heatReduction: 0,
-    extraWagePerMember: 360,
-    descAr: 'قوة نارية +90% وخسائر أقل في الاشتباكات.',
-    descEn: '+90% firepower & lower combat casualties.',
+    casualtyMitigation: 0.3,
+    extraWagePerMember: 280,
+    descAr: 'قوة نارية 1.65x وتقليل خسائر الاشتباكات وتلف السلاح 30%.',
+    descEn: '1.65x firepower & -30% combat casualties and weapon wear.',
   },
   {
     tier: 4,
-    nameAr: 'قوات نخبة (Black Ops)',
-    nameEn: 'Black Ops Unit',
-    cost: 380000,
-    multiplier: 2.6,
+    nameAr: 'غرفة عمليات نخبة (Black Ops)',
+    nameEn: 'Black Ops War Room',
+    cost: 520000,
+    multiplier: 2.1,
     heatReduction: 0,
-    extraWagePerMember: 720,
-    descAr: 'قوة نارية 2.6x وهيمنة تكتيكية ضد الـ FBI.',
-    descEn: '2.6x firepower & elite anti-FBI combat dominance.',
+    casualtyMitigation: 0.45,
+    extraWagePerMember: 580,
+    descAr: 'قوة نارية 2.1x لجميع القوات وتقليل الخسائر 45% لهيمنة كاملة ضد الـ FBI.',
+    descEn: '2.1x total firepower & -45% casualties for anti-FBI dominance.',
   },
 ];
 
+// === 4. Armory (Weapon Storage) & Ammo Depot (Cheaper Munitions Storage) ===
+export interface ArmoryUpgrade {
+  level: number; // 0..5
+  nameAr: string;
+  nameEn: string;
+  cost: number;
+  dailyUpkeep: number;
+  weaponCapacity: number;
+  maxWeaponTier: number; // 2..7
+  repairDiscount: number; // 0..0.35
+  descAr: string;
+  descEn: string;
+}
+
+export const ARMORY_UPGRADES: ArmoryUpgrade[] = [
+  {
+    level: 0,
+    nameAr: 'خزنة خلفية (مبدئي)',
+    nameEn: 'Backroom Safe',
+    cost: 0,
+    dailyUpkeep: 0,
+    weaponCapacity: 6,
+    maxWeaponTier: 2,
+    repairDiscount: 0,
+    descAr: 'تخزن 6 أسلحة خفيفة (مسدسات وشوتجن).',
+    descEn: 'Holds 6 light weapons (Pistols & Shotguns).',
+  },
+  {
+    level: 1,
+    nameAr: 'بدروم أسلحة مخفي',
+    nameEn: 'Hidden Gun Basement',
+    cost: 15000,
+    dailyUpkeep: 250,
+    weaponCapacity: 14,
+    maxWeaponTier: 3,
+    repairDiscount: 0.05,
+    descAr: 'سعة 14 سلاحًا وتفتح رشاشات SMG (-5% صيانة).',
+    descEn: '14 weapon slots & unlocks SMGs (-5% repair cost).',
+  },
+  {
+    level: 2,
+    nameAr: 'قبو أسلحة مصفّح',
+    nameEn: 'Armored Gun Vault',
+    cost: 55000,
+    dailyUpkeep: 750,
+    weaponCapacity: 26,
+    maxWeaponTier: 4,
+    repairDiscount: 0.1,
+    descAr: 'سعة 26 سلاحًا وتفتح البنادق الهجومية AK/AR (-10% صيانة).',
+    descEn: '26 weapon slots & unlocks AK/AR Assault Rifles (-10% repair).',
+  },
+  {
+    level: 3,
+    nameAr: 'ترسانة كارتيل + ورشة صيانة',
+    nameEn: 'Cartel Armory & Workshop',
+    cost: 180000,
+    dailyUpkeep: 1900,
+    weaponCapacity: 42,
+    maxWeaponTier: 5,
+    repairDiscount: 0.2,
+    descAr: 'سعة 42 سلاحًا وتفتح قناصات .50 BMG (-20% صيانة).',
+    descEn: '42 weapon slots & unlocks .50 BMG Anti-Materiel (-20% repair).',
+  },
+  {
+    level: 4,
+    nameAr: 'ملجأ عسكري تحت الأرض',
+    nameEn: 'Underground Military Bunker',
+    cost: 550000,
+    dailyUpkeep: 4500,
+    weaponCapacity: 65,
+    maxWeaponTier: 6,
+    repairDiscount: 0.28,
+    descAr: 'سعة 65 سلاحًا وتفتح الرشاشات الثقيلة M2 (-28% صيانة).',
+    descEn: '65 weapon slots & unlocks M2 Heavy Machine Guns (-28% repair).',
+  },
+  {
+    level: 5,
+    nameAr: 'قلعة عمليات سوداء',
+    nameEn: 'Black Ops Fortress',
+    cost: 1500000,
+    dailyUpkeep: 10000,
+    weaponCapacity: 100,
+    maxWeaponTier: 7,
+    repairDiscount: 0.35,
+    descAr: 'سعة 100 سلاح وتفتح قاذفات RPG-7 (-35% صيانة).',
+    descEn: '100 weapon slots & unlocks RPG-7 Launchers (-35% repair).',
+  },
+];
+
+export interface AmmoDepotUpgrade {
+  level: number; // 0..5
+  nameAr: string;
+  nameEn: string;
+  cost: number;
+  dailyUpkeep: number;
+  ammoCapacity: number; // Total magazines / shells / rockets
+  ammoDiscount: number; // 0..0.28 bulk ammo discount
+  descAr: string;
+  descEn: string;
+}
+
+// Ammo Depot is consistently ~25%–30% of Armory cost & daily upkeep
+export const AMMO_DEPOT_UPGRADES: AmmoDepotUpgrade[] = [
+  {
+    level: 0,
+    nameAr: 'صناديق ذخيرة مبدئية',
+    nameEn: 'Starter Ammo Crates',
+    cost: 0,
+    dailyUpkeep: 0,
+    ammoCapacity: 40,
+    ammoDiscount: 0,
+    descAr: 'سعة 40 مخزن/قذيفة مجانًا.',
+    descEn: 'Holds 40 magazines/rounds at zero upkeep.',
+  },
+  {
+    level: 1,
+    nameAr: 'مخزن ذخيرة فرعي',
+    nameEn: 'Side Munitions Stash',
+    cost: 4500,
+    dailyUpkeep: 60,
+    ammoCapacity: 110,
+    ammoDiscount: 0.05,
+    descAr: 'سعة 110 مخزن وخصم 5% على تعبئة الذخيرة.',
+    descEn: '110 ammo capacity & 5% restock discount.',
+  },
+  {
+    level: 2,
+    nameAr: 'مستودع ذخيرة معزول',
+    nameEn: 'Insulated Magazine Depot',
+    cost: 16000,
+    dailyUpkeep: 180,
+    ammoCapacity: 240,
+    ammoDiscount: 0.1,
+    descAr: 'سعة 240 مخزن وخصم 10% على الذخيرة.',
+    descEn: '240 ammo capacity & 10% bulk discount.',
+  },
+  {
+    level: 3,
+    nameAr: 'مخزن ذخيرة جملة',
+    nameEn: 'Wholesale Munitions Hub',
+    cost: 50000,
+    dailyUpkeep: 450,
+    ammoCapacity: 450,
+    ammoDiscount: 0.15,
+    descAr: 'سعة 450 مخزن وخصم 15% على كل الذخائر.',
+    descEn: '450 ammo capacity & 15% bulk discount.',
+  },
+  {
+    level: 4,
+    nameAr: 'مجمع إمداد تكتيكي',
+    nameEn: 'Tactical Supply Depot',
+    cost: 140000,
+    dailyUpkeep: 1100,
+    ammoCapacity: 800,
+    ammoDiscount: 0.2,
+    descAr: 'سعة 800 مخزن وخصم 20% على تعبئة الذخيرة.',
+    descEn: '800 ammo capacity & 20% bulk discount.',
+  },
+  {
+    level: 5,
+    nameAr: 'ترسانة ذخيرة استراتيجية',
+    nameEn: 'Strategic Munitions Arsenal',
+    cost: 380000,
+    dailyUpkeep: 2500,
+    ammoCapacity: 1500,
+    ammoDiscount: 0.28,
+    descAr: 'سعة 1,500 مخزن وخصم 28% لحروب طويلة الأمد.',
+    descEn: '1,500 ammo capacity & 28% discount for prolonged cartel wars.',
+  },
+];
+
+// === 5. Expanded 7-Class Gang & Paramilitary Arsenal ===
+export interface WeaponConfig {
+  id: WeaponId;
+  tier: number; // 1..7 (Unlocked by Armory maxWeaponTier)
+  category: 'light' | 'medium' | 'heavy';
+  portable: boolean; // True = usable abroad without Cargo Lv.3+ heavy transit
+  nameAr: string;
+  nameEn: string;
+  unitCost: number;
+  firepower: number;
+  ammoPackSize: number; // Magazines/rounds gained per Restock click
+  ammoPackCost: number; // Much cheaper than gun cost
+  ammoPerFight: number; // Consumed per deployed weapon in a firefight
+  maintainCostPerGun: number; // Full repair cost from 0%->100% per weapon
+  descAr: string;
+  descEn: string;
+}
+
+export const WEAPON_CATALOG: WeaponConfig[] = [
+  {
+    id: 'pistol_9mm',
+    tier: 1,
+    category: 'light',
+    portable: true,
+    nameAr: 'مسدسات 9mm / .38 Super',
+    nameEn: '9mm / .38 Super Pistols',
+    unitCost: 1600,
+    firepower: 10,
+    ammoPackSize: 6,
+    ammoPackCost: 140,
+    ammoPerFight: 1,
+    maintainCostPerGun: 220,
+    descAr: 'محمولة دوليًا، ذخيرة رخيصة جدًا وصيانة سهلة.',
+    descEn: 'Portable abroad; ultra-cheap ammo and easy maintenance.',
+  },
+  {
+    id: 'shotgun_tac',
+    tier: 2,
+    category: 'light',
+    portable: false,
+    nameAr: 'بنادق شوتجن تكتيكية',
+    nameEn: 'Tactical Shotguns',
+    unitCost: 4200,
+    firepower: 20,
+    ammoPackSize: 6,
+    ammoPackCost: 280,
+    ammoPerFight: 1,
+    maintainCostPerGun: 480,
+    descAr: 'فعّالة في الاشتباكات القريبة ضد كبسات الشرطة المحلية.',
+    descEn: 'Devastating close-quarters firepower against local police raids.',
+  },
+  {
+    id: 'smg_mp5',
+    tier: 3,
+    category: 'medium',
+    portable: true,
+    nameAr: 'رشاشات Uzi / MP5',
+    nameEn: 'Uzi / MP5 SMGs',
+    unitCost: 8500,
+    firepower: 32,
+    ammoPackSize: 6,
+    ammoPackCost: 540,
+    ammoPerFight: 2,
+    maintainCostPerGun: 950,
+    descAr: 'سريعة ومحمولة دوليًا؛ توازن ممتاز بين القوة والمرونة.',
+    descEn: 'Compact & portable abroad; balanced fire rate and mobility.',
+  },
+  {
+    id: 'rifle_ak',
+    tier: 4,
+    category: 'medium',
+    portable: false,
+    nameAr: 'بنادق هجومية AK-47 / AR-15',
+    nameEn: 'AK-47 / AR-15 Rifles',
+    unitCost: 19500,
+    firepower: 56,
+    ammoPackSize: 6,
+    ammoPackCost: 1150,
+    ammoPerFight: 2,
+    maintainCostPerGun: 1900,
+    descAr: 'العمود الفقري لحروب الكارتيل (تتنقل دوليًا عند Cargo Lv.3+).',
+    descEn: 'Cartel workhorse rifles (international transit at Cargo Lv.3+).',
+  },
+  {
+    id: 'sniper_50',
+    tier: 5,
+    category: 'heavy',
+    portable: false,
+    nameAr: 'قناصات .50 BMG مضادة للمدرعات',
+    nameEn: '.50 BMG Anti-Materiel',
+    unitCost: 48000,
+    firepower: 96,
+    ammoPackSize: 5,
+    ammoPackCost: 2600,
+    ammoPerFight: 1,
+    maintainCostPerGun: 4400,
+    descAr: 'تخترق مدرعات الـ FBI؛ ذخيرة دقيقة وفعالية هائلة مع النخبة.',
+    descEn: 'Pierces FBI armored SUVs; lethal when wielded by elite ranks.',
+  },
+  {
+    id: 'hmg_m2',
+    tier: 6,
+    category: 'heavy',
+    portable: false,
+    nameAr: 'رشاشات ثقيلة M2 (.50 Cal)',
+    nameEn: 'M2 Heavy Machine Guns',
+    unitCost: 110000,
+    firepower: 158,
+    ammoPackSize: 6,
+    ammoPackCost: 5400,
+    ammoPerFight: 3,
+    maintainCostPerGun: 9200,
+    descAr: 'كثافة نارية كاسحة تستهلك ذخيرة عالية وصيانة احترافية.',
+    descEn: 'Suppressive heavy firepower; high ammo burn and maintenance.',
+  },
+  {
+    id: 'rpg_7',
+    tier: 7,
+    category: 'heavy',
+    portable: false,
+    nameAr: 'قاذفات RPG-7 وقنابل',
+    nameEn: 'RPG-7 / Grenade Launchers',
+    unitCost: 240000,
+    firepower: 265,
+    ammoPackSize: 4,
+    ammoPackCost: 9800,
+    ammoPerFight: 2,
+    maintainCostPerGun: 18500,
+    descAr: 'ذروة التسليح؛ الأولوية القصوى للقوات الخاصة لكسر حصار الـ FBI.',
+    descEn: 'Peak syndicate ordnance; assigned to top ranks first to shatter FBI sieges.',
+  },
+];
+
+export const WEAPON_MAP: Record<WeaponId, WeaponConfig> = Object.fromEntries(
+  WEAPON_CATALOG.map((w) => [w.id, w])
+) as Record<WeaponId, WeaponConfig>;
+
+// === Capacity & Normalization Helpers ===
 export function getMaxRunners(cargoLevel: number): number {
-  return 2 + cargoLevel * 2; // 2 at Lvl 0 -> 12 at Lvl 5
+  return 4 + cargoLevel * 6; // 4 at Lv.0 -> 34 at Lv.5
 }
 
 export function getMaxEnforcers(frontLevel: number): number {
-  return 2 + frontLevel * 2; // 2 at Lvl 0 -> 12 at Lvl 5
+  return 4 + frontLevel * 6; // 4 at Lv.0 -> 34 at Lv.5
 }
 
 export function getMaxWeaponsPerCategory(enforcers: number): number {
-  return Math.max(2, enforcers); // Weapons tied realistically to squad size
+  return Math.max(6, enforcers * 2);
+}
+
+export function createEmptyArsenal(): Record<WeaponId, WeaponStock> {
+  return {
+    pistol_9mm: { qty: 0, ammo: 0, condition: 100 },
+    shotgun_tac: { qty: 0, ammo: 0, condition: 100 },
+    smg_mp5: { qty: 0, ammo: 0, condition: 100 },
+    rifle_ak: { qty: 0, ammo: 0, condition: 100 },
+    sniper_50: { qty: 0, ammo: 0, condition: 100 },
+    hmg_m2: { qty: 0, ammo: 0, condition: 100 },
+    rpg_7: { qty: 0, ammo: 0, condition: 100 },
+  };
+}
+
+export function createDefaultGangState(): GangState {
+  return {
+    runners: 0,
+    enforcers: 0,
+    runnerTier: 1,
+    enforcerTier: 1,
+    hasDriver: false,
+    hasLawyer: false,
+    loyalty: 80,
+    lightWeapons: 0,
+    mediumWeapons: 0,
+    heavyWeapons: 0,
+    hasSafeHouse: false,
+    hasFakePassport: false,
+    hasEscapeVehicle: false,
+    combatUnits: { soldiers: 0, sicarios: 0, militia: 0, specops: 0 },
+    runnerUnits: { mules: 0, couriers: 0, lieutenants: 0, capos: 0 },
+    armoryLevel: 0,
+    ammoDepotLevel: 0,
+    arsenal: createEmptyArsenal(),
+  };
+}
+
+export function getTotalCombatUnits(units: Record<CombatRankId, number>): number {
+  return (
+    (units.soldiers || 0) +
+    (units.sicarios || 0) +
+    (units.militia || 0) +
+    (units.specops || 0)
+  );
+}
+
+export function getTotalRunnerUnits(units: Record<RunnerRankId, number>): number {
+  return (
+    (units.mules || 0) +
+    (units.couriers || 0) +
+    (units.lieutenants || 0) +
+    (units.capos || 0)
+  );
+}
+
+export function getTotalArsenalWeapons(arsenal: Record<WeaponId, WeaponStock>): number {
+  let sum = 0;
+  for (const w of WEAPON_CATALOG) {
+    sum += arsenal[w.id]?.qty ?? 0;
+  }
+  return sum;
+}
+
+export function getTotalArsenalAmmo(arsenal: Record<WeaponId, WeaponStock>): number {
+  let sum = 0;
+  for (const w of WEAPON_CATALOG) {
+    sum += arsenal[w.id]?.ammo ?? 0;
+  }
+  return sum;
+}
+
+/**
+ * Guarantees backward compatibility for older saves & keeps legacy counters synced.
+ */
+export function normalizeGangState(gang: GangState): Required<GangState> {
+  const baseCombat: Record<CombatRankId, number> = gang.combatUnits
+    ? {
+        soldiers: Math.max(0, Math.floor(gang.combatUnits.soldiers || 0)),
+        sicarios: Math.max(0, Math.floor(gang.combatUnits.sicarios || 0)),
+        militia: Math.max(0, Math.floor(gang.combatUnits.militia || 0)),
+        specops: Math.max(0, Math.floor(gang.combatUnits.specops || 0)),
+      }
+    : {
+        soldiers: Math.max(0, Math.floor(gang.enforcers || 0)),
+        sicarios: 0,
+        militia: 0,
+        specops: 0,
+      };
+
+  // Reconcile if external code (e.g. Assets raid garrison loss) reduced gang.enforcers
+  let combatSum = getTotalCombatUnits(baseCombat);
+  if (gang.combatUnits && typeof gang.enforcers === 'number' && gang.enforcers < combatSum) {
+    let diff = combatSum - Math.max(0, Math.floor(gang.enforcers));
+    for (const id of ['soldiers', 'sicarios', 'militia', 'specops'] as CombatRankId[]) {
+      const take = Math.min(diff, baseCombat[id]);
+      baseCombat[id] -= take;
+      diff -= take;
+      if (diff <= 0) break;
+    }
+    combatSum = getTotalCombatUnits(baseCombat);
+  }
+
+  const baseRunners: Record<RunnerRankId, number> = gang.runnerUnits
+    ? {
+        mules: Math.max(0, Math.floor(gang.runnerUnits.mules || 0)),
+        couriers: Math.max(0, Math.floor(gang.runnerUnits.couriers || 0)),
+        lieutenants: Math.max(0, Math.floor(gang.runnerUnits.lieutenants || 0)),
+        capos: Math.max(0, Math.floor(gang.runnerUnits.capos || 0)),
+      }
+    : {
+        mules: Math.max(0, Math.floor(gang.runners || 0)),
+        couriers: 0,
+        lieutenants: 0,
+        capos: 0,
+      };
+  const runnerSum = getTotalRunnerUnits(baseRunners);
+
+  const empty = createEmptyArsenal();
+  const arsenal: Record<WeaponId, WeaponStock> = gang.arsenal
+    ? {
+        pistol_9mm: {
+          qty: Math.max(0, Math.floor(gang.arsenal.pistol_9mm?.qty || 0)),
+          ammo: Math.max(0, Math.floor(gang.arsenal.pistol_9mm?.ammo || 0)),
+          condition: Math.max(0, Math.min(100, Math.round(gang.arsenal.pistol_9mm?.condition ?? 100))),
+        },
+        shotgun_tac: {
+          qty: Math.max(0, Math.floor(gang.arsenal.shotgun_tac?.qty || 0)),
+          ammo: Math.max(0, Math.floor(gang.arsenal.shotgun_tac?.ammo || 0)),
+          condition: Math.max(0, Math.min(100, Math.round(gang.arsenal.shotgun_tac?.condition ?? 100))),
+        },
+        smg_mp5: {
+          qty: Math.max(0, Math.floor(gang.arsenal.smg_mp5?.qty || 0)),
+          ammo: Math.max(0, Math.floor(gang.arsenal.smg_mp5?.ammo || 0)),
+          condition: Math.max(0, Math.min(100, Math.round(gang.arsenal.smg_mp5?.condition ?? 100))),
+        },
+        rifle_ak: {
+          qty: Math.max(0, Math.floor(gang.arsenal.rifle_ak?.qty || 0)),
+          ammo: Math.max(0, Math.floor(gang.arsenal.rifle_ak?.ammo || 0)),
+          condition: Math.max(0, Math.min(100, Math.round(gang.arsenal.rifle_ak?.condition ?? 100))),
+        },
+        sniper_50: {
+          qty: Math.max(0, Math.floor(gang.arsenal.sniper_50?.qty || 0)),
+          ammo: Math.max(0, Math.floor(gang.arsenal.sniper_50?.ammo || 0)),
+          condition: Math.max(0, Math.min(100, Math.round(gang.arsenal.sniper_50?.condition ?? 100))),
+        },
+        hmg_m2: {
+          qty: Math.max(0, Math.floor(gang.arsenal.hmg_m2?.qty || 0)),
+          ammo: Math.max(0, Math.floor(gang.arsenal.hmg_m2?.ammo || 0)),
+          condition: Math.max(0, Math.min(100, Math.round(gang.arsenal.hmg_m2?.condition ?? 100))),
+        },
+        rpg_7: {
+          qty: Math.max(0, Math.floor(gang.arsenal.rpg_7?.qty || 0)),
+          ammo: Math.max(0, Math.floor(gang.arsenal.rpg_7?.ammo || 0)),
+          condition: Math.max(0, Math.min(100, Math.round(gang.arsenal.rpg_7?.condition ?? 100))),
+        },
+      }
+    : {
+        ...empty,
+        pistol_9mm: {
+          qty: Math.max(0, Math.floor(gang.lightWeapons || 0)),
+          ammo: Math.max(0, Math.floor((gang.lightWeapons || 0) * 6)),
+          condition: 100,
+        },
+        smg_mp5: {
+          qty: Math.max(0, Math.floor(gang.mediumWeapons || 0)),
+          ammo: Math.max(0, Math.floor((gang.mediumWeapons || 0) * 6)),
+          condition: 100,
+        },
+        rifle_ak: {
+          qty: Math.max(0, Math.floor(gang.heavyWeapons || 0)),
+          ammo: Math.max(0, Math.floor((gang.heavyWeapons || 0) * 6)),
+          condition: 100,
+        },
+      };
+
+  const lightWeapons = arsenal.pistol_9mm.qty + arsenal.shotgun_tac.qty;
+  const mediumWeapons = arsenal.smg_mp5.qty + arsenal.rifle_ak.qty;
+  const heavyWeapons =
+    arsenal.sniper_50.qty + arsenal.hmg_m2.qty + arsenal.rpg_7.qty;
+
+  const armoryLevel = Math.max(
+    0,
+    Math.min(ARMORY_UPGRADES.length - 1, Math.floor(gang.armoryLevel ?? 0))
+  );
+  const ammoDepotLevel = Math.max(
+    0,
+    Math.min(AMMO_DEPOT_UPGRADES.length - 1, Math.floor(gang.ammoDepotLevel ?? 0))
+  );
+
+  return {
+    ...gang,
+    runners: runnerSum,
+    enforcers: combatSum,
+    runnerTier: Math.max(1, Math.min(4, gang.runnerTier || 1)),
+    enforcerTier: Math.max(1, Math.min(4, gang.enforcerTier || 1)),
+    loyalty: Math.max(0, Math.min(100, Math.round(gang.loyalty ?? 80))),
+    lightWeapons,
+    mediumWeapons,
+    heavyWeapons,
+    combatUnits: baseCombat,
+    runnerUnits: baseRunners,
+    armoryLevel,
+    ammoDepotLevel,
+    arsenal,
+  };
+}
+
+export function getGangDailyWages(gang: GangState): number {
+  const norm = normalizeGangState(gang);
+  const runnerTier = RUNNER_TIERS[norm.runnerTier - 1];
+  const enforcerTier = ENFORCER_TIERS[norm.enforcerTier - 1];
+
+  let wages = 0;
+  for (const r of COMBAT_RANKS) {
+    const count = norm.combatUnits[r.id];
+    wages += count * (r.dailyWage + (enforcerTier?.extraWagePerMember ?? 0));
+  }
+  for (const r of RUNNER_RANKS) {
+    const count = norm.runnerUnits[r.id];
+    wages += count * (r.dailyWage + (runnerTier?.extraWagePerMember ?? 0));
+  }
+  if (norm.hasDriver) wages += GANG_PRICES.driverDailyWage;
+  if (norm.hasLawyer) wages += GANG_PRICES.lawyerDailyWage;
+
+  wages += ARMORY_UPGRADES[norm.armoryLevel].dailyUpkeep;
+  wages += AMMO_DEPOT_UPGRADES[norm.ammoDepotLevel].dailyUpkeep;
+  return wages;
+}
+
+/**
+ * Scales Loyalty Bonus realistically with BOTH syndicate payroll and Net Worth.
+ */
+export function getGangBonusCost(gang: GangState, netWorth: number): number {
+  const norm = normalizeGangState(gang);
+  const members = Math.max(1, norm.runners + norm.enforcers);
+  const dailyWages = getGangDailyWages(norm);
+  const payrollPart = Math.max(members * 1200, dailyWages * 3);
+  const wealthPart = Math.round(Math.max(0, netWorth) * 0.0025);
+  return Math.max(1500, Math.round(payrollPart + wealthPart));
+}
+
+export function getDistributionStealthReduction(gang: GangState): number {
+  const norm = normalizeGangState(gang);
+  const tierRed = RUNNER_TIERS[norm.runnerTier - 1]?.heatReduction ?? 0;
+  let rankRed = 0;
+  for (const r of RUNNER_RANKS) {
+    rankRed += norm.runnerUnits[r.id] * r.dealHeatReduction;
+  }
+  return Math.min(0.45, tierRed + Math.min(0.23, rankRed));
+}
+
+export function getWeaponRestockCost(weaponId: WeaponId, ammoDepotLevel: number): number {
+  const w = WEAPON_MAP[weaponId];
+  const depot = AMMO_DEPOT_UPGRADES[Math.max(0, Math.min(AMMO_DEPOT_UPGRADES.length - 1, ammoDepotLevel))];
+  return Math.max(25, Math.round(w.ammoPackCost * (1 - depot.ammoDiscount)));
+}
+
+export function getWeaponMaintainCost(
+  weaponId: WeaponId,
+  stock: WeaponStock,
+  armoryLevel: number
+): number {
+  if (stock.qty <= 0 || stock.condition >= 100) return 0;
+  const w = WEAPON_MAP[weaponId];
+  const armory = ARMORY_UPGRADES[Math.max(0, Math.min(ARMORY_UPGRADES.length - 1, armoryLevel))];
+  const damageRatio = (100 - stock.condition) / 100;
+  return Math.max(
+    50,
+    Math.round(stock.qty * w.maintainCostPerGun * damageRatio * (1 - armory.repairDiscount))
+  );
 }

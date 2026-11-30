@@ -82,11 +82,32 @@ export interface BankState {
   bonds: BondHolding[];
 }
 
+// === Cartel War Economy: Hierarchical Ranks, Armory & Ammo Depot ===
+export type CombatRankId = 'soldiers' | 'sicarios' | 'militia' | 'specops';
+
+export type RunnerRankId = 'mules' | 'couriers' | 'lieutenants' | 'capos';
+
+export type WeaponId =
+  | 'pistol_9mm'
+  | 'shotgun_tac'
+  | 'smg_mp5'
+  | 'rifle_ak'
+  | 'sniper_50'
+  | 'hmg_m2'
+  | 'rpg_7';
+
+export interface WeaponStock {
+  qty: number; // Guns stored in Armory
+  ammo: number; // Magazines / shells / rockets stored in Ammo Depot
+  condition: number; // 0..100% average maintenance quality
+}
+
 export interface GangState {
+  // Synced totals kept for full backward compatibility across engine/assets/market
   runners: number;
   enforcers: number;
-  runnerTier: number; // 1 to 4
-  enforcerTier: number; // 1 to 4
+  runnerTier: number; // 1 to 4 (Distribution Division Doctrine)
+  enforcerTier: number; // 1 to 4 (Paramilitary Division Doctrine)
   hasDriver: boolean;
   hasLawyer: boolean;
   loyalty: number;
@@ -96,6 +117,13 @@ export interface GangState {
   hasSafeHouse: boolean;
   hasFakePassport: boolean;
   hasEscapeVehicle: boolean;
+
+  // Hierarchical Syndicate Units & Infrastructure
+  combatUnits?: Record<CombatRankId, number>;
+  runnerUnits?: Record<RunnerRankId, number>;
+  armoryLevel?: number; // 0 to 5 (Lv.1 to Lv.6)
+  ammoDepotLevel?: number; // 0 to 5 (Lv.1 to Lv.6)
+  arsenal?: Record<WeaponId, WeaponStock>;
 }
 
 export type AssetTypeId =
@@ -134,7 +162,7 @@ export interface ProductionAsset {
   storedAvgCost: number;
   storedPurity: number;
   assetHeat: number; // 0 to 100
-  garrison: number; // Assigned Enforcers guarding this facility
+  garrison: number; // Assigned Combat Units guarding this facility
   mothballed: boolean;
   sealedDaysLeft: number; // > 0 if temporarily sealed after a raid
   investedCapEx: number; // Cumulative CapEx for 55% liquidation value
@@ -202,6 +230,12 @@ export interface RaidEncounter {
   firefightChance: number;
   reasonAr: string;
   reasonEn: string;
+  // Dynamic proportional Fall Guy scaling
+  fallGuyCost?: number;
+  fallGuyCount?: number;
+  fallGuyMinRank?: number; // 1 = any, 2 = mid+, 3 = senior officer (or fallback squad)
+  fallGuyAltCount?: number; // Alternative mid-rank squad size for FBI if no senior officers
+  fallGuyLoyaltyHit?: number;
 }
 
 export interface LegalCase {
@@ -280,6 +314,8 @@ export type GodfatherDecree =
   | 'bribe_precinct'
   | 'martial_law';
 
+export type AutoVoteMode = 'manual' | 'self' | 'random';
+
 export interface CouncilState {
   godfatherId: string;
   godfatherNameAr: string;
@@ -292,6 +328,8 @@ export interface CouncilState {
   lastElectionSummaryEn: string;
   electionPending: boolean;
   candidates?: ElectionCandidate[];
+  autoVoteMode?: AutoVoteMode;
+  electionDeadlineTs?: number | null;
 }
 
 export interface GameState {

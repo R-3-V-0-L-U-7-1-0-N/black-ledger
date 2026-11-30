@@ -3,6 +3,7 @@ import http from 'http';
 import cors from 'cors';
 import { Server } from 'socket.io';
 import {
+  AutoVoteMode,
   CouncilRival,
   CouncilState,
   DifficultyLevel,
@@ -26,9 +27,11 @@ import {
   upgradeFront,
 } from '../src/engine/turnProcessor';
 import {
+  ELECTION_WINDOW_SECONDS,
   createInitialCouncil,
   issueGodfatherDecree,
   lobbyRival,
+  pickAutoVoteTarget,
   resolveMultiplayerElection,
 } from '../src/engine/council';
 import {
@@ -99,6 +102,7 @@ interface PlayerSlot {
   disconnectedAt: number | null;
   name: string;
   ready: boolean;
+  autoVoteMode: AutoVoteMode;
   pendingTravel: { cityId: string; withBribe: boolean } | null;
   bribedRivals: string[];
   state: GameState;
@@ -120,6 +124,7 @@ interface Room {
   rivals: CouncilRival[];
   council: CouncilState;
   electionVotes: Record<string, string>;
+  electionTimer: ReturnType<typeof setTimeout> | null;
   chatMessages: ChatMessage[];
   players: Record<string, PlayerSlot>;
 }
@@ -136,7 +141,7 @@ const VALID_DIFFICULTIES: DifficultyLevel[] = [
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
-    version: 'golden-sandbox-v1',
+    version: 'war-economy-v2',
     sandboxSupported: true,
     activeRooms: Object.keys(rooms).length,
   });
@@ -182,6 +187,13 @@ function canUseSandbox(room: Room, slot: PlayerSlot): boolean {
   return room.hostPlayerId === slot.playerId;
 }
 
+function clearElectionTimer(room: Room) {
+  if (room.electionTimer) {
+    clearTimeout(room.electionTimer);
+    room.electionTimer = null;
+  }
+}
+
 function buildElectionCandidates(room: Room): ElectionCandidate[] {
   const humans: ElectionCandidate[] = Object.values(room.players)
     .filter((p) => !p.state.gameOver)
@@ -204,6 +216,58 @@ function buildElectionCandidates(room: Room): ElectionCandidate[] {
   }));
 
   return [...humans, ...bots];
+}
+
+function startSharedElection(room: Room) {
+  clearElectionTimer(room);
+  room.council.electionPending = true;
+  room.council.candidates = buildElectionCandidates(room);
+  room.council.electionDeadlineTs = Date.now() + ELECTION_WINDOW_SECONDS * 1000;
+  room.electionVotes = {};
+
+  const allCandidateIds = room.council.candidates.map((c) => c.id);
+  const activePlayers = Object.values(room.players).filter((p) => !p.state.gameOver);
+
+  for (const p of activePlayers) {
+    p.state = appendLog(
+      p.state,
+      'info',
+      `حان موعد انتخابات مجلس العرّاب الشهرية (${ELECTION_WINDOW_SECONDS} ثوانٍ للتصويت)!`,
+      `Monthly Shared Godfather Election (${ELECTION_WINDOW_SECONDS}s window)!`
+    );
+    // Pre-apply votes for players who enabled Auto: Self or Auto: Random
+    if (p.autoVoteMode !== 'manual') {
+      room.electionVotes[p.playerId] = pickAutoVoteTarget(
+        allCandidateIds,
+        p.playerId,
+        p.autoVoteMode
+      );
+    }
+  }
+
+  // If everyone had Auto-Vote enabled, finalize immediately
+  if (checkAndFinalizeSharedElection(room, false)) {
+    return;
+  }
+
+  // Hard 10-second server timeout so AFK players never block the room
+  room.electionTimer = setTimeout(() => {
+    room.electionTimer = null;
+    if (!rooms[room.code] || !room.council.electionPending) return;
+    const stillActive = Object.values(room.players).filter((p) => !p.state.gameOver);
+    const ids = (room.council.candidates || buildElectionCandidates(room)).map((c) => c.id);
+    for (const p of stillActive) {
+      if (!room.electionVotes[p.playerId]) {
+        room.electionVotes[p.playerId] = pickAutoVoteTarget(
+          ids,
+          p.playerId,
+          p.autoVoteMode === 'random' ? 'random' : 'self'
+        );
+      }
+    }
+    checkAndFinalizeSharedElection(room, true);
+    broadcastRoom(room);
+  }, ELECTION_WINDOW_SECONDS * 1000 + 250);
 }
 
 function syncSharedEconomyToPlayers(room: Room) {
@@ -230,6 +294,7 @@ function syncRoomCouncilToPlayers(room: Room) {
       wholesaleListings: room.sharedWholesaleListings,
       council: {
         ...room.council,
+        autoVoteMode: p.autoVoteMode,
         nextElectionDay: p.state.day + daysToElection,
         decreeCooldownUntil: p.state.day + cooldownRemaining,
         marketTaxActiveUntil:
@@ -273,6 +338,7 @@ function broadcastRoom(room: Room) {
     disconnectedPendingNames: pendingPlayers
       .filter((p) => !p.connected)
       .map((p) => p.name),
+    deadlineTs: room.council.electionDeadlineTs ?? null,
   };
 
   for (const p of allPlayers) {
@@ -304,7 +370,9 @@ function checkAndFinalizeSharedElection(
   if (!room.council.electionPending) return false;
   const activePlayers = Object.values(room.players).filter((p) => !p.state.gameOver);
   if (activePlayers.length === 0) {
+    clearElectionTimer(room);
     room.council.electionPending = false;
+    room.council.electionDeadlineTs = null;
     room.electionVotes = {};
     syncRoomCouncilToPlayers(room);
     return true;
@@ -320,6 +388,8 @@ function checkAndFinalizeSharedElection(
     Boolean(room.electionVotes[p.playerId])
   );
   if (!everyoneVoted) return false;
+
+  clearElectionTimer(room);
 
   const humanPlayers = activePlayers.map((p) => ({
     socketId: p.playerId,
@@ -380,6 +450,7 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
     p.state.wholesaleListings = idx === 0 ? room.sharedWholesaleListings : [];
     p.state.council = {
       ...room.council,
+      autoVoteMode: p.autoVoteMode,
       nextElectionDay: 999999,
       electionPending: false,
     };
@@ -424,17 +495,7 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
     room.day >= room.council.nextElectionDay &&
     !room.council.electionPending
   ) {
-    room.council.electionPending = true;
-    room.council.candidates = buildElectionCandidates(room);
-    room.electionVotes = {};
-    for (const p of stillActive) {
-      p.state = appendLog(
-        p.state,
-        'info',
-        'حان موعد انتخابات مجلس العرّاب المشتركة! أدلِ بصوتك الآن.',
-        'Shared Godfather Election Day! Cast your vote now.'
-      );
-    }
+    startSharedElection(room);
   }
 
   syncRoomCouncilToPlayers(room);
@@ -459,6 +520,7 @@ setInterval(() => {
 
     const remainingIds = Object.keys(room.players);
     if (remainingIds.length === 0) {
+      clearElectionTimer(room);
       delete rooms[code];
       continue;
     }
@@ -525,6 +587,7 @@ io.on('connection', (socket) => {
         rivals: initial.rivals,
         council: createInitialCouncil(),
         electionVotes: {},
+        electionTimer: null,
         chatMessages: [],
         players: {
           [pid]: {
@@ -534,6 +597,7 @@ io.on('connection', (socket) => {
             disconnectedAt: null,
             name: cleanName,
             ready: false,
+            autoVoteMode: 'manual',
             pendingTravel: null,
             bribedRivals: [],
             state: initial,
@@ -603,6 +667,7 @@ io.on('connection', (socket) => {
         disconnectedAt: null,
         name: cleanName,
         ready: false,
+        autoVoteMode: 'manual',
         pendingTravel: null,
         bribedRivals: [],
         state: initial,
@@ -654,6 +719,7 @@ io.on('connection', (socket) => {
 
       const remainingIds = Object.keys(room.players);
       if (remainingIds.length === 0) {
+        clearElectionTimer(room);
         delete rooms[cleanCode];
         return;
       }
@@ -833,6 +899,34 @@ io.on('connection', (socket) => {
           room.sharedWholesaleListings = slot.state.wholesaleListings || [];
           syncRoomCouncilToPlayers(room);
           break;
+        case 'council_set_autovote': {
+          const mode: AutoVoteMode =
+            payload?.mode === 'self' || payload?.mode === 'random'
+              ? payload.mode
+              : 'manual';
+          slot.autoVoteMode = mode;
+          slot.state = {
+            ...slot.state,
+            council: { ...slot.state.council, autoVoteMode: mode },
+          };
+          if (
+            room.council.electionPending &&
+            !slot.state.gameOver &&
+            !room.electionVotes[slot.playerId] &&
+            mode !== 'manual'
+          ) {
+            const ids = (room.council.candidates || buildElectionCandidates(room)).map(
+              (c) => c.id
+            );
+            room.electionVotes[slot.playerId] = pickAutoVoteTarget(
+              ids,
+              slot.playerId,
+              mode
+            );
+            checkAndFinalizeSharedElection(room, false);
+          }
+          break;
+        }
         case 'sandbox_action': {
           if (!canUseSandbox(room, slot) || !payload?.action) break;
           const act = payload.action as SandboxAction;
@@ -858,6 +952,7 @@ io.on('connection', (socket) => {
 
           slot.state = applySandboxAction(slot.state, act);
           if (act.kind === 'become_godfather') {
+            clearElectionTimer(room);
             room.council = {
               ...room.council,
               godfatherId: slot.playerId,
@@ -865,13 +960,12 @@ io.on('connection', (socket) => {
               godfatherNameEn: slot.name,
               decreeCooldownUntil: room.day,
               electionPending: false,
+              electionDeadlineTs: null,
             };
             syncRoomCouncilToPlayers(room);
           } else if (act.kind === 'trigger_election_now') {
-            room.council.electionPending = true;
             room.council.nextElectionDay = room.day;
-            room.council.candidates = buildElectionCandidates(room);
-            room.electionVotes = {};
+            startSharedElection(room);
             syncRoomCouncilToPlayers(room);
           } else if (act.kind === 'reset_decree_cooldown') {
             room.council.decreeCooldownUntil = room.day;

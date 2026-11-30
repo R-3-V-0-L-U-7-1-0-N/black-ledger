@@ -1,6 +1,16 @@
-import React from 'react';
-import { CheckCircle2, Clock, Crown, Users, Vote, WifiOff } from 'lucide-react';
-import { GameState, Lang } from '../engine/types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  Clock,
+  Crown,
+  Shuffle,
+  UserCheck,
+  Users,
+  Vote,
+  WifiOff,
+} from 'lucide-react';
+import { AutoVoteMode, GameState, Lang } from '../engine/types';
+import { ELECTION_WINDOW_SECONDS, pickAutoVoteTarget } from '../engine/council';
 
 export interface ElectionStatus {
   pending: boolean;
@@ -8,6 +18,7 @@ export interface ElectionStatus {
   totalHumans: number;
   pendingNames: string[];
   disconnectedPendingNames: string[];
+  deadlineTs?: number | null;
 }
 
 interface Props {
@@ -17,6 +28,7 @@ interface Props {
   myVoteSubmitted?: boolean;
   electionStatus?: ElectionStatus | null;
   onVote: (candidateId: string) => void;
+  onSetAutoVoteMode?: (mode: AutoVoteMode) => void;
   onForceTally?: () => void;
 }
 
@@ -27,20 +39,84 @@ export const ElectionModal: React.FC<Props> = ({
   myVoteSubmitted = false,
   electionStatus = null,
   onVote,
+  onSetAutoVoteMode,
   onForceTally,
 }) => {
-  if (
-    !state.council?.electionPending ||
-    state.gameOver ||
-    state.activeRaid ||
-    state.activeTrial
-  ) {
-    return null;
-  }
+  const isPending = Boolean(
+    state.council?.electionPending &&
+      !state.gameOver &&
+      !state.activeRaid &&
+      !state.activeTrial
+  );
+
+  const autoMode: AutoVoteMode = state.council?.autoVoteMode || 'manual';
+  const sharedCandidates = state.council?.candidates;
+  const isSharedMp = Boolean(sharedCandidates && sharedCandidates.length > 0);
+
+  const allCandidateIds = useMemo(() => {
+    if (isSharedMp && sharedCandidates) {
+      return sharedCandidates.map((c) => c.id);
+    }
+    return ['player', ...(state.rivals || []).map((r) => r.id)];
+  }, [isSharedMp, sharedCandidates, state.rivals]);
+
+  const [secondsLeft, setSecondsLeft] = useState<number>(ELECTION_WINDOW_SECONDS);
+  const autoFiredRef = useRef<boolean>(false);
+
+  // Reset guard whenever a new election opens
+  useEffect(() => {
+    if (!isPending) {
+      autoFiredRef.current = false;
+      setSecondsLeft(ELECTION_WINDOW_SECONDS);
+      return;
+    }
+
+    const deadline =
+      electionStatus?.deadlineTs ||
+      state.council?.electionDeadlineTs ||
+      Date.now() + ELECTION_WINDOW_SECONDS * 1000;
+
+    // Immediate auto-vote if player pre-selected Auto: Self or Auto: Random
+    if (!myVoteSubmitted && !autoFiredRef.current && autoMode !== 'manual') {
+      autoFiredRef.current = true;
+      const target = pickAutoVoteTarget(allCandidateIds, myActorId, autoMode);
+      const t = setTimeout(() => onVote(target), 350);
+      return () => clearTimeout(t);
+    }
+
+    const updateTick = () => {
+      const remMs = Math.max(0, deadline - Date.now());
+      const remSec = Math.ceil(remMs / 1000);
+      setSecondsLeft(remSec);
+
+      if (remMs <= 0 && !myVoteSubmitted && !autoFiredRef.current) {
+        autoFiredRef.current = true;
+        const target = pickAutoVoteTarget(
+          allCandidateIds,
+          myActorId,
+          autoMode === 'random' ? 'random' : 'self'
+        );
+        onVote(target);
+      }
+    };
+
+    updateTick();
+    const interval = setInterval(updateTick, 250);
+    return () => clearInterval(interval);
+  }, [
+    isPending,
+    myVoteSubmitted,
+    autoMode,
+    allCandidateIds,
+    myActorId,
+    electionStatus?.deadlineTs,
+    state.council?.electionDeadlineTs,
+    onVote,
+  ]);
+
+  if (!isPending) return null;
 
   const isAr = lang === 'ar';
-  const sharedCandidates = state.council.candidates;
-  const isSharedMp = Boolean(sharedCandidates && sharedCandidates.length > 0);
   const humanCandidates = isSharedMp
     ? sharedCandidates!.filter((c) => c.isHuman)
     : [];
@@ -52,6 +128,7 @@ export const ElectionModal: React.FC<Props> = ({
   const totalHumans = electionStatus?.totalHumans ?? humanCandidates.length;
   const pendingNames = electionStatus?.pendingNames ?? [];
   const disconnectedNames = electionStatus?.disconnectedPendingNames ?? [];
+  const pct = Math.max(0, Math.min(100, (secondsLeft / ELECTION_WINDOW_SECONDS) * 100));
 
   return (
     <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
@@ -63,18 +140,72 @@ export const ElectionModal: React.FC<Props> = ({
           <h2 className="text-lg font-black text-amber-400">
             {isSharedMp
               ? isAr
-                ? 'انتخابات مجلس العرّاب المشتركة (أونلاين)!'
-                : 'Shared Online Godfather Election!'
+                ? 'انتخابات مجلس العرّاب الشهرية (أونلاين)!'
+                : 'Monthly Online Godfather Election!'
               : isAr
-              ? 'انتخابات مجلس العرّاب!'
-              : 'Godfather Council Election!'}
+              ? 'انتخابات مجلس العرّاب الشهرية!'
+              : 'Monthly Godfather Election!'}
           </h2>
           <p className="text-xs text-zinc-400">
             {isAr
-              ? `اليوم ${state.day} — اختر مرشحك لمنصب العرّاب (إجمالي الأصوات: ${totalSeats} • أصواتك المضمونة: ${assuredVotes}).`
-              : `Day ${state.day} — Cast your vote (${totalSeats} total voters • Your secured votes: ${assuredVotes}).`}
+              ? `اليوم ${state.day} — إجمالي الأصوات: ${totalSeats} • أصواتك المضمونة: ${assuredVotes}.`
+              : `Day ${state.day} — ${totalSeats} total voters • Your secured votes: ${assuredVotes}.`}
           </p>
         </div>
+
+        {/* 10-Second Countdown Bar */}
+        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5 space-y-1.5">
+          <div className="flex items-center justify-between text-xs font-mono">
+            <span className="flex items-center gap-1.5 text-amber-300 font-bold">
+              <Clock className="w-3.5 h-3.5" />
+              {isAr ? 'الوقت المتبقي للتصويت:' : 'Voting Window:'}
+            </span>
+            <span
+              className={`font-black text-sm ${
+                secondsLeft <= 3 ? 'text-rose-400 animate-pulse' : 'text-emerald-400'
+              }`}
+            >
+              {secondsLeft}s / {ELECTION_WINDOW_SECONDS}s
+            </span>
+          </div>
+          <div className="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+            <div
+              className={`h-full transition-all duration-200 ${
+                secondsLeft <= 3 ? 'bg-rose-500' : 'bg-amber-400'
+              }`}
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Auto-Vote Preference Switcher */}
+        {onSetAutoVoteMode && (
+          <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+            {(
+              [
+                { id: 'manual', icon: Clock, ar: 'يدوي (10ث)', en: 'Manual (10s)' },
+                { id: 'self', icon: UserCheck, ar: 'تلقائي: لنفسي', en: 'Auto: Self' },
+                { id: 'random', icon: Shuffle, ar: 'تلقائي: عشوائي', en: 'Auto: Random' },
+              ] as const
+            ).map((opt) => {
+              const Icon = opt.icon;
+              return (
+                <button
+                  key={opt.id}
+                  onClick={() => onSetAutoVoteMode(opt.id)}
+                  className={`flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg border font-bold cursor-pointer transition ${
+                    autoMode === opt.id
+                      ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                      : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <Icon className="w-3 h-3 shrink-0" />
+                  <span>{isAr ? opt.ar : opt.en}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Live Multiplayer Vote Progress Bar */}
         {isSharedMp && electionStatus && (
@@ -101,8 +232,8 @@ export const ElectionModal: React.FC<Props> = ({
             </div>
             <div className="text-xs text-zinc-400">
               {isAr
-                ? `بانتظار تصويت: ${pendingNames.join('، ') || 'باقي اللاعبين'} قبل فرز الأصوات مع البوتات الـ 7...`
-                : `Waiting for ${pendingNames.join(', ') || 'other players'} before tallying with the 7 bots...`}
+                ? `بانتظار تصويت: ${pendingNames.join('، ') || 'باقي اللاعبين'} (سيُفرز تلقائيًا عند انتهاء الـ ${secondsLeft} ثانية).`
+                : `Waiting for ${pendingNames.join(', ') || 'other players'} (auto-tallies in ${secondsLeft}s).`}
             </div>
 
             {disconnectedNames.length > 0 && onForceTally && (
@@ -126,7 +257,7 @@ export const ElectionModal: React.FC<Props> = ({
           </div>
         ) : (
           <div className="space-y-3 text-xs">
-            {/* Human Candidates (Multiplayer: Vote for Yourself OR Friends!) */}
+            {/* Human Candidates */}
             {isSharedMp ? (
               <div className="space-y-2">
                 <div className="text-[11px] text-sky-400 font-bold flex items-center gap-1">
@@ -179,7 +310,6 @@ export const ElectionModal: React.FC<Props> = ({
                 })}
               </div>
             ) : (
-              /* Solo Mode: Vote for Yourself */
               <button
                 onClick={() => onVote('player')}
                 className="w-full flex items-center justify-between bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-500/50 rounded-xl p-3 cursor-pointer transition"
