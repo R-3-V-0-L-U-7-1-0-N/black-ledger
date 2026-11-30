@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Camera,
   Clock,
   Crown,
+  Download,
   Factory,
   FlaskConical,
   Plane,
@@ -13,7 +14,6 @@ import {
   Sparkles,
   TrendingUp,
   Upload,
-  Download,
   X,
 } from 'lucide-react';
 import { CITIES, CITY_MAP } from '../data/cities';
@@ -37,6 +37,8 @@ interface Props {
   sandboxPolicy?: SandboxPolicy;
   myActorId?: string;
   myActorName?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   onAction: (action: SandboxAction) => void;
   onForceNextTurn?: () => void;
 }
@@ -71,14 +73,21 @@ export const SandboxPanel: React.FC<Props> = ({
   sandboxPolicy = 'open',
   myActorId,
   myActorName,
+  open: controlledOpen,
+  onOpenChange,
   onAction,
   onForceNextTurn,
 }) => {
   const isAr = lang === 'ar';
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isOpen = controlledOpen !== undefined ? controlledOpen : internalOpen;
+  const setIsOpen = (val: boolean) => {
+    if (onOpenChange) onOpenChange(val);
+    else setInternalOpen(val);
+  };
+
   const [tab, setTab] = useState<LabTab>('player');
 
-  // Form local controls
   const [teleportCity, setTeleportCity] = useState(state.cityId);
   const [spawnItem, setSpawnItem] = useState('cocaine');
   const [spawnQty, setSpawnQty] = useState(25);
@@ -98,9 +107,24 @@ export const SandboxPanel: React.FC<Props> = ({
   const [jsonBox, setJsonBox] = useState('');
   const [jsonMsg, setJsonMsg] = useState('');
 
-  if (!enabled) return null;
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (onOpenChange) onOpenChange(false);
+        else setInternalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onOpenChange]);
 
-  const xray = computeMathXRay(state);
+  const xray = useMemo(
+    () => (isOpen && tab === 'lab' ? computeMathXRay(state) : null),
+    [isOpen, tab, state]
+  );
+
+  if (!enabled) return null;
 
   const saveSnap = (slot: string) => {
     const next = {
@@ -151,7 +175,7 @@ export const SandboxPanel: React.FC<Props> = ({
     <>
       {/* Floating Lab Trigger Button */}
       <button
-        onClick={() => setOpen(true)}
+        onClick={() => setIsOpen(true)}
         className="fixed bottom-5 end-5 z-40 flex items-center gap-2 px-4 py-2.5 rounded-full bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-black text-xs shadow-2xl border border-fuchsia-300/40 cursor-pointer transition hover:scale-105"
       >
         <FlaskConical className="w-4 h-4" />
@@ -164,11 +188,11 @@ export const SandboxPanel: React.FC<Props> = ({
       </button>
 
       {/* Lab Drawer Modal */}
-      {open && (
+      {isOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-end"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setOpen(false);
+            if (e.target === e.currentTarget) setIsOpen(false);
           }}
         >
           <div className="bg-zinc-950 border-s border-fuchsia-500/40 w-full max-w-xl h-full flex flex-col shadow-2xl text-xs">
@@ -200,7 +224,7 @@ export const SandboxPanel: React.FC<Props> = ({
                 </div>
               </div>
               <button
-                onClick={() => setOpen(false)}
+                onClick={() => setIsOpen(false)}
                 className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -293,7 +317,10 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         disabled={!canControl}
                         onClick={() =>
-                          onAction({ kind: 'set_wallets', precursors: (state.precursors ?? 0) + 100 })
+                          onAction({
+                            kind: 'set_wallets',
+                            precursors: (state.precursors ?? 0) + 100,
+                          })
                         }
                         className="bg-purple-600/20 hover:bg-purple-600/35 disabled:opacity-30 text-purple-300 border border-purple-500/30 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
@@ -811,7 +838,7 @@ export const SandboxPanel: React.FC<Props> = ({
               )}
 
               {/* === TAB 5: LIVE MATH X-RAY & A/B SNAPSHOTS === */}
-              {tab === 'lab' && (
+              {tab === 'lab' && xray && (
                 <div className="space-y-4">
                   {/* Live Math X-Ray */}
                   <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-2">
@@ -963,7 +990,9 @@ export const SandboxPanel: React.FC<Props> = ({
                           rows={2}
                           value={jsonBox}
                           onChange={(e) => setJsonBox(e.target.value)}
-                          placeholder={isAr ? 'الصق JSON هنا للاستيراد...' : 'Paste GameState JSON here...'}
+                          placeholder={
+                            isAr ? 'الصق JSON هنا للاستيراد...' : 'Paste GameState JSON here...'
+                          }
                           className="w-full bg-zinc-950 border border-zinc-700 rounded-lg p-2 font-mono text-[10px] text-zinc-300"
                         />
                         {jsonMsg && (

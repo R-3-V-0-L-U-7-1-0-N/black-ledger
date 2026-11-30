@@ -19,6 +19,7 @@ interface Props {
   sandboxEnabled?: boolean;
   isOnline?: boolean;
   onToggleSandbox?: () => void;
+  onOpenSandbox?: () => void;
   onToggleLang: () => void;
   onOpenCodex: () => void;
   onNewGame: (mode: DurationMode) => void;
@@ -31,6 +32,7 @@ export const TopBar: React.FC<Props> = ({
   sandboxEnabled = false,
   isOnline = false,
   onToggleSandbox,
+  onOpenSandbox,
   onToggleLang,
   onOpenCodex,
   onNewGame,
@@ -171,6 +173,17 @@ export const TopBar: React.FC<Props> = ({
             >
               <FlaskConical className="w-3.5 h-3.5" />
               {isAr ? 'مختبر' : 'Sandbox'}
+            </button>
+          )}
+
+          {isOnline && sandboxEnabled && onOpenSandbox && (
+            <button
+              onClick={onOpenSandbox}
+              title={isAr ? 'فتح لوحة المختبر' : 'Open Sandbox Lab Console'}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-fuchsia-600 hover:bg-fuchsia-500 text-white border border-fuchsia-400 cursor-pointer transition"
+            >
+              <FlaskConical className="w-3.5 h-3.5" />
+              {isAr ? 'مختبر Sandbox' : 'Lab Console'}
             </button>
           )}
 

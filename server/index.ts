@@ -133,6 +133,15 @@ const VALID_DIFFICULTIES: DifficultyLevel[] = [
   'legendary',
 ];
 
+app.get('/health', (_req, res) => {
+  res.json({
+    ok: true,
+    version: 'golden-sandbox-v1',
+    sandboxSupported: true,
+    activeRooms: Object.keys(rooms).length,
+  });
+});
+
 function sanitizeDifficulty(val?: DifficultyLevel): DifficultyLevel {
   return val && VALID_DIFFICULTIES.includes(val) ? val : 'medium';
 }
@@ -368,7 +377,6 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
 
     p.state.saturation = room.sharedSaturation;
     p.state.thirst = room.sharedThirst;
-    // Process shared wholesale AI board only once per room turn (on first active player)
     p.state.wholesaleListings = idx === 0 ? room.sharedWholesaleListings : [];
     p.state.council = {
       ...room.council,
@@ -828,6 +836,26 @@ io.on('connection', (socket) => {
         case 'sandbox_action': {
           if (!canUseSandbox(room, slot) || !payload?.action) break;
           const act = payload.action as SandboxAction;
+
+          if (act.kind === 'fast_forward') {
+            const steps = Math.max(1, Math.min(30, Math.round(act.days || 1)));
+            for (let s = 0; s < steps; s++) {
+              if (room.council.electionPending) break;
+              if (!tryAdvanceRoomTurn(room, true)) break;
+            }
+            break;
+          }
+
+          if (act.kind === 'jump_election_eve') {
+            const rawSteps = room.council.nextElectionDay - room.day - 1;
+            const steps = Math.max(0, Math.min(30, rawSteps));
+            for (let s = 0; s < steps; s++) {
+              if (room.council.electionPending) break;
+              if (!tryAdvanceRoomTurn(room, true)) break;
+            }
+            break;
+          }
+
           slot.state = applySandboxAction(slot.state, act);
           if (act.kind === 'become_godfather') {
             room.council = {

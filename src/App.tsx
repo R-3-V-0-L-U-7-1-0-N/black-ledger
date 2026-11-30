@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
 import {
   Crown,
@@ -99,9 +99,14 @@ import { ChatMessage, LeaderboardEntry, PagerPanel } from './components/PagerPan
 import { RaidModal } from './components/RaidModal';
 import { TrialModal } from './components/TrialModal';
 import { ElectionModal, ElectionStatus } from './components/ElectionModal';
-import { CodexModal } from './components/CodexModal';
 import { MultiplayerModal } from './components/MultiplayerModal';
-import { SandboxPanel } from './components/SandboxPanel';
+
+const CodexModal = lazy(() =>
+  import('./components/CodexModal').then((m) => ({ default: m.CodexModal }))
+);
+const SandboxPanel = lazy(() =>
+  import('./components/SandboxPanel').then((m) => ({ default: m.SandboxPanel }))
+);
 
 const SAVE_KEY = 'black_ledger_v03_save';
 const PLAYER_ID_KEY = 'black_ledger_mp_player_id';
@@ -194,6 +199,7 @@ export default function App() {
   const [mpError, setMpError] = useState('');
   const [mpRoom, setMpRoom] = useState<MpRoomState | null>(null);
   const [localSandbox, setLocalSandbox] = useState(false);
+  const [sandboxPanelOpen, setSandboxPanelOpen] = useState(false);
   const [sandboxMismatchWarn, setSandboxMismatchWarn] = useState(false);
 
   // Auto End Day state (0 = forever, N > 0 = N days)
@@ -505,6 +511,7 @@ export default function App() {
     autoEndDayRef.current = false;
     autoDaysRemainingRef.current = null;
     pendingSandboxCreateRef.current = false;
+    setSandboxPanelOpen(false);
     setSandboxMismatchWarn(false);
     setMpRoom(null);
     setAutoEndDay(false);
@@ -590,7 +597,13 @@ export default function App() {
         lang={lang}
         sandboxEnabled={sandboxEnabled}
         isOnline={Boolean(mpRoom)}
-        onToggleSandbox={() => setLocalSandbox((v) => !v)}
+        onToggleSandbox={() =>
+          setLocalSandbox((v) => {
+            if (v) setSandboxPanelOpen(false);
+            return !v;
+          })
+        }
+        onOpenSandbox={() => setSandboxPanelOpen(true)}
         onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
         onOpenCodex={() => setCodexOpen(true)}
         onNewGame={(mode) => handleNewGame(mode)}
@@ -974,26 +987,32 @@ export default function App() {
         />
       </main>
 
-      <SandboxPanel
-        state={state}
-        lang={lang}
-        enabled={sandboxEnabled}
-        canControl={canControlSandbox}
-        isOnline={Boolean(mpRoom)}
-        isHost={isHost}
-        sandboxPolicy={mpRoom?.sandboxPolicy ?? 'open'}
-        myActorId={myActorId}
-        myActorName={mpRoom ? mpRoom.myName : isAr ? 'أنت (الزعيم)' : 'You (Boss)'}
-        onAction={handleSandboxAction}
-        onForceNextTurn={
-          mpRoom && canControlSandbox
-            ? () => {
-                SFX.pager();
-                emitMp('sandbox_force_turn');
-              }
-            : undefined
-        }
-      />
+      <Suspense fallback={null}>
+        {sandboxEnabled && (
+          <SandboxPanel
+            state={state}
+            lang={lang}
+            enabled={sandboxEnabled}
+            canControl={canControlSandbox}
+            isOnline={Boolean(mpRoom)}
+            isHost={isHost}
+            sandboxPolicy={mpRoom?.sandboxPolicy ?? 'open'}
+            myActorId={myActorId}
+            myActorName={mpRoom ? mpRoom.myName : isAr ? 'أنت (الزعيم)' : 'You (Boss)'}
+            open={sandboxPanelOpen}
+            onOpenChange={setSandboxPanelOpen}
+            onAction={handleSandboxAction}
+            onForceNextTurn={
+              mpRoom && canControlSandbox
+                ? () => {
+                    SFX.pager();
+                    emitMp('sandbox_force_turn');
+                  }
+                : undefined
+            }
+          />
+        )}
+      </Suspense>
 
       <RaidModal state={state} lang={lang} onChoice={handleRaidChoice} />
       <TrialModal state={state} lang={lang} onChoice={handleTrialChoice} />
@@ -1017,7 +1036,13 @@ export default function App() {
             : undefined
         }
       />
-      <CodexModal open={codexOpen} lang={lang} onClose={() => setCodexOpen(false)} />
+
+      <Suspense fallback={null}>
+        {codexOpen && (
+          <CodexModal open={codexOpen} lang={lang} onClose={() => setCodexOpen(false)} />
+        )}
+      </Suspense>
+
       <MultiplayerModal
         open={mpModalOpen}
         lang={lang}
