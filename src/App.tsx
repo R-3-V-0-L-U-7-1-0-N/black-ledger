@@ -847,28 +847,26 @@ export default function App() {
           )}
         </section>
 
-        {/* Desktop Sidebar PagerPanel (hidden on Phone — Phones use Pager Bottom Sheet) */}
-        <div className="hidden lg:block">
-          <PagerPanel
-            mode="sidebar"
-            state={state}
-            lang={lang}
-            autoEndDay={autoEndDay}
-            autoEndDaysTarget={autoEndDaysTarget}
-            autoDaysRemaining={autoDaysRemaining}
-            onToggleAutoEndDay={handleToggleAutoEndDay}
-            onChangeAutoEndDaysTarget={handleChangeAutoEndDaysTarget}
-            onAdvanceDay={() => {
-              SFX.pager();
-              setLocalState((s) => advanceDays(s, 1));
-            }}
-            onAdvanceWeek={() => {
-              SFX.pager();
-              setLocalState((s) => advanceDays(s, 7));
-            }}
-            mp={pagerMpProps}
-          />
-        </div>
+        {/* Desktop Sidebar PagerPanel (direct grid child so lg:sticky tracks scroll cleanly) */}
+        <PagerPanel
+          mode="sidebar"
+          state={state}
+          lang={lang}
+          autoEndDay={autoEndDay}
+          autoEndDaysTarget={autoEndDaysTarget}
+          autoDaysRemaining={autoDaysRemaining}
+          onToggleAutoEndDay={handleToggleAutoEndDay}
+          onChangeAutoEndDaysTarget={handleChangeAutoEndDaysTarget}
+          onAdvanceDay={() => {
+            SFX.pager();
+            setLocalState((s) => advanceDays(s, 1));
+          }}
+          onAdvanceWeek={() => {
+            SFX.pager();
+            setLocalState((s) => advanceDays(s, 7));
+          }}
+          mp={pagerMpProps}
+        />
       </main>
 
       {/* ================= PHONE FIXED BOTTOM DOCK (< 1024px) ================= */}

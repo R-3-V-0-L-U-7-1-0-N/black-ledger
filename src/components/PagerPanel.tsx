@@ -135,7 +135,7 @@ export const PagerPanel: React.FC<Props> = ({
       className={
         isSheet
           ? 'space-y-3'
-          : 'space-y-3 lg:sticky lg:top-20 lg:self-start lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto lg:pe-0.5'
+          : 'hidden lg:block space-y-3 lg:sticky lg:top-20 lg:self-start lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto lg:pe-0.5'
       }
     >
       {/* Turn / Time Controls Card */}
