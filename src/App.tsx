@@ -194,6 +194,7 @@ export default function App() {
   const [mpError, setMpError] = useState('');
   const [mpRoom, setMpRoom] = useState<MpRoomState | null>(null);
   const [localSandbox, setLocalSandbox] = useState(false);
+  const [sandboxMismatchWarn, setSandboxMismatchWarn] = useState(false);
 
   // Auto End Day state (0 = forever, N > 0 = N days)
   const [autoEndDay, setAutoEndDay] = useState(false);
@@ -203,6 +204,7 @@ export default function App() {
   const socketRef = useRef<Socket | null>(null);
   const playerIdRef = useRef<string>(getOrCreatePlayerId());
   const activeRoomCodeRef = useRef<string | null>(null);
+  const pendingSandboxCreateRef = useRef<boolean>(false);
 
   const autoEndDayRef = useRef<boolean>(false);
   const autoDaysRemainingRef = useRef<number | null>(null);
@@ -366,6 +368,13 @@ export default function App() {
       setMpError('');
       setMpModalOpen(false);
 
+      if (pendingSandboxCreateRef.current && data.sandbox === undefined) {
+        setSandboxMismatchWarn(true);
+      } else if (data.sandbox !== undefined) {
+        setSandboxMismatchWarn(false);
+      }
+      pendingSandboxCreateRef.current = false;
+
       const msgs: ChatMessage[] = data.chatMessages || [];
       const latestId = msgs.length > 0 ? msgs[msgs.length - 1].id : null;
       if (chatInitRoomRef.current !== data.code) {
@@ -457,6 +466,8 @@ export default function App() {
     sandboxPolicy: SandboxPolicy
   ) => {
     setMpError('');
+    setSandboxMismatchWarn(false);
+    pendingSandboxCreateRef.current = sandbox;
     const s = ensureSocket();
     s.emit('create_room', {
       playerName,
@@ -493,6 +504,8 @@ export default function App() {
     lastMpDayRef.current = null;
     autoEndDayRef.current = false;
     autoDaysRemainingRef.current = null;
+    pendingSandboxCreateRef.current = false;
+    setSandboxMismatchWarn(false);
     setMpRoom(null);
     setAutoEndDay(false);
     setAutoDaysRemaining(null);
@@ -588,7 +601,25 @@ export default function App() {
         }}
       />
 
-      <main className="max-w-7xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-4 gap-4">
+      {sandboxMismatchWarn && mpRoom && (
+        <div className="max-w-7xl mx-auto px-4 pt-3">
+          <div className="flex items-center justify-between gap-2 bg-amber-950/60 border border-amber-500/50 text-amber-200 rounded-xl px-4 py-2.5 text-xs">
+            <span>
+              {isAr
+                ? 'تنبيه: السيرفر المتصل به يعمل بنسخة قديمة لا تدعم Online Sandbox بعد. تأكد من رفع الكود وإعادة نشر Render (أو إعادة تشغيل السيرفر المحلي).'
+                : 'Warning: Connected backend server is running an older build without Online Sandbox support. Push & redeploy Render (or restart your local server).'}
+            </span>
+            <button
+              onClick={() => setSandboxMismatchWarn(false)}
+              className="text-amber-300 hover:text-white font-bold px-2 cursor-pointer"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
+
+      <main className="max-w-7xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-4 gap-4 items-start">
         <section className="lg:col-span-3 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-1.5 rounded-xl">
             <div className="flex flex-wrap gap-1.5">

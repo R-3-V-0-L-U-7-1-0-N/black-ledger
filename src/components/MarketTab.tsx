@@ -269,12 +269,18 @@ export const MarketTab: React.FC<Props> = ({
             <table className="w-full text-xs text-start">
               <thead className="bg-zinc-950/80 text-zinc-400 border-b border-zinc-800">
                 <tr>
-                  <th className="p-3 text-start">{isAr ? 'السلعة' : 'Commodity'}</th>
-                  <th className="p-3 text-start">{isAr ? 'السعر' : 'Price'}</th>
-                  <th className="p-3 text-start">{isAr ? 'المتاح / الطلب' : 'Stock / Demand'}</th>
-                  <th className="p-3 text-start">{isAr ? 'مقابل المتوسط' : 'vs Avg'}</th>
-                  <th className="p-3 text-start">{isAr ? 'بحوزتك' : 'Owned'}</th>
-                  <th className="p-3 text-end">{isAr ? 'تداول' : 'Trade'}</th>
+                  <th className="p-2.5 text-start">{isAr ? 'السلعة' : 'Commodity'}</th>
+                  <th className="p-2.5 text-start whitespace-nowrap">{isAr ? 'السعر' : 'Price'}</th>
+                  <th className="p-2.5 text-start whitespace-nowrap">
+                    {isAr ? 'المتاح / الطلب' : 'Stock / Dem'}
+                  </th>
+                  <th className="p-2.5 text-start whitespace-nowrap">
+                    {isAr ? 'عن المتوسط' : 'vs Avg'}
+                  </th>
+                  <th className="p-2.5 text-start whitespace-nowrap">
+                    {isAr ? 'بحوزتك' : 'Owned'}
+                  </th>
+                  <th className="p-2.5 text-end whitespace-nowrap">{isAr ? 'تداول' : 'Trade'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/70">
@@ -324,7 +330,7 @@ export const MarketTab: React.FC<Props> = ({
                         status === 'crackdown' && ownedQty === 0 ? 'opacity-65' : ''
                       }`}
                     >
-                      <td className="p-3">
+                      <td className="p-2.5 min-w-[170px]">
                         <div className="font-bold text-zinc-100 flex flex-wrap items-center gap-1.5">
                           {isAr ? c.nameAr : c.nameEn}
                           <span className="text-[10px] font-mono text-zinc-500">
@@ -353,7 +359,7 @@ export const MarketTab: React.FC<Props> = ({
                           )}
                           {status === 'crackdown' && (
                             <span className="text-[10px] bg-rose-600/25 text-rose-300 border border-rose-500/40 px-1.5 py-0.5 rounded">
-                              {isAr ? 'حملة أمنية (مختفي)' : 'Crackdown (No Stock)'}
+                              {isAr ? 'حملة أمنية' : 'Crackdown'}
                             </span>
                           )}
                           {status === 'shortage' && (
@@ -363,34 +369,38 @@ export const MarketTab: React.FC<Props> = ({
                           )}
                           {status === 'surplus' && (
                             <span className="text-[10px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded">
-                              {isAr ? 'شحنة فائض' : 'Surplus'}
+                              {isAr ? 'فائض' : 'Surplus'}
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-zinc-500">
+                        <div className="text-[11px] text-zinc-500 leading-snug">
                           {isAr ? c.descAr : c.descEn}
                         </div>
                       </td>
 
-                      <td className="p-3 font-mono font-bold text-zinc-100">
+                      <td className="p-2.5 font-mono font-bold text-zinc-100 whitespace-nowrap">
                         <div className="flex items-center gap-1">
                           ${p.price.toLocaleString()}
                           {p.trend === 'up' && (
-                            <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
+                            <TrendingUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                           )}
                           {p.trend === 'down' && (
-                            <TrendingDown className="w-3.5 h-3.5 text-rose-400" />
+                            <TrendingDown className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                           )}
                         </div>
                         {heatFx.brokerTax > 0 && (
-                          <div className="text-[10px] text-rose-400 font-normal">
-                            {isAr ? 'شراء' : 'B'}: ${buyUnitPrice.toLocaleString()} •{' '}
-                            {isAr ? 'بيع' : 'S'}: ${sellUnitPrice.toLocaleString()}
+                          <div className="text-[10px] text-rose-400 font-normal leading-tight mt-0.5">
+                            <div>
+                              {isAr ? 'ش:' : 'B:'} ${buyUnitPrice.toLocaleString()}
+                            </div>
+                            <div>
+                              {isAr ? 'ب:' : 'S:'} ${sellUnitPrice.toLocaleString()}
+                            </div>
                           </div>
                         )}
                       </td>
 
-                      <td className="p-3 font-mono text-[11px]">
+                      <td className="p-2.5 font-mono text-[11px] whitespace-nowrap">
                         <div
                           className={
                             stock === 0 ? 'text-rose-400 font-bold' : 'text-emerald-300'
@@ -407,7 +417,7 @@ export const MarketTab: React.FC<Props> = ({
                         </div>
                       </td>
 
-                      <td className="p-3 font-mono">
+                      <td className="p-2.5 font-mono whitespace-nowrap">
                         <span
                           className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
                             diffPct <= -15
@@ -421,7 +431,7 @@ export const MarketTab: React.FC<Props> = ({
                         </span>
                       </td>
 
-                      <td className="p-3 font-mono">
+                      <td className="p-2.5 font-mono whitespace-nowrap">
                         {ownedQty > 0 ? (
                           <div>
                             <span className="font-bold text-sky-300">
@@ -445,12 +455,12 @@ export const MarketTab: React.FC<Props> = ({
                         )}
                       </td>
 
-                      <td className="p-3">
-                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <td className="p-2.5 whitespace-nowrap">
+                        <div className="flex flex-nowrap items-center justify-end gap-1">
                           <button
                             disabled={maxBuy <= 0}
                             onClick={() => onBuy(c.id, Math.min(qtyMode, maxBuy))}
-                            className="px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/40 disabled:opacity-30 text-emerald-300 border border-emerald-500/30 font-semibold cursor-pointer"
+                            className="shrink-0 whitespace-nowrap px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/40 disabled:opacity-30 text-emerald-300 border border-emerald-500/30 font-semibold cursor-pointer"
                           >
                             {isAr
                               ? `شراء ${Math.min(qtyMode, maxBuy || qtyMode)}`
@@ -459,7 +469,7 @@ export const MarketTab: React.FC<Props> = ({
                           <button
                             disabled={maxBuy <= 0}
                             onClick={() => onBuy(c.id, maxBuy)}
-                            className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white font-semibold cursor-pointer"
+                            className="shrink-0 whitespace-nowrap px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white font-semibold cursor-pointer"
                           >
                             {isAr ? 'الأقصى' : 'Max'}
                           </button>
@@ -472,7 +482,7 @@ export const MarketTab: React.FC<Props> = ({
                                   ? 'شفط السوق للمخزن السري لتعطيش المدينة!'
                                   : 'Hoard directly into Stash House to squeeze supply!'
                               }
-                              className="px-2 py-1 rounded bg-purple-600/25 hover:bg-purple-600/40 disabled:opacity-30 text-purple-200 border border-purple-500/40 font-semibold cursor-pointer"
+                              className="shrink-0 whitespace-nowrap px-2 py-1 rounded bg-purple-600/25 hover:bg-purple-600/40 disabled:opacity-30 text-purple-200 border border-purple-500/40 font-semibold cursor-pointer"
                             >
                               {isAr ? 'تخزين' : 'Hoard'}
                             </button>
@@ -480,14 +490,14 @@ export const MarketTab: React.FC<Props> = ({
                           <button
                             disabled={maxSell <= 0}
                             onClick={() => onSell(c.id, Math.min(qtyMode, maxSell))}
-                            className="px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/40 disabled:opacity-30 text-amber-300 border border-amber-500/30 font-semibold cursor-pointer"
+                            className="shrink-0 whitespace-nowrap px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/40 disabled:opacity-30 text-amber-300 border border-amber-500/30 font-semibold cursor-pointer"
                           >
                             {isAr ? 'بيع' : 'Sell'}
                           </button>
                           <button
                             disabled={maxSell <= 0}
                             onClick={() => onSell(c.id, maxSell)}
-                            className="px-2 py-1 rounded bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 font-bold cursor-pointer"
+                            className="shrink-0 whitespace-nowrap px-2 py-1 rounded bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 font-bold cursor-pointer"
                           >
                             {isAr ? 'الكل' : 'All'}
                           </button>
