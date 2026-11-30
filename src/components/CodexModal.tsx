@@ -44,6 +44,7 @@ import {
   getMaxAssets,
 } from '../data/assets';
 import { REPUTATION_RANKS } from '../data/reputation';
+import { RankEmblem } from './RankEmblem';
 import { Lang } from '../engine/types';
 
 interface Props {
@@ -1062,7 +1063,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
   if (id === 'reputation_ranks') {
     return (
       <TableCard
-        title={isAr ? 'سلم الرتب والسمعة الكامل (Lv.0 – Lv.9)' : 'Complete Reputation & Cartel Rank Ladder (Lv.0 – Lv.9)'}
+        title={isAr ? 'سلم الرتب والسمعة الكامل (Rank 1 – Rank 10)' : 'Complete Reputation & Cartel Rank Ladder (Rank 1 – Rank 10)'}
       >
         <table className="w-full text-[11px] text-start border-collapse">
           <thead className="bg-zinc-950/70 text-zinc-400">
@@ -1087,7 +1088,12 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
               if (r.gates.requireOffshore) parts.push('Offshore $10K+');
               return (
                 <tr key={r.level} className="hover:bg-zinc-800/30">
-                  <td className="p-2 font-mono font-bold text-amber-300">R{r.level}</td>
+                  <td className="p-2 font-mono font-bold text-amber-300">
+                    <span className="inline-flex items-center gap-1.5">
+                      <RankEmblem rank={r.level} size={16} />
+                      <span>R{r.level}</span>
+                    </span>
+                  </td>
                   <td className="p-2 font-bold">
                     {isAr ? `${r.nameAr} (${r.nameEn})` : r.nameEn}
                   </td>

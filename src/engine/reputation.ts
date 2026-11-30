@@ -1,5 +1,7 @@
 import {
   DIFFICULTY_RP_MULT,
+  MAX_RANK,
+  MIN_RANK,
   REPUTATION_CONSTANTS,
   REPUTATION_RANKS,
   ReputationRankConfig,
@@ -12,8 +14,8 @@ import { getNetWorth } from './market';
 export function createInitialReputation(): ReputationState {
   return {
     rp: 0,
-    rank: 0,
-    peakRank: 0,
+    rank: MIN_RANK,
+    peakRank: MIN_RANK,
     tradeRpDay: 1,
     tradeRpToday: 0,
     milestones: [],
@@ -26,14 +28,11 @@ export function normalizeReputationState(
   rep?: ReputationState | null
 ): ReputationState {
   if (!rep) return createInitialReputation();
-  const rank = Math.max(
-    0,
-    Math.min(REPUTATION_RANKS.length - 1, Math.floor(rep.rank || 0))
-  );
-  const peakRank = Math.max(
-    rank,
-    Math.min(REPUTATION_RANKS.length - 1, Math.floor(rep.peakRank || 0))
-  );
+  // Backward-compatible with any v5 save where initial rank was 0 -> clamp safely to 1..10
+  const rawRank = typeof rep.rank === 'number' ? Math.floor(rep.rank) : MIN_RANK;
+  const rank = Math.max(MIN_RANK, Math.min(MAX_RANK, rawRank < MIN_RANK ? MIN_RANK : rawRank));
+  const rawPeak = typeof rep.peakRank === 'number' ? Math.floor(rep.peakRank) : rank;
+  const peakRank = Math.max(rank, Math.min(MAX_RANK, rawPeak < MIN_RANK ? MIN_RANK : rawPeak));
   return {
     rp: Math.max(0, Math.round(rep.rp || 0)),
     rank,
@@ -157,12 +156,12 @@ function computeEligibleRank(
   rp: number,
   actorId: string = 'player'
 ): number {
-  let highest = 0;
-  for (let lvl = 1; lvl < REPUTATION_RANKS.length; lvl++) {
-    const cfg = REPUTATION_RANKS[lvl];
+  let highest = MIN_RANK;
+  for (const cfg of REPUTATION_RANKS) {
+    if (cfg.level <= MIN_RANK) continue;
     const checks = checkRankGates(state, cfg, rp, actorId);
     if (checks.every((c) => c.met)) {
-      highest = lvl;
+      highest = cfg.level;
     } else {
       break;
     }
@@ -176,8 +175,7 @@ export function getReputationEffects(
 ): ReputationEffects {
   const rep = normalizeReputationState(state.reputation);
   const rankConfig = getRankConfig(rep.rank);
-  const nextRankConfig =
-    rep.rank < REPUTATION_RANKS.length - 1 ? REPUTATION_RANKS[rep.rank + 1] : null;
+  const nextRankConfig = rep.rank < MAX_RANK ? getRankConfig(rep.rank + 1) : null;
 
   const snitchDaysLeft = Math.max(0, rep.snitchUntilDay - state.day);
   const isSnitch = snitchDaysLeft > 0;
@@ -286,19 +284,18 @@ export function reconcileReputationRank(
 
   if (eligible > rep.rank) {
     nextRank = eligible;
-  } else if (rep.rank > 0) {
+  } else if (rep.rank > MIN_RANK) {
     const curCfg = getRankConfig(rep.rank);
     const demoteThreshold = Math.floor(
       curCfg.minRp * REPUTATION_CONSTANTS.derankHysteresisRatio
     );
     if (rep.rp < demoteThreshold) {
-      // Find highest rank supported by current RP
-      let rpRank = 0;
-      for (let lvl = 1; lvl < REPUTATION_RANKS.length; lvl++) {
-        if (rep.rp >= REPUTATION_RANKS[lvl].minRp) rpRank = lvl;
+      let rpRank = MIN_RANK;
+      for (const cfg of REPUTATION_RANKS) {
+        if (rep.rp >= cfg.minRp) rpRank = cfg.level;
         else break;
       }
-      nextRank = Math.min(rep.rank, Math.max(eligible, rpRank));
+      nextRank = Math.max(MIN_RANK, Math.min(rep.rank, Math.max(eligible, rpRank)));
     }
   }
 
@@ -306,7 +303,8 @@ export function reconcileReputationRank(
   if (
     nextRank === rep.rank &&
     nextPeak === rep.peakRank &&
-    state.reputation !== undefined
+    state.reputation !== undefined &&
+    state.reputation.rank >= MIN_RANK
   ) {
     return state;
   }
@@ -325,16 +323,16 @@ export function reconcileReputationRank(
     nextState = pushRepLog(
       nextState,
       'success',
-      `ترقية في السمعة! وصلت إلى الرتبة Lv.${cfg.level}: ${cfg.nameAr} (${cfg.nameEn})!`,
-      `RANK UP! You reached Lv.${cfg.level}: ${cfg.nameEn}!`
+      `ترقية في السمعة! وصلت إلى الرتبة R${cfg.level}: ${cfg.nameAr} (${cfg.nameEn})!`,
+      `RANK UP! You reached Rank ${cfg.level}: ${cfg.nameEn}!`
     );
   } else if (nextRank < rep.rank) {
     const cfg = getRankConfig(nextRank);
     nextState = pushRepLog(
       nextState,
       'danger',
-      `تراجعت هيبتك في السوق إلى الرتبة Lv.${cfg.level}: ${cfg.nameAr}!`,
-      `REPUTATION DROP! Your street standing fell to Lv.${cfg.level}: ${cfg.nameEn}.`
+      `تراجعت هيبتك في السوق إلى الرتبة R${cfg.level}: ${cfg.nameAr}!`,
+      `REPUTATION DROP! Your street standing fell to Rank ${cfg.level}: ${cfg.nameEn}.`
     );
   }
 

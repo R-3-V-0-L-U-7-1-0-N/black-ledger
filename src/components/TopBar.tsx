@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  Award,
   BookOpen,
   DollarSign,
   Flag,
@@ -24,6 +23,7 @@ import { DURATION_CONFIGS } from '../data/upgrades';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from '../engine/market';
 import { isBankrupt } from '../engine/turnProcessor';
 import { getReputationEffects } from '../engine/reputation';
+import { RankEmblem } from './RankEmblem';
 
 interface Props {
   state: GameState;
@@ -192,13 +192,14 @@ export const TopBar: React.FC<Props> = ({
                 type="button"
                 onClick={onOpenReputation}
                 title={isAr ? repFx.rankConfig.nameAr : repFx.rankConfig.nameEn}
-                className={`text-[10px] font-mono font-black border rounded-md px-1.5 py-0.5 shrink-0 cursor-pointer transition ${
+                className={`inline-flex items-center gap-1 text-[10px] font-mono font-black border rounded-md px-1.5 py-0.5 shrink-0 cursor-pointer transition ${
                   repFx.isSnitch
                     ? 'bg-rose-950/80 text-rose-300 border-rose-500/70'
                     : repFx.rankConfig.badgeColor
                 }`}
               >
-                R{repFx.rank}
+                <RankEmblem rank={repFx.rank} isSnitch={repFx.isSnitch} size={13} />
+                <span>R{repFx.rank}</span>
               </button>
               <span className="text-[11px] font-mono font-bold text-zinc-300 bg-zinc-900 border border-zinc-800 rounded-md px-1.5 py-0.5 shrink-0">
                 {isAr ? `ي${state.day}` : `D${state.day}`}
@@ -328,143 +329,57 @@ export const TopBar: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* ================= DESKTOP FULL HEADER (>= 1024px) ================= */}
-        <div className="hidden lg:block px-4 py-3">
-          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-            {/* Brand & Day */}
-            <div className="flex items-center gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-lg font-black tracking-wider text-emerald-400">
-                    BLACK LEDGER
-                  </h1>
-                  <button
-                    type="button"
-                    onClick={onOpenReputation}
-                    title={
-                      isAr
-                        ? 'عرض تفاصيل السمعة والرتبة'
-                        : 'Inspect Reputation & Rank Progress'
-                    }
-                    className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border cursor-pointer transition hover:brightness-110 ${
-                      repFx.isSnitch
-                        ? 'bg-rose-950/75 text-rose-200 border-rose-500/60'
-                        : repFx.rankConfig.badgeColor
-                    }`}
-                  >
-                    <Award className="w-3 h-3 shrink-0" />
-                    <span className="font-mono font-black">R{repFx.rank}</span>
-                    <span>
-                      {isAr ? repFx.rankConfig.nameAr : repFx.rankConfig.nameEn}
-                    </span>
-                    {repFx.isSnitch && (
-                      <span className="font-mono text-rose-300">
-                        • {isAr ? 'وشّاي' : 'SNITCH'}
-                      </span>
-                    )}
-                  </button>
-                  {sandboxEnabled && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenSandbox?.()}
-                      title={isAr ? 'فتح لوحة المختبر' : 'Open Lab Console'}
-                      className="inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-fuchsia-600/25 hover:bg-fuchsia-600/40 text-fuchsia-300 border border-fuchsia-500/40 cursor-pointer transition"
-                    >
-                      <FlaskConical className="w-3 h-3" />
-                      SANDBOX
-                    </button>
-                  )}
-                </div>
-                <p className="text-xs text-zinc-400">
-                  {isAr ? `اليوم ${state.day}` : `Day ${state.day}`}
-                  {state.maxDays ? ` / ${state.maxDays}` : ' / ∞'} •{' '}
-                  <span className="text-zinc-200 font-semibold">
-                    {isAr ? city.nameAr : city.nameEn}
-                  </span>
-                </p>
-              </div>
-            </div>
+        {/* ================= DESKTOP 2-TIER COMMAND HEADER (>= 1024px) ================= */}
+        <div className="hidden lg:block">
+          {/* Tier 1: Brand + Custom Rank Crest + Day/City (Start) | ALL Primary Controls pinned at Top (End) */}
+          <div className="max-w-7xl mx-auto px-4 py-2 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <h1 className="text-base xl:text-lg font-black tracking-wider text-emerald-400 shrink-0">
+                BLACK LEDGER
+              </h1>
 
-            {/* Core Stats */}
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <div className="bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-1.5 flex items-center gap-2">
-                <Wallet className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <div>
-                  <span className="text-zinc-400 block text-[10px]">
-                    {isAr ? 'كاش قذر' : 'Dirty Cash'}
-                  </span>
-                  <span className="font-mono font-bold text-amber-300">
-                    ${state.dirtyCash.toLocaleString()}
-                  </span>
-                </div>
-              </div>
-
-              <div className="bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-1.5">
-                <span className="text-zinc-400 block text-[10px]">
-                  {isAr ? 'كاش نضيف' : 'Clean Cash'}
-                </span>
-                <span className="font-mono font-bold text-emerald-400">
-                  ${state.cleanCash.toLocaleString()}
-                </span>
-              </div>
-
-              <div className="bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-1.5 flex items-center gap-2">
-                <div>
-                  <span className="text-zinc-400 block text-[10px]">
-                    {isAr ? 'الدين' : 'Debt'}
-                  </span>
-                  <span className="font-mono font-bold text-rose-400">
-                    ${state.debt.toLocaleString()}
-                  </span>
-                </div>
-                {state.debt > 0 && maxPayable > 0 && (
-                  <button
-                    onClick={openDebtModal}
-                    className="text-[10px] font-bold bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 px-2 py-1 rounded border border-rose-500/40 cursor-pointer transition"
-                  >
-                    {isAr ? 'سداد' : 'Pay'}
-                  </button>
-                )}
-              </div>
-
-              <div className="bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-1.5">
-                <span className="text-zinc-400 block text-[10px]">
-                  {isAr ? 'صافي الثروة' : 'Net Worth'}
-                </span>
-                <span className="font-mono font-bold text-sky-300">
-                  ${netWorth.toLocaleString()}
-                </span>
-              </div>
-
-              <div className="bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-1.5">
-                <span className="text-zinc-400 block text-[10px]">
-                  {isAr ? 'الشحن (Cargo)' : 'Cargo'}
-                </span>
-                <span className="font-mono font-bold text-zinc-200">
-                  {cargoUsed} / {cargoCap}
-                </span>
-              </div>
-
-              <div
-                className={`border rounded-lg px-3 py-1.5 flex items-center gap-1.5 ${heatBadgeClass}`}
+              <button
+                type="button"
+                onClick={onOpenReputation}
+                title={
+                  isAr
+                    ? 'عرض تفاصيل السمعة والرتبة'
+                    : 'Inspect Reputation & Rank Progress'
+                }
+                className={`inline-flex items-center gap-1.5 text-[11px] font-bold ps-1.5 pe-2.5 py-1 rounded-full border cursor-pointer transition hover:brightness-115 shrink-0 ${
+                  repFx.isSnitch
+                    ? 'bg-rose-950/80 text-rose-200 border-rose-500/65'
+                    : repFx.rankConfig.badgeColor
+                }`}
               >
-                <Flame className="w-3.5 h-3.5 shrink-0" />
-                <div>
-                  <span className="block text-[10px] opacity-80">Heat</span>
-                  <span className="font-mono font-bold">{Math.round(state.heat)}%</span>
-                </div>
-              </div>
+                <RankEmblem rank={repFx.rank} isSnitch={repFx.isSnitch} size={16} />
+                <span className="font-mono font-black">R{repFx.rank}</span>
+                <span className="whitespace-nowrap">
+                  {isAr ? repFx.rankConfig.nameAr : repFx.rankConfig.nameEn}
+                </span>
+                {repFx.isSnitch && (
+                  <span className="font-mono text-[10px] text-rose-300">
+                    • {isAr ? 'وشّاي' : 'SNITCH'}
+                  </span>
+                )}
+              </button>
 
-              {state.suspicion > 0 && (
-                <div className="bg-purple-950/40 border border-purple-700/50 text-purple-300 rounded-lg px-2.5 py-1.5 flex items-center gap-1">
-                  <ShieldAlert className="w-3.5 h-3.5" />
-                  <span className="font-mono font-bold">{state.suspicion}%</span>
-                </div>
-              )}
+              <span className="h-4 w-px bg-zinc-800 shrink-0" />
+
+              <p className="text-xs text-zinc-400 truncate">
+                <span className="font-mono text-zinc-300 font-semibold">
+                  {isAr ? `اليوم ${state.day}` : `Day ${state.day}`}
+                  {state.maxDays ? `/${state.maxDays}` : '/∞'}
+                </span>{' '}
+                •{' '}
+                <span className="text-zinc-100 font-semibold">
+                  {isAr ? city.nameAr : city.nameEn}
+                </span>
+              </p>
             </div>
 
-            {/* Actions */}
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Primary Controls — Pinned Cleanly on Row 1, Never Dropping Below */}
+            <div className="flex items-center gap-1.5 shrink-0">
               {!isOnline && onToggleSandbox && !sandboxEnabled && (
                 <button
                   type="button"
@@ -521,7 +436,7 @@ export const TopBar: React.FC<Props> = ({
 
               <button
                 onClick={onOpenCodex}
-                className="flex items-center gap-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+                className="flex items-center gap-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
               >
                 <BookOpen className="w-3.5 h-3.5" />
                 {isAr ? 'الدليل' : 'Codex'}
@@ -570,6 +485,85 @@ export const TopBar: React.FC<Props> = ({
               )}
             </div>
           </div>
+
+          {/* Tier 2: Slim Live Financial & Risk Telemetry Strip (Balanced Full-Width Single Row) */}
+          <div className="border-t border-zinc-800/80 bg-zinc-900/45">
+            <div className="max-w-7xl mx-auto px-4 py-1.5 flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="bg-zinc-900/90 border border-zinc-800 rounded-lg px-2.5 py-1 flex items-center gap-2">
+                  <Wallet className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span className="text-zinc-400 text-[11px]">
+                    {isAr ? 'قذر:' : 'Dirty:'}
+                  </span>
+                  <span className="font-mono font-bold text-amber-300">
+                    ${state.dirtyCash.toLocaleString()}
+                  </span>
+                </div>
+
+                <div className="bg-zinc-900/90 border border-zinc-800 rounded-lg px-2.5 py-1 flex items-center gap-1.5">
+                  <span className="text-zinc-400 text-[11px]">
+                    {isAr ? 'نضيف:' : 'Clean:'}
+                  </span>
+                  <span className="font-mono font-bold text-emerald-400">
+                    ${state.cleanCash.toLocaleString()}
+                  </span>
+                </div>
+
+                <div className="bg-zinc-900/90 border border-zinc-800 rounded-lg px-2.5 py-1 flex items-center gap-2">
+                  <span className="text-zinc-400 text-[11px]">
+                    {isAr ? 'الدين:' : 'Debt:'}
+                  </span>
+                  <span className="font-mono font-bold text-rose-400">
+                    ${state.debt.toLocaleString()}
+                  </span>
+                  {state.debt > 0 && maxPayable > 0 && (
+                    <button
+                      onClick={openDebtModal}
+                      className="text-[10px] font-bold bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 px-2 py-0.5 rounded border border-rose-500/40 cursor-pointer transition"
+                    >
+                      {isAr ? 'سداد' : 'Pay'}
+                    </button>
+                  )}
+                </div>
+
+                <div className="bg-zinc-900/90 border border-zinc-800 rounded-lg px-2.5 py-1 flex items-center gap-1.5">
+                  <span className="text-zinc-400 text-[11px]">
+                    {isAr ? 'الثروة:' : 'Net Worth:'}
+                  </span>
+                  <span className="font-mono font-bold text-sky-300">
+                    ${netWorth.toLocaleString()}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="bg-zinc-900/90 border border-zinc-800 rounded-lg px-2.5 py-1 flex items-center gap-1.5">
+                  <Package className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <span className="text-zinc-400 text-[11px]">
+                    {isAr ? 'الشحن:' : 'Cargo:'}
+                  </span>
+                  <span className="font-mono font-bold text-zinc-200">
+                    {cargoUsed} / {cargoCap}
+                  </span>
+                </div>
+
+                <div
+                  className={`border rounded-lg px-2.5 py-1 flex items-center gap-1.5 ${heatBadgeClass}`}
+                >
+                  <Flame className="w-3.5 h-3.5 shrink-0" />
+                  <span className="text-[11px] opacity-80">Heat:</span>
+                  <span className="font-mono font-bold">{Math.round(state.heat)}%</span>
+                </div>
+
+                {state.suspicion > 0 && (
+                  <div className="bg-purple-950/50 border border-purple-700/50 text-purple-300 rounded-lg px-2.5 py-1 flex items-center gap-1">
+                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                    <span className="font-mono font-bold">{state.suspicion}%</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       </header>
 
@@ -614,17 +608,18 @@ export const TopBar: React.FC<Props> = ({
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span
-                    className={`w-9 h-9 rounded-lg border flex items-center justify-center font-mono font-black text-xs shrink-0 ${
+                    className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
                       repFx.isSnitch
                         ? 'bg-rose-950/80 text-rose-300 border-rose-500/70'
                         : repFx.rankConfig.badgeColor
                     }`}
                   >
-                    R{repFx.rank}
+                    <RankEmblem rank={repFx.rank} isSnitch={repFx.isSnitch} size={24} />
                   </span>
                   <div className="min-w-0">
-                    <div className="font-bold text-zinc-100 truncate">
-                      {isAr ? repFx.rankConfig.nameAr : repFx.rankConfig.nameEn}
+                    <div className="font-bold text-zinc-100 truncate flex items-center gap-1.5">
+                      <span className="font-mono text-xs opacity-80">R{repFx.rank}</span>
+                      <span>{isAr ? repFx.rankConfig.nameAr : repFx.rankConfig.nameEn}</span>
                     </div>
                     <div className="text-[10px] font-mono text-zinc-400">
                       {repFx.rp.toLocaleString()} RP

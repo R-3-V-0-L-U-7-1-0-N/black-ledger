@@ -9,7 +9,7 @@ export interface RankGateRequirements {
 }
 
 export interface ReputationRankConfig {
-  level: number;
+  level: number; // 1..10
   nameEn: string;
   nameAr: string;
   minRp: number;
@@ -22,6 +22,9 @@ export interface ReputationRankConfig {
   badgeColor: string;
   accentText: string;
 }
+
+export const MIN_RANK = 1;
+export const MAX_RANK = 10;
 
 export const REPUTATION_CONSTANTS = {
   dailyTradeRpCap: 85,
@@ -48,7 +51,7 @@ export const DIFFICULTY_RP_MULT: Record<DifficultyLevel, number> = {
 
 export const REPUTATION_RANKS: ReputationRankConfig[] = [
   {
-    level: 0,
+    level: 1,
     nameEn: 'Nobody',
     nameAr: 'نكرة',
     minRp: 0,
@@ -64,11 +67,11 @@ export const REPUTATION_RANKS: ReputationRankConfig[] = [
     lobbyDiscount: 0,
     loyaltyBonusDiscount: 0,
     federalScrutinyMult: 1.0,
-    badgeColor: 'bg-zinc-800 text-zinc-300 border-zinc-700',
+    badgeColor: 'bg-zinc-900/90 text-zinc-300 border-zinc-700',
     accentText: 'text-zinc-300',
   },
   {
-    level: 1,
+    level: 2,
     nameEn: 'Street Hustler',
     nameAr: 'تاجر شوارع',
     minRp: 120,
@@ -84,11 +87,11 @@ export const REPUTATION_RANKS: ReputationRankConfig[] = [
     lobbyDiscount: 0.02,
     loyaltyBonusDiscount: 0.02,
     federalScrutinyMult: 1.0,
-    badgeColor: 'bg-stone-800/90 text-stone-200 border-stone-600/70',
+    badgeColor: 'bg-stone-900/90 text-stone-200 border-stone-500/70',
     accentText: 'text-stone-200',
   },
   {
-    level: 2,
+    level: 3,
     nameEn: 'Corner Boss',
     nameAr: 'معلم حي',
     minRp: 320,
@@ -108,7 +111,7 @@ export const REPUTATION_RANKS: ReputationRankConfig[] = [
     accentText: 'text-emerald-300',
   },
   {
-    level: 3,
+    level: 4,
     nameEn: 'Smuggler',
     nameAr: 'مهرّب دولي',
     minRp: 650,
@@ -128,7 +131,7 @@ export const REPUTATION_RANKS: ReputationRankConfig[] = [
     accentText: 'text-teal-300',
   },
   {
-    level: 4,
+    level: 5,
     nameEn: 'Syndicate Broker',
     nameAr: 'سمسار كارتيل',
     minRp: 1150,
@@ -148,7 +151,7 @@ export const REPUTATION_RANKS: ReputationRankConfig[] = [
     accentText: 'text-sky-300',
   },
   {
-    level: 5,
+    level: 6,
     nameEn: 'Capo',
     nameAr: 'كابو نقابة',
     minRp: 1900,
@@ -164,11 +167,11 @@ export const REPUTATION_RANKS: ReputationRankConfig[] = [
     lobbyDiscount: 0.1,
     loyaltyBonusDiscount: 0.1,
     federalScrutinyMult: 1.0,
-    badgeColor: 'bg-indigo-950/70 text-indigo-300 border-indigo-500/50',
+    badgeColor: 'bg-indigo-950/70 text-indigo-300 border-indigo-500/55',
     accentText: 'text-indigo-300',
   },
   {
-    level: 6,
+    level: 7,
     nameEn: 'Cartel Boss',
     nameAr: 'زعيم كارتيل',
     minRp: 3000,
@@ -184,11 +187,11 @@ export const REPUTATION_RANKS: ReputationRankConfig[] = [
     lobbyDiscount: 0.12,
     loyaltyBonusDiscount: 0.12,
     federalScrutinyMult: 1.05,
-    badgeColor: 'bg-purple-950/70 text-purple-300 border-purple-500/55',
+    badgeColor: 'bg-purple-950/70 text-purple-300 border-purple-500/60',
     accentText: 'text-purple-300',
   },
   {
-    level: 7,
+    level: 8,
     nameEn: 'Kingpin',
     nameAr: 'زعيم إمبراطورية',
     minRp: 4600,
@@ -204,11 +207,11 @@ export const REPUTATION_RANKS: ReputationRankConfig[] = [
     lobbyDiscount: 0.14,
     loyaltyBonusDiscount: 0.14,
     federalScrutinyMult: 1.1,
-    badgeColor: 'bg-amber-950/70 text-amber-300 border-amber-500/60',
+    badgeColor: 'bg-amber-950/70 text-amber-300 border-amber-500/65',
     accentText: 'text-amber-300',
   },
   {
-    level: 8,
+    level: 9,
     nameEn: 'Don',
     nameAr: 'الدون',
     minRp: 7000,
@@ -224,11 +227,11 @@ export const REPUTATION_RANKS: ReputationRankConfig[] = [
     lobbyDiscount: 0.16,
     loyaltyBonusDiscount: 0.16,
     federalScrutinyMult: 1.16,
-    badgeColor: 'bg-orange-950/70 text-orange-300 border-orange-500/65',
+    badgeColor: 'bg-orange-950/70 text-orange-300 border-orange-500/70',
     accentText: 'text-orange-300',
   },
   {
-    level: 9,
+    level: 10,
     nameEn: 'Shadow Sovereign',
     nameAr: 'سيد الظل',
     minRp: 10500,
@@ -244,12 +247,12 @@ export const REPUTATION_RANKS: ReputationRankConfig[] = [
     lobbyDiscount: 0.18,
     loyaltyBonusDiscount: 0.18,
     federalScrutinyMult: 1.22,
-    badgeColor: 'bg-rose-950/80 text-rose-200 border-rose-500/75',
+    badgeColor: 'bg-rose-950/85 text-rose-200 border-rose-500/80 shadow-[0_0_12px_rgba(244,63,94,0.28)]',
     accentText: 'text-rose-300',
   },
 ];
 
 export function getRankConfig(level: number): ReputationRankConfig {
-  const idx = Math.max(0, Math.min(REPUTATION_RANKS.length - 1, Math.floor(level || 0)));
-  return REPUTATION_RANKS[idx];
+  const clamped = Math.max(MIN_RANK, Math.min(MAX_RANK, Math.floor(level || MIN_RANK)));
+  return REPUTATION_RANKS[clamped - 1];
 }

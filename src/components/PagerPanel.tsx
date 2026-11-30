@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { CITY_MAP } from '../data/cities';
 import { getRankConfig } from '../data/reputation';
+import { RankEmblem } from './RankEmblem';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { DifficultyLevel, GameState, Lang } from '../engine/types';
 
@@ -139,7 +140,7 @@ export const PagerPanel: React.FC<Props> = ({
       className={
         isSheet
           ? 'space-y-3'
-          : 'hidden lg:block space-y-3 lg:sticky lg:top-20 lg:self-start lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto lg:pe-0.5'
+          : 'hidden lg:block space-y-3 lg:sticky lg:top-[106px] lg:self-start lg:max-h-[calc(100vh-7.25rem)] lg:overflow-y-auto lg:pe-0.5'
       }
     >
       {/* Turn / Time Controls Card */}
@@ -336,13 +337,14 @@ export const PagerPanel: React.FC<Props> = ({
                       <div className="font-bold text-zinc-100 truncate flex items-center gap-1">
                         {typeof p.rank === 'number' && (
                           <span
-                            className={`text-[9px] font-mono font-black px-1 py-0.5 rounded border shrink-0 ${
+                            className={`inline-flex items-center gap-0.5 text-[9px] font-mono font-black px-1 py-0.5 rounded border shrink-0 ${
                               p.isSnitch
                                 ? 'bg-rose-950/80 text-rose-300 border-rose-500/70'
                                 : getRankConfig(p.rank).badgeColor
                             }`}
                           >
-                            R{p.rank}
+                            <RankEmblem rank={p.rank} isSnitch={Boolean(p.isSnitch)} size={12} />
+                            <span>R{p.rank}</span>
                           </span>
                         )}
                         <span className="truncate">
@@ -411,8 +413,9 @@ export const PagerPanel: React.FC<Props> = ({
                     [{m.time}]
                   </span>
                   {typeof m.senderRank === 'number' && (
-                    <span className="text-[9px] font-mono font-bold text-amber-300 me-1">
-                      [R{m.senderRank}]
+                    <span className="inline-flex items-center gap-0.5 align-middle text-[9px] font-mono font-bold text-amber-300 me-1">
+                      <RankEmblem rank={m.senderRank} size={11} />
+                      <span>R{m.senderRank}</span>
                     </span>
                   )}
                   <span className="font-bold text-sky-300 me-1">{m.sender}:</span>

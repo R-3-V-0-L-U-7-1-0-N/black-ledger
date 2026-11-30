@@ -342,7 +342,7 @@ export interface ReputationEvent {
 
 export interface ReputationState {
   rp: number;
-  rank: number; // 0..9
+  rank: number; // 1..10
   peakRank: number;
   tradeRpDay: number;
   tradeRpToday: number;

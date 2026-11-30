@@ -15,6 +15,7 @@ import {
   normalizeReputationState,
 } from '../engine/reputation';
 import { GameState, Lang } from '../engine/types';
+import { RankEmblem } from './RankEmblem';
 
 interface Props {
   open: boolean;
@@ -79,9 +80,11 @@ export const ReputationModal: React.FC<Props> = ({
         <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 bg-zinc-900/80 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div
-              className={`w-9 h-9 rounded-xl border flex items-center justify-center font-mono font-black text-sm shrink-0 ${cur.badgeColor}`}
+              className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 ${
+                fx.isSnitch ? 'bg-rose-950/80 border-rose-500/70' : cur.badgeColor
+              }`}
             >
-              R{cur.level}
+              <RankEmblem rank={cur.level} isSnitch={fx.isSnitch} size={28} />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
@@ -89,7 +92,7 @@ export const ReputationModal: React.FC<Props> = ({
                   {isAr ? cur.nameAr : cur.nameEn}
                 </h2>
                 <span className="text-[10px] font-mono text-zinc-400">
-                  ({isAr ? cur.nameEn : `Lv.${cur.level}/9`})
+                  ({isAr ? `R${cur.level}/10 • ${cur.nameEn}` : `Rank ${cur.level} / 10`})
                 </span>
                 {fx.isSnitch && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-600/25 text-rose-300 border border-rose-500/50">
@@ -119,7 +122,7 @@ export const ReputationModal: React.FC<Props> = ({
           {(
             [
               { id: 'overview', icon: Award, ar: 'الهيبة والمزايا', en: 'Rank & Perks' },
-              { id: 'ladder', icon: TrendingUp, ar: 'سلم الرتب (0–9)', en: 'Ladder (0–9)' },
+              { id: 'ladder', icon: TrendingUp, ar: 'سلم الرتب (1–10)', en: 'Ladder (1–10)' },
               {
                 id: 'history',
                 icon: Clock,
@@ -169,11 +172,11 @@ export const ReputationModal: React.FC<Props> = ({
                   <div className="font-bold text-zinc-100">
                     {next
                       ? isAr
-                        ? `الرتبة التالية: Lv.${next.level} — ${next.nameAr}`
-                        : `Next Rank: Lv.${next.level} — ${next.nameEn}`
+                        ? `الرتبة التالية: R${next.level} — ${next.nameAr}`
+                        : `Next Rank: R${next.level} — ${next.nameEn}`
                       : isAr
-                      ? 'وصلت إلى القمة المطلقة: سيد الظل (Lv.9)!'
-                      : 'Max Rank Achieved: Shadow Sovereign (Lv.9)!'}
+                      ? 'وصلت إلى القمة المطلقة: سيد الظل (Rank 10)!'
+                      : 'Max Rank Achieved: Shadow Sovereign (Rank 10)!'}
                   </div>
                   <span className="font-mono text-emerald-400 font-bold">
                     {next
@@ -305,13 +308,14 @@ export const ReputationModal: React.FC<Props> = ({
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        className={`px-2 py-1 rounded-lg border font-mono font-black text-[11px] shrink-0 ${r.badgeColor}`}
+                      <div
+                        className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${r.badgeColor}`}
                       >
-                        R{r.level}
-                      </span>
+                        <RankEmblem rank={r.level} size={22} />
+                      </div>
                       <div className="min-w-0">
                         <div className="font-bold text-zinc-100 truncate">
+                          <span className="font-mono text-zinc-400 me-1.5">R{r.level}</span>
                           {isAr ? `${r.nameAr} (${r.nameEn})` : r.nameEn}
                           {isCurrent && (
                             <span className="ms-1.5 text-[10px] text-emerald-400 font-mono">

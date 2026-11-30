@@ -109,6 +109,7 @@ import { TrialModal } from './components/TrialModal';
 import { ElectionModal } from './components/ElectionModal';
 import { MultiplayerModal } from './components/MultiplayerModal';
 import { ReputationModal } from './components/ReputationModal';
+import { RankEmblem } from './components/RankEmblem';
 
 const CodexModal = lazy(() =>
   import('./components/CodexModal').then((m) => ({ default: m.CodexModal }))
@@ -1166,12 +1167,19 @@ export default function App() {
                 {isAr ? 'صافي الثروة النهائي:' : 'Final Net Worth:'} $
                 {getNetWorth(state, myActorId).toLocaleString()}
               </div>
-              <div className="text-xs font-mono text-amber-300">
+              <div className="text-xs font-mono text-amber-300 flex items-center justify-center gap-1.5">
                 {(() => {
                   const rfx = getReputationEffects(state, myActorId);
-                  return isAr
-                    ? `الرتبة النهائية: R${rfx.rank} ${rfx.rankConfig.nameAr} (${rfx.rp.toLocaleString()} RP)`
-                    : `Final Rank: R${rfx.rank} ${rfx.rankConfig.nameEn} (${rfx.rp.toLocaleString()} RP)`;
+                  return (
+                    <>
+                      <RankEmblem rank={rfx.rank} isSnitch={rfx.isSnitch} size={16} />
+                      <span>
+                        {isAr
+                          ? `الرتبة النهائية: R${rfx.rank} ${rfx.rankConfig.nameAr} (${rfx.rp.toLocaleString()} RP)`
+                          : `Final Rank: R${rfx.rank} ${rfx.rankConfig.nameEn} (${rfx.rp.toLocaleString()} RP)`}
+                      </span>
+                    </>
+                  );
                 })()}
               </div>
             </div>

@@ -801,8 +801,8 @@ export const CODEX_PAGES: CodexPage[] = [
     pageNumber: 13,
     categoryAr: 'الهيبة والسمعة',
     categoryEn: 'Reputation & Rank',
-    titleAr: 'نظام السمعة والرتب (Lv.0 – Lv.9)',
-    titleEn: 'Reputation & Cartel Rank System (Lv.0 – Lv.9)',
+    titleAr: 'نظام السمعة والرتب (Rank 1 – Rank 10)',
+    titleEn: 'Reputation & Cartel Rank System (Rank 1 – Rank 10)',
     subtitleAr: 'من نكرة إلى سيد الظل — كيف تُبنى الهيبة، المزايا التجارية والسياسية، وعقوبة الوشاية',
     subtitleEn: 'From Nobody to Shadow Sovereign — how RP, Empire Gates, perks, and the Snitch mark work',
     sections: [
@@ -810,9 +810,9 @@ export const CODEX_PAGES: CodexPage[] = [
         headingAr: '1. النموذج الهجين: نقاط السمعة (RP) + شروط القوة الحقيقية',
         headingEn: '1. Hybrid Model: Reputation Points (RP) + Empire Gates',
         bodyAr:
-          'نظام السمعة يعكس هيبتك الفعلية داخل عالم الجريمة (منفصل تمامًا عن الـ Heat الحكومي). ترتقي عبر 10 مستويات من Lv.0 (Nobody) حتى Lv.9 (Shadow Sovereign) بتحقيق شرطين معًا للرتب الوسطى والعليا: جمع نقاط السمعة المطلوبة (RP) وامتلاك قوة فعلية على الأرض (صافي ثروة، واجهة شرعية، مقاتلين، مصانع، وأوفشور للقمة).',
+          'نظام السمعة يعكس هيبتك الفعلية داخل عالم الجريمة (منفصل تمامًا عن الـ Heat الحكومي). ترتقي عبر 10 مستويات من Rank 1 (Nobody) حتى Rank 10 (Shadow Sovereign) بتحقيق شرطين معًا للرتب الوسطى والعليا: جمع نقاط السمعة المطلوبة (RP) وامتلاك قوة فعلية على الأرض (صافي ثروة، واجهة شرعية، مقاتلين، مصانع، وأوفشور للقمة).',
         bodyEn:
-          'Reputation measures your real standing in the underworld (completely distinct from law-enforcement Heat). You climb 10 ranks from Lv.0 (Nobody) to Lv.9 (Shadow Sovereign) by meeting both Reputation Points (RP) and concrete Empire Gates (Net Worth, Legal Front, Fighters, Facilities, and Offshore for Lv.9).',
+          'Reputation measures your real standing in the underworld (completely distinct from law-enforcement Heat). You climb 10 ranks from Rank 1 (Nobody) to Rank 10 (Shadow Sovereign) by meeting both Reputation Points (RP) and concrete Empire Gates (Net Worth, Legal Front, Fighters, Facilities, and Offshore for Rank 10).',
         bulletsAr: [
           'مضاعف الصعوبة العادل: اللعب على Hard يمنحك +20% RP، وعلى Legendary يمنحك +45% RP مكافأة للصمود تحت الضغط.',
           'حماية كاملة ضد الاستغلال (Anti-Farming): التداول المربح فقط يمنح RP بمعادلة لوغاريتمية وبسقف يومي 85 RP/يوم (البيع بخسارة أو تدوير الشراء والبيع يمنح 0 RP).',
@@ -830,17 +830,17 @@ export const CODEX_PAGES: CodexPage[] = [
         headingAr: '2. التأثيرات الواقعية ووصمة «الوشّاي / Snitch»',
         headingEn: '2. Realistic Perks & The Snitch Mark',
         bodyAr:
-          'ارتفاع رتبتك لا يصنع عداوة مصطنعة مع باقي زعماء المجلس؛ بل يمنحك احترامًا وثقلاً ملموسًا في السوق والانتخابات، مقابل رقابة فيدرالية أغلى فقط عند التعامل مع الـ FBI في الرتب العليا (Lv.6+):',
+          'ارتفاع رتبتك لا يصنع عداوة مصطنعة مع باقي زعماء المجلس؛ بل يمنحك احترامًا وثقلاً ملموسًا في السوق والانتخابات، مقابل رقابة فيدرالية أغلى فقط عند التعامل مع الـ FBI في الرتب العليا (Rank 7+):',
         bodyEn:
-          'Climbing ranks never creates artificial rival hostility; instead, it earns respect and commercial/political weight, balanced only by higher federal scrutiny on FBI settlements from Lv.6+:',
+          'Climbing ranks never creates artificial rival hostility; instead, it earns respect and commercial/political weight, balanced only by higher federal scrutiny on FBI settlements from Rank 7+:',
         bulletsAr: [
-          'ثقة سماسرة الجملة: تزيد سرعة تصريف عروضك في بورصة الجملة بمقدار +2% لكل رتبة (حتى +18% عند Lv.9).',
+          'ثقة سماسرة الجملة: تزيد سرعة تصريف عروضك في بورصة الجملة بمقدار +2% لكل رتبة (حتى +18% عند Rank 10).',
           'الوزن السياسي والخصومات: ترفع قوتك الانتخابية في مجلس العرّاب (حتى +50 نفوذ) وتخفض تكلفة اللوبي ومكافآت ولاء العصابة حتى −18%.',
           'الوشاية الفيدرالية (Flip / Informant): تسليم منافس للـ FBI يضرب سمعتك بخصم −35% RP (بحد أدنى −120) ويضع عليك وسم «وشّاي / Snitch» لمدة 15 يومًا (يخفض ثقة الجملة −15% ونفوذ المجلس −15 ويرفع تكلفة اللوبي +50%).',
           'عقوبات أخرى منطقية: الاقتراض من المرابي (−25 RP)، التضحية بكبش فداء (−20 RP)، تفكيك مصنع في مداهمة (−80 RP)، والإدانة الفيدرالية (−15% RP).',
         ],
         bulletsEn: [
-          'Wholesale Broker Trust: Boosts daily wholesale buyer match chance by +2% per rank (up to +18% at Lv.9).',
+          'Wholesale Broker Trust: Boosts daily wholesale buyer match chance by +2% per rank (up to +18% at Rank 10).',
           'Political Weight & Discounts: Adds up to +50 Godfather Council election weight and discounts Lobbying & Gang Loyalty Bonus costs by up to −18%.',
           'Federal Snitch Penalty (Flip): Flipping on a rival slashes −35% RP (min −120) and marks you as SNITCH for 15 days (−15% wholesale trust, −15 Council influence, +50% Lobbying cost).',
           'Other Realistic Penalties: Loan Shark (−25 RP), Fall Guy (−20 RP), dismantled facility (−80 RP), and Federal conviction (−15% RP).',
