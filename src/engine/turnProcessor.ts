@@ -15,6 +15,7 @@ import {
   WEAPON_CATALOG,
   WEAPON_MAP,
   createDefaultGangState,
+  deductCombatUnits,
   getDistributionStealthReduction,
   getGangBonusCost,
   getGangDailyWages,
@@ -717,7 +718,6 @@ export function gangAction(state: GameState, action: GangActionType): GameState 
 
     const prev = norm.arsenal[wId];
     const newQty = prev.qty + 1;
-    // New pristine gun lifts average condition smoothly
     const nextCond =
       prev.qty === 0 ? 100 : Math.min(100, Math.round((prev.condition * prev.qty + 100) / newQty));
 
@@ -767,7 +767,7 @@ export function gangAction(state: GameState, action: GangActionType): GameState 
     return { ...paid, gang: nextGang };
   }
 
-  // 7. Restock All Owned Weapons (Top-up to 3 fights worth per owned gun within Ammo Depot cap)
+  // 7. Restock All Owned Weapons
   if (action === 'restock_all_ammo') {
     let freeSpace = Math.max(0, ammoDepot.ammoCapacity - getTotalArsenalAmmo(norm.arsenal));
     if (freeSpace <= 0) return state;
@@ -776,7 +776,6 @@ export function gangAction(state: GameState, action: GangActionType): GameState 
     let totalCost = 0;
     let totalAdded = 0;
 
-    // Prioritize strongest weapons first
     const desc = [...WEAPON_CATALOG].sort((a, b) => b.firepower - a.firepower);
     for (const w of desc) {
       const st = norm.arsenal[w.id];
@@ -1101,12 +1100,15 @@ export function advanceDays(
         Math.round((current.suspicion + assetRes.suspicionDelta) * 10) / 10
       );
       if (assetRes.enforcersLost > 0 || assetRes.loyaltyDelta !== 0) {
+        const afterLoss =
+          assetRes.enforcersLost > 0
+            ? deductCombatUnits(current.gang, assetRes.enforcersLost)
+            : normalizeGangState(current.gang);
         current.gang = normalizeGangState({
-          ...current.gang,
-          enforcers: Math.max(0, current.gang.enforcers - assetRes.enforcersLost),
+          ...afterLoss,
           loyalty: Math.max(
             0,
-            Math.min(100, current.gang.loyalty + assetRes.loyaltyDelta)
+            Math.min(100, afterLoss.loyalty + assetRes.loyaltyDelta)
           ),
         });
       }

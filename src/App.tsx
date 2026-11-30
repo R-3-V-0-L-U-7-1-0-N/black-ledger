@@ -1,5 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { io, Socket } from 'socket.io-client';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Crown,
   Factory,
@@ -83,15 +82,12 @@ import {
   toggleStashDrip,
   withdrawStashToCargo,
 } from './engine/economy';
-import {
-  SandboxAction,
-  SandboxPolicy,
-  applySandboxAction,
-} from './engine/sandbox';
+import { SandboxAction, applySandboxAction } from './engine/sandbox';
 import { resolveRaidChoice, resolveTrialChoice } from './engine/combat';
 import { generateCityPrices, getNetWorth } from './engine/market';
 import { CITY_MAP } from './data/cities';
 import { SFX } from './utils/sound';
+import { useMultiplayer } from './hooks/useMultiplayer';
 import { TopBar } from './components/TopBar';
 import { MarketTab } from './components/MarketTab';
 import { TravelTab } from './components/TravelTab';
@@ -99,10 +95,10 @@ import { BankFrontTab } from './components/BankFrontTab';
 import { GangTab } from './components/GangTab';
 import { CouncilTab } from './components/CouncilTab';
 import { AssetsTab } from './components/AssetsTab';
-import { ChatMessage, LeaderboardEntry, PagerPanel } from './components/PagerPanel';
+import { PagerPanel } from './components/PagerPanel';
 import { RaidModal } from './components/RaidModal';
 import { TrialModal } from './components/TrialModal';
-import { ElectionModal, ElectionStatus } from './components/ElectionModal';
+import { ElectionModal } from './components/ElectionModal';
 import { MultiplayerModal } from './components/MultiplayerModal';
 
 const CodexModal = lazy(() =>
@@ -113,41 +109,8 @@ const SandboxPanel = lazy(() =>
 );
 
 const SAVE_KEY = 'black_ledger_v03_save';
-const PLAYER_ID_KEY = 'black_ledger_mp_player_id';
-const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:3001';
 
 type TabId = 'market' | 'travel' | 'assets' | 'bank' | 'gang' | 'council';
-
-interface MpRoomState {
-  code: string;
-  difficulty: DifficultyLevel;
-  sandbox: boolean;
-  sandboxPolicy: SandboxPolicy;
-  hostPlayerId: string;
-  myPlayerId: string;
-  myName: string;
-  myReady: boolean;
-  myPendingCity: string | null;
-  myVoteSubmitted: boolean;
-  electionStatus: ElectionStatus | null;
-  leaderboard: LeaderboardEntry[];
-  chatMessages: ChatMessage[];
-  state: GameState;
-}
-
-function getOrCreatePlayerId(): string {
-  try {
-    const existing = sessionStorage.getItem(PLAYER_ID_KEY);
-    if (existing) return existing;
-    const generated = `pl-${Date.now().toString(36)}-${Math.random()
-      .toString(36)
-      .slice(2, 8)}`;
-    sessionStorage.setItem(PLAYER_ID_KEY, generated);
-    return generated;
-  } catch {
-    return `pl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  }
-}
 
 function hydrateSavedState(parsed: GameState): GameState {
   const diff: DifficultyLevel = parsed.difficulty || 'medium';
@@ -199,28 +162,16 @@ export default function App() {
   const [lang, setLang] = useState<Lang>('en');
   const [tab, setTab] = useState<TabId>('market');
   const [codexOpen, setCodexOpen] = useState(false);
-  const [mpModalOpen, setMpModalOpen] = useState(false);
-  const [mpError, setMpError] = useState('');
-  const [mpRoom, setMpRoom] = useState<MpRoomState | null>(null);
   const [localSandbox, setLocalSandbox] = useState(false);
   const [sandboxPanelOpen, setSandboxPanelOpen] = useState(false);
-  const [sandboxMismatchWarn, setSandboxMismatchWarn] = useState(false);
 
   // Auto End Day state (0 = forever, N > 0 = N days)
   const [autoEndDay, setAutoEndDay] = useState(false);
   const [autoEndDaysTarget, setAutoEndDaysTarget] = useState<number>(0);
   const [autoDaysRemaining, setAutoDaysRemaining] = useState<number | null>(null);
 
-  const socketRef = useRef<Socket | null>(null);
-  const playerIdRef = useRef<string>(getOrCreatePlayerId());
-  const activeRoomCodeRef = useRef<string | null>(null);
-  const pendingSandboxCreateRef = useRef<boolean>(false);
-
   const autoEndDayRef = useRef<boolean>(false);
   const autoDaysRemainingRef = useRef<number | null>(null);
-  const lastMpDayRef = useRef<number | null>(null);
-  const chatInitRoomRef = useRef<string | null>(null);
-  const lastSeenChatIdRef = useRef<string | null>(null);
 
   const [localState, setLocalState] = useState<GameState>(() => {
     try {
@@ -243,10 +194,6 @@ export default function App() {
   }, [localState]);
 
   useEffect(() => {
-    activeRoomCodeRef.current = mpRoom?.code ?? null;
-  }, [mpRoom?.code]);
-
-  useEffect(() => {
     autoEndDayRef.current = autoEndDay;
   }, [autoEndDay]);
 
@@ -254,11 +201,43 @@ export default function App() {
     autoDaysRemainingRef.current = autoDaysRemaining;
   }, [autoDaysRemaining]);
 
-  useEffect(() => {
-    return () => {
-      socketRef.current?.disconnect();
-    };
+  const stopAutoEndDay = useCallback(() => {
+    autoEndDayRef.current = false;
+    autoDaysRemainingRef.current = null;
+    setAutoEndDay(false);
+    setAutoDaysRemaining(null);
   }, []);
+
+  const updateAutoDaysRemaining = useCallback((next: number | null) => {
+    autoDaysRemainingRef.current = next;
+    setAutoDaysRemaining(next);
+  }, []);
+
+  const onLeaveCleanup = useCallback(() => {
+    setSandboxPanelOpen(false);
+    stopAutoEndDay();
+  }, [stopAutoEndDay]);
+
+  const {
+    mpRoom,
+    mpError,
+    mpModalOpen,
+    setMpModalOpen,
+    sandboxMismatchWarn,
+    setSandboxMismatchWarn,
+    emitMp,
+    handleCreateRoom,
+    handleJoinRoom,
+    handleSendChat,
+    handleLeaveRoom,
+  } = useMultiplayer({
+    autoEndDay,
+    autoEndDayRef,
+    autoDaysRemainingRef,
+    onStopAutoEndDay: stopAutoEndDay,
+    onUpdateAutoDaysRemaining: updateAutoDaysRemaining,
+    onLeaveCleanup,
+  });
 
   const handleToggleAutoEndDay = () => {
     setAutoEndDay((prev) => {
@@ -301,13 +280,9 @@ export default function App() {
       if (autoDaysRemainingRef.current !== null) {
         const nextLeft = autoDaysRemainingRef.current - 1;
         if (nextLeft <= 0) {
-          autoEndDayRef.current = false;
-          autoDaysRemainingRef.current = null;
-          setAutoEndDay(false);
-          setAutoDaysRemaining(null);
+          stopAutoEndDay();
         } else {
-          autoDaysRemainingRef.current = nextLeft;
-          setAutoDaysRemaining(nextLeft);
+          updateAutoDaysRemaining(nextLeft);
         }
       }
     }, 1500);
@@ -319,145 +294,9 @@ export default function App() {
     localState.activeRaid,
     localState.activeTrial,
     localState.council?.electionPending,
+    stopAutoEndDay,
+    updateAutoDaysRemaining,
   ]);
-
-  // Auto End Day (Auto-Ready) — Multiplayer Mode
-  useEffect(() => {
-    if (
-      !autoEndDay ||
-      !autoEndDayRef.current ||
-      !mpRoom ||
-      mpRoom.myReady ||
-      mpRoom.state.gameOver ||
-      mpRoom.state.activeRaid ||
-      mpRoom.state.activeTrial ||
-      mpRoom.state.council?.electionPending
-    ) {
-      return;
-    }
-    const timer = setTimeout(() => {
-      if (socketRef.current && autoEndDayRef.current) {
-        socketRef.current.emit('player_action', {
-          code: mpRoom.code,
-          playerId: playerIdRef.current,
-          type: 'toggle_ready',
-        });
-      }
-    }, 600);
-    return () => clearTimeout(timer);
-  }, [
-    autoEndDay,
-    mpRoom?.code,
-    mpRoom?.myReady,
-    mpRoom?.state.day,
-    mpRoom?.state.gameOver,
-    mpRoom?.state.activeRaid,
-    mpRoom?.state.activeTrial,
-    mpRoom?.state.council?.electionPending,
-  ]);
-
-  const ensureSocket = (): Socket => {
-    if (socketRef.current) {
-      if (!socketRef.current.connected) {
-        socketRef.current.connect();
-      }
-      return socketRef.current;
-    }
-    const socket = io(SERVER_URL);
-
-    socket.on('connect', () => {
-      if (activeRoomCodeRef.current) {
-        socket.emit('rejoin_room', {
-          code: activeRoomCodeRef.current,
-          playerId: playerIdRef.current,
-        });
-      }
-    });
-
-    socket.on('room_update', (data) => {
-      setMpError('');
-      setMpModalOpen(false);
-
-      if (pendingSandboxCreateRef.current && data.sandbox === undefined) {
-        setSandboxMismatchWarn(true);
-      } else if (data.sandbox !== undefined) {
-        setSandboxMismatchWarn(false);
-      }
-      pendingSandboxCreateRef.current = false;
-
-      const msgs: ChatMessage[] = data.chatMessages || [];
-      const latestId = msgs.length > 0 ? msgs[msgs.length - 1].id : null;
-      if (chatInitRoomRef.current !== data.code) {
-        chatInitRoomRef.current = data.code;
-        lastSeenChatIdRef.current = latestId;
-      } else if (latestId && latestId !== lastSeenChatIdRef.current) {
-        lastSeenChatIdRef.current = latestId;
-        SFX.chat();
-      }
-
-      const newDay: number = data.myState?.day ?? 1;
-      if (
-        lastMpDayRef.current !== null &&
-        newDay > lastMpDayRef.current &&
-        autoEndDayRef.current &&
-        autoDaysRemainingRef.current !== null
-      ) {
-        const delta = newDay - lastMpDayRef.current;
-        const nextLeft = autoDaysRemainingRef.current - delta;
-        if (nextLeft <= 0) {
-          autoEndDayRef.current = false;
-          autoDaysRemainingRef.current = null;
-          setAutoEndDay(false);
-          setAutoDaysRemaining(null);
-        } else {
-          autoDaysRemainingRef.current = nextLeft;
-          setAutoDaysRemaining(nextLeft);
-        }
-      }
-      lastMpDayRef.current = newDay;
-
-      if (data.myState?.gameOver && autoEndDayRef.current) {
-        autoEndDayRef.current = false;
-        autoDaysRemainingRef.current = null;
-        setAutoEndDay(false);
-        setAutoDaysRemaining(null);
-      }
-
-      setMpRoom({
-        code: data.code,
-        difficulty: data.difficulty || data.myState?.difficulty || 'medium',
-        sandbox: Boolean(data.sandbox),
-        sandboxPolicy: data.sandboxPolicy === 'host_gm' ? 'host_gm' : 'open',
-        hostPlayerId: data.hostPlayerId || '',
-        myPlayerId: data.myPlayerId || playerIdRef.current,
-        myName: data.myName || 'Player',
-        myReady: data.myReady,
-        myPendingCity: data.myPendingTravel?.cityId ?? null,
-        myVoteSubmitted: Boolean(data.myVoteSubmitted),
-        electionStatus: data.electionStatus || null,
-        leaderboard: data.leaderboard,
-        chatMessages: msgs,
-        state: data.myState,
-      });
-    });
-
-    socket.on('room_error', (msg: string) => {
-      setMpError(msg);
-    });
-
-    socketRef.current = socket;
-    return socket;
-  };
-
-  const emitMp = (type: string, payload?: unknown) => {
-    if (!mpRoom || !socketRef.current) return;
-    socketRef.current.emit('player_action', {
-      code: mpRoom.code,
-      playerId: playerIdRef.current,
-      type,
-      payload,
-    });
-  };
 
   const state = mpRoom ? mpRoom.state : localState;
   const isAr = lang === 'ar';
@@ -468,68 +307,11 @@ export default function App() {
     ? mpRoom.sandbox && (mpRoom.sandboxPolicy === 'open' || isHost)
     : localSandbox;
 
-  const handleCreateRoom = (
-    playerName: string,
-    durationMode: DurationMode,
-    difficulty: DifficultyLevel,
-    sandbox: boolean,
-    sandboxPolicy: SandboxPolicy
-  ) => {
-    setMpError('');
-    setSandboxMismatchWarn(false);
-    pendingSandboxCreateRef.current = sandbox;
-    const s = ensureSocket();
-    s.emit('create_room', {
-      playerName,
-      durationMode,
-      difficulty,
-      sandbox,
-      sandboxPolicy,
-      playerId: playerIdRef.current,
-    });
-  };
-
-  const handleJoinRoom = (code: string, playerName: string) => {
-    setMpError('');
-    const s = ensureSocket();
-    s.emit('join_room', {
-      code,
-      playerName,
-      playerId: playerIdRef.current,
-    });
-  };
-
-  const handleLeaveRoom = () => {
-    if (mpRoom && socketRef.current) {
-      socketRef.current.emit('leave_room', {
-        code: mpRoom.code,
-        playerId: playerIdRef.current,
-      });
-    }
-    socketRef.current?.disconnect();
-    socketRef.current = null;
-    activeRoomCodeRef.current = null;
-    chatInitRoomRef.current = null;
-    lastSeenChatIdRef.current = null;
-    lastMpDayRef.current = null;
-    autoEndDayRef.current = false;
-    autoDaysRemainingRef.current = null;
-    pendingSandboxCreateRef.current = false;
-    setSandboxPanelOpen(false);
-    setSandboxMismatchWarn(false);
-    setMpRoom(null);
-    setAutoEndDay(false);
-    setAutoDaysRemaining(null);
-  };
-
   const handleNewGame = (mode: DurationMode, diff?: DifficultyLevel) => {
     if (mpRoom) handleLeaveRoom();
     const targetDiff = diff || localState.difficulty || 'medium';
     setLocalState(createInitialState(mode, undefined, targetDiff));
-    autoEndDayRef.current = false;
-    autoDaysRemainingRef.current = null;
-    setAutoEndDay(false);
-    setAutoDaysRemaining(null);
+    stopAutoEndDay();
     setTab('market');
   };
 
@@ -986,13 +768,7 @@ export default function App() {
                     SFX.pager();
                     emitMp('toggle_ready');
                   },
-                  onSendChat: (text: string) => {
-                    socketRef.current?.emit('send_chat', {
-                      code: mpRoom.code,
-                      playerId: playerIdRef.current,
-                      text,
-                    });
-                  },
+                  onSendChat: handleSendChat,
                   onLeaveRoom: handleLeaveRoom,
                 }
               : null

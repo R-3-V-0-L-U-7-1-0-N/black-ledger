@@ -918,7 +918,31 @@ export function getTotalArsenalAmmo(arsenal: Record<WeaponId, WeaponStock>): num
 }
 
 /**
+ * Explicitly deducts combat casualties starting from lowest frontline ranks
+ * (Soldiers -> Sicarios -> Militia -> SpecOps) and keeps totals synced.
+ */
+export function deductCombatUnits(gang: GangState, lostCount: number): Required<GangState> {
+  const norm = normalizeGangState(gang);
+  if (lostCount <= 0) return norm;
+
+  const nextCombat = { ...norm.combatUnits };
+  let rem = Math.floor(lostCount);
+  for (const id of ['soldiers', 'sicarios', 'militia', 'specops'] as CombatRankId[]) {
+    if (rem <= 0) break;
+    const take = Math.min(rem, nextCombat[id]);
+    nextCombat[id] -= take;
+    rem -= take;
+  }
+
+  return normalizeGangState({
+    ...norm,
+    combatUnits: nextCombat,
+  });
+}
+
+/**
  * Guarantees backward compatibility for older saves & keeps legacy counters synced.
+ * When combatUnits is present, combatUnits is the authoritative source of truth.
  */
 export function normalizeGangState(gang: GangState): Required<GangState> {
   const baseCombat: Record<CombatRankId, number> = gang.combatUnits
@@ -934,19 +958,7 @@ export function normalizeGangState(gang: GangState): Required<GangState> {
         militia: 0,
         specops: 0,
       };
-
-  // Reconcile if external code (e.g. Assets raid garrison loss) reduced gang.enforcers
-  let combatSum = getTotalCombatUnits(baseCombat);
-  if (gang.combatUnits && typeof gang.enforcers === 'number' && gang.enforcers < combatSum) {
-    let diff = combatSum - Math.max(0, Math.floor(gang.enforcers));
-    for (const id of ['soldiers', 'sicarios', 'militia', 'specops'] as CombatRankId[]) {
-      const take = Math.min(diff, baseCombat[id]);
-      baseCombat[id] -= take;
-      diff -= take;
-      if (diff <= 0) break;
-    }
-    combatSum = getTotalCombatUnits(baseCombat);
-  }
+  const combatSum = getTotalCombatUnits(baseCombat);
 
   const baseRunners: Record<RunnerRankId, number> = gang.runnerUnits
     ? {

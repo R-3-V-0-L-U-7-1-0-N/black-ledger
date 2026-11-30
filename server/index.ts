@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import express from 'express';
 import http from 'http';
 import cors from 'cors';
@@ -79,14 +80,122 @@ import { resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
 import { getNetWorth } from '../src/engine/market';
 import { CITY_MAP } from '../src/data/cities';
 import { COMMODITY_MAP } from '../src/data/commodities';
+import { createRoomStore } from './store';
+
+// === Security: CORS Policy ===
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((s) => s.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+function isOriginAllowed(origin: string | undefined): boolean {
+  // Allow same-origin / non-browser health checks
+  if (!origin) return true;
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  if (ALLOWED_ORIGINS.length > 0) {
+    return ALLOWED_ORIGINS.includes(cleanOrigin);
+  }
+  // Safe default before ALLOWED_ORIGINS is configured on Render:
+  // allow local dev & Vercel deployments, reject arbitrary third-party origins.
+  try {
+    const url = new URL(cleanOrigin);
+    if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') return true;
+    if (url.hostname.endsWith('.vercel.app')) return true;
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+const corsOptions: cors.CorsOptions = {
+  origin: (origin, callback) => {
+    if (isOriginAllowed(origin)) callback(null, true);
+    else callback(new Error('Origin not allowed by CORS'));
+  },
+  methods: ['GET', 'POST'],
+};
 
 const app = express();
-app.use(cors());
+app.use(cors(corsOptions));
 
 const server = http.createServer(app);
 const io = new Server(server, {
-  cors: { origin: '*', methods: ['GET', 'POST'] },
+  cors: {
+    origin: (origin, callback) => {
+      if (isOriginAllowed(origin)) callback(null, true);
+      else callback(new Error('Origin not allowed by CORS'));
+    },
+    methods: ['GET', 'POST'],
+  },
+  maxHttpBufferSize: 1e6,
 });
+
+// === Security: Per-Socket Sliding Window Rate Limiter ===
+interface RateBucket {
+  timestamps: number[];
+}
+const rateBuckets = new Map<string, RateBucket>();
+
+function allowRate(
+  socketId: string,
+  actionKey: string,
+  maxHits: number,
+  windowMs: number
+): boolean {
+  const key = `${socketId}:${actionKey}`;
+  const now = Date.now();
+  const bucket = rateBuckets.get(key) || { timestamps: [] };
+  bucket.timestamps = bucket.timestamps.filter((t) => now - t < windowMs);
+  if (bucket.timestamps.length >= maxHits) {
+    rateBuckets.set(key, bucket);
+    return false;
+  }
+  bucket.timestamps.push(now);
+  rateBuckets.set(key, bucket);
+  return true;
+}
+
+function clearSocketRates(socketId: string): void {
+  const prefix = `${socketId}:`;
+  for (const key of rateBuckets.keys()) {
+    if (key.startsWith(prefix)) rateBuckets.delete(key);
+  }
+}
+
+// === Security: Token & Input Validation Helpers ===
+function generateAuthToken(): string {
+  return crypto.randomBytes(24).toString('hex');
+}
+
+function tokensMatch(expected: string, provided?: string): boolean {
+  if (!expected || !provided || expected.length !== provided.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(provided));
+  } catch {
+    return false;
+  }
+}
+
+function posInt(val: unknown, max: number = 1_000_000_000_000): number | null {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const floored = Math.floor(n);
+  if (floored <= 0) return null;
+  return Math.min(max, floored);
+}
+
+function boundedInt(val: unknown, min: number, max: number): number | null {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return null;
+  const floored = Math.floor(n);
+  if (floored < min || floored > max) return null;
+  return floored;
+}
+
+function cleanStr(val: unknown, maxLen: number = 64): string {
+  if (typeof val !== 'string') return '';
+  return val.trim().slice(0, maxLen);
+}
 
 interface ChatMessage {
   id: string;
@@ -97,6 +206,7 @@ interface ChatMessage {
 
 interface PlayerSlot {
   playerId: string;
+  authToken: string;
   socketId: string;
   connected: boolean;
   disconnectedAt: number | null;
@@ -129,20 +239,54 @@ interface Room {
   players: Record<string, PlayerSlot>;
 }
 
+const roomStore = createRoomStore();
 const rooms: Record<string, Room> = {};
-const DISCONNECT_GRACE_MS = 3 * 60 * 1000;
+const MAX_ROOMS = 200;
+const MAX_PLAYERS_PER_ROOM = 12;
+const DISCONNECT_GRACE_MS = 5 * 60 * 1000;
 const VALID_DIFFICULTIES: DifficultyLevel[] = [
   'easy',
   'medium',
   'hard',
   'legendary',
 ];
+const VALID_DURATIONS: DurationMode[] = [
+  '30d',
+  '90d',
+  '180d',
+  '1y',
+  '5y',
+  '10y',
+  'endless',
+];
+
+function serializeRoom(room: Room): Omit<Room, 'electionTimer'> {
+  const { electionTimer: _ignored, ...rest } = room;
+  return rest;
+}
+
+function persistRoom(room: Room): void {
+  roomStore.scheduleSave(room.code, serializeRoom(room));
+}
+
+function removeRoom(code: string): void {
+  const room = rooms[code];
+  if (room) {
+    clearElectionTimer(room);
+    delete rooms[code];
+  }
+  roomStore.deleteRoom(code).catch((err) => {
+    console.error(`[Store] Failed to delete room ${code}:`, err);
+  });
+}
 
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
-    version: 'war-economy-v2',
+    version: 'hardened-v3',
     sandboxSupported: true,
+    persistence: roomStore.mode,
+    corsLocked: ALLOWED_ORIGINS.length > 0,
     activeRooms: Object.keys(rooms).length,
   });
 });
@@ -151,26 +295,40 @@ function sanitizeDifficulty(val?: DifficultyLevel): DifficultyLevel {
   return val && VALID_DIFFICULTIES.includes(val) ? val : 'medium';
 }
 
+function sanitizeDuration(val?: DurationMode): DurationMode {
+  return val && VALID_DURATIONS.includes(val) ? val : '90d';
+}
+
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code = 'BL-';
-  for (let i = 0; i < 4; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
+  for (let attempt = 0; attempt < 20; attempt++) {
+    let code = 'BL-';
+    for (let i = 0; i < 4; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    if (!rooms[code]) return code;
   }
-  return code;
+  return `BL-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
 }
 
-function generateFallbackPlayerId(socketId: string): string {
-  return `p-${socketId}-${Math.random().toString(36).slice(2, 6)}`;
+function generateFallbackPlayerId(): string {
+  return `pl-${crypto.randomBytes(6).toString('hex')}`;
 }
 
-function findPlayerSlot(
+/**
+ * Authenticated slot lookup: verifies secret authToken to prevent IDOR impersonation.
+ */
+function authenticatePlayerSlot(
   room: Room,
   socketId: string,
-  playerId?: string
+  playerId?: string,
+  authToken?: string
 ): PlayerSlot | null {
   if (playerId && room.players[playerId]) {
     const slot = room.players[playerId];
+    if (!tokensMatch(slot.authToken, authToken)) {
+      return null;
+    }
     if (slot.socketId !== socketId || !slot.connected) {
       slot.socketId = socketId;
       slot.connected = true;
@@ -178,7 +336,12 @@ function findPlayerSlot(
     }
     return slot;
   }
-  return Object.values(room.players).find((p) => p.socketId === socketId) || null;
+
+  const bySocket = Object.values(room.players).find((p) => p.socketId === socketId);
+  if (bySocket && (!authToken || tokensMatch(bySocket.authToken, authToken))) {
+    return bySocket;
+  }
+  return null;
 }
 
 function canUseSandbox(room: Room, slot: PlayerSlot): boolean {
@@ -218,6 +381,30 @@ function buildElectionCandidates(room: Room): ElectionCandidate[] {
   return [...humans, ...bots];
 }
 
+function armElectionDeadlineTimer(room: Room, delayMs: number) {
+  clearElectionTimer(room);
+  room.electionTimer = setTimeout(() => {
+    room.electionTimer = null;
+    if (!rooms[room.code] || !room.council.electionPending) return;
+    const stillActive = Object.values(room.players).filter((p) => !p.state.gameOver);
+    const ids = (room.council.candidates || buildElectionCandidates(room)).map(
+      (c) => c.id
+    );
+    for (const p of stillActive) {
+      if (!room.electionVotes[p.playerId]) {
+        room.electionVotes[p.playerId] = pickAutoVoteTarget(
+          ids,
+          p.playerId,
+          p.autoVoteMode === 'random' ? 'random' : 'self'
+        );
+      }
+    }
+    checkAndFinalizeSharedElection(room, true);
+    persistRoom(room);
+    broadcastRoom(room);
+  }, Math.max(250, delayMs));
+}
+
 function startSharedElection(room: Room) {
   clearElectionTimer(room);
   room.council.electionPending = true;
@@ -235,7 +422,6 @@ function startSharedElection(room: Room) {
       `حان موعد انتخابات مجلس العرّاب الشهرية (${ELECTION_WINDOW_SECONDS} ثوانٍ للتصويت)!`,
       `Monthly Shared Godfather Election (${ELECTION_WINDOW_SECONDS}s window)!`
     );
-    // Pre-apply votes for players who enabled Auto: Self or Auto: Random
     if (p.autoVoteMode !== 'manual') {
       room.electionVotes[p.playerId] = pickAutoVoteTarget(
         allCandidateIds,
@@ -245,29 +431,11 @@ function startSharedElection(room: Room) {
     }
   }
 
-  // If everyone had Auto-Vote enabled, finalize immediately
   if (checkAndFinalizeSharedElection(room, false)) {
     return;
   }
 
-  // Hard 10-second server timeout so AFK players never block the room
-  room.electionTimer = setTimeout(() => {
-    room.electionTimer = null;
-    if (!rooms[room.code] || !room.council.electionPending) return;
-    const stillActive = Object.values(room.players).filter((p) => !p.state.gameOver);
-    const ids = (room.council.candidates || buildElectionCandidates(room)).map((c) => c.id);
-    for (const p of stillActive) {
-      if (!room.electionVotes[p.playerId]) {
-        room.electionVotes[p.playerId] = pickAutoVoteTarget(
-          ids,
-          p.playerId,
-          p.autoVoteMode === 'random' ? 'random' : 'self'
-        );
-      }
-    }
-    checkAndFinalizeSharedElection(room, true);
-    broadcastRoom(room);
-  }, ELECTION_WINDOW_SECONDS * 1000 + 250);
+  armElectionDeadlineTimer(room, ELECTION_WINDOW_SECONDS * 1000 + 250);
 }
 
 function syncSharedEconomyToPlayers(room: Room) {
@@ -351,6 +519,7 @@ function broadcastRoom(room: Room) {
       sandboxPolicy: room.sandboxPolicy,
       day: room.day,
       myPlayerId: p.playerId,
+      myAuthToken: p.authToken,
       myName: p.name,
       leaderboard,
       chatMessages: room.chatMessages,
@@ -520,8 +689,7 @@ setInterval(() => {
 
     const remainingIds = Object.keys(room.players);
     if (remainingIds.length === 0) {
-      clearElectionTimer(room);
-      delete rooms[code];
+      removeRoom(code);
       continue;
     }
 
@@ -534,6 +702,7 @@ setInterval(() => {
         checkAndFinalizeSharedElection(room);
       }
       tryAdvanceRoomTurn(room);
+      persistRoom(room);
       broadcastRoom(room);
     }
   }
@@ -559,22 +728,33 @@ io.on('connection', (socket) => {
       sandboxPolicy?: SandboxPolicy;
       playerId?: string;
     }) => {
-      const cleanName = playerName?.trim().slice(0, 24);
+      if (!allowRate(socket.id, 'create_room', 5, 60_000)) {
+        socket.emit('room_error', 'طلبات كثيرة جدًا، حاول بعد لحظة / Too many requests');
+        return;
+      }
+      if (Object.keys(rooms).length >= MAX_ROOMS) {
+        socket.emit('room_error', 'السيرفر ممتلئ حاليًا / Server room limit reached');
+        return;
+      }
+
+      const cleanName = cleanStr(playerName, 24);
       if (!cleanName) {
         socket.emit('room_error', 'يجب إدخال اسم مستعار / Nickname is required');
         return;
       }
 
       const code = generateRoomCode();
-      const pid = playerId?.trim() || generateFallbackPlayerId(socket.id);
+      const pid = cleanStr(playerId, 48) || generateFallbackPlayerId();
+      const authToken = generateAuthToken();
       const seed = Math.floor(Date.now() % 1000000);
       const roomDiff = sanitizeDifficulty(difficulty);
-      const initial = createInitialState(durationMode || '90d', seed, roomDiff);
+      const roomDur = sanitizeDuration(durationMode);
+      const initial = createInitialState(roomDur, seed, roomDiff);
 
       const room: Room = {
         code,
         hostPlayerId: pid,
-        durationMode: durationMode || '90d',
+        durationMode: roomDur,
         difficulty: roomDiff,
         sandbox: Boolean(sandbox),
         sandboxPolicy: sandboxPolicy === 'host_gm' ? 'host_gm' : 'open',
@@ -592,6 +772,7 @@ io.on('connection', (socket) => {
         players: {
           [pid]: {
             playerId: pid,
+            authToken,
             socketId: socket.id,
             connected: true,
             disconnectedAt: null,
@@ -607,6 +788,7 @@ io.on('connection', (socket) => {
 
       syncRoomCouncilToPlayers(room);
       rooms[code] = room;
+      persistRoom(room);
       socket.join(code);
       broadcastRoom(room);
     }
@@ -618,35 +800,52 @@ io.on('connection', (socket) => {
       code,
       playerName,
       playerId,
+      authToken,
     }: {
       code: string;
       playerName: string;
       playerId?: string;
+      authToken?: string;
     }) => {
-      const cleanName = playerName?.trim().slice(0, 24);
+      if (!allowRate(socket.id, 'join_room', 10, 60_000)) {
+        socket.emit('room_error', 'طلبات كثيرة جدًا / Too many join attempts');
+        return;
+      }
+
+      const cleanName = cleanStr(playerName, 24);
       if (!cleanName) {
         socket.emit('room_error', 'يجب إدخال اسم مستعار / Nickname is required');
         return;
       }
 
-      const cleanCode = code?.trim().toUpperCase();
+      const cleanCode = cleanStr(code, 12).toUpperCase();
       const room = rooms[cleanCode];
       if (!room) {
         socket.emit('room_error', 'الغرفة غير موجودة / Room not found');
         return;
       }
 
-      const pid = playerId?.trim() || generateFallbackPlayerId(socket.id);
+      let pid = cleanStr(playerId, 48) || generateFallbackPlayerId();
 
       if (room.players[pid]) {
         const existing = room.players[pid];
-        existing.socketId = socket.id;
-        existing.connected = true;
-        existing.disconnectedAt = null;
-        existing.name = cleanName;
-        socket.join(cleanCode);
-        syncRoomCouncilToPlayers(room);
-        broadcastRoom(room);
+        if (tokensMatch(existing.authToken, authToken)) {
+          existing.socketId = socket.id;
+          existing.connected = true;
+          existing.disconnectedAt = null;
+          existing.name = cleanName;
+          socket.join(cleanCode);
+          syncRoomCouncilToPlayers(room);
+          persistRoom(room);
+          broadcastRoom(room);
+          return;
+        }
+        // Prevent taking over an existing playerId without valid token
+        pid = generateFallbackPlayerId();
+      }
+
+      if (Object.keys(room.players).length >= MAX_PLAYERS_PER_ROOM) {
+        socket.emit('room_error', 'الغرفة ممتلئة / Room is full');
         return;
       }
 
@@ -662,6 +861,7 @@ io.on('connection', (socket) => {
 
       room.players[pid] = {
         playerId: pid,
+        authToken: generateAuthToken(),
         socketId: socket.id,
         connected: true,
         disconnectedAt: null,
@@ -677,6 +877,7 @@ io.on('connection', (socket) => {
         room.council.candidates = buildElectionCandidates(room);
       }
       syncRoomCouncilToPlayers(room);
+      persistRoom(room);
 
       socket.join(cleanCode);
       broadcastRoom(room);
@@ -685,12 +886,21 @@ io.on('connection', (socket) => {
 
   socket.on(
     'rejoin_room',
-    ({ code, playerId }: { code: string; playerId: string }) => {
-      const cleanCode = code?.trim().toUpperCase();
+    ({
+      code,
+      playerId,
+      authToken,
+    }: {
+      code: string;
+      playerId: string;
+      authToken?: string;
+    }) => {
+      if (!allowRate(socket.id, 'rejoin_room', 12, 60_000)) return;
+      const cleanCode = cleanStr(code, 12).toUpperCase();
       const room = rooms[cleanCode];
-      const slot = room?.players[playerId];
-      if (!room || !slot) {
-        socket.emit('room_error', 'انتهت صلاحية الغرفة / Room expired');
+      const slot = room?.players[cleanStr(playerId, 48)];
+      if (!room || !slot || !tokensMatch(slot.authToken, authToken)) {
+        socket.emit('room_error', 'انتهت صلاحية الجلسة أو الغرفة / Session or room expired');
         return;
       }
 
@@ -699,18 +909,27 @@ io.on('connection', (socket) => {
       slot.disconnectedAt = null;
       socket.join(cleanCode);
       syncRoomCouncilToPlayers(room);
+      persistRoom(room);
       broadcastRoom(room);
     }
   );
 
   socket.on(
     'leave_room',
-    ({ code, playerId }: { code: string; playerId?: string }) => {
-      const cleanCode = code?.trim().toUpperCase();
+    ({
+      code,
+      playerId,
+      authToken,
+    }: {
+      code: string;
+      playerId?: string;
+      authToken?: string;
+    }) => {
+      const cleanCode = cleanStr(code, 12).toUpperCase();
       const room = rooms[cleanCode];
       if (!room) return;
 
-      const slot = findPlayerSlot(room, socket.id, playerId);
+      const slot = authenticatePlayerSlot(room, socket.id, playerId, authToken);
       if (!slot) return;
 
       delete room.players[slot.playerId];
@@ -719,8 +938,7 @@ io.on('connection', (socket) => {
 
       const remainingIds = Object.keys(room.players);
       if (remainingIds.length === 0) {
-        clearElectionTimer(room);
-        delete rooms[cleanCode];
+        removeRoom(cleanCode);
         return;
       }
 
@@ -734,17 +952,29 @@ io.on('connection', (socket) => {
       }
       tryAdvanceRoomTurn(room);
       syncRoomCouncilToPlayers(room);
+      persistRoom(room);
       broadcastRoom(room);
     }
   );
 
   socket.on(
     'send_chat',
-    ({ code, text, playerId }: { code: string; text: string; playerId?: string }) => {
-      const room = rooms[code];
+    ({
+      code,
+      text,
+      playerId,
+      authToken,
+    }: {
+      code: string;
+      text: string;
+      playerId?: string;
+      authToken?: string;
+    }) => {
+      if (!allowRate(socket.id, 'send_chat', 10, 10_000)) return;
+      const room = rooms[cleanStr(code, 12).toUpperCase()];
       if (!room) return;
-      const slot = findPlayerSlot(room, socket.id, playerId);
-      const cleanText = text?.trim().slice(0, 200);
+      const slot = authenticatePlayerSlot(room, socket.id, playerId, authToken);
+      const cleanText = cleanStr(text, 200);
       if (!slot || !cleanText) return;
 
       const now = new Date();
@@ -755,13 +985,14 @@ io.on('connection', (socket) => {
       room.chatMessages = [
         ...room.chatMessages,
         {
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          id: `${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
           sender: slot.name,
           text: cleanText,
           time,
         },
       ].slice(-50);
 
+      persistRoom(room);
       broadcastRoom(room);
     }
   );
@@ -773,68 +1004,110 @@ io.on('connection', (socket) => {
       type,
       payload,
       playerId,
+      authToken,
     }: {
       code: string;
       type: string;
       payload?: any;
       playerId?: string;
+      authToken?: string;
     }) => {
-      const room = rooms[code];
+      if (!allowRate(socket.id, 'player_action', 45, 10_000)) return;
+      const room = rooms[cleanStr(code, 12).toUpperCase()];
       if (!room) return;
-      const slot = findPlayerSlot(room, socket.id, playerId);
-      if (!slot) return;
+      const slot = authenticatePlayerSlot(room, socket.id, playerId, authToken);
+      if (!slot) {
+        socket.emit('room_error', 'جلسة غير صالحة / Invalid session token');
+        return;
+      }
+
+      const p = payload && typeof payload === 'object' ? payload : {};
 
       switch (type) {
-        case 'buy':
-          slot.state = buyCommodity(slot.state, payload.id, payload.qty);
+        case 'buy': {
+          const qty = posInt(p.qty, 100_000);
+          const id = cleanStr(p.id, 32);
+          if (!qty || !id) break;
+          slot.state = buyCommodity(slot.state, id, qty);
           room.sharedSaturation = slot.state.saturation;
           room.sharedThirst = slot.state.thirst || room.sharedThirst;
           syncSharedEconomyToPlayers(room);
           break;
-        case 'sell':
-          slot.state = sellCommodity(slot.state, payload.id, payload.qty);
+        }
+        case 'sell': {
+          const qty = posInt(p.qty, 100_000);
+          const id = cleanStr(p.id, 32);
+          if (!qty || !id) break;
+          slot.state = sellCommodity(slot.state, id, qty);
           room.sharedSaturation = slot.state.saturation;
           room.sharedThirst = slot.state.thirst || room.sharedThirst;
           syncSharedEconomyToPlayers(room);
           break;
+        }
         case 'stash_open_upgrade':
           slot.state = openOrUpgradeStashHouse(slot.state);
           break;
-        case 'stash_hoard':
-          slot.state = hoardMarketToStash(slot.state, payload.id, payload.qty);
+        case 'stash_hoard': {
+          const qty = posInt(p.qty, 100_000);
+          const id = cleanStr(p.id, 32);
+          if (!qty || !id) break;
+          slot.state = hoardMarketToStash(slot.state, id, qty);
           room.sharedSaturation = slot.state.saturation;
           room.sharedThirst = slot.state.thirst || room.sharedThirst;
           syncSharedEconomyToPlayers(room);
           break;
-        case 'stash_deposit':
-          slot.state = depositCargoToStash(slot.state, payload.id, payload.qty);
+        }
+        case 'stash_deposit': {
+          const qty = posInt(p.qty, 100_000);
+          const id = cleanStr(p.id, 32);
+          if (!qty || !id) break;
+          slot.state = depositCargoToStash(slot.state, id, qty);
           break;
-        case 'stash_withdraw':
-          slot.state = withdrawStashToCargo(slot.state, payload.id, payload.qty);
+        }
+        case 'stash_withdraw': {
+          const qty = posInt(p.qty, 100_000);
+          const id = cleanStr(p.id, 32);
+          if (!qty || !id) break;
+          slot.state = withdrawStashToCargo(slot.state, id, qty);
           break;
-        case 'stash_toggle_drip':
-          slot.state = toggleStashDrip(slot.state, payload.id);
+        }
+        case 'stash_toggle_drip': {
+          const id = cleanStr(p.id, 32);
+          if (!id) break;
+          slot.state = toggleStashDrip(slot.state, id);
           break;
-        case 'stash_peak_dump':
-          slot.state = peakDumpStash(slot.state, payload.id);
+        }
+        case 'stash_peak_dump': {
+          const id = cleanStr(p.id, 32);
+          if (!id) break;
+          slot.state = peakDumpStash(slot.state, id);
           room.sharedSaturation = slot.state.saturation;
           room.sharedThirst = slot.state.thirst || room.sharedThirst;
           syncSharedEconomyToPlayers(room);
           break;
+        }
         case 'cartel_set_policy':
-          slot.state = setCartelPolicy(slot.state, payload.policy);
+          if (p.policy === 'undercut' || p.policy === 'balanced' || p.policy === 'squeeze') {
+            slot.state = setCartelPolicy(slot.state, p.policy);
+          }
           break;
-        case 'buy_precursors':
-          slot.state = buyPrecursors(slot.state, payload.drums);
+        case 'buy_precursors': {
+          const drums = posInt(p.drums, 500);
+          if (!drums) break;
+          slot.state = buyPrecursors(slot.state, drums);
           break;
-        case 'wholesale_post':
+        }
+        case 'wholesale_post': {
+          const qty = posInt(p.qty, 100_000);
+          const id = cleanStr(p.id, 32);
+          if (!qty || !id) break;
           slot.state.wholesaleListings = room.sharedWholesaleListings;
           slot.state = postWholesaleListing(
             slot.state,
-            payload.id,
-            payload.qty,
-            payload.tier,
-            Boolean(payload.fromStash),
+            id,
+            qty,
+            p.tier,
+            Boolean(p.fromStash),
             slot.playerId,
             slot.name,
             slot.name
@@ -842,20 +1115,20 @@ io.on('connection', (socket) => {
           room.sharedWholesaleListings = slot.state.wholesaleListings || [];
           syncSharedEconomyToPlayers(room);
           break;
+        }
         case 'wholesale_buy': {
-          const listing = room.sharedWholesaleListings.find(
-            (l) => l.id === payload.listingId
-          );
+          const listingId = cleanStr(p.listingId, 64);
+          if (!listingId) break;
+          const listing = room.sharedWholesaleListings.find((l) => l.id === listingId);
           if (!listing || listing.sellerId === slot.playerId) break;
           const prevQty = listing.qty;
+          const reqQty = p.qty !== undefined ? posInt(p.qty, 100_000) ?? undefined : undefined;
           slot.state.wholesaleListings = room.sharedWholesaleListings;
-          slot.state = buyWholesaleListing(slot.state, payload.listingId, payload.qty);
+          slot.state = buyWholesaleListing(slot.state, listingId, reqQty);
           room.sharedWholesaleListings = slot.state.wholesaleListings || [];
           room.sharedThirst = slot.state.thirst || room.sharedThirst;
 
-          const updated = room.sharedWholesaleListings.find(
-            (l) => l.id === payload.listingId
-          );
+          const updated = room.sharedWholesaleListings.find((l) => l.id === listingId);
           const boughtQty = prevQty - (updated ? updated.qty : 0);
           if (boughtQty > 0 && listing.isHuman && room.players[listing.sellerId]) {
             const sellerSlot = room.players[listing.sellerId];
@@ -878,19 +1151,20 @@ io.on('connection', (socket) => {
           syncSharedEconomyToPlayers(room);
           break;
         }
-        case 'wholesale_cancel':
+        case 'wholesale_cancel': {
+          const listingId = cleanStr(p.listingId, 64);
+          if (!listingId) break;
           slot.state.wholesaleListings = room.sharedWholesaleListings;
-          slot.state = cancelWholesaleListing(
-            slot.state,
-            payload.listingId,
-            slot.playerId
-          );
+          slot.state = cancelWholesaleListing(slot.state, listingId, slot.playerId);
           room.sharedWholesaleListings = slot.state.wholesaleListings || [];
           syncSharedEconomyToPlayers(room);
           break;
-        case 'council_sabotage':
+        }
+        case 'council_sabotage': {
+          const rivalId = cleanStr(p.rivalId, 32);
+          if (!rivalId) break;
           slot.state.wholesaleListings = room.sharedWholesaleListings;
-          slot.state = sabotageRivalSupply(slot.state, payload.rivalId);
+          slot.state = sabotageRivalSupply(slot.state, rivalId);
           room.rivals = slot.state.rivals.map((r) => ({
             ...r,
             bribedForElection: false,
@@ -899,11 +1173,10 @@ io.on('connection', (socket) => {
           room.sharedWholesaleListings = slot.state.wholesaleListings || [];
           syncRoomCouncilToPlayers(room);
           break;
+        }
         case 'council_set_autovote': {
           const mode: AutoVoteMode =
-            payload?.mode === 'self' || payload?.mode === 'random'
-              ? payload.mode
-              : 'manual';
+            p.mode === 'self' || p.mode === 'random' ? p.mode : 'manual';
           slot.autoVoteMode = mode;
           slot.state = {
             ...slot.state,
@@ -928,11 +1201,11 @@ io.on('connection', (socket) => {
           break;
         }
         case 'sandbox_action': {
-          if (!canUseSandbox(room, slot) || !payload?.action) break;
-          const act = payload.action as SandboxAction;
+          if (!canUseSandbox(room, slot) || !p.action) break;
+          const act = p.action as SandboxAction;
 
           if (act.kind === 'fast_forward') {
-            const steps = Math.max(1, Math.min(30, Math.round(act.days || 1)));
+            const steps = boundedInt(act.days, 1, 30) ?? 1;
             for (let s = 0; s < steps; s++) {
               if (room.council.electionPending) break;
               if (!tryAdvanceRoomTurn(room, true)) break;
@@ -982,9 +1255,12 @@ io.on('connection', (socket) => {
           tryAdvanceRoomTurn(room, true);
           break;
         }
-        case 'pay_debt':
-          slot.state = payDebt(slot.state, payload.amount);
+        case 'pay_debt': {
+          const amt = posInt(p.amount);
+          if (!amt) break;
+          slot.state = payDebt(slot.state, amt);
           break;
+        }
         case 'emergency_loan':
           slot.state = takeEmergencyLoan(slot.state);
           break;
@@ -992,46 +1268,51 @@ io.on('connection', (socket) => {
           slot.state = doStreetHustle(slot.state);
           break;
         case 'asset_build':
-          slot.state = buildAsset(slot.state, payload.typeId, payload.cityId);
+          slot.state = buildAsset(slot.state, p.typeId, cleanStr(p.cityId, 32));
           break;
         case 'asset_upgrade':
-          slot.state = upgradeAsset(slot.state, payload.assetId);
+          slot.state = upgradeAsset(slot.state, cleanStr(p.assetId, 64));
           break;
         case 'asset_switch_commodity':
           slot.state = switchAssetCommodity(
             slot.state,
-            payload.assetId,
-            payload.commodityId
+            cleanStr(p.assetId, 64),
+            cleanStr(p.commodityId, 32)
           );
           break;
         case 'asset_set_method':
-          slot.state = setAssetMethod(slot.state, payload.assetId, payload.method);
+          slot.state = setAssetMethod(slot.state, cleanStr(p.assetId, 64), p.method);
           break;
         case 'asset_set_contract':
-          slot.state = setAssetContract(slot.state, payload.assetId, payload.contract);
+          slot.state = setAssetContract(slot.state, cleanStr(p.assetId, 64), p.contract);
           break;
         case 'asset_toggle_mothball':
-          slot.state = toggleMothballAsset(slot.state, payload.assetId);
+          slot.state = toggleMothballAsset(slot.state, cleanStr(p.assetId, 64));
           break;
-        case 'asset_assign_garrison':
-          slot.state = assignAssetGarrison(slot.state, payload.assetId, payload.delta);
+        case 'asset_assign_garrison': {
+          const delta = boundedInt(p.delta, -50, 50);
+          if (delta === null || delta === 0) break;
+          slot.state = assignAssetGarrison(slot.state, cleanStr(p.assetId, 64), delta);
           break;
+        }
         case 'asset_collect':
-          slot.state = collectAssetOutput(slot.state, payload.assetId);
+          slot.state = collectAssetOutput(slot.state, cleanStr(p.assetId, 64));
           break;
         case 'asset_liquidate':
-          slot.state = liquidateAsset(slot.state, payload.assetId);
+          slot.state = liquidateAsset(slot.state, cleanStr(p.assetId, 64));
           break;
         case 'council_lobby': {
-          const prevBribed = slot.bribedRivals.includes(payload.rivalId);
-          slot.state = lobbyRival(slot.state, payload.rivalId);
+          const rivalId = cleanStr(p.rivalId, 32);
+          if (!rivalId) break;
+          const prevBribed = slot.bribedRivals.includes(rivalId);
+          slot.state = lobbyRival(slot.state, rivalId);
           const nowBribed = slot.state.rivals.find(
-            (r) => r.id === payload.rivalId
+            (r) => r.id === rivalId
           )?.bribedForElection;
           if (!prevBribed && nowBribed) {
-            slot.bribedRivals.push(payload.rivalId);
+            slot.bribedRivals.push(rivalId);
             room.rivals = room.rivals.map((r) =>
-              r.id === payload.rivalId
+              r.id === rivalId
                 ? { ...r, relation: Math.min(100, r.relation + 30) }
                 : r
             );
@@ -1044,8 +1325,8 @@ io.on('connection', (socket) => {
           slot.state.wholesaleListings = room.sharedWholesaleListings;
           slot.state = issueGodfatherDecree(
             slot.state,
-            payload.decree,
-            payload.targetRivalId,
+            p.decree,
+            cleanStr(p.targetRivalId, 32) || undefined,
             slot.playerId
           );
           if (slot.state.council.decreeCooldownUntil !== prevCooldown) {
@@ -1053,11 +1334,11 @@ io.on('connection', (socket) => {
               ...room.council,
               decreeCooldownUntil: room.day + 3,
               marketTaxActiveUntil:
-                payload.decree === 'market_tax'
+                p.decree === 'market_tax'
                   ? room.day + 5
                   : room.council.marketTaxActiveUntil,
               nextElectionDay:
-                payload.decree === 'martial_law'
+                p.decree === 'martial_law'
                   ? room.council.nextElectionDay + 5
                   : room.council.nextElectionDay,
             };
@@ -1072,12 +1353,14 @@ io.on('connection', (socket) => {
           break;
         }
         case 'council_vote': {
+          const candidateId = cleanStr(p.candidateId, 64);
           if (
+            candidateId &&
             room.council.electionPending &&
             !slot.state.gameOver &&
             !room.electionVotes[slot.playerId]
           ) {
-            room.electionVotes[slot.playerId] = payload.candidateId;
+            room.electionVotes[slot.playerId] = candidateId;
             checkAndFinalizeSharedElection(room, false);
           }
           break;
@@ -1088,58 +1371,99 @@ io.on('connection', (socket) => {
           }
           break;
         }
-        case 'launder':
-          slot.state = launderMoney(slot.state, payload.amount);
+        case 'launder': {
+          const amt = posInt(p.amount);
+          if (!amt) break;
+          slot.state = launderMoney(slot.state, amt);
           break;
+        }
         case 'upgrade_front':
           slot.state = upgradeFront(slot.state);
           break;
         case 'upgrade_cargo':
           slot.state = upgradeCargo(slot.state);
           break;
-        case 'gang':
-          slot.state = gangAction(slot.state, payload.action);
+        case 'gang': {
+          const act = cleanStr(p.action, 48);
+          if (!act) break;
+          slot.state = gangAction(slot.state, act as any);
           break;
-        case 'bank_deposit':
-          slot.state = depositChecking(slot.state, payload.amount);
+        }
+        case 'bank_deposit': {
+          const amt = posInt(p.amount);
+          if (!amt) break;
+          slot.state = depositChecking(slot.state, amt);
           break;
-        case 'bank_withdraw':
-          slot.state = withdrawChecking(slot.state, payload.amount);
+        }
+        case 'bank_withdraw': {
+          const amt = posInt(p.amount);
+          if (!amt) break;
+          slot.state = withdrawChecking(slot.state, amt);
           break;
-        case 'bank_open_cd':
-          slot.state = openCD(slot.state, payload.amount, payload.termDays);
+        }
+        case 'bank_open_cd': {
+          const amt = posInt(p.amount);
+          const term = boundedInt(p.termDays, 30, 365);
+          if (!amt || !term) break;
+          slot.state = openCD(slot.state, amt, term);
           break;
-        case 'bank_break_cd':
-          slot.state = breakCD(slot.state, payload.id);
+        }
+        case 'bank_break_cd': {
+          const id = cleanStr(p.id, 64);
+          if (!id) break;
+          slot.state = breakCD(slot.state, id);
           break;
-        case 'bank_buy_bond':
-          slot.state = buyBond(slot.state, payload.kind, payload.amount);
+        }
+        case 'bank_buy_bond': {
+          const amt = posInt(p.amount);
+          if (!amt || (p.kind !== 'gov' && p.kind !== 'corp')) break;
+          slot.state = buyBond(slot.state, p.kind, amt);
           break;
-        case 'bank_sell_bond':
-          slot.state = sellBondEarly(slot.state, payload.id);
+        }
+        case 'bank_sell_bond': {
+          const id = cleanStr(p.id, 64);
+          if (!id) break;
+          slot.state = sellBondEarly(slot.state, id);
           break;
+        }
         case 'bank_unlock_offshore':
           slot.state = unlockOffshore(slot.state);
           break;
-        case 'bank_deposit_offshore':
-          slot.state = depositOffshore(slot.state, payload.amount);
+        case 'bank_deposit_offshore': {
+          const amt = posInt(p.amount);
+          if (!amt) break;
+          slot.state = depositOffshore(slot.state, amt);
           break;
-        case 'bank_withdraw_offshore':
-          slot.state = withdrawOffshore(slot.state, payload.amount);
+        }
+        case 'bank_withdraw_offshore': {
+          const amt = posInt(p.amount);
+          if (!amt) break;
+          slot.state = withdrawOffshore(slot.state, amt);
           break;
+        }
         case 'raid_choice': {
-          const res = resolveRaidChoice(slot.state, payload.choice);
+          if (
+            p.choice !== 'escape' &&
+            p.choice !== 'firefight' &&
+            p.choice !== 'fallguy' &&
+            p.choice !== 'bribe'
+          ) {
+            break;
+          }
+          const res = resolveRaidChoice(slot.state, p.choice);
           slot.state = appendLog(res.nextState, res.logType, res.ar, res.en);
           break;
         }
         case 'trial_choice': {
+          const validChoices = ['bail', 'acquittal', 'detention', 'defense', 'plea', 'flip'];
+          if (!validChoices.includes(p.choice)) break;
           const res = resolveTrialChoice(
             slot.state,
-            payload.choice,
-            payload.targetRivalId
+            p.choice,
+            cleanStr(p.targetRivalId, 32) || undefined
           );
           slot.state = appendLog(res.nextState, res.logType, res.ar, res.en);
-          if (payload.choice === 'flip' && payload.targetRivalId) {
+          if (p.choice === 'flip' && p.targetRivalId) {
             room.rivals = slot.state.rivals.map((r) => ({
               ...r,
               bribedForElection: false,
@@ -1148,20 +1472,24 @@ io.on('connection', (socket) => {
           }
           break;
         }
-        case 'queue_travel':
+        case 'queue_travel': {
+          const cityId = cleanStr(p.cityId, 32);
           if (
+            cityId &&
+            CITY_MAP[cityId] &&
             !room.council.electionPending &&
             !slot.state.activeRaid &&
             !slot.state.activeTrial &&
             !slot.state.gameOver
           ) {
             slot.pendingTravel = {
-              cityId: payload.cityId,
-              withBribe: !!payload.withBribe,
+              cityId,
+              withBribe: Boolean(p.withBribe),
             };
             slot.ready = true;
           }
           break;
+        }
         case 'toggle_ready':
           if (
             !room.council.electionPending &&
@@ -1175,23 +1503,80 @@ io.on('connection', (socket) => {
       }
 
       tryAdvanceRoomTurn(room);
+      persistRoom(room);
       broadcastRoom(room);
     }
   );
 
   socket.on('disconnect', () => {
+    clearSocketRates(socket.id);
     for (const room of Object.values(rooms)) {
       const slot = Object.values(room.players).find((p) => p.socketId === socket.id);
       if (slot) {
         slot.connected = false;
         slot.disconnectedAt = Date.now();
+        persistRoom(room);
         broadcastRoom(room);
       }
     }
   });
 });
 
-const PORT = process.env.PORT || 3001;
-server.listen(PORT, () => {
-  console.log(`Black Ledger Multiplayer Server running on http://localhost:${PORT}`);
+async function bootstrap() {
+  await roomStore.init();
+  const saved = await roomStore.loadAll<Omit<Room, 'electionTimer'>>();
+  const now = Date.now();
+  let restoredCount = 0;
+
+  for (const [code, data] of Object.entries(saved)) {
+    if (!data || !data.players || Object.keys(data.players).length === 0) continue;
+    const restoredPlayers: Record<string, PlayerSlot> = {};
+    for (const [pid, slot] of Object.entries(data.players)) {
+      restoredPlayers[pid] = {
+        ...slot,
+        authToken: slot.authToken || generateAuthToken(),
+        connected: false,
+        disconnectedAt: now,
+      };
+    }
+
+    const restoredRoom: Room = {
+      ...data,
+      players: restoredPlayers,
+      electionTimer: null,
+    };
+    rooms[code] = restoredRoom;
+    restoredCount += 1;
+
+    if (restoredRoom.council?.electionPending) {
+      const deadline = restoredRoom.council.electionDeadlineTs ?? now;
+      armElectionDeadlineTimer(restoredRoom, Math.max(1500, deadline - now));
+    }
+  }
+
+  if (restoredCount > 0) {
+    console.log(`[Store] Restored ${restoredCount} active room(s) from persistence.`);
+  }
+
+  const PORT = process.env.PORT || 3001;
+  server.listen(PORT, () => {
+    console.log(`Black Ledger Multiplayer Server running on http://localhost:${PORT}`);
+    if (ALLOWED_ORIGINS.length === 0) {
+      console.warn(
+        '[Security] ALLOWED_ORIGINS env var not set; allowing localhost & *.vercel.app.'
+      );
+    }
+  });
+}
+
+const handleShutdown = async () => {
+  await roomStore.flushAll();
+  process.exit(0);
+};
+process.on('SIGINT', handleShutdown);
+process.on('SIGTERM', handleShutdown);
+
+bootstrap().catch((err) => {
+  console.error('[Fatal] Failed to bootstrap server:', err);
+  process.exit(1);
 });
