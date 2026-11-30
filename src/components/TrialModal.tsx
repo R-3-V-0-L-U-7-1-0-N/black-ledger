@@ -25,7 +25,7 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
   return (
     <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div
-        className={`bg-zinc-950 border-t-2 sm:border-2 rounded-t-2xl sm:rounded-2xl max-w-xl w-full p-4 sm:p-5 pb-safe space-y-3.5 sm:space-y-4 shadow-2xl max-h-[92dvh] overflow-y-auto overscroll-contain ${
+        className={`bg-zinc-950 border-t-2 sm:border-2 rounded-t-2xl sm:rounded-2xl max-w-xl w-full p-5 sm:p-6 pb-safe-modal space-y-4 shadow-2xl max-h-[92dvh] overflow-y-auto overscroll-contain ${
           isFBI ? 'border-rose-600' : 'border-amber-500'
         }`}
       >

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowUp,
   Crown,
   Factory,
   FastForward,
@@ -186,6 +187,10 @@ export default function App() {
   const [localSandbox, setLocalSandbox] = useState(false);
   const [sandboxPanelOpen, setSandboxPanelOpen] = useState(false);
 
+  // Desktop Floating Smart Dock (appears smoothly on scroll past top tab bar)
+  const [showFloatingDock, setShowFloatingDock] = useState(false);
+  const desktopTabsRef = useRef<HTMLDivElement | null>(null);
+
   // Phone Pager / Comms Bottom Sheet
   const [mobilePagerOpen, setMobilePagerOpen] = useState(false);
   const [unreadPagerDot, setUnreadPagerDot] = useState(false);
@@ -340,6 +345,80 @@ export default function App() {
     Boolean(state.activeRaid) ||
     Boolean(state.activeTrial) ||
     Boolean(state.council?.electionPending);
+
+  const handleSelectTab = useCallback((nextTab: TabId, scrollTop: boolean = false) => {
+    setTab(nextTab);
+    if (scrollTop) {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  }, []);
+
+  // Desktop Floating Smart Dock visibility listener (only shows once top tab bar scrolls out)
+  useEffect(() => {
+    const checkDock = () => {
+      const el = desktopTabsRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      setShowFloatingDock(rect.height > 0 && rect.bottom < 104);
+    };
+    window.addEventListener('scroll', checkDock, { passive: true });
+    window.addEventListener('resize', checkDock, { passive: true });
+    checkDock();
+    return () => {
+      window.removeEventListener('scroll', checkDock);
+      window.removeEventListener('resize', checkDock);
+    };
+  }, []);
+
+  // Desktop Keyboard Shortcuts 1-6 for instant tab switching (ignored while typing or in modals)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (
+        codexOpen ||
+        repModalOpen ||
+        mpModalOpen ||
+        sandboxPanelOpen ||
+        mobilePagerOpen ||
+        state.gameOver ||
+        Boolean(state.activeRaid) ||
+        Boolean(state.activeTrial) ||
+        Boolean(state.council?.electionPending)
+      ) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          target.isContentEditable
+        ) {
+          return;
+        }
+      }
+      const idx = Number(e.key) - 1;
+      if (idx >= 0 && idx < NAV_TABS.length) {
+        e.preventDefault();
+        handleSelectTab(NAV_TABS[idx].id, true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    codexOpen,
+    repModalOpen,
+    mpModalOpen,
+    sandboxPanelOpen,
+    mobilePagerOpen,
+    state.gameOver,
+    state.activeRaid,
+    state.activeTrial,
+    state.council?.electionPending,
+    handleSelectTab,
+  ]);
 
   // Track unread Pager / Chat notifications for phone dock badge
   const latestLogId = state.pagerLog[0]?.id ?? '';
@@ -552,25 +631,39 @@ export default function App() {
       )}
 
       {/* Main Workspace — generous bottom clearance on phones for Fixed Bottom Dock */}
-      <main className="max-w-7xl mx-auto px-2.5 sm:px-4 pt-3 lg:pt-4 pb-36 lg:pb-6 grid grid-cols-1 lg:grid-cols-4 gap-4 items-start">
+      <main className="max-w-7xl mx-auto px-2.5 sm:px-4 pt-3 lg:pt-4 pb-36 lg:pb-20 grid grid-cols-1 lg:grid-cols-4 gap-4 items-start">
         <section className="lg:col-span-3 space-y-3 lg:space-y-4 min-w-0">
           {/* Desktop Top Tab Bar (hidden on Phone because Phone uses Fixed Bottom Nav) */}
-          <div className="hidden lg:flex flex-wrap items-center justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-1.5 rounded-xl">
+          <div
+            ref={desktopTabsRef}
+            className="hidden lg:flex flex-wrap items-center justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-1.5 rounded-xl"
+          >
             <div className="flex flex-wrap gap-1.5">
-              {NAV_TABS.map((t) => {
+              {NAV_TABS.map((t, idx) => {
                 const Icon = t.icon;
+                const active = tab === t.id;
                 return (
                   <button
                     key={t.id}
-                    onClick={() => setTab(t.id)}
+                    onClick={() => handleSelectTab(t.id, false)}
+                    title={`${isAr ? t.ar : t.en} (${idx + 1})`}
                     className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold cursor-pointer transition ${
-                      tab === t.id
+                      active
                         ? 'bg-emerald-600 text-white shadow'
                         : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
                     }`}
                   >
                     <Icon className="w-4 h-4" />
-                    {isAr ? t.ar : t.en}
+                    <span>{isAr ? t.ar : t.en}</span>
+                    <kbd
+                      className={`text-[9px] font-mono px-1 py-0.5 rounded leading-none ${
+                        active
+                          ? 'bg-black/25 text-emerald-100'
+                          : 'bg-zinc-950/80 text-zinc-500 border border-zinc-800'
+                      }`}
+                    >
+                      {idx + 1}
+                    </kbd>
                   </button>
                 );
               })}
@@ -877,6 +970,58 @@ export default function App() {
           mp={pagerMpProps}
         />
       </main>
+
+      {/* ================= DESKTOP FLOATING SMART DOCK (>= 1024px, Scroll-Triggered) ================= */}
+      <div
+        aria-hidden={!showFloatingDock}
+        className={`hidden lg:flex fixed bottom-5 left-1/2 -translate-x-1/2 z-30 items-center gap-1 bg-zinc-950/92 backdrop-blur-xl border border-zinc-700/80 rounded-2xl p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.75)] transition-all duration-200 ${
+          showFloatingDock && !isTurnBlocked
+            ? 'opacity-100 translate-y-0 pointer-events-auto'
+            : 'opacity-0 translate-y-4 pointer-events-none'
+        }`}
+      >
+        {NAV_TABS.map((t, idx) => {
+          const Icon = t.icon;
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => handleSelectTab(t.id, true)}
+              title={`${isAr ? t.ar : t.en} [${idx + 1}]`}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition ${
+                active
+                  ? 'bg-emerald-600 text-white shadow'
+                  : 'text-zinc-300 hover:bg-zinc-800/90 hover:text-white'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span className="whitespace-nowrap">{isAr ? t.shortAr : t.shortEn}</span>
+              <kbd
+                className={`text-[9px] font-mono px-1 py-0.5 rounded leading-none ${
+                  active
+                    ? 'bg-black/25 text-emerald-100'
+                    : 'bg-zinc-900 text-zinc-500 border border-zinc-800'
+                }`}
+              >
+                {idx + 1}
+              </kbd>
+            </button>
+          );
+        })}
+
+        <span className="h-5 w-px bg-zinc-800 mx-0.5" />
+
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          title={isAr ? 'العودة لأعلى الصفحة' : 'Back to Top'}
+          aria-label={isAr ? 'العودة لأعلى الصفحة' : 'Back to Top'}
+          className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-emerald-400 border border-zinc-800 cursor-pointer transition"
+        >
+          <ArrowUp className="w-3.5 h-3.5" />
+        </button>
+      </div>
 
       {/* ================= PHONE FIXED BOTTOM DOCK (< 1024px) ================= */}
       <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 pb-safe shadow-[0_-6px_24px_rgba(0,0,0,0.6)]">

@@ -179,7 +179,7 @@ export const MultiplayerModal: React.FC<Props> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-zinc-950 border-t sm:border border-zinc-800 rounded-t-2xl sm:rounded-2xl max-w-md w-full p-4 sm:p-5 pb-safe space-y-4 text-xs max-h-[92dvh] overflow-y-auto overscroll-contain">
+      <div className="bg-zinc-950 border-t sm:border border-zinc-800 rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 pb-safe-modal space-y-4 text-xs max-h-[92dvh] overflow-y-auto overscroll-contain">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-black text-sky-400 flex items-center gap-2">
             <Wifi className="w-5 h-5" />

@@ -865,7 +865,7 @@ export const TopBar: React.FC<Props> = ({
         >
           <form
             onSubmit={handleConfirmPayDebt}
-            className="bg-zinc-950 border-t sm:border border-rose-500/40 rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 pb-safe space-y-4 shadow-2xl text-xs"
+            className="bg-zinc-950 border-t sm:border border-rose-500/40 rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 pb-safe-modal space-y-4 shadow-2xl text-xs"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -1030,7 +1030,7 @@ export const TopBar: React.FC<Props> = ({
             if (e.target === e.currentTarget) setSurrenderModalOpen(false);
           }}
         >
-          <div className="bg-zinc-950 border-t sm:border border-rose-500/50 rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 pb-safe space-y-4 shadow-2xl text-xs">
+          <div className="bg-zinc-950 border-t sm:border border-rose-500/50 rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 pb-safe-modal space-y-4 shadow-2xl text-xs">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-rose-500/20 text-rose-400 flex items-center justify-center">
