@@ -48,6 +48,7 @@ interface MpProps {
 interface Props {
   state: GameState;
   lang: Lang;
+  mode?: 'sidebar' | 'sheet';
   autoEndDay: boolean;
   autoEndDaysTarget: number;
   autoDaysRemaining: number | null;
@@ -58,9 +59,12 @@ interface Props {
   mp: MpProps | null;
 }
 
+type SheetSubTab = 'log' | 'chat' | 'players';
+
 export const PagerPanel: React.FC<Props> = ({
   state,
   lang,
+  mode = 'sidebar',
   autoEndDay,
   autoEndDaysTarget,
   autoDaysRemaining,
@@ -71,8 +75,10 @@ export const PagerPanel: React.FC<Props> = ({
   mp,
 }) => {
   const isAr = lang === 'ar';
+  const isSheet = mode === 'sheet';
   const [chatText, setChatText] = useState('');
   const [copied, setCopied] = useState(false);
+  const [sheetTab, setSheetTab] = useState<SheetSubTab>('log');
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
   const isBlocked =
@@ -81,6 +87,13 @@ export const PagerPanel: React.FC<Props> = ({
     Boolean(state.activeTrial) ||
     Boolean(state.council?.electionPending);
 
+  // Reset sheet subtab to log if user leaves online room
+  useEffect(() => {
+    if (!mp && sheetTab !== 'log') {
+      setSheetTab('log');
+    }
+  }, [mp, sheetTab]);
+
   // Scroll ONLY inside the chat box — never scroll the main page window
   useEffect(() => {
     const el = chatScrollRef.current;
@@ -88,7 +101,7 @@ export const PagerPanel: React.FC<Props> = ({
     requestAnimationFrame(() => {
       el.scrollTop = el.scrollHeight;
     });
-  }, [mp?.chatMessages.length]);
+  }, [mp?.chatMessages.length, sheetTab]);
 
   const handleCopyCode = () => {
     if (!mp) return;
@@ -113,8 +126,18 @@ export const PagerPanel: React.FC<Props> = ({
       : DIFFICULTY_CONFIGS[mp.difficulty]?.nameEn
     : '';
 
+  const showPlayers = Boolean(mp) && (!isSheet || sheetTab === 'players');
+  const showChat = Boolean(mp) && (!isSheet || sheetTab === 'chat');
+  const showLog = !isSheet || !mp || sheetTab === 'log';
+
   return (
-    <aside className="space-y-3 lg:sticky lg:top-20 lg:self-start lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto lg:pe-0.5">
+    <aside
+      className={
+        isSheet
+          ? 'space-y-3'
+          : 'space-y-3 lg:sticky lg:top-20 lg:self-start lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto lg:pe-0.5'
+      }
+    >
       {/* Turn / Time Controls Card */}
       <div className="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3 space-y-2.5">
         {mp ? (
@@ -126,12 +149,12 @@ export const PagerPanel: React.FC<Props> = ({
                 <button
                   onClick={handleCopyCode}
                   title={isAr ? 'نسخ كود الغرفة' : 'Copy room code'}
-                  className="p-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 cursor-pointer"
+                  className="p-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 cursor-pointer"
                 >
                   {copied ? (
-                    <Check className="w-3 h-3 text-emerald-400" />
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
                   ) : (
-                    <Copy className="w-3 h-3" />
+                    <Copy className="w-3.5 h-3.5" />
                   )}
                 </button>
                 <span className="text-[10px] bg-amber-500/15 text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded truncate">
@@ -141,7 +164,7 @@ export const PagerPanel: React.FC<Props> = ({
               <button
                 onClick={mp.onLeaveRoom}
                 title={isAr ? 'مغادرة الغرفة' : 'Leave Room'}
-                className="flex items-center gap-1 text-[11px] text-rose-400 hover:text-rose-300 font-semibold cursor-pointer shrink-0"
+                className="flex items-center gap-1 text-[11px] text-rose-400 hover:text-rose-300 font-semibold cursor-pointer shrink-0 py-1 px-1.5"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 {isAr ? 'خروج' : 'Leave'}
@@ -152,7 +175,7 @@ export const PagerPanel: React.FC<Props> = ({
             <button
               disabled={isBlocked}
               onClick={mp.onToggleReady}
-              className={`w-full py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition disabled:opacity-35 ${
+              className={`w-full min-h-[42px] py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition disabled:opacity-35 ${
                 mp.myReady
                   ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/50'
                   : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow'
@@ -184,7 +207,7 @@ export const PagerPanel: React.FC<Props> = ({
             <button
               disabled={isBlocked}
               onClick={onAdvanceDay}
-              className="flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white py-2.5 rounded-xl text-xs font-bold cursor-pointer shadow"
+              className="min-h-[42px] flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white py-2.5 rounded-xl text-xs font-bold cursor-pointer shadow"
             >
               <SkipForward className="w-4 h-4" />
               {isAr ? '+1 يوم' : '+1 Day'}
@@ -192,7 +215,7 @@ export const PagerPanel: React.FC<Props> = ({
             <button
               disabled={isBlocked}
               onClick={onAdvanceWeek}
-              className="flex items-center justify-center gap-1.5 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 text-zinc-100 py-2.5 rounded-xl text-xs font-bold border border-zinc-700 cursor-pointer"
+              className="min-h-[42px] flex items-center justify-center gap-1.5 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 text-zinc-100 py-2.5 rounded-xl text-xs font-bold border border-zinc-700 cursor-pointer"
             >
               <FastForward className="w-4 h-4" />
               {isAr ? '+7 أيام' : '+7 Days'}
@@ -202,12 +225,12 @@ export const PagerPanel: React.FC<Props> = ({
 
         {/* Auto End Day Controls */}
         <div className="flex items-center justify-between gap-2 pt-1 text-xs">
-          <label className="flex items-center gap-1.5 text-zinc-300 cursor-pointer select-none">
+          <label className="flex items-center gap-2 text-zinc-300 cursor-pointer select-none py-1">
             <input
               type="checkbox"
               checked={autoEndDay}
               onChange={onToggleAutoEndDay}
-              className="accent-emerald-500 w-3.5 h-3.5 cursor-pointer"
+              className="accent-emerald-500 w-4 h-4 cursor-pointer"
             />
             <span>
               {mp
@@ -223,12 +246,13 @@ export const PagerPanel: React.FC<Props> = ({
           <div className="flex items-center gap-1.5">
             <input
               type="number"
+              inputMode="numeric"
               min={0}
               max={3650}
               value={autoEndDaysTarget}
               onChange={(e) => onChangeAutoEndDaysTarget(Number(e.target.value))}
               title={isAr ? 'عدد الأيام (0 = لا نهائي)' : 'Days count (0 = infinite)'}
-              className="w-14 bg-zinc-950 border border-zinc-700 rounded-md px-2 py-0.5 text-center font-mono text-xs text-zinc-100"
+              className="w-16 bg-zinc-950 border border-zinc-700 rounded-md px-2 py-1 text-center font-mono text-xs text-zinc-100"
             />
             <span className="text-[10px] font-mono text-zinc-400">
               {autoEndDay && autoDaysRemaining !== null
@@ -239,8 +263,49 @@ export const PagerPanel: React.FC<Props> = ({
         </div>
       </div>
 
+      {/* Phone Sheet Sub-Tabs when Online (keeps Log / Chat / Players 1 tap away) */}
+      {isSheet && mp && (
+        <div className="grid grid-cols-3 gap-1.5 bg-zinc-900 border border-zinc-800 p-1 rounded-xl text-xs">
+          {(
+            [
+              { id: 'log', icon: Radio, ar: 'الأحداث', en: 'Pager' },
+              {
+                id: 'chat',
+                icon: MessageSquare,
+                ar: `الشات (${mp.chatMessages.length})`,
+                en: `Chat (${mp.chatMessages.length})`,
+              },
+              {
+                id: 'players',
+                icon: Users,
+                ar: `اللاعبون (${mp.leaderboard.length})`,
+                en: `Players (${mp.leaderboard.length})`,
+              },
+            ] as const
+          ).map((t) => {
+            const Icon = t.icon;
+            const active = sheetTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSheetTab(t.id)}
+                className={`min-h-[38px] flex items-center justify-center gap-1 rounded-lg font-bold cursor-pointer transition ${
+                  active
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{isAr ? t.ar : t.en}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Online Players Leaderboard */}
-      {mp && (
+      {mp && showPlayers && (
         <div className="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3 space-y-2 text-xs">
           <div className="font-bold text-sky-300 flex items-center gap-1.5">
             <Users className="w-3.5 h-3.5" />
@@ -248,7 +313,7 @@ export const PagerPanel: React.FC<Props> = ({
               ? `اللاعبون في الغرفة (${mp.leaderboard.length})`
               : `Room Players (${mp.leaderboard.length})`}
           </div>
-          <div className="space-y-1.5 max-h-40 overflow-y-auto">
+          <div className={`space-y-1.5 overflow-y-auto ${isSheet ? 'max-h-64' : 'max-h-40'}`}>
             {[...mp.leaderboard]
               .sort((a, b) => b.netWorth - a.netWorth)
               .map((p) => {
@@ -257,7 +322,7 @@ export const PagerPanel: React.FC<Props> = ({
                 return (
                   <div
                     key={p.socketId}
-                    className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] ${
+                    className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-[11px] ${
                       isMe
                         ? 'bg-emerald-950/35 border-emerald-500/40'
                         : 'bg-zinc-950 border-zinc-800'
@@ -305,7 +370,7 @@ export const PagerPanel: React.FC<Props> = ({
       )}
 
       {/* Online Room Chat */}
-      {mp && (
+      {mp && showChat && (
         <div className="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3 space-y-2 text-xs">
           <div className="font-bold text-emerald-300 flex items-center gap-1.5">
             <MessageSquare className="w-3.5 h-3.5" />
@@ -314,7 +379,9 @@ export const PagerPanel: React.FC<Props> = ({
 
           <div
             ref={chatScrollRef}
-            className="h-36 overflow-y-auto overscroll-contain bg-zinc-950 border border-zinc-800 rounded-lg p-2 space-y-1.5 text-[11px]"
+            className={`${
+              isSheet ? 'h-52' : 'h-36'
+            } overflow-y-auto overscroll-contain bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 space-y-1.5 text-xs`}
           >
             {mp.chatMessages.length === 0 ? (
               <div className="text-zinc-600 text-center py-6">
@@ -340,53 +407,59 @@ export const PagerPanel: React.FC<Props> = ({
               value={chatText}
               onChange={(e) => setChatText(e.target.value)}
               placeholder={isAr ? 'اكتب رسالة...' : 'Type a message...'}
-              className="flex-1 min-w-0 bg-zinc-950 border border-zinc-700 focus:border-emerald-500 focus:outline-none rounded-lg px-2.5 py-1.5 text-xs text-zinc-100"
+              className="flex-1 min-w-0 min-h-[42px] bg-zinc-950 border border-zinc-700 focus:border-emerald-500 focus:outline-none rounded-xl px-3 py-2 text-base lg:text-xs text-zinc-100"
             />
             <button
               type="submit"
               disabled={!chatText.trim()}
-              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white cursor-pointer shrink-0"
+              className="min-w-[44px] min-h-[42px] flex items-center justify-center px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white cursor-pointer shrink-0"
             >
-              <Send className="w-3.5 h-3.5" />
+              <Send className="w-4 h-4" />
             </button>
           </form>
         </div>
       )}
 
       {/* Pager & Event Log */}
-      <div className="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3 space-y-2">
-        <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-400">
-          <Radio className="w-4 h-4" />
-          <span>{isAr ? 'سجل البيجر والأحداث' : 'Pager & Event Log'}</span>
-        </div>
+      {showLog && (
+        <div className="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3 space-y-2">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-400">
+            <Radio className="w-4 h-4" />
+            <span>{isAr ? 'سجل البيجر والأحداث' : 'Pager & Event Log'}</span>
+          </div>
 
-        <div className="space-y-1.5 max-h-72 overflow-y-auto overscroll-contain pe-1">
-          {state.pagerLog.map((msg) => {
-            const style =
-              msg.type === 'danger'
-                ? 'bg-rose-950/50 border-rose-500/40 text-rose-200'
-                : msg.type === 'warn'
-                ? 'bg-amber-950/40 border-amber-500/40 text-amber-200'
-                : msg.type === 'success'
-                ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200'
-                : msg.type === 'rival'
-                ? 'bg-purple-950/40 border-purple-500/40 text-purple-200'
-                : 'bg-zinc-950 border-zinc-800 text-zinc-300';
+          <div
+            className={`space-y-1.5 overflow-y-auto overscroll-contain pe-1 ${
+              isSheet ? 'max-h-[44vh]' : 'max-h-72'
+            }`}
+          >
+            {state.pagerLog.map((msg) => {
+              const style =
+                msg.type === 'danger'
+                  ? 'bg-rose-950/50 border-rose-500/40 text-rose-200'
+                  : msg.type === 'warn'
+                  ? 'bg-amber-950/40 border-amber-500/40 text-amber-200'
+                  : msg.type === 'success'
+                  ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200'
+                  : msg.type === 'rival'
+                  ? 'bg-purple-950/40 border-purple-500/40 text-purple-200'
+                  : 'bg-zinc-950 border-zinc-800 text-zinc-300';
 
-            return (
-              <div
-                key={msg.id}
-                className={`border rounded-lg px-2.5 py-2 text-[11px] leading-relaxed ${style}`}
-              >
-                <span className="font-mono font-bold opacity-75 me-1">
-                  [D{msg.day}]
-                </span>
-                <span>{isAr ? msg.textAr : msg.textEn}</span>
-              </div>
-            );
-          })}
+              return (
+                <div
+                  key={msg.id}
+                  className={`border rounded-lg px-2.5 py-2 text-xs lg:text-[11px] leading-relaxed ${style}`}
+                >
+                  <span className="font-mono font-bold opacity-75 me-1">
+                    [D{msg.day}]
+                  </span>
+                  <span>{isAr ? msg.textAr : msg.textEn}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
     </aside>
   );
 };

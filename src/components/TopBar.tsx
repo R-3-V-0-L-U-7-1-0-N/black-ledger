@@ -6,13 +6,17 @@ import {
   Flame,
   FlaskConical,
   Globe,
+  Menu,
+  Package,
   RefreshCw,
   ShieldAlert,
   Wallet,
+  Wifi,
   X,
 } from 'lucide-react';
-import { DurationMode, GameState, Lang } from '../engine/types';
+import { DifficultyLevel, DurationMode, GameState, Lang } from '../engine/types';
 import { CITY_MAP } from '../data/cities';
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { DURATION_CONFIGS } from '../data/upgrades';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from '../engine/market';
 
@@ -21,8 +25,11 @@ interface Props {
   lang: Lang;
   sandboxEnabled?: boolean;
   isOnline?: boolean;
+  roomCode?: string;
   onToggleSandbox?: () => void;
   onOpenSandbox?: () => void;
+  onOpenMultiplayer?: () => void;
+  onChangeDifficulty?: (diff: DifficultyLevel) => void;
   onToggleLang: () => void;
   onOpenCodex: () => void;
   onNewGame: (mode: DurationMode) => void;
@@ -30,13 +37,25 @@ interface Props {
   onSurrender: () => void;
 }
 
+function formatCompactMoney(amount: number): string {
+  const neg = amount < 0 ? '-' : '';
+  const abs = Math.abs(amount);
+  if (abs >= 1_000_000_000) return `${neg}$${(abs / 1_000_000_000).toFixed(2)}B`;
+  if (abs >= 1_000_000) return `${neg}$${(abs / 1_000_000).toFixed(2)}M`;
+  if (abs >= 10_000) return `${neg}$${(abs / 1_000).toFixed(1)}K`;
+  return `${neg}$${Math.round(abs).toLocaleString()}`;
+}
+
 export const TopBar: React.FC<Props> = ({
   state,
   lang,
   sandboxEnabled = false,
   isOnline = false,
+  roomCode,
   onToggleSandbox,
   onOpenSandbox,
+  onOpenMultiplayer,
+  onChangeDifficulty,
   onToggleLang,
   onOpenCodex,
   onNewGame,
@@ -55,6 +74,7 @@ export const TopBar: React.FC<Props> = ({
   const [debtModalOpen, setDebtModalOpen] = useState(false);
   const [customDebtAmt, setCustomDebtAmt] = useState<string>('');
   const [surrenderModalOpen, setSurrenderModalOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     if (state.debt <= 0 && debtModalOpen) {
@@ -69,20 +89,23 @@ export const TopBar: React.FC<Props> = ({
   }, [state.gameOver, surrenderModalOpen]);
 
   useEffect(() => {
-    if (!debtModalOpen && !surrenderModalOpen) return;
+    if (!debtModalOpen && !surrenderModalOpen && !mobileMenuOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setDebtModalOpen(false);
         setSurrenderModalOpen(false);
+        setMobileMenuOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [debtModalOpen, surrenderModalOpen]);
+  }, [debtModalOpen, surrenderModalOpen, mobileMenuOpen]);
 
   const openDebtModal = () => {
+    if (state.debt <= 0 || maxPayable <= 0) return;
     const defaultAmt = Math.min(maxPayable, Math.max(1, Math.round(state.debt * 0.25)));
     setCustomDebtAmt(String(defaultAmt));
+    setMobileMenuOpen(false);
     setDebtModalOpen(true);
   };
 
@@ -91,7 +114,8 @@ export const TopBar: React.FC<Props> = ({
   );
 
   const handleApplyPct = (pct: number) => {
-    const target = pct === 100 ? state.debt : Math.max(1, Math.round((state.debt * pct) / 100));
+    const target =
+      pct === 100 ? state.debt : Math.max(1, Math.round((state.debt * pct) / 100));
     const capped = Math.min(maxPayable, target);
     setCustomDebtAmt(String(capped));
   };
@@ -104,222 +128,605 @@ export const TopBar: React.FC<Props> = ({
       setDebtModalOpen(false);
     } else {
       const nextRemDebt = Math.max(0, state.debt - parsedAmount);
-      const nextMax = Math.floor(Math.min(nextRemDebt, Math.max(0, totalCash - parsedAmount)));
-      setCustomDebtAmt(String(Math.min(nextMax, Math.max(1, Math.round(nextRemDebt * 0.25)))));
+      const nextMax = Math.floor(
+        Math.min(nextRemDebt, Math.max(0, totalCash - parsedAmount))
+      );
+      setCustomDebtAmt(
+        String(Math.min(nextMax, Math.max(1, Math.round(nextRemDebt * 0.25))))
+      );
     }
   };
 
   const remainingDebtPreview = Math.max(0, state.debt - parsedAmount);
   const dailyInterestSaved = Math.round(parsedAmount * (state.debtInterestRate || 0));
 
+  const heatBadgeClass =
+    state.heat >= 75
+      ? 'bg-rose-950/70 border-rose-500/70 text-rose-300'
+      : state.heat >= 45
+      ? 'bg-amber-950/60 border-amber-500/70 text-amber-300'
+      : 'bg-zinc-900 border-zinc-800 text-zinc-300';
+
   return (
     <>
-      <header className="bg-zinc-950 border-b border-zinc-800 px-3 sm:px-4 py-2.5 sm:py-3 sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-          {/* Brand & Day */}
-          <div className="flex items-center gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base sm:text-lg font-black tracking-wider text-emerald-400">
-                  BLACK LEDGER
-                </h1>
-                {sandboxEnabled && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-fuchsia-600/25 text-fuchsia-300 border border-fuchsia-500/40">
-                    <FlaskConical className="w-3 h-3" />
-                    SANDBOX
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-zinc-400">
-                {isAr ? `اليوم ${state.day}` : `Day ${state.day}`}
-                {state.maxDays ? ` / ${state.maxDays}` : ' / ∞'} •{' '}
-                <span className="text-zinc-200 font-semibold">
-                  {isAr ? city.nameAr : city.nameEn}
-                </span>
-              </p>
-            </div>
-          </div>
-
-          {/* Core Stats */}
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
-            <div className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 sm:px-3 py-1.5 flex items-center gap-1.5 sm:gap-2">
-              <Wallet className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <div>
-                <span className="text-zinc-400 block text-[10px]">
-                  {isAr ? 'كاش قذر' : 'Dirty Cash'}
-                </span>
-                <span className="font-mono font-bold text-amber-300">
-                  ${state.dirtyCash.toLocaleString()}
-                </span>
-              </div>
-            </div>
-
-            <div className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 sm:px-3 py-1.5">
-              <span className="text-zinc-400 block text-[10px]">
-                {isAr ? 'كاش نضيف' : 'Clean Cash'}
+      <header className="bg-zinc-950/95 backdrop-blur-md border-b border-zinc-800 sticky top-0 z-30 pt-safe">
+        {/* ================= PHONE SLIM HUD (< 1024px) ================= */}
+        <div className="lg:hidden px-2.5 py-2 space-y-1.5">
+          {/* Row 1: Identity, City, Heat, Cargo, Menu */}
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="font-black text-xs tracking-wider text-emerald-400 shrink-0">
+                BL
               </span>
-              <span className="font-mono font-bold text-emerald-400">
-                ${state.cleanCash.toLocaleString()}
+              <span className="text-[11px] font-mono font-bold text-zinc-300 bg-zinc-900 border border-zinc-800 rounded-md px-1.5 py-0.5 shrink-0">
+                {isAr ? `ي${state.day}` : `D${state.day}`}
+                {state.maxDays ? `/${state.maxDays}` : ''}
               </span>
-            </div>
-
-            <div className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 sm:px-3 py-1.5 flex items-center gap-2">
-              <div>
-                <span className="text-zinc-400 block text-[10px]">
-                  {isAr ? 'الدين' : 'Debt'}
+              <span className="text-xs font-bold text-zinc-100 truncate">
+                {isAr ? city.nameAr : city.nameEn}
+              </span>
+              {isOnline && (
+                <span className="inline-flex items-center gap-1 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse" />
+                  {roomCode || 'MP'}
                 </span>
-                <span className="font-mono font-bold text-rose-400">
-                  ${state.debt.toLocaleString()}
+              )}
+              {sandboxEnabled && (
+                <span className="inline-flex items-center text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-fuchsia-600/25 text-fuchsia-300 border border-fuchsia-500/40 shrink-0">
+                  LAB
                 </span>
-              </div>
-              {state.debt > 0 && maxPayable > 0 && (
-                <button
-                  onClick={openDebtModal}
-                  className="text-[10px] font-bold bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 px-2 py-1 rounded border border-rose-500/40 cursor-pointer transition"
-                >
-                  {isAr ? 'سداد' : 'Pay'}
-                </button>
               )}
             </div>
 
-            <div className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 sm:px-3 py-1.5">
-              <span className="text-zinc-400 block text-[10px]">
-                {isAr ? 'صافي الثروة' : 'Net Worth'}
-              </span>
-              <span className="font-mono font-bold text-sky-300">
-                ${netWorth.toLocaleString()}
-              </span>
-            </div>
-
-            <div className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 sm:px-3 py-1.5">
-              <span className="text-zinc-400 block text-[10px]">
-                {isAr ? 'الشحن (Cargo)' : 'Cargo'}
-              </span>
-              <span className="font-mono font-bold text-zinc-200">
-                {cargoUsed} / {cargoCap}
-              </span>
-            </div>
-
-            <div
-              className={`border rounded-lg px-2.5 sm:px-3 py-1.5 flex items-center gap-1.5 ${
-                state.heat >= 75
-                  ? 'bg-rose-950/60 border-rose-600 text-rose-300'
-                  : state.heat >= 45
-                  ? 'bg-amber-950/50 border-amber-600 text-amber-300'
-                  : 'bg-zinc-900 border-zinc-800 text-zinc-300'
-              }`}
-            >
-              <Flame className="w-3.5 h-3.5 shrink-0" />
-              <div>
-                <span className="block text-[10px] opacity-80">Heat</span>
-                <span className="font-mono font-bold">{Math.round(state.heat)}%</span>
+            <div className="flex items-center gap-1 shrink-0">
+              <div
+                className={`flex items-center gap-1 border rounded-md px-1.5 py-1 text-[11px] font-mono font-bold ${heatBadgeClass}`}
+              >
+                <Flame className="w-3 h-3 shrink-0" />
+                <span>{Math.round(state.heat)}%</span>
               </div>
-            </div>
 
-            {state.suspicion > 0 && (
-              <div className="bg-purple-950/40 border border-purple-700/50 text-purple-300 rounded-lg px-2.5 py-1.5 flex items-center gap-1">
-                <ShieldAlert className="w-3.5 h-3.5" />
-                <span className="font-mono font-bold">{state.suspicion}%</span>
+              {state.suspicion > 0 && (
+                <div className="flex items-center gap-0.5 bg-purple-950/60 border border-purple-600/60 text-purple-300 rounded-md px-1.5 py-1 text-[11px] font-mono font-bold">
+                  <ShieldAlert className="w-3 h-3 shrink-0" />
+                  <span>{state.suspicion}%</span>
+                </div>
+              )}
+
+              <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-800 text-zinc-300 rounded-md px-1.5 py-1 text-[11px] font-mono font-bold">
+                <Package className="w-3 h-3 text-zinc-400 shrink-0" />
+                <span>
+                  {cargoUsed}/{cargoCap}
+                </span>
               </div>
-            )}
+
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label={isAr ? 'القائمة والإعدادات' : 'Menu & Settings'}
+                className="w-9 h-9 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-zinc-700 border border-zinc-700 text-zinc-200 cursor-pointer"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
-          {/* Actions */}
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            {!isOnline && onToggleSandbox && (
+          {/* Row 2: 3-Column Financial Ticker (Dirty | Clean | Debt/NetWorth) */}
+          <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="bg-zinc-900/90 border border-zinc-800 rounded-lg px-2 py-1 text-start min-w-0 cursor-pointer active:bg-zinc-800"
+            >
+              <span className="text-[9px] text-zinc-400 block leading-none mb-0.5">
+                {isAr ? 'كاش قذر' : 'Dirty'}
+              </span>
+              <span className="font-mono font-bold text-amber-300 block truncate">
+                {formatCompactMoney(state.dirtyCash)}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="bg-zinc-900/90 border border-zinc-800 rounded-lg px-2 py-1 text-start min-w-0 cursor-pointer active:bg-zinc-800"
+            >
+              <span className="text-[9px] text-zinc-400 block leading-none mb-0.5">
+                {isAr ? 'كاش نضيف' : 'Clean'}
+              </span>
+              <span className="font-mono font-bold text-emerald-400 block truncate">
+                {formatCompactMoney(state.cleanCash)}
+              </span>
+            </button>
+
+            {state.debt > 0 ? (
               <button
-                onClick={onToggleSandbox}
-                title={
-                  isAr
-                    ? 'تفعيل/إيقاف وضع المختبر الحر (Sandbox)'
-                    : 'Toggle Solo Sandbox Lab Mode'
-                }
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition ${
-                  sandboxEnabled
-                    ? 'bg-fuchsia-600 text-white border-fuchsia-400'
-                    : 'bg-zinc-900 hover:bg-zinc-800 text-fuchsia-300 border-fuchsia-500/40'
+                type="button"
+                onClick={maxPayable > 0 ? openDebtModal : () => setMobileMenuOpen(true)}
+                className={`rounded-lg px-2 py-1 text-start min-w-0 border transition cursor-pointer ${
+                  maxPayable > 0
+                    ? 'bg-rose-950/35 border-rose-500/45 active:bg-rose-900/40'
+                    : 'bg-zinc-900/90 border-zinc-800'
                 }`}
               >
-                <FlaskConical className="w-3.5 h-3.5" />
-                {isAr ? 'مختبر' : 'Sandbox'}
+                <div className="flex items-center justify-between gap-1 leading-none mb-0.5">
+                  <span className="text-[9px] text-rose-300/80">
+                    {isAr ? 'الدين' : 'Debt'}
+                  </span>
+                  {maxPayable > 0 && (
+                    <span className="text-[9px] font-bold text-rose-200 bg-rose-500/30 px-1 rounded">
+                      {isAr ? 'سداد' : 'Pay'}
+                    </span>
+                  )}
+                </div>
+                <span className="font-mono font-bold text-rose-400 block truncate">
+                  {formatCompactMoney(state.debt)}
+                </span>
               </button>
-            )}
-
-            {isOnline && sandboxEnabled && onOpenSandbox && (
+            ) : (
               <button
-                onClick={onOpenSandbox}
-                title={isAr ? 'فتح لوحة المختبر' : 'Open Sandbox Lab Console'}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-fuchsia-600 hover:bg-fuchsia-500 text-white border border-fuchsia-400 cursor-pointer transition"
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="bg-zinc-900/90 border border-zinc-800 rounded-lg px-2 py-1 text-start min-w-0 cursor-pointer active:bg-zinc-800"
               >
-                <FlaskConical className="w-3.5 h-3.5" />
-                {isAr ? 'مختبر Sandbox' : 'Lab Console'}
-              </button>
-            )}
-
-            <button
-              onClick={onOpenCodex}
-              className="flex items-center gap-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              {isAr ? 'الدليل' : 'Codex'}
-            </button>
-
-            <button
-              onClick={onToggleLang}
-              className="flex items-center gap-1 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-700 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer"
-            >
-              <Globe className="w-3.5 h-3.5" />
-              {isAr ? 'EN' : 'عربي'}
-            </button>
-
-            <select
-              value={state.durationMode}
-              onChange={(e) => onNewGame(e.target.value as DurationMode)}
-              title={isAr ? 'بدء جولة جديدة بمدة محددة' : 'Start new run with duration'}
-              className="bg-zinc-900 text-zinc-200 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs cursor-pointer"
-            >
-              {(Object.keys(DURATION_CONFIGS) as DurationMode[]).map((m) => (
-                <option key={m} value={m}>
-                  {isAr
-                    ? `جولة: ${DURATION_CONFIGS[m].labelAr}`
-                    : `Run: ${DURATION_CONFIGS[m].labelEn}`}
-                </option>
-              ))}
-            </select>
-
-            <button
-              onClick={() => onNewGame(state.durationMode)}
-              title={isAr ? 'إعادة الجولة' : 'Restart Run'}
-              className="p-1.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-700 rounded-lg cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-            </button>
-
-            {!state.gameOver && (
-              <button
-                onClick={() => setSurrenderModalOpen(true)}
-                title={isAr ? 'استسلام وإنهاء الجولة' : 'Surrender / Give Up'}
-                className="flex items-center gap-1 bg-rose-950/50 hover:bg-rose-900/60 text-rose-300 border border-rose-500/40 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition"
-              >
-                <Flag className="w-3.5 h-3.5" />
-                {isAr ? 'استسلام' : 'Give Up'}
+                <span className="text-[9px] text-zinc-400 block leading-none mb-0.5">
+                  {isAr ? 'الثروة' : 'Net Worth'}
+                </span>
+                <span className="font-mono font-bold text-sky-300 block truncate">
+                  {formatCompactMoney(netWorth)}
+                </span>
               </button>
             )}
           </div>
         </div>
+
+        {/* ================= DESKTOP FULL HEADER (>= 1024px) ================= */}
+        <div className="hidden lg:block px-4 py-3">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            {/* Brand & Day */}
+            <div className="flex items-center gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-lg font-black tracking-wider text-emerald-400">
+                    BLACK LEDGER
+                  </h1>
+                  {sandboxEnabled && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-fuchsia-600/25 text-fuchsia-300 border border-fuchsia-500/40">
+                      <FlaskConical className="w-3 h-3" />
+                      SANDBOX
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-zinc-400">
+                  {isAr ? `اليوم ${state.day}` : `Day ${state.day}`}
+                  {state.maxDays ? ` / ${state.maxDays}` : ' / ∞'} •{' '}
+                  <span className="text-zinc-200 font-semibold">
+                    {isAr ? city.nameAr : city.nameEn}
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            {/* Core Stats */}
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <div className="bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-1.5 flex items-center gap-2">
+                <Wallet className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <div>
+                  <span className="text-zinc-400 block text-[10px]">
+                    {isAr ? 'كاش قذر' : 'Dirty Cash'}
+                  </span>
+                  <span className="font-mono font-bold text-amber-300">
+                    ${state.dirtyCash.toLocaleString()}
+                  </span>
+                </div>
+              </div>
+
+              <div className="bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-1.5">
+                <span className="text-zinc-400 block text-[10px]">
+                  {isAr ? 'كاش نضيف' : 'Clean Cash'}
+                </span>
+                <span className="font-mono font-bold text-emerald-400">
+                  ${state.cleanCash.toLocaleString()}
+                </span>
+              </div>
+
+              <div className="bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-1.5 flex items-center gap-2">
+                <div>
+                  <span className="text-zinc-400 block text-[10px]">
+                    {isAr ? 'الدين' : 'Debt'}
+                  </span>
+                  <span className="font-mono font-bold text-rose-400">
+                    ${state.debt.toLocaleString()}
+                  </span>
+                </div>
+                {state.debt > 0 && maxPayable > 0 && (
+                  <button
+                    onClick={openDebtModal}
+                    className="text-[10px] font-bold bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 px-2 py-1 rounded border border-rose-500/40 cursor-pointer transition"
+                  >
+                    {isAr ? 'سداد' : 'Pay'}
+                  </button>
+                )}
+              </div>
+
+              <div className="bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-1.5">
+                <span className="text-zinc-400 block text-[10px]">
+                  {isAr ? 'صافي الثروة' : 'Net Worth'}
+                </span>
+                <span className="font-mono font-bold text-sky-300">
+                  ${netWorth.toLocaleString()}
+                </span>
+              </div>
+
+              <div className="bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-1.5">
+                <span className="text-zinc-400 block text-[10px]">
+                  {isAr ? 'الشحن (Cargo)' : 'Cargo'}
+                </span>
+                <span className="font-mono font-bold text-zinc-200">
+                  {cargoUsed} / {cargoCap}
+                </span>
+              </div>
+
+              <div
+                className={`border rounded-lg px-3 py-1.5 flex items-center gap-1.5 ${heatBadgeClass}`}
+              >
+                <Flame className="w-3.5 h-3.5 shrink-0" />
+                <div>
+                  <span className="block text-[10px] opacity-80">Heat</span>
+                  <span className="font-mono font-bold">{Math.round(state.heat)}%</span>
+                </div>
+              </div>
+
+              {state.suspicion > 0 && (
+                <div className="bg-purple-950/40 border border-purple-700/50 text-purple-300 rounded-lg px-2.5 py-1.5 flex items-center gap-1">
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  <span className="font-mono font-bold">{state.suspicion}%</span>
+                </div>
+              )}
+            </div>
+
+            {/* Actions */}
+            <div className="flex flex-wrap items-center gap-2">
+              {!isOnline && onToggleSandbox && (
+                <button
+                  onClick={onToggleSandbox}
+                  title={
+                    isAr
+                      ? 'تفعيل/إيقاف وضع المختبر الحر (Sandbox)'
+                      : 'Toggle Solo Sandbox Lab Mode'
+                  }
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition ${
+                    sandboxEnabled
+                      ? 'bg-fuchsia-600 text-white border-fuchsia-400'
+                      : 'bg-zinc-900 hover:bg-zinc-800 text-fuchsia-300 border-fuchsia-500/40'
+                  }`}
+                >
+                  <FlaskConical className="w-3.5 h-3.5" />
+                  {isAr ? 'مختبر' : 'Sandbox'}
+                </button>
+              )}
+
+              {isOnline && sandboxEnabled && onOpenSandbox && (
+                <button
+                  onClick={onOpenSandbox}
+                  title={isAr ? 'فتح لوحة المختبر' : 'Open Sandbox Lab Console'}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-fuchsia-600 hover:bg-fuchsia-500 text-white border border-fuchsia-400 cursor-pointer transition"
+                >
+                  <FlaskConical className="w-3.5 h-3.5" />
+                  {isAr ? 'مختبر Sandbox' : 'Lab Console'}
+                </button>
+              )}
+
+              <button
+                onClick={onOpenCodex}
+                className="flex items-center gap-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                {isAr ? 'الدليل' : 'Codex'}
+              </button>
+
+              <button
+                onClick={onToggleLang}
+                className="flex items-center gap-1 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-700 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                {isAr ? 'EN' : 'عربي'}
+              </button>
+
+              <select
+                value={state.durationMode}
+                onChange={(e) => onNewGame(e.target.value as DurationMode)}
+                title={isAr ? 'بدء جولة جديدة بمدة محددة' : 'Start new run with duration'}
+                className="bg-zinc-900 text-zinc-200 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs cursor-pointer"
+              >
+                {(Object.keys(DURATION_CONFIGS) as DurationMode[]).map((m) => (
+                  <option key={m} value={m}>
+                    {isAr
+                      ? `جولة: ${DURATION_CONFIGS[m].labelAr}`
+                      : `Run: ${DURATION_CONFIGS[m].labelEn}`}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                onClick={() => onNewGame(state.durationMode)}
+                title={isAr ? 'إعادة الجولة' : 'Restart Run'}
+                className="p-1.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-700 rounded-lg cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+              </button>
+
+              {!state.gameOver && (
+                <button
+                  onClick={() => setSurrenderModalOpen(true)}
+                  title={isAr ? 'استسلام وإنهاء الجولة' : 'Surrender / Give Up'}
+                  className="flex items-center gap-1 bg-rose-950/50 hover:bg-rose-900/60 text-rose-300 border border-rose-500/40 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition"
+                >
+                  <Flag className="w-3.5 h-3.5" />
+                  {isAr ? 'استسلام' : 'Give Up'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       </header>
 
-      {/* Custom Debt Repayment Modal (Custom Amount + 25% / 50% / 75% / 100%) */}
+      {/* ================= PHONE MENU & EXACT STATS DRAWER ================= */}
+      {mobileMenuOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileMenuOpen(false);
+          }}
+        >
+          <div className="bg-zinc-950 border-t border-zinc-800 rounded-t-2xl w-full max-h-[88vh] flex flex-col shadow-2xl pb-safe">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 shrink-0">
+              <div>
+                <h2 className="font-black text-sm tracking-wider text-emerald-400">
+                  BLACK LEDGER
+                </h2>
+                <p className="text-[11px] text-zinc-400">
+                  {isAr ? `اليوم ${state.day}` : `Day ${state.day}`}
+                  {state.maxDays ? ` / ${state.maxDays}` : ' / ∞'} •{' '}
+                  {isAr ? city.nameAr : city.nameEn}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="w-9 h-9 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto overscroll-contain p-4 space-y-4 text-xs">
+              {/* Exact Full Financial Summary */}
+              <div className="grid grid-cols-2 gap-2 font-mono">
+                <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5">
+                  <div className="text-[10px] text-zinc-400">
+                    {isAr ? 'صافي الثروة' : 'Net Worth'}
+                  </div>
+                  <div className="text-sm font-bold text-sky-300">
+                    ${netWorth.toLocaleString()}
+                  </div>
+                </div>
+                <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5">
+                  <div className="text-[10px] text-zinc-400">
+                    {isAr ? 'كاش قذر' : 'Dirty Cash'}
+                  </div>
+                  <div className="text-sm font-bold text-amber-300">
+                    ${state.dirtyCash.toLocaleString()}
+                  </div>
+                </div>
+                <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5">
+                  <div className="text-[10px] text-zinc-400">
+                    {isAr ? 'كاش نضيف' : 'Clean Cash'}
+                  </div>
+                  <div className="text-sm font-bold text-emerald-400">
+                    ${state.cleanCash.toLocaleString()}
+                  </div>
+                </div>
+                <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5 flex items-center justify-between gap-1">
+                  <div className="min-w-0">
+                    <div className="text-[10px] text-zinc-400">
+                      {isAr ? 'الدين' : 'Debt'}
+                    </div>
+                    <div className="text-sm font-bold text-rose-400 truncate">
+                      ${state.debt.toLocaleString()}
+                    </div>
+                  </div>
+                  {state.debt > 0 && maxPayable > 0 && (
+                    <button
+                      type="button"
+                      onClick={openDebtModal}
+                      className="px-2 py-1 rounded-lg bg-rose-500/25 text-rose-200 border border-rose-500/40 font-sans font-bold text-[11px] shrink-0 cursor-pointer"
+                    >
+                      {isAr ? 'سداد' : 'Pay'}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Primary Phone Actions */}
+              <div className="grid grid-cols-2 gap-2">
+                {!isOnline && onOpenMultiplayer && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenMultiplayer();
+                    }}
+                    className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 font-bold cursor-pointer"
+                  >
+                    <Wifi className="w-4 h-4" />
+                    {isAr ? 'لعب أونلاين' : 'Online MP'}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenCodex();
+                  }}
+                  className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 font-bold cursor-pointer"
+                >
+                  <BookOpen className="w-4 h-4" />
+                  {isAr ? 'الدليل (Codex)' : 'Codex Guide'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onToggleLang();
+                  }}
+                  className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-700 font-bold cursor-pointer"
+                >
+                  <Globe className="w-4 h-4" />
+                  {isAr ? 'Switch to English' : 'التبديل للعربية'}
+                </button>
+
+                {!isOnline && onToggleSandbox && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onToggleSandbox();
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`min-h-[44px] flex items-center justify-center gap-2 rounded-xl border font-bold cursor-pointer ${
+                      sandboxEnabled
+                        ? 'bg-fuchsia-600 text-white border-fuchsia-400'
+                        : 'bg-zinc-900 text-fuchsia-300 border-fuchsia-500/40'
+                    }`}
+                  >
+                    <FlaskConical className="w-4 h-4" />
+                    {sandboxEnabled
+                      ? isAr
+                        ? 'إيقاف المختبر'
+                        : 'Disable Sandbox'
+                      : isAr
+                      ? 'تفعيل المختبر'
+                      : 'Enable Sandbox'}
+                  </button>
+                )}
+
+                {isOnline && sandboxEnabled && onOpenSandbox && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenSandbox();
+                    }}
+                    className="col-span-2 min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-fuchsia-600 text-white border border-fuchsia-400 font-bold cursor-pointer"
+                  >
+                    <FlaskConical className="w-4 h-4" />
+                    {isAr ? 'فتح لوحة المختبر (Sandbox)' : 'Open Sandbox Lab Console'}
+                  </button>
+                )}
+              </div>
+
+              {/* Solo Difficulty & Duration Selectors */}
+              {!isOnline && (
+                <div className="space-y-3 bg-zinc-900/70 border border-zinc-800 rounded-xl p-3">
+                  {onChangeDifficulty && (
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold text-zinc-300 flex items-center gap-1.5">
+                        <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
+                        {isAr ? 'مستوى الصعوبة' : 'Difficulty Level'}
+                      </label>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {(Object.keys(DIFFICULTY_CONFIGS) as DifficultyLevel[]).map((d) => {
+                          const active = (state.difficulty || 'medium') === d;
+                          return (
+                            <button
+                              key={d}
+                              type="button"
+                              onClick={() => onChangeDifficulty(d)}
+                              className={`min-h-[38px] px-2.5 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition ${
+                                active
+                                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/60'
+                                  : 'bg-zinc-950 text-zinc-400 border-zinc-800'
+                              }`}
+                            >
+                              {isAr
+                                ? DIFFICULTY_CONFIGS[d].nameAr
+                                : DIFFICULTY_CONFIGS[d].nameEn}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold text-zinc-300 block">
+                      {isAr ? 'بدء جولة جديدة بمدة:' : 'Start New Run Duration:'}
+                    </label>
+                    <select
+                      value={state.durationMode}
+                      onChange={(e) => {
+                        setMobileMenuOpen(false);
+                        onNewGame(e.target.value as DurationMode);
+                      }}
+                      className="w-full min-h-[42px] bg-zinc-950 text-zinc-100 border border-zinc-700 rounded-xl px-3 py-2 text-sm cursor-pointer"
+                    >
+                      {(Object.keys(DURATION_CONFIGS) as DurationMode[]).map((m) => (
+                        <option key={m} value={m}>
+                          {isAr
+                            ? `جولة: ${DURATION_CONFIGS[m].labelAr}`
+                            : `Run: ${DURATION_CONFIGS[m].labelEn}`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {/* Danger Zone: Restart & Surrender */}
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onNewGame(state.durationMode);
+                  }}
+                  className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-700 font-bold cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  {isAr ? 'إعادة الجولة' : 'Restart Run'}
+                </button>
+
+                {!state.gameOver && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setSurrenderModalOpen(true);
+                    }}
+                    className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 border border-rose-500/50 font-bold cursor-pointer"
+                  >
+                    <Flag className="w-4 h-4" />
+                    {isAr ? 'استسلام' : 'Give Up'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Custom Debt Repayment Modal (Bottom Sheet on Phone, Centered on Desktop) */}
       {debtModalOpen && state.debt > 0 && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setDebtModalOpen(false);
           }}
         >
           <form
             onSubmit={handleConfirmPayDebt}
-            className="bg-zinc-950 border border-rose-500/40 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl text-xs"
+            className="bg-zinc-950 border-t sm:border border-rose-500/40 rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 pb-safe space-y-4 shadow-2xl text-xs"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -339,7 +746,7 @@ export const TopBar: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setDebtModalOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+                className="w-9 h-9 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -384,7 +791,7 @@ export const TopBar: React.FC<Props> = ({
                       type="button"
                       disabled={maxPayable <= 0}
                       onClick={() => handleApplyPct(pct)}
-                      className={`py-2 px-1 rounded-xl border font-bold cursor-pointer transition text-center ${
+                      className={`min-h-[46px] py-2 px-1 rounded-xl border font-bold cursor-pointer transition text-center ${
                         isActive
                           ? 'bg-rose-600 text-white border-rose-400'
                           : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-zinc-700'
@@ -392,7 +799,7 @@ export const TopBar: React.FC<Props> = ({
                     >
                       <div className="text-xs">{pct}%</div>
                       <div className="text-[9px] opacity-80 truncate">
-                        ${effectiveTarget.toLocaleString()}
+                        {formatCompactMoney(effectiveTarget)}
                       </div>
                     </button>
                   );
@@ -412,13 +819,14 @@ export const TopBar: React.FC<Props> = ({
               </div>
               <input
                 type="number"
+                inputMode="numeric"
                 min={1}
                 max={maxPayable}
                 step={1}
                 value={customDebtAmt}
                 onChange={(e) => setCustomDebtAmt(e.target.value)}
                 placeholder="0"
-                className="w-full bg-zinc-900 border border-zinc-700 focus:border-rose-500 focus:outline-none rounded-xl px-3 py-2.5 font-mono text-sm font-bold text-zinc-100"
+                className="w-full min-h-[46px] bg-zinc-900 border border-zinc-700 focus:border-rose-500 focus:outline-none rounded-xl px-3 py-2.5 font-mono text-base font-bold text-zinc-100"
               />
             </div>
 
@@ -442,18 +850,18 @@ export const TopBar: React.FC<Props> = ({
               </div>
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex gap-2 pb-1">
               <button
                 type="button"
                 onClick={() => setDebtModalOpen(false)}
-                className="flex-1 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold cursor-pointer"
+                className="flex-1 min-h-[46px] py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold cursor-pointer"
               >
                 {isAr ? 'إلغاء' : 'Cancel'}
               </button>
               <button
                 type="submit"
                 disabled={parsedAmount <= 0}
-                className="flex-[2] py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-35 text-white font-black font-mono cursor-pointer shadow"
+                className="flex-[2] min-h-[46px] py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-35 text-white font-black font-mono cursor-pointer shadow"
               >
                 {isAr
                   ? `تأكيد سداد $${parsedAmount.toLocaleString()}`
@@ -464,15 +872,15 @@ export const TopBar: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Surrender / Give Up Confirmation Modal */}
+      {/* Surrender / Give Up Confirmation Modal (Bottom Sheet on Phone) */}
       {surrenderModalOpen && !state.gameOver && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setSurrenderModalOpen(false);
           }}
         >
-          <div className="bg-zinc-950 border border-rose-500/50 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl text-xs">
+          <div className="bg-zinc-950 border-t sm:border border-rose-500/50 rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 pb-safe space-y-4 shadow-2xl text-xs">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-rose-500/20 text-rose-400 flex items-center justify-center">
@@ -492,7 +900,7 @@ export const TopBar: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setSurrenderModalOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+                className="w-9 h-9 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -508,11 +916,11 @@ export const TopBar: React.FC<Props> = ({
                 : 'Are you sure you want to give up? Your current run will end immediately as a defeat.'}
             </p>
 
-            <div className="flex gap-2">
+            <div className="flex gap-2 pb-1">
               <button
                 type="button"
                 onClick={() => setSurrenderModalOpen(false)}
-                className="flex-1 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold cursor-pointer"
+                className="flex-1 min-h-[46px] py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold cursor-pointer"
               >
                 {isAr ? 'تراجع' : 'Cancel'}
               </button>
@@ -522,7 +930,7 @@ export const TopBar: React.FC<Props> = ({
                   setSurrenderModalOpen(false);
                   onSurrender();
                 }}
-                className="flex-[1.5] py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black cursor-pointer shadow"
+                className="flex-[1.5] min-h-[46px] py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black cursor-pointer shadow"
               >
                 {isAr ? 'نعم، أستسلم' : 'Yes, Surrender'}
               </button>

@@ -2,12 +2,16 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
   Crown,
   Factory,
+  FastForward,
   Landmark,
   Plane,
+  Radio,
   ShieldAlert,
   ShoppingBag,
+  SkipForward,
   Users,
   Wifi,
+  X,
 } from 'lucide-react';
 import {
   AssetTypeId,
@@ -114,6 +118,15 @@ const SAVE_KEY = 'black_ledger_v03_save';
 
 type TabId = 'market' | 'travel' | 'assets' | 'bank' | 'gang' | 'council';
 
+const NAV_TABS = [
+  { id: 'market', icon: ShoppingBag, ar: 'السوق (20)', en: 'Market (20)', shortAr: 'السوق', shortEn: 'Market' },
+  { id: 'travel', icon: Plane, ar: 'السفر (16)', en: 'Map (16)', shortAr: 'السفر', shortEn: 'Map' },
+  { id: 'assets', icon: Factory, ar: 'الأصول', en: 'Assets', shortAr: 'الأصول', shortEn: 'Assets' },
+  { id: 'bank', icon: Landmark, ar: 'البنك', en: 'Bank', shortAr: 'البنك', shortEn: 'Bank' },
+  { id: 'gang', icon: Users, ar: 'العصابة', en: 'Gang', shortAr: 'العصابة', shortEn: 'Gang' },
+  { id: 'council', icon: Crown, ar: 'مجلس العرّاب', en: 'Council', shortAr: 'المجلس', shortEn: 'Council' },
+] as const;
+
 function hydrateSavedState(parsed: GameState): GameState {
   const diff: DifficultyLevel = parsed.difficulty || 'medium';
   const firstPrice = Object.values(parsed.prices || {})[0];
@@ -167,6 +180,12 @@ export default function App() {
   const [localSandbox, setLocalSandbox] = useState(false);
   const [sandboxPanelOpen, setSandboxPanelOpen] = useState(false);
 
+  // Phone Pager / Comms Bottom Sheet
+  const [mobilePagerOpen, setMobilePagerOpen] = useState(false);
+  const [unreadPagerDot, setUnreadPagerDot] = useState(false);
+  const lastSeenLogIdRef = useRef<string>('');
+  const lastSeenMpChatIdRef = useRef<string>('');
+
   // Auto End Day state (0 = forever, N > 0 = N days)
   const [autoEndDay, setAutoEndDay] = useState(false);
   const [autoEndDaysTarget, setAutoEndDaysTarget] = useState<number>(0);
@@ -217,6 +236,7 @@ export default function App() {
 
   const onLeaveCleanup = useCallback(() => {
     setSandboxPanelOpen(false);
+    setMobilePagerOpen(false);
     stopAutoEndDay();
   }, [stopAutoEndDay]);
 
@@ -308,6 +328,51 @@ export default function App() {
   const canControlSandbox = mpRoom
     ? mpRoom.sandbox && (mpRoom.sandboxPolicy === 'open' || isHost)
     : localSandbox;
+
+  const isTurnBlocked =
+    state.gameOver ||
+    Boolean(state.activeRaid) ||
+    Boolean(state.activeTrial) ||
+    Boolean(state.council?.electionPending);
+
+  // Track unread Pager / Chat notifications for phone dock badge
+  const latestLogId = state.pagerLog[0]?.id ?? '';
+  const latestChatId =
+    mpRoom && mpRoom.chatMessages.length > 0
+      ? mpRoom.chatMessages[mpRoom.chatMessages.length - 1].id
+      : '';
+
+  useEffect(() => {
+    if (!lastSeenLogIdRef.current) {
+      lastSeenLogIdRef.current = latestLogId;
+      return;
+    }
+    if (latestLogId && latestLogId !== lastSeenLogIdRef.current) {
+      lastSeenLogIdRef.current = latestLogId;
+      if (!mobilePagerOpen) setUnreadPagerDot(true);
+    }
+  }, [latestLogId, mobilePagerOpen]);
+
+  useEffect(() => {
+    if (!lastSeenMpChatIdRef.current) {
+      lastSeenMpChatIdRef.current = latestChatId;
+      return;
+    }
+    if (latestChatId && latestChatId !== lastSeenMpChatIdRef.current) {
+      lastSeenMpChatIdRef.current = latestChatId;
+      if (!mobilePagerOpen) setUnreadPagerDot(true);
+    }
+  }, [latestChatId, mobilePagerOpen]);
+
+  useEffect(() => {
+    if (!mobilePagerOpen) return;
+    setUnreadPagerDot(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobilePagerOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobilePagerOpen]);
 
   const applyLocalWithBankruptcy = (updater: (s: GameState) => GameState) => {
     setLocalState((s) => checkBankruptcy(updater(s), 'player'));
@@ -403,6 +468,31 @@ export default function App() {
     setLocalState((s) => applySandboxAction(s, action));
   };
 
+  const pagerMpProps = mpRoom
+    ? {
+        code: mpRoom.code,
+        difficulty: mpRoom.difficulty,
+        mySocketId: mpRoom.myPlayerId,
+        myReady: mpRoom.myReady,
+        myPendingCity: mpRoom.myPendingCity,
+        leaderboard: mpRoom.leaderboard,
+        chatMessages: mpRoom.chatMessages,
+        onToggleReady: () => {
+          SFX.pager();
+          emitMp('toggle_ready');
+        },
+        onSendChat: handleSendChat,
+        onLeaveRoom: handleLeaveRoom,
+      }
+    : null;
+
+  const readyCount = mpRoom
+    ? mpRoom.leaderboard.filter((p) => !p.gameOver && p.ready).length
+    : 0;
+  const activeCount = mpRoom
+    ? mpRoom.leaderboard.filter((p) => !p.gameOver).length
+    : 0;
+
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
@@ -413,6 +503,7 @@ export default function App() {
         lang={lang}
         sandboxEnabled={sandboxEnabled}
         isOnline={Boolean(mpRoom)}
+        roomCode={mpRoom?.code}
         onToggleSandbox={() =>
           setLocalSandbox((v) => {
             if (v) setSandboxPanelOpen(false);
@@ -420,6 +511,8 @@ export default function App() {
           })
         }
         onOpenSandbox={() => setSandboxPanelOpen(true)}
+        onOpenMultiplayer={() => setMpModalOpen(true)}
+        onChangeDifficulty={handleChangeDifficulty}
         onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
         onOpenCodex={() => setCodexOpen(true)}
         onNewGame={(mode) => handleNewGame(mode)}
@@ -432,8 +525,8 @@ export default function App() {
       />
 
       {sandboxMismatchWarn && mpRoom && (
-        <div className="max-w-7xl mx-auto px-4 pt-3">
-          <div className="flex items-center justify-between gap-2 bg-amber-950/60 border border-amber-500/50 text-amber-200 rounded-xl px-4 py-2.5 text-xs">
+        <div className="max-w-7xl mx-auto px-3 lg:px-4 pt-3">
+          <div className="flex items-center justify-between gap-2 bg-amber-950/60 border border-amber-500/50 text-amber-200 rounded-xl px-3.5 py-2.5 text-xs">
             <span>
               {isAr
                 ? 'تنبيه: السيرفر المتصل به يعمل بنسخة قديمة لا تدعم Online Sandbox بعد. تأكد من رفع الكود وإعادة نشر Render (أو إعادة تشغيل السيرفر المحلي).'
@@ -449,20 +542,13 @@ export default function App() {
         </div>
       )}
 
-      <main className="max-w-7xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-4 gap-4 items-start">
-        <section className="lg:col-span-3 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-1.5 rounded-xl">
+      {/* Main Workspace — generous bottom clearance on phones for Fixed Bottom Dock */}
+      <main className="max-w-7xl mx-auto px-2.5 sm:px-4 pt-3 lg:pt-4 pb-36 lg:pb-6 grid grid-cols-1 lg:grid-cols-4 gap-4 items-start">
+        <section className="lg:col-span-3 space-y-3 lg:space-y-4 min-w-0">
+          {/* Desktop Top Tab Bar (hidden on Phone because Phone uses Fixed Bottom Nav) */}
+          <div className="hidden lg:flex flex-wrap items-center justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-1.5 rounded-xl">
             <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  { id: 'market', icon: ShoppingBag, ar: 'السوق (20)', en: 'Market (20)' },
-                  { id: 'travel', icon: Plane, ar: 'السفر (16)', en: 'Map (16)' },
-                  { id: 'assets', icon: Factory, ar: 'الأصول', en: 'Assets' },
-                  { id: 'bank', icon: Landmark, ar: 'البنك', en: 'Bank' },
-                  { id: 'gang', icon: Users, ar: 'العصابة', en: 'Gang' },
-                  { id: 'council', icon: Crown, ar: 'مجلس العرّاب', en: 'Council' },
-                ] as const
-              ).map((t) => {
+              {NAV_TABS.map((t) => {
                 const Icon = t.icon;
                 return (
                   <button
@@ -761,43 +847,208 @@ export default function App() {
           )}
         </section>
 
-        <PagerPanel
-          state={state}
-          lang={lang}
-          autoEndDay={autoEndDay}
-          autoEndDaysTarget={autoEndDaysTarget}
-          autoDaysRemaining={autoDaysRemaining}
-          onToggleAutoEndDay={handleToggleAutoEndDay}
-          onChangeAutoEndDaysTarget={handleChangeAutoEndDaysTarget}
-          onAdvanceDay={() => {
-            SFX.pager();
-            setLocalState((s) => advanceDays(s, 1));
-          }}
-          onAdvanceWeek={() => {
-            SFX.pager();
-            setLocalState((s) => advanceDays(s, 7));
-          }}
-          mp={
-            mpRoom
-              ? {
-                  code: mpRoom.code,
-                  difficulty: mpRoom.difficulty,
-                  mySocketId: mpRoom.myPlayerId,
-                  myReady: mpRoom.myReady,
-                  myPendingCity: mpRoom.myPendingCity,
-                  leaderboard: mpRoom.leaderboard,
-                  chatMessages: mpRoom.chatMessages,
-                  onToggleReady: () => {
-                    SFX.pager();
-                    emitMp('toggle_ready');
-                  },
-                  onSendChat: handleSendChat,
-                  onLeaveRoom: handleLeaveRoom,
-                }
-              : null
-          }
-        />
+        {/* Desktop Sidebar PagerPanel (hidden on Phone — Phones use Pager Bottom Sheet) */}
+        <div className="hidden lg:block">
+          <PagerPanel
+            mode="sidebar"
+            state={state}
+            lang={lang}
+            autoEndDay={autoEndDay}
+            autoEndDaysTarget={autoEndDaysTarget}
+            autoDaysRemaining={autoDaysRemaining}
+            onToggleAutoEndDay={handleToggleAutoEndDay}
+            onChangeAutoEndDaysTarget={handleChangeAutoEndDaysTarget}
+            onAdvanceDay={() => {
+              SFX.pager();
+              setLocalState((s) => advanceDays(s, 1));
+            }}
+            onAdvanceWeek={() => {
+              SFX.pager();
+              setLocalState((s) => advanceDays(s, 7));
+            }}
+            mp={pagerMpProps}
+          />
+        </div>
       </main>
+
+      {/* ================= PHONE FIXED BOTTOM DOCK (< 1024px) ================= */}
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 pb-safe shadow-[0_-6px_24px_rgba(0,0,0,0.6)]">
+        {/* Thumb Quick Action Strip: Pager/Chat + Turn Controls */}
+        <div className="px-2.5 pt-2 pb-1.5 flex items-center gap-1.5 border-b border-zinc-900">
+          <button
+            type="button"
+            onClick={() => {
+              setUnreadPagerDot(false);
+              setMobilePagerOpen(true);
+            }}
+            className="relative flex-1 min-w-0 min-h-[40px] flex items-center justify-center gap-1.5 px-2.5 rounded-xl bg-zinc-900 active:bg-zinc-800 border border-zinc-700/80 text-zinc-200 text-xs font-bold cursor-pointer"
+          >
+            <Radio className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span className="truncate">
+              {mpRoom
+                ? isAr
+                  ? `البيجر • ${readyCount}/${activeCount}`
+                  : `Comms • ${readyCount}/${activeCount}`
+                : autoEndDay
+                ? isAr
+                  ? `تلقائي ${autoDaysRemaining !== null ? `(${autoDaysRemaining})` : '∞'}`
+                  : `Auto ${autoDaysRemaining !== null ? `(${autoDaysRemaining})` : '∞'}`
+                : isAr
+                ? 'البيجر'
+                : 'Pager'}
+            </span>
+            {unreadPagerDot && (
+              <span className="w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-zinc-950 shrink-0" />
+            )}
+          </button>
+
+          {!mpRoom && (
+            <button
+              type="button"
+              disabled={isTurnBlocked}
+              onClick={() => {
+                SFX.pager();
+                setLocalState((s) => advanceDays(s, 7));
+              }}
+              className="min-h-[40px] px-3 rounded-xl bg-zinc-900 active:bg-zinc-800 disabled:opacity-35 border border-zinc-700/80 text-zinc-200 text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <FastForward className="w-3.5 h-3.5" />
+              <span>+7</span>
+            </button>
+          )}
+
+          {mpRoom ? (
+            <button
+              type="button"
+              disabled={isTurnBlocked}
+              onClick={() => {
+                SFX.pager();
+                emitMp('toggle_ready');
+              }}
+              className={`flex-[1.35] min-h-[40px] px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition disabled:opacity-35 ${
+                mpRoom.myReady
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50'
+                  : 'bg-emerald-600 active:bg-emerald-500 text-white shadow'
+              }`}
+            >
+              {mpRoom.myPendingCity ? (
+                <Plane className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <SkipForward className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="truncate">
+                {mpRoom.myReady
+                  ? isAr
+                    ? 'جاهز ✓ (إلغاء)'
+                    : 'Ready ✓ (Undo)'
+                  : isAr
+                  ? 'إنهاء اليوم'
+                  : 'End Day'}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={isTurnBlocked}
+              onClick={() => {
+                SFX.pager();
+                setLocalState((s) => advanceDays(s, 1));
+              }}
+              className="flex-[1.3] min-h-[40px] px-3 rounded-xl bg-emerald-600 active:bg-emerald-500 disabled:opacity-35 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shadow"
+            >
+              <SkipForward className="w-4 h-4 shrink-0" />
+              <span>{isAr ? 'اليوم التالي' : '+1 Day'}</span>
+            </button>
+          )}
+        </div>
+
+        {/* 6-Tab Fixed Bottom Navigation */}
+        <nav className="grid grid-cols-6">
+          {NAV_TABS.map((t) => {
+            const Icon = t.icon;
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setTab(t.id);
+                  window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+                }}
+                className={`relative min-h-[52px] py-1.5 flex flex-col items-center justify-center gap-0.5 cursor-pointer transition ${
+                  active
+                    ? 'text-emerald-400'
+                    : 'text-zinc-500 active:text-zinc-200'
+                }`}
+              >
+                {active && (
+                  <span className="absolute top-0 inset-x-2 h-0.5 rounded-full bg-emerald-400" />
+                )}
+                <Icon className="w-4 h-4" />
+                <span className="text-[10px] font-bold leading-none truncate max-w-full px-0.5">
+                  {isAr ? t.shortAr : t.shortEn}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* ================= PHONE PAGER & COMMS BOTTOM SHEET ================= */}
+      {mobilePagerOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobilePagerOpen(false);
+          }}
+        >
+          <div className="bg-zinc-950 border-t border-zinc-800 rounded-t-2xl w-full max-h-[86vh] flex flex-col shadow-2xl pb-safe">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 shrink-0">
+              <div className="flex items-center gap-2">
+                <Radio className="w-4 h-4 text-emerald-400" />
+                <h2 className="font-black text-sm text-zinc-100">
+                  {mpRoom
+                    ? isAr
+                      ? 'البيجر، الشات واللاعبون'
+                      : 'Pager, Chat & Players'
+                    : isAr
+                    ? 'البيجر والتحكم بالوقت'
+                    : 'Pager & Time Controls'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobilePagerOpen(false)}
+                className="w-9 h-9 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto overscroll-contain p-3">
+              <PagerPanel
+                mode="sheet"
+                state={state}
+                lang={lang}
+                autoEndDay={autoEndDay}
+                autoEndDaysTarget={autoEndDaysTarget}
+                autoDaysRemaining={autoDaysRemaining}
+                onToggleAutoEndDay={handleToggleAutoEndDay}
+                onChangeAutoEndDaysTarget={handleChangeAutoEndDaysTarget}
+                onAdvanceDay={() => {
+                  SFX.pager();
+                  setLocalState((s) => advanceDays(s, 1));
+                }}
+                onAdvanceWeek={() => {
+                  SFX.pager();
+                  setLocalState((s) => advanceDays(s, 7));
+                }}
+                mp={pagerMpProps}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       <Suspense fallback={null}>
         {sandboxEnabled && (
@@ -890,7 +1141,7 @@ export default function App() {
             </div>
             <button
               onClick={() => handleNewGame(state.durationMode)}
-              className="w-full bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-xl font-bold cursor-pointer"
+              className="w-full min-h-[46px] bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-xl font-bold cursor-pointer"
             >
               {mpRoom
                 ? isAr
