@@ -172,10 +172,37 @@ describe('Banking, CD Terms & Crisis Exploit Prevention (C2 & H1)', () => {
 
     let off = unlockOffshore(s);
     expect(off.bank.offshoreUnlocked).toBe(true);
-    off = depositOffshore(off, 20_000);
-    expect(off.bank.offshore).toBe(17_000);
+
+    // Realistic pipeline: Offshore wires MUST originate from Bank Checking (Front Lv.1 = 8% fee)
+    const cleanOnlyState = { ...off, cleanCash: 50_000, bank: { ...off.bank, checking: 0 } };
+    expect(depositOffshore(cleanOnlyState, 10_000)).toBe(cleanOnlyState);
+
+    // Front Lv.1 (idx 0): 8% wire fee ($20,000 -> $18,400 net)
+    const funded = { ...off, frontLevel: 0, bank: { ...off.bank, checking: 40_000 } };
+    off = depositOffshore(funded, 20_000);
+    expect(off.bank.offshore).toBe(18_400);
+    expect(off.bank.checking).toBe(20_000);
+
+    // Front Lv.3 (idx 2): 6% wire fee ($10,000 -> $9,400 net)
+    const midFront = depositOffshore({ ...off, frontLevel: 2 }, 10_000);
+    expect(midFront.bank.offshore).toBe(18_400 + 9_400);
+
+    // Front Lv.5 (idx 4): 4% wire fee ($10,000 -> $9,600 net)
+    const topFront = depositOffshore({ ...off, frontLevel: 4 }, 10_000);
+    expect(topFront.bank.offshore).toBe(18_400 + 9_600);
+
+    // Offshore repatriation charges 2% and credits Checking strictly (not Clean Cash)
+    const checkingBeforeRepat = off.bank.checking;
+    const cleanBeforeRepat = off.cleanCash;
     off = withdrawOffshore(off, 5_000);
-    expect(off.bank.offshore).toBe(12_000);
+    expect(off.bank.offshore).toBe(13_400);
+    expect(off.bank.checking).toBe(checkingBeforeRepat + 4_900);
+    expect(off.cleanCash).toBe(cleanBeforeRepat);
+
+    // CTR Compliance Flag: Cash deposit >= $25,000 raises Suspicion +4%, below $25K adds 0%
+    const baseCtr = { ...createInitialState('90d', 4449, 'medium'), cleanCash: 60_000, suspicion: 0 };
+    expect(depositChecking(baseCtr, 20_000).suspicion).toBe(0);
+    expect(depositChecking(baseCtr, 25_000).suspicion).toBe(4);
   });
 
   it('blocks bank, laundering, upgrades, debt, and wholesale cancel during active raid/trial (C2)', () => {

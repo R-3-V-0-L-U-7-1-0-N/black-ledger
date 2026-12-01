@@ -233,7 +233,7 @@ export const SaveLoadModal: React.FC<Props> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/85 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -267,7 +267,7 @@ export const SaveLoadModal: React.FC<Props> = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-4">
           {isOnline ? (
             <div className="bg-sky-950/40 border border-sky-500/40 text-sky-200 rounded-xl p-4 flex items-start gap-2.5">
               <Wifi className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />

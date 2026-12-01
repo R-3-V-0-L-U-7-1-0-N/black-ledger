@@ -584,8 +584,8 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
               </td>
               <td className="p-2.5">
                 {isAr
-                  ? `رسوم إيداع ${Math.round(BANK_CONSTANTS.offshoreDepositFee * 100)}% • سحب 0% • محصّن ضد الـ FBI`
-                  : `${Math.round(BANK_CONSTANTS.offshoreDepositFee * 100)}% deposit fee • 0% withdraw • 100% FBI immune`}
+                  ? `عبر الجاري فقط: إيداع 8%←4% (حسب الواجهة) • استرداد ${Math.round(BANK_CONSTANTS.offshoreWithdrawFee * 100)}% • محصّن من FBI`
+                  : `Via Checking only: 8%→4% wire (by Front Lv) • ${Math.round(BANK_CONSTANTS.offshoreWithdrawFee * 100)}% repatriation • FBI immune`}
               </td>
             </tr>
           </tbody>
@@ -1332,7 +1332,7 @@ export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-0 md:p-5"
+      className="fixed inset-0 z-50 bg-black/90 sm:backdrop-blur-sm flex items-center justify-center p-0 md:p-5"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -1461,7 +1461,7 @@ export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
           </div>
 
           {/* Active Page Content */}
-          <div ref={contentRef} className="flex-1 p-3.5 sm:p-5 md:p-6 overflow-y-auto overscroll-contain space-y-4 md:space-y-5">
+          <div ref={contentRef} className="flex-1 min-h-0 p-3.5 sm:p-5 md:p-6 overflow-y-auto overscroll-contain space-y-4 md:space-y-5">
             {!activePage ? (
               <div className="h-full flex items-center justify-center text-sm text-zinc-500">
                 {isAr ? 'جرّب كلمة بحث أخرى.' : 'Try a different search term.'}

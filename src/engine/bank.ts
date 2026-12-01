@@ -4,6 +4,21 @@ import { nextRand } from './prng';
 import { recordLedger } from './ledger';
 
 /**
+ * Realistic Offshore wire structuring fee:
+ * Scales down as your Legal Front shell corporate network matures:
+ * Front Lv.1-2 (idx 0-1): 8% | Lv.3-4 (idx 2-3): 6% | Lv.5-6 (idx 4-5): 4%
+ */
+export function getOffshoreWireFeeRate(frontLevel: number): number {
+  if (frontLevel >= 4) return 0.04;
+  if (frontLevel >= 2) return 0.06;
+  return BANK_CONSTANTS.offshoreDepositFee;
+}
+
+export function getOffshoreRepatriationFeeRate(): number {
+  return BANK_CONSTANTS.offshoreWithdrawFee;
+}
+
+/**
  * Helper: spends Clean Cash first, then falls back to Bank Checking.
  * Prevents UX friction now that matured CDs/Bonds deposit safely into Checking.
  */
@@ -29,10 +44,14 @@ export function depositChecking(state: GameState, amount: number): GameState {
   if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   const amt = Math.floor(Math.min(amount, state.cleanCash));
   if (amt <= 0) return state;
+  const ctrBump =
+    amt >= BANK_CONSTANTS.ctrDepositThreshold ? BANK_CONSTANTS.ctrSuspicionBump : 0;
+
   return recordLedger(
     {
       ...state,
       cleanCash: state.cleanCash - amt,
+      suspicion: Math.min(100, state.suspicion + ctrBump),
       bank: { ...state.bank, checking: state.bank.checking + amt },
     },
     {
@@ -41,10 +60,16 @@ export function depositChecking(state: GameState, amount: number): GameState {
       cityId: state.cityId,
       titleAr: `إيداع في الحساب الجاري ($${amt.toLocaleString()})`,
       titleEn: `Deposited $${amt.toLocaleString()} into Checking`,
-      detailAr: 'تحويل داخلي من الكاش النظيف إلى البنك الجاري',
-      detailEn: 'Internal transfer from Clean Cash to Checking',
+      detailAr:
+        ctrBump > 0
+          ? `إيداع نقدي ضخم ($25K+) أثار تقرير CTR (+${ctrBump}% شك مالي)`
+          : 'تحويل داخلي 0% عمولة من الكاش النظيف إلى الجاري',
+      detailEn:
+        ctrBump > 0
+          ? `Large cash deposit ($25K+) triggered CTR report (+${ctrBump}% Suspicion)`
+          : '0% fee transfer from Clean Cash to Checking',
       cashDelta: 0,
-      severity: 'neutral',
+      severity: ctrBump > 0 ? 'warn' : 'neutral',
     }
   );
 }
@@ -271,22 +296,21 @@ export function unlockOffshore(state: GameState): GameState {
 export function depositOffshore(state: GameState, amount: number): GameState {
   if (state.gameOver || state.activeRaid || state.activeTrial) return state;
   if (!state.bank.offshoreUnlocked) return state;
-  const available = state.cleanCash + state.bank.checking;
-  const amt = Math.floor(Math.min(amount, available));
+  // Realistic banking pipeline: Offshore wires MUST originate from Bank Checking
+  const amt = Math.floor(Math.min(amount, state.bank.checking));
   if (amt < 1000) return state;
 
-  const paid = spendCleanOrChecking(state, amt);
-  if (!paid) return state;
+  const feeRate = getOffshoreWireFeeRate(state.frontLevel);
+  const fee = Math.round(amt * feeRate);
+  const net = amt - fee;
+  const feePct = Math.round(feeRate * 100);
 
-  const net = Math.round(amt * (1 - BANK_CONSTANTS.offshoreDepositFee));
-  const fee = amt - net;
   return recordLedger(
     {
       ...state,
-      cleanCash: paid.cleanCash,
       bank: {
         ...state.bank,
-        checking: paid.checking,
+        checking: state.bank.checking - amt,
         offshore: state.bank.offshore + net,
       },
     },
@@ -294,37 +318,49 @@ export function depositOffshore(state: GameState, amount: number): GameState {
       category: 'finance',
       kind: 'offshore_deposit',
       cityId: state.cityId,
-      titleAr: `تحويل للأوفشور (+$${net.toLocaleString()})`,
-      titleEn: `Offshore Deposit (+$${net.toLocaleString()})`,
-      detailAr: `عمولة التحويل السري 15%: -$${fee.toLocaleString()}`,
-      detailEn: `15% offshore wire fee: -$${fee.toLocaleString()}`,
+      titleAr: `حوالة للأوفشور (+$${net.toLocaleString()})`,
+      titleEn: `Offshore Wire (+$${net.toLocaleString()})`,
+      detailAr: `من الحساب الجاري ($${amt.toLocaleString()}) • رسوم هيكلة ${feePct}%: -$${fee.toLocaleString()}`,
+      detailEn: `From Checking ($${amt.toLocaleString()}) • ${feePct}% shell wire fee: -$${fee.toLocaleString()}`,
       cashDelta: -fee,
       severity: 'neutral',
-    }
+    },
+    { totalLaunderFees: fee }
   );
 }
 
 export function withdrawOffshore(state: GameState, amount: number): GameState {
   if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (!state.bank.offshoreUnlocked) return state;
   const amt = Math.floor(Math.min(amount, state.bank.offshore));
   if (amt <= 0) return state;
+
+  const feeRate = getOffshoreRepatriationFeeRate();
+  const fee = Math.round(amt * feeRate);
+  const net = amt - fee;
+  const feePct = Math.round(feeRate * 100);
+
   return recordLedger(
     {
       ...state,
-      cleanCash: state.cleanCash + amt,
-      bank: { ...state.bank, offshore: state.bank.offshore - amt },
+      bank: {
+        ...state.bank,
+        checking: state.bank.checking + net,
+        offshore: state.bank.offshore - amt,
+      },
     },
     {
       category: 'finance',
       kind: 'offshore_withdraw',
       cityId: state.cityId,
-      titleAr: `سحب من الأوفشور ($${amt.toLocaleString()})`,
-      titleEn: `Offshore Withdrawal ($${amt.toLocaleString()})`,
-      detailAr: 'تحويل بدون عمولة إلى الكاش النظيف',
-      detailEn: '0% fee transfer to Clean Cash',
-      cashDelta: 0,
+      titleAr: `إعادة توطين من الأوفشور (+$${net.toLocaleString()} للجاري)`,
+      titleEn: `Offshore Repatriation (+$${net.toLocaleString()} to Checking)`,
+      detailAr: `إجمالي مسحوب $${amt.toLocaleString()} • رسوم إعادة توطين ${feePct}%: -$${fee.toLocaleString()}`,
+      detailEn: `Gross $${amt.toLocaleString()} • ${feePct}% repatriation fee: -$${fee.toLocaleString()}`,
+      cashDelta: -fee,
       severity: 'neutral',
-    }
+    },
+    { totalLaunderFees: fee }
   );
 }
 

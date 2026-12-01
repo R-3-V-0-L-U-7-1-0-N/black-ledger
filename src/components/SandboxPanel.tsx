@@ -178,7 +178,7 @@ export const SandboxPanel: React.FC<Props> = ({
       {/* Lab Drawer Modal (Triggered cleanly from TopBar on PC & Bottom Dock / Top HUD on Phone) */}
       {isOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-end"
+          className="fixed inset-0 z-50 bg-black/85 sm:backdrop-blur-sm flex items-center justify-end"
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsOpen(false);
           }}
@@ -249,7 +249,7 @@ export const SandboxPanel: React.FC<Props> = ({
             </div>
 
             {/* Body */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-4">
               {!canControl && tab !== 'lab' && (
                 <div className="bg-amber-950/40 border border-amber-500/40 text-amber-200 rounded-xl p-3">
                   {isAr

@@ -92,7 +92,7 @@ export const HeatModal: React.FC<Props> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/85 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -126,7 +126,7 @@ export const HeatModal: React.FC<Props> = ({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-3.5">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3.5">
           {/* Live Telemetry Grid */}
           <div className="grid grid-cols-3 gap-2 font-mono text-center">
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5">

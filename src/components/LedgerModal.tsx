@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ChevronDown,
   Crown,
   DollarSign,
   FileText,
@@ -22,6 +23,8 @@ interface Props {
 
 type FilterTab = 'all' | LedgerCategory;
 
+const PAGE_SIZE = 40;
+
 function formatSignedMoney(val: number): string {
   const abs = Math.abs(Math.round(val)).toLocaleString();
   if (val > 0) return `+$${abs}`;
@@ -33,9 +36,13 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
   const [tab, setTab] = useState<FilterTab>('all');
   const [search, setSearch] = useState('');
   const [dayFilter, setDayFilter] = useState('');
+  const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    setVisibleCount(PAGE_SIZE);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -43,7 +50,27 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  // Reset pagination & scroll position whenever filters change
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [tab, search, dayFilter]);
+
   const ledger = useMemo(() => normalizeLedgerState(state.ledger), [state.ledger]);
+
+  const categoryCounts = useMemo(() => {
+    let finance = 0;
+    let trade = 0;
+    let gang = 0;
+    let empire = 0;
+    for (const e of ledger.entries) {
+      if (e.category === 'finance') finance += 1;
+      else if (e.category === 'trade') trade += 1;
+      else if (e.category === 'gang') gang += 1;
+      else if (e.category === 'empire') empire += 1;
+    }
+    return { all: ledger.entries.length, finance, trade, gang, empire };
+  }, [ledger.entries]);
 
   const filteredEntries = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -75,9 +102,14 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
     });
   }, [ledger.entries, tab, search, dayFilter]);
 
+  const pagedEntries = useMemo(
+    () => filteredEntries.slice(0, visibleCount),
+    [filteredEntries, visibleCount]
+  );
+
   const groupedByDay = useMemo(() => {
     const groups: { day: number; items: LedgerEntry[] }[] = [];
-    for (const entry of filteredEntries) {
+    for (const entry of pagedEntries) {
       const last = groups[groups.length - 1];
       if (last && last.day === entry.day) {
         last.items.push(entry);
@@ -86,31 +118,24 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
       }
     }
     return groups;
-  }, [filteredEntries]);
+  }, [pagedEntries]);
 
   if (!open) return null;
 
   const isAr = lang === 'ar';
   const st = ledger.stats;
-
-  const categoryCounts = {
-    all: ledger.entries.length,
-    finance: ledger.entries.filter((e) => e.category === 'finance').length,
-    trade: ledger.entries.filter((e) => e.category === 'trade').length,
-    gang: ledger.entries.filter((e) => e.category === 'gang').length,
-    empire: ledger.entries.filter((e) => e.category === 'empire').length,
-  };
+  const remainingCount = Math.max(0, filteredEntries.length - pagedEntries.length);
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/85 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-zinc-950 border-t sm:border border-zinc-800 rounded-t-2xl sm:rounded-2xl max-w-4xl w-full h-[94dvh] sm:h-[88vh] flex flex-col shadow-2xl pb-safe-modal text-xs overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 bg-zinc-900/90 shrink-0">
+      <div className="bg-zinc-950 border-t sm:border border-zinc-800 rounded-t-2xl sm:rounded-2xl max-w-4xl w-full h-[94dvh] sm:h-[88vh] flex flex-col shadow-2xl text-xs overflow-hidden">
+        {/* Compact Pinned Header */}
+        <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 bg-zinc-900 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 flex items-center justify-center shrink-0">
               <ScrollText className="w-4 h-4" />
@@ -123,8 +148,8 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
               </h2>
               <p className="text-[11px] font-mono text-zinc-400 truncate">
                 {isAr
-                  ? `اليوم ${state.day} • عرض ${filteredEntries.length} من ${ledger.entries.length} قيد (سقف 400 + إحصائيات دائمة)`
-                  : `Day ${state.day} • Showing ${filteredEntries.length} of ${ledger.entries.length} entries (400 buffer + lifetime totals)`}
+                  ? `اليوم ${state.day} • عرض ${pagedEntries.length} من ${filteredEntries.length} قيد (سقف 400 + إحصائيات دائمة)`
+                  : `Day ${state.day} • Showing ${pagedEntries.length} of ${filteredEntries.length} entries (400 buffer + lifetime totals)`}
               </p>
             </div>
           </div>
@@ -132,76 +157,14 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+            className="w-9 h-9 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Lifetime Accounting KPI Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 p-3 border-b border-zinc-800 bg-zinc-900/40 font-mono shrink-0">
-          <div className="bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2">
-            <div className="text-[10px] text-zinc-500 font-sans">
-              {isAr ? 'صافي أرباح التجارة (مدى الحياة)' : 'Lifetime Trade P&L'}
-            </div>
-            <div
-              className={`text-sm font-black ${
-                st.totalRealizedProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
-              }`}
-            >
-              {formatSignedMoney(st.totalRealizedProfit)}
-            </div>
-            <div className="text-[10px] text-zinc-500 truncate">
-              {isAr ? 'مبيعات:' : 'Rev:'} ${st.totalTradeRevenue.toLocaleString()}
-            </div>
-          </div>
-
-          <div className="bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2">
-            <div className="text-[10px] text-zinc-500 font-sans">
-              {isAr ? 'المصاريف والفوائد والغسيل' : 'Upkeep, Interest & Fees'}
-            </div>
-            <div className="text-sm font-black text-rose-400">
-              -$
-              {(
-                st.totalUpkeepPaid +
-                st.totalInterestAccrued +
-                st.totalLaunderFees
-              ).toLocaleString()}
-            </div>
-            <div className="text-[10px] text-zinc-500 truncate">
-              {isAr ? 'دخل/بنك:' : 'Pass/Bnk:'} +$
-              {(st.totalPassiveIncome + st.totalBankYield).toLocaleString()}
-            </div>
-          </div>
-
-          <div className="bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2">
-            <div className="text-[10px] text-zinc-500 font-sans">
-              {isAr ? 'الرشاوى والغرامات والديون' : 'Fines, Bribes & Debt'}
-            </div>
-            <div className="text-sm font-black text-amber-300">
-              -${st.totalFinesAndBribes.toLocaleString()}
-            </div>
-            <div className="text-[10px] text-zinc-500 truncate">
-              {isAr ? 'سُدّد دين:' : 'Debt Paid:'} ${st.totalDebtPaid.toLocaleString()}
-            </div>
-          </div>
-
-          <div className="bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2">
-            <div className="text-[10px] text-zinc-500 font-sans">
-              {isAr ? 'السجل القتالي والعصابة' : 'Combat & Crew Record'}
-            </div>
-            <div className="text-sm font-black text-sky-300">
-              {st.firefightsWon}W / {st.firefightsLost}L • {st.totalFightersLost} KIA
-            </div>
-            <div className="text-[10px] text-zinc-500 truncate">
-              {isAr ? 'إنفاق:' : 'Spend:'} ${st.totalGangSpend.toLocaleString()} •{' '}
-              {st.totalWeaponsLost} {isAr ? 'سلاح' : 'wpn'}
-            </div>
-          </div>
-        </div>
-
-        {/* 5 Category Tabs + Search & Day Filter */}
-        <div className="p-2.5 border-b border-zinc-800 bg-zinc-900/25 space-y-2 shrink-0">
+        {/* Compact Pinned Category Tabs + Search & Day Filter */}
+        <div className="p-2.5 border-b border-zinc-800 bg-zinc-900/50 space-y-2 shrink-0">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {(
               [
@@ -263,8 +226,74 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
           </div>
         </div>
 
-        {/* Grouped Chronological Audit Entries */}
-        <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 space-y-4">
+        {/* Single Lightweight Scrollable Body (KPIs scroll cleanly out of the way; ZERO sticky+blur GPU layers!) */}
+        <div
+          ref={scrollRef}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 pb-safe-modal space-y-4"
+        >
+          {/* Lifetime Accounting KPI Strip (Scrolls smoothly so mobile & PC get maximum reading viewport) */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 font-mono">
+            <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-2">
+              <div className="text-[10px] text-zinc-400 font-sans">
+                {isAr ? 'صافي أرباح التجارة (مدى الحياة)' : 'Lifetime Trade P&L'}
+              </div>
+              <div
+                className={`text-sm font-black ${
+                  st.totalRealizedProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                }`}
+              >
+                {formatSignedMoney(st.totalRealizedProfit)}
+              </div>
+              <div className="text-[10px] text-zinc-500 truncate">
+                {isAr ? 'مبيعات:' : 'Rev:'} ${st.totalTradeRevenue.toLocaleString()}
+              </div>
+            </div>
+
+            <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-2">
+              <div className="text-[10px] text-zinc-400 font-sans">
+                {isAr ? 'المصاريف والفوائد والعمولات' : 'Upkeep, Interest & Fees'}
+              </div>
+              <div className="text-sm font-black text-rose-400">
+                -$
+                {(
+                  st.totalUpkeepPaid +
+                  st.totalInterestAccrued +
+                  st.totalLaunderFees
+                ).toLocaleString()}
+              </div>
+              <div className="text-[10px] text-zinc-500 truncate">
+                {isAr ? 'دخل/بنك:' : 'Pass/Bnk:'} +$
+                {(st.totalPassiveIncome + st.totalBankYield).toLocaleString()}
+              </div>
+            </div>
+
+            <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-2">
+              <div className="text-[10px] text-zinc-400 font-sans">
+                {isAr ? 'الرشاوى والغرامات والديون' : 'Fines, Bribes & Debt'}
+              </div>
+              <div className="text-sm font-black text-amber-300">
+                -${st.totalFinesAndBribes.toLocaleString()}
+              </div>
+              <div className="text-[10px] text-zinc-500 truncate">
+                {isAr ? 'سُدّد دين:' : 'Debt Paid:'} ${st.totalDebtPaid.toLocaleString()}
+              </div>
+            </div>
+
+            <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-2">
+              <div className="text-[10px] text-zinc-400 font-sans">
+                {isAr ? 'السجل القتالي والعصابة' : 'Combat & Crew Record'}
+              </div>
+              <div className="text-sm font-black text-sky-300">
+                {st.firefightsWon}W / {st.firefightsLost}L • {st.totalFightersLost} KIA
+              </div>
+              <div className="text-[10px] text-zinc-500 truncate">
+                {isAr ? 'إنفاق:' : 'Spend:'} ${st.totalGangSpend.toLocaleString()} •{' '}
+                {st.totalWeaponsLost} {isAr ? 'سلاح' : 'wpn'}
+              </div>
+            </div>
+          </div>
+
+          {/* Grouped Chronological Audit Entries */}
           {groupedByDay.length === 0 ? (
             <div className="text-center text-zinc-500 py-12">
               {isAr
@@ -272,91 +301,119 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
                 : 'No matching audit records yet. Every trade, cashflow, and battle will be logged here automatically.'}
             </div>
           ) : (
-            groupedByDay.map((group) => (
-              <div key={group.day} className="space-y-1.5">
-                <div className="sticky top-0 z-10 flex items-center gap-2 py-1 bg-zinc-950/95 backdrop-blur">
-                  <span className="font-mono font-black text-[11px] bg-zinc-900 text-emerald-400 border border-zinc-800 px-2.5 py-0.5 rounded-full">
-                    {isAr ? `اليوم ${group.day}` : `Day ${group.day}`}
-                  </span>
-                  <div className="h-px flex-1 bg-zinc-800/80" />
-                </div>
+            <div className="space-y-3.5">
+              {groupedByDay.map((group) => (
+                <div key={group.day} className="space-y-1.5">
+                  {/* Lightweight static Day divider (zero sticky/backdrop-blur for rock-solid Android WebView & PC scrolling) */}
+                  <div className="flex items-center gap-2 pt-1 pb-0.5">
+                    <span className="font-mono font-black text-[11px] bg-zinc-900 text-emerald-400 border border-zinc-800 px-2.5 py-0.5 rounded-full shrink-0">
+                      {isAr ? `اليوم ${group.day}` : `Day ${group.day}`}
+                    </span>
+                    <div className="h-px flex-1 bg-zinc-800/80" />
+                  </div>
 
-                {group.items.map((ev) => {
-                  const catBadge =
-                    ev.category === 'finance'
-                      ? 'bg-sky-500/15 text-sky-300 border-sky-500/35'
-                      : ev.category === 'trade'
-                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
-                      : ev.category === 'gang'
-                      ? 'bg-rose-500/15 text-rose-300 border-rose-500/35'
-                      : 'bg-amber-500/15 text-amber-300 border-amber-500/35';
+                  {group.items.map((ev) => {
+                    const catBadge =
+                      ev.category === 'finance'
+                        ? 'bg-sky-500/15 text-sky-300 border-sky-500/35'
+                        : ev.category === 'trade'
+                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                        : ev.category === 'gang'
+                        ? 'bg-rose-500/15 text-rose-300 border-rose-500/35'
+                        : 'bg-amber-500/15 text-amber-300 border-amber-500/35';
 
-                  const borderAccent =
-                    ev.severity === 'danger'
-                      ? 'border-rose-500/40 bg-rose-950/20'
-                      : ev.severity === 'warn'
-                      ? 'border-amber-500/35 bg-amber-950/15'
-                      : ev.severity === 'positive'
-                      ? 'border-emerald-500/30 bg-zinc-900/75'
-                      : 'border-zinc-800/90 bg-zinc-900/60';
+                    const borderAccent =
+                      ev.severity === 'danger'
+                        ? 'border-rose-500/40 bg-rose-950/20'
+                        : ev.severity === 'warn'
+                        ? 'border-amber-500/35 bg-amber-950/15'
+                        : ev.severity === 'positive'
+                        ? 'border-emerald-500/30 bg-zinc-900/75'
+                        : 'border-zinc-800/90 bg-zinc-900/60';
 
-                  return (
-                    <div
-                      key={ev.id}
-                      className={`rounded-xl border px-3 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 ${borderAccent}`}
-                    >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span
-                            className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded border shrink-0 ${catBadge}`}
-                          >
-                            {ev.category}
-                          </span>
-                          <span className="font-bold text-zinc-100">
-                            {isAr ? ev.titleAr : ev.titleEn}
-                          </span>
-                        </div>
-                        {(ev.detailAr || ev.detailEn) && (
-                          <div className="text-[11px] text-zinc-400 leading-relaxed">
-                            {isAr ? ev.detailAr : ev.detailEn}
+                    return (
+                      <div
+                        key={ev.id}
+                        className={`rounded-xl border px-3 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 ${borderAccent}`}
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded border shrink-0 ${catBadge}`}
+                            >
+                              {ev.category}
+                            </span>
+                            <span className="font-bold text-zinc-100">
+                              {isAr ? ev.titleAr : ev.titleEn}
+                            </span>
                           </div>
-                        )}
-                      </div>
+                          {(ev.detailAr || ev.detailEn) && (
+                            <div className="text-[11px] text-zinc-400 leading-relaxed">
+                              {isAr ? ev.detailAr : ev.detailEn}
+                            </div>
+                          )}
+                        </div>
 
-                      <div className="flex sm:flex-col items-end justify-end gap-1.5 sm:gap-0.5 font-mono shrink-0">
-                        {typeof ev.cashDelta === 'number' && ev.cashDelta !== 0 && (
-                          <span
-                            className={`font-black text-xs ${
-                              ev.cashDelta > 0 ? 'text-emerald-400' : 'text-rose-400'
-                            }`}
-                          >
-                            {formatSignedMoney(ev.cashDelta)}
-                          </span>
-                        )}
-                        {typeof ev.debtDelta === 'number' && ev.debtDelta !== 0 && (
-                          <span
-                            className={`text-[10px] font-bold ${
-                              ev.debtDelta < 0 ? 'text-emerald-300' : 'text-amber-300'
-                            }`}
-                          >
-                            {isAr ? 'دين:' : 'Debt:'} {formatSignedMoney(ev.debtDelta)}
-                          </span>
-                        )}
-                        {typeof ev.profit === 'number' && ev.profit !== 0 && (
-                          <span
-                            className={`text-[10px] font-bold ${
-                              ev.profit > 0 ? 'text-emerald-300' : 'text-rose-300'
-                            }`}
-                          >
-                            P&L {formatSignedMoney(ev.profit)}
-                          </span>
-                        )}
+                        <div className="flex sm:flex-col items-end justify-end gap-1.5 sm:gap-0.5 font-mono shrink-0">
+                          {typeof ev.cashDelta === 'number' && ev.cashDelta !== 0 && (
+                            <span
+                              className={`font-black text-xs ${
+                                ev.cashDelta > 0 ? 'text-emerald-400' : 'text-rose-400'
+                              }`}
+                            >
+                              {formatSignedMoney(ev.cashDelta)}
+                            </span>
+                          )}
+                          {typeof ev.debtDelta === 'number' && ev.debtDelta !== 0 && (
+                            <span
+                              className={`text-[10px] font-bold ${
+                                ev.debtDelta < 0 ? 'text-emerald-300' : 'text-amber-300'
+                              }`}
+                            >
+                              {isAr ? 'دين:' : 'Debt:'} {formatSignedMoney(ev.debtDelta)}
+                            </span>
+                          )}
+                          {typeof ev.profit === 'number' && ev.profit !== 0 && (
+                            <span
+                              className={`text-[10px] font-bold ${
+                                ev.profit > 0 ? 'text-emerald-300' : 'text-rose-300'
+                              }`}
+                            >
+                              P&L {formatSignedMoney(ev.profit)}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ))
+                    );
+                  })}
+                </div>
+              ))}
+
+              {/* Incremental Pagination Controls */}
+              {remainingCount > 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-2 pb-2">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((n) => n + PAGE_SIZE)}
+                    className="min-h-[42px] flex items-center gap-1.5 px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-emerald-300 font-bold cursor-pointer transition"
+                  >
+                    <ChevronDown className="w-4 h-4" />
+                    {isAr
+                      ? `عرض ${Math.min(PAGE_SIZE, remainingCount)} قيد أقدم (متبقي ${remainingCount})`
+                      : `Load ${Math.min(PAGE_SIZE, remainingCount)} Older Entries (${remainingCount} left)`}
+                  </button>
+                  {remainingCount <= 120 && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleCount(filteredEntries.length)}
+                      className="min-h-[42px] px-3.5 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-zinc-200 font-semibold cursor-pointer transition"
+                    >
+                      {isAr ? 'عرض الكل' : 'Show All'}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           )}
         </div>
       </div>

@@ -224,8 +224,13 @@ export const BANK_CONSTANTS = {
   corpBondMonthlyCoupon: 0.028,
   corpBondDefaultChance: 0.04,
   offshoreUnlockCost: 50000,
-  offshoreDepositFee: 0.15,
+  offshoreDepositFee: 0.08, // Base 8% (Front Lv.1-2); drops to 6% (Lv.3-4) & 4% (Lv.5-6)
+  offshoreWithdrawFee: 0.02, // 2% repatriation fee back into Checking
   offshoreMonthlyRate: 0.002,
+  ctrDepositThreshold: 25000, // Large cash deposit >= $25K triggers +4% CTR Audit Suspicion
+  ctrSuspicionBump: 4,
+  highHeatWithdrawThreshold: 10000,
+  highHeatWithdrawSuspicion: 4,
 };
 
 // Kept for backward compatibility across legacy callers

@@ -456,12 +456,12 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsAr: [
           'الودائع لأجل (Term CDs): الحد الأدنى $1,000. عائد مضمون 3% إلى 18% حسب المدة (30 / 90 / 180 / 365 يومًا). الكسر المبكر يلغي الفائدة ويخصم 10% من أصل المبلغ.',
           'السندات (Bonds — مدة 180 يومًا): الحد الأدنى $2,500. تصرف كوبونًا شهريًا كل 30 يومًا ثم ترد الأصل عند الاستحقاق. السندات الحكومية آمنة (1.2% شهريًا)، وسندات الشركات أعلى (2.8% شهريًا) لكنها تحمل خطر تعثر 4% شهريًا (في حال التعثر تسترد 35% فقط من الأصل). البيع المبكر يخصم 12% من الأصل.',
-          'حساب الأوفشور (Offshore): يُفتح لمرة واحدة بمقابل $50,000، والحد الأدنى للإيداع $1,000 مع رسوم تحويل 15% عند الإيداع و0% عند السحب، ويدر فائدة شهرية 0.2% كل 30 يومًا.',
+          'التحويلات المصرفية والأوفشور (Wire Pipeline): تمر الأموال بمسار واقعي (كاش نضيف ↔ الحساب الجاري ↔ الأوفشور). الإيداع والسحب مع الجاري بعمولة 0% (لكن إيداع $25,000+ نقدًا دفعة واحدة يثير تقرير CTR ويرفع الشك المالي +4%). فتح الأوفشور بـ $50,000، والتحويل إليه يتم من الحساب الجاري فقط (بحد أدنى $1,000) برسوم هيكلة تتدرج حسب واجهتك الشرعية: 8% (Lv.1–2) ← 6% (Lv.3–4) ← 4% (Lv.5–6)، وإعادة التوطين إلى الجاري برسوم 2% مع فائدة شهرية 0.2%.',
         ],
         bulletsEn: [
           'Term CDs: Min $1,000. Guaranteed 3%–18% return over 30 / 90 / 180 / 365 days. Early break forfeits interest and deducts 10% of principal.',
           '180-Day Bonds: Min $2,500. Pays monthly coupons every 30 days and returns principal at maturity. Gov Bonds are risk-free (1.2%/mo); Corp Bonds pay 2.8%/mo with a 4% monthly default chance (35% principal recovery on default). Early sale incurs a 12% principal penalty.',
-          'Offshore Account: One-time $50,000 unlock, min $1,000 deposit, 15% deposit fee, 0% withdrawal fee, and 0.2% monthly interest every 30 days.',
+          'Realistic Wire Pipeline & Offshore: Funds flow strictly Clean Cash ↔ Checking ↔ Offshore. Checking deposits/withdrawals are 0% fee (cash deposits ≥ $25,000 trigger a +4% CTR Audit Suspicion flag). Offshore unlocks for $50,000; wires originate from Checking only (min $1,000) at Front-scaled fees of 8% (Lv.1–2) → 6% (Lv.3–4) → 4% (Lv.5–6), repatriation back to Checking costs 2%, and balances earn 0.2% monthly interest.',
         ],
         callout: {
           kind: 'tip',
