@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Droplets,
   Flame,
   FlaskConical,
+  LayoutGrid,
+  List,
   Package,
   Store,
   TrendingDown,
@@ -31,6 +33,7 @@ import {
   getStashOpenOrUpgradeCost,
   getStashUsedWeight,
 } from '../engine/economy';
+import { MarketMatrixView, MarketRowData } from './MarketMatrixView';
 
 interface Props {
   state: GameState;
@@ -66,6 +69,19 @@ const CATEGORIES: { id: 'all' | CommodityCategory; ar: string; en: string }[] = 
 ];
 
 type SubView = 'street' | 'stash' | 'wholesale';
+type StreetLayout = 'classic' | 'matrix';
+
+const LAYOUT_STORAGE_KEY = 'black_ledger_market_layout_v1';
+
+function readInitialLayout(): StreetLayout {
+  try {
+    const saved = localStorage.getItem(LAYOUT_STORAGE_KEY);
+    if (saved === 'matrix' || saved === 'classic') return saved;
+  } catch {
+    // ignore storage restriction
+  }
+  return 'classic';
+}
 
 export const MarketTab: React.FC<Props> = ({
   state,
@@ -87,8 +103,18 @@ export const MarketTab: React.FC<Props> = ({
 }) => {
   const isAr = lang === 'ar';
   const [subView, setSubView] = useState<SubView>('street');
+  const [streetLayout, setStreetLayout] = useState<StreetLayout>(readInitialLayout);
   const [filter, setFilter] = useState<'all' | CommodityCategory>('all');
   const [qtyMode, setQtyMode] = useState<number>(10);
+
+  const handleSetLayout = (next: StreetLayout) => {
+    setStreetLayout(next);
+    try {
+      localStorage.setItem(LAYOUT_STORAGE_KEY, next);
+    } catch {
+      // ignore storage restriction
+    }
+  };
 
   // Wholesale post form state
   const [postItem, setPostItem] = useState<string>('weed');
@@ -117,21 +143,25 @@ export const MarketTab: React.FC<Props> = ({
     (l) => (l.sellerId === myActorId || l.sellerId === 'player') && l.qty > 0
   );
 
-  const visible =
-    filter === 'all'
-      ? COMMODITIES
-      : COMMODITIES.filter((c) => c.category === filter);
+  const visible = useMemo(
+    () =>
+      filter === 'all'
+        ? COMMODITIES
+        : COMMODITIES.filter((c) => c.category === filter),
+    [filter]
+  );
 
   const policy = state.cartelPolicy || 'balanced';
   const postSourceQty = postFromStash
     ? localStash?.items?.[postItem]?.qty ?? 0
     : state.inventory[postItem]?.qty ?? 0;
 
-  // Compute row data once for both Phone Cards & Desktop Table
-  const marketRows = visible
-    .map((c) => {
+  // Compute row data once via useMemo for Classic Cards, Classic Table, and 5x4 Matrix
+  const marketRows = useMemo<MarketRowData[]>(() => {
+    const out: MarketRowData[] = [];
+    for (const c of visible) {
       const p = state.prices[c.id];
-      if (!p) return null;
+      if (!p) continue;
 
       const stock = p.stock ?? 999;
       const demand = p.demand ?? 999;
@@ -168,7 +198,7 @@ export const MarketTab: React.FC<Props> = ({
           )
         : 0;
 
-      return {
+      out.push({
         c,
         p,
         stock,
@@ -186,9 +216,22 @@ export const MarketTab: React.FC<Props> = ({
         maxBuy,
         maxSell,
         maxHoard,
-      };
-    })
-    .filter((row): row is NonNullable<typeof row> => row !== null);
+      });
+    }
+    return out;
+  }, [
+    visible,
+    state.prices,
+    state.thirst,
+    state.cityId,
+    state.inventory,
+    policy,
+    heatFx.brokerTax,
+    totalCash,
+    freeCargo,
+    localStash,
+    stashUsed,
+  ]);
 
   return (
     <div className="space-y-3">
@@ -295,7 +338,7 @@ export const MarketTab: React.FC<Props> = ({
       {/* === SUB-VIEW 1: STREET MARKET === */}
       {subView === 'street' && (
         <>
-          {/* Filters & Trade Quantity Bar */}
+          {/* Filters, View Switcher (Classic | Matrix) & Trade Quantity Bar */}
           <div className="flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-2.5 md:p-3 rounded-xl">
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar md:flex-wrap pb-0.5 md:pb-0">
               {CATEGORIES.map((cat) => (
@@ -313,28 +356,74 @@ export const MarketTab: React.FC<Props> = ({
               ))}
             </div>
 
-            <div className="flex items-center justify-between md:justify-start gap-1.5 text-xs pt-1 md:pt-0 border-t border-zinc-800/70 md:border-t-0">
-              <span className="text-zinc-400 shrink-0">
-                {isAr ? 'الكمية:' : 'Qty:'}
-              </span>
-              <div className="grid grid-cols-4 md:flex gap-1.5 flex-1 md:flex-none">
-                {[1, 5, 10, 50].map((q) => (
-                  <button
-                    key={q}
-                    onClick={() => setQtyMode(q)}
-                    className={`min-h-[34px] md:min-h-0 px-2.5 md:px-2 py-1 rounded-lg md:rounded font-mono cursor-pointer transition ${
-                      qtyMode === q
-                        ? 'bg-amber-500 text-zinc-950 font-bold'
-                        : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
-                    }`}
-                  >
-                    {q}
-                  </button>
-                ))}
+            <div className="flex flex-wrap items-center justify-between md:justify-end gap-2 text-xs pt-1 md:pt-0 border-t border-zinc-800/70 md:border-t-0">
+              {streetLayout === 'classic' && (
+                <div className="flex items-center gap-1.5 flex-1 md:flex-none">
+                  <span className="text-zinc-400 shrink-0">
+                    {isAr ? 'الكمية:' : 'Qty:'}
+                  </span>
+                  <div className="grid grid-cols-4 md:flex gap-1 flex-1 md:flex-none">
+                    {[1, 5, 10, 50].map((q) => (
+                      <button
+                        key={q}
+                        onClick={() => setQtyMode(q)}
+                        className={`min-h-[34px] md:min-h-0 px-2 py-1 rounded-lg md:rounded font-mono cursor-pointer transition ${
+                          qtyMode === q
+                            ? 'bg-amber-500 text-zinc-950 font-bold'
+                            : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                        }`}
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Classic | Matrix Layout Toggle */}
+              <div className="inline-flex items-center bg-zinc-950 border border-zinc-700/80 p-0.5 rounded-lg shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleSetLayout('classic')}
+                  title={isAr ? 'العرض الكلاسيكي' : 'Classic Table/Cards View'}
+                  className={`min-h-[30px] md:min-h-0 flex items-center gap-1 px-2.5 py-1 rounded-md font-bold text-[11px] cursor-pointer transition ${
+                    streetLayout === 'classic'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <List className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isAr ? 'كلاسيكي' : 'Classic'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSetLayout('matrix')}
+                  title={isAr ? 'لوحة المصفوفة 5×4' : '5×4 Matrix Board View'}
+                  className={`min-h-[30px] md:min-h-0 flex items-center gap-1 px-2.5 py-1 rounded-md font-bold text-[11px] cursor-pointer transition ${
+                    streetLayout === 'matrix'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isAr ? 'مصفوفة' : 'Matrix'}</span>
+                </button>
               </div>
             </div>
           </div>
 
+          {streetLayout === 'matrix' ? (
+            <MarketMatrixView
+              rows={marketRows}
+              lang={lang}
+              brokerTax={heatFx.brokerTax}
+              hasLocalStash={Boolean(localStash)}
+              onBuy={onBuy}
+              onSell={onSell}
+              onHoardStash={onHoardStash}
+            />
+          ) : (
+            <>
           {/* ================= PHONE TRADE CARDS (< 768px) ================= */}
           <div className="md:hidden space-y-2.5">
             {marketRows.map(
@@ -802,6 +891,8 @@ export const MarketTab: React.FC<Props> = ({
               </tbody>
             </table>
           </div>
+            </>
+          )}
         </>
       )}
 
