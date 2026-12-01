@@ -18,6 +18,7 @@ import {
   getEffectiveLobbyCost,
   getReputationEffects,
 } from './reputation';
+import { recordLedger } from './ledger';
 
 export const ELECTION_CYCLE_DAYS = 30;
 export const ELECTION_WINDOW_SECONDS = 10;
@@ -621,11 +622,26 @@ export function lobbyRival(state: GameState, rivalId: string): GameState {
       : r
   );
 
-  return appendLog(
+  const nextState = appendLog(
     { ...paid, rivals: nextRivals },
     'success',
     `دفعت رشوة سياسية ($${cost.toLocaleString()}) لـ ${rival.nameAr} — ضمنت صوته في الانتخابات القادمة!`,
     `Lobbied ${rival.nameEn} ($${cost.toLocaleString()}) — secured their vote for the next election!`
+  );
+  return recordLedger(
+    nextState,
+    {
+      category: 'empire',
+      kind: 'council_lobby',
+      cityId: state.cityId,
+      cashDelta: -cost,
+      titleAr: `رشوة سياسية: ${rival.nameAr}`,
+      titleEn: `Council Lobby: ${rival.nameEn}`,
+      detailAr: 'ضمان صوته في انتخابات العرّاب القادمة (+30 علاقة)',
+      detailEn: 'Secured vote for next Godfather election (+30 relation)',
+      severity: 'neutral',
+    },
+    { totalFinesAndBribes: cost }
   );
 }
 
@@ -678,7 +694,7 @@ export function issueGodfatherDecree(
     const cost = 8000;
     const paid = spendCash(state, cost);
     if (!paid) return state;
-    return appendLog(
+    const nextState = appendLog(
       {
         ...paid,
         heat: Math.max(0, Math.round((paid.heat - 25) * 10) / 10),
@@ -687,6 +703,21 @@ export function issueGodfatherDecree(
       'success',
       'قرار العرّاب: رشوة قسم الشرطة خفّضت الـ Heat بنسبة 25% فورًا.',
       'Godfather Decree: Bribed the precinct — Heat dropped by 25%.'
+    );
+    return recordLedger(
+      nextState,
+      {
+        category: 'empire',
+        kind: 'decree_bribe',
+        cityId: state.cityId,
+        cashDelta: -cost,
+        titleAr: 'مرسوم العرّاب: رشوة قسم الشرطة',
+        titleEn: 'Godfather Decree: Bribe Precinct',
+        detailAr: 'خفض الـ Heat فورًا بنسبة -25%',
+        detailEn: 'Instantly cooled Heat by -25%',
+        severity: 'positive',
+      },
+      { totalFinesAndBribes: cost }
     );
   }
 
@@ -741,7 +772,7 @@ export function issueGodfatherDecree(
         : r
     );
 
-    return awardReputation(
+    const struck = awardReputation(
       appendLog(
         {
           ...paid,
@@ -758,6 +789,21 @@ export function issueGodfatherDecree(
       `مرسوم العرّاب: ضربة FBI ضد ${target.nameAr}`,
       `Godfather Decree: FBI Strike on ${target.nameEn}`,
       { actorId: myActorId }
+    );
+    return recordLedger(
+      struck,
+      {
+        category: 'empire',
+        kind: 'decree_fbi',
+        cityId: target.cityId,
+        cashDelta: -cost,
+        titleAr: `مرسوم العرّاب: ضربة FBI ضد ${target.nameAr}`,
+        titleEn: `Godfather Decree: FBI Strike on ${target.nameEn}`,
+        detailAr: '-18% من ثروته وتعطيل قوافله 5 أيام',
+        detailEn: '-18% net worth & 5d supply halt',
+        severity: 'warn',
+      },
+      { totalFinesAndBribes: cost }
     );
   }
 

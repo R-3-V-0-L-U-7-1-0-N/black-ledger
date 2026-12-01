@@ -351,6 +351,61 @@ export interface ReputationState {
   history: ReputationEvent[];
 }
 
+export interface LoanSharkState {
+  loansTaken: number;       // Escalation tier while debt > 0 (resets to 0 when debt === 0)
+  lastLoanDay: number;      // Day of last Loan Shark borrow (0 = never)
+  collectorDueDay: number;  // Day when Debt Collectors strike if Loan Shark debt remains unpaid (0 = inactive)
+  timesCollected: number;   // Historical collector visits
+}
+
+export type LedgerCategory = 'finance' | 'trade' | 'gang' | 'empire';
+
+export interface LedgerEntry {
+  id: string;
+  day: number;
+  category: LedgerCategory;
+  kind: string;
+  cityId?: string;
+  titleAr: string;
+  titleEn: string;
+  detailAr?: string;
+  detailEn?: string;
+  cashDelta?: number;
+  debtDelta?: number;
+  profit?: number;
+  itemId?: string;
+  qty?: number;
+  unitPrice?: number;
+  severity?: 'neutral' | 'positive' | 'warn' | 'danger';
+}
+
+export interface LedgerLifetimeStats {
+  totalTradeRevenue: number;
+  totalTradeCost: number;
+  totalRealizedProfit: number;
+  totalUpkeepPaid: number;
+  totalPassiveIncome: number;
+  totalInterestAccrued: number;
+  totalBankYield: number;
+  totalLaunderFees: number;
+  totalFinesAndBribes: number;
+  totalLoansBorrowed: number;
+  totalDebtPaid: number;
+  totalCargoDumpedUnits: number;
+  totalGangSpend: number;
+  totalFightersLost: number;
+  totalWeaponsLost: number;
+  totalAmmoSpent: number;
+  firefightsWon: number;
+  firefightsLost: number;
+}
+
+export interface LedgerState {
+  seq: number;
+  entries: LedgerEntry[];
+  stats: LedgerLifetimeStats;
+}
+
 export interface GameState {
   seed: number;
   prngState: number;
@@ -392,6 +447,8 @@ export interface GameState {
   rivals: CouncilRival[];
   council: CouncilState;
   reputation?: ReputationState;
+  loanShark?: LoanSharkState;
+  ledger?: LedgerState;
 
   activeRaid: RaidEncounter | null;
   activeTrial: LegalCase | null;

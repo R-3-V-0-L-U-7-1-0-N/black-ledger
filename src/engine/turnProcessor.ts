@@ -74,6 +74,14 @@ import {
   reconcileReputationRank,
 } from './reputation';
 import { REPUTATION_CONSTANTS } from '../data/reputation';
+import { createInitialLedger, recordLedger } from './ledger';
+import {
+  createInitialLoanShark,
+  getLoanSharkStatus,
+  normalizeLoanSharkState,
+  onDebtRepaidLoanShark,
+  processDebtCollectorTick,
+} from './loanShark';
 
 export function appendLog(
   state: GameState,
@@ -169,6 +177,8 @@ export function createInitialState(
     rivals,
     council,
     reputation: createInitialReputation(),
+    loanShark: createInitialLoanShark(),
+    ledger: createInitialLedger(),
 
     activeRaid: null,
     activeTrial: null,
@@ -397,26 +407,43 @@ export function buyCommodity(
   );
   const nextThirst = adjustCityThirst(state.thirst, state.cityId, commodityId, thirstDelta);
 
-  return {
-    ...state,
-    dirtyCash,
-    cleanCash,
-    heat: Math.min(100, Math.round((state.heat + heatGain) * 10) / 10),
-    inventory: {
-      ...state.inventory,
-      [commodityId]: { qty: newQty, avgCost: newAvg, purity: newPurity },
-    },
-    prices: {
-      ...state.prices,
-      [commodityId]: {
-        ...entry,
-        stock: Math.max(0, availableStock - actualQty),
-        thirst: Math.round(nextThirst[state.cityId]?.[commodityId] ?? 0),
+  return recordLedger(
+    {
+      ...state,
+      dirtyCash,
+      cleanCash,
+      heat: Math.min(100, Math.round((state.heat + heatGain) * 10) / 10),
+      inventory: {
+        ...state.inventory,
+        [commodityId]: { qty: newQty, avgCost: newAvg, purity: newPurity },
       },
+      prices: {
+        ...state.prices,
+        [commodityId]: {
+          ...entry,
+          stock: Math.max(0, availableStock - actualQty),
+          thirst: Math.round(nextThirst[state.cityId]?.[commodityId] ?? 0),
+        },
+      },
+      saturation: nextSat,
+      thirst: nextThirst,
     },
-    saturation: nextSat,
-    thirst: nextThirst,
-  };
+    {
+      category: 'trade',
+      kind: 'buy',
+      cityId: state.cityId,
+      itemId: commodityId,
+      qty: actualQty,
+      unitPrice: effectiveUnitPrice,
+      cashDelta: -cost,
+      titleAr: `شراء ${actualQty} ${item.nameAr}`,
+      titleEn: `Bought ${actualQty}x ${item.nameEn}`,
+      detailAr: `${city.nameAr} • $${effectiveUnitPrice.toLocaleString()}/وحدة • الإجمالي -$${cost.toLocaleString()}`,
+      detailEn: `${city.nameEn} • $${effectiveUnitPrice.toLocaleString()}/u • Total -$${cost.toLocaleString()}`,
+      severity: 'neutral',
+    },
+    { totalTradeCost: cost }
+  );
 }
 
 export function sellCommodity(
@@ -525,7 +552,92 @@ export function sellCommodity(
     );
   }
 
-  return nextState;
+  return recordLedger(
+    nextState,
+    {
+      category: 'trade',
+      kind: 'sell',
+      cityId: state.cityId,
+      itemId: commodityId,
+      qty: actualQty,
+      unitPrice: effectiveUnitPrice,
+      cashDelta: revenue,
+      profit: realizedProfit,
+      titleAr: `بيع ${actualQty} ${item.nameAr}`,
+      titleEn: `Sold ${actualQty}x ${item.nameEn}`,
+      detailAr: `${city.nameAr} • $${effectiveUnitPrice.toLocaleString()}/وحدة (متوسط $${owned.avgCost.toLocaleString()}) • صافي: ${realizedProfit >= 0 ? '+' : ''}$${realizedProfit.toLocaleString()}`,
+      detailEn: `${city.nameEn} • $${effectiveUnitPrice.toLocaleString()}/u (avg $${owned.avgCost.toLocaleString()}) • P&L: ${realizedProfit >= 0 ? '+' : ''}$${realizedProfit.toLocaleString()}`,
+      severity: realizedProfit >= 0 ? 'positive' : 'warn',
+    },
+    {
+      totalTradeRevenue: revenue,
+      totalRealizedProfit: realizedProfit,
+    }
+  );
+}
+
+/**
+ * Tactical Custom Cargo Dump:
+ * Discards a chosen quantity of a pocket commodity for $0 cash.
+ * Does NOT lower global Heat (anti-exploit), but immediately lowers carried weight,
+ * cross-border customs risk, border bribe cost, and arrest seizure value.
+ */
+export function dumpCargo(
+  state: GameState,
+  commodityId: string,
+  qty: number,
+  actorId: string = 'player'
+): GameState {
+  if (qty <= 0 || state.gameOver || state.activeRaid || state.activeTrial) {
+    return state;
+  }
+  const item = COMMODITY_MAP[commodityId];
+  const owned = state.inventory[commodityId];
+  if (!item || !owned || owned.qty <= 0) return state;
+
+  const dumpQty = Math.floor(Math.min(qty, owned.qty));
+  if (dumpQty <= 0) return state;
+
+  const remaining = owned.qty - dumpQty;
+  const nextInv = { ...state.inventory };
+  if (remaining <= 0) {
+    delete nextInv[commodityId];
+  } else {
+    nextInv[commodityId] = { ...owned, qty: remaining };
+  }
+
+  const bookLoss = Math.round(dumpQty * owned.avgCost);
+  const weightFreed = Math.round(dumpQty * item.weight * 100) / 100;
+
+  let next = appendLog(
+    { ...state, inventory: nextInv },
+    'warn',
+    `تخلصت من ${dumpQty} ${item.nameAr} (-${weightFreed}w) لتخفيف خطر الجمارك والمضبوطات.`,
+    `Dumped ${dumpQty}x ${item.nameEn} (-${weightFreed}w) to reduce customs & seizure exposure.`
+  );
+
+  next = recordLedger(
+    next,
+    {
+      category: 'trade',
+      kind: 'dump_cargo',
+      cityId: state.cityId,
+      itemId: commodityId,
+      qty: dumpQty,
+      unitPrice: owned.avgCost,
+      profit: -bookLoss,
+      titleAr: `التخلص من بضاعة: ${dumpQty} ${item.nameAr}`,
+      titleEn: `Dumped Cargo: ${dumpQty}x ${item.nameEn}`,
+      detailAr: `تحرير ${weightFreed}w • خسارة دفترية -$${bookLoss.toLocaleString()} (بدون خفض Heat)`,
+      detailEn: `Freed ${weightFreed}w • Book loss -$${bookLoss.toLocaleString()} (Heat unchanged)`,
+      severity: 'warn',
+    },
+    {
+      totalCargoDumpedUnits: dumpQty,
+    }
+  );
+
+  return checkBankruptcy(next, actorId);
 }
 
 export function payDebt(
@@ -549,11 +661,28 @@ export function payDebt(
   }
 
   const nextDebt = state.debt - amt;
+  const nextLoanShark = onDebtRepaidLoanShark(state, amt, nextDebt);
   let next = appendLog(
-    { ...state, dirtyCash, cleanCash, debt: nextDebt },
+    { ...state, dirtyCash, cleanCash, debt: nextDebt, loanShark: nextLoanShark },
     'success',
     `سددت $${amt.toLocaleString()} من الدين.`,
     `Paid $${amt.toLocaleString()} toward your debt.`
+  );
+  next = recordLedger(
+    next,
+    {
+      category: 'finance',
+      kind: 'pay_debt',
+      cityId: state.cityId,
+      cashDelta: -amt,
+      debtDelta: -amt,
+      titleAr: `سداد دين (-$${amt.toLocaleString()})`,
+      titleEn: `Debt Repayment (-$${amt.toLocaleString()})`,
+      detailAr: `الدين المتبقي: $${nextDebt.toLocaleString()}`,
+      detailEn: `Remaining Debt: $${nextDebt.toLocaleString()}`,
+      severity: nextDebt === 0 ? 'positive' : 'neutral',
+    },
+    { totalDebtPaid: amt }
   );
   if (state.debt > 0 && nextDebt === 0) {
     next = awardReputation(
@@ -568,24 +697,55 @@ export function payDebt(
 }
 
 export function takeEmergencyLoan(state: GameState): GameState {
-  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
-  if (!diff.allowLoanShark || state.gameOver || state.activeRaid || state.activeTrial) {
+  const status = getLoanSharkStatus(state);
+  if (!status.eligible) {
     return state;
   }
 
-  const loanAmount = 3000;
-  const debtAdded = Math.round(loanAmount * 1.15);
-  const loaned = appendLog(
+  const prevLs = normalizeLoanSharkState(state.loanShark);
+  const loanAmount = status.loanAmount;
+  const debtAdded = status.debtAdded;
+  const feePct = Math.round(status.feeRate * 100);
+  const nextCollectorDue =
+    prevLs.collectorDueDay > state.day
+      ? prevLs.collectorDueDay
+      : state.day + status.graceDays;
+
+  let loaned = appendLog(
     {
       ...state,
       dirtyCash: state.dirtyCash + loanAmount,
       debt: state.debt + debtAdded,
       heat: Math.min(100, state.heat + 5),
+      loanShark: {
+        ...prevLs,
+        loansTaken: prevLs.loansTaken + 1,
+        lastLoanDay: state.day,
+        collectorDueDay: nextCollectorDue,
+      },
     },
     'warn',
-    `اقترضت $${loanAmount.toLocaleString()} من المرابي (+$${debtAdded.toLocaleString()} للدين).`,
-    `Borrowed $${loanAmount.toLocaleString()} from Loan Shark (+$${debtAdded.toLocaleString()} debt).`
+    `اقترضت $${loanAmount.toLocaleString()} من المرابي (عمولة +${feePct}% = +$${debtAdded.toLocaleString()} دين • مهلة المحصّلين: ${status.graceDays} يوم).`,
+    `Borrowed $${loanAmount.toLocaleString()} from Loan Shark (+${feePct}% fee = +$${debtAdded.toLocaleString()} debt • Collector grace: ${status.graceDays}d).`
   );
+
+  loaned = recordLedger(
+    loaned,
+    {
+      category: 'finance',
+      kind: 'loan_shark',
+      cityId: state.cityId,
+      cashDelta: loanAmount,
+      debtDelta: debtAdded,
+      titleAr: `قرض مرابي (+$${loanAmount.toLocaleString()})`,
+      titleEn: `Loan Shark Borrow (+$${loanAmount.toLocaleString()})`,
+      detailAr: `عمولة +${feePct}% (+$${debtAdded.toLocaleString()} للدين) • مهلة المحصّلين حتى يوم ${nextCollectorDue}`,
+      detailEn: `+${feePct}% fee (+$${debtAdded.toLocaleString()} debt) • Collectors due Day ${nextCollectorDue}`,
+      severity: 'warn',
+    },
+    { totalLoansBorrowed: loanAmount }
+  );
+
   return penalizeReputation(loaned, {
     flatPenalty: REPUTATION_CONSTANTS.loanSharkRpPenalty,
     reasonAr: 'الاقتراض من المرابي يضعف هيبتك',
@@ -609,7 +769,7 @@ export function doStreetHustle(state: GameState): GameState {
   if (totalCash >= 500 || invCount > 0) return state;
 
   const payout = 1000;
-  return appendLog(
+  const hustled = appendLog(
     {
       ...state,
       dirtyCash: state.dirtyCash + payout,
@@ -620,6 +780,17 @@ export function doStreetHustle(state: GameState): GameState {
     `نفذت شغلانة شارع سريعة وكسبت $${payout.toLocaleString()} (+15% Heat).`,
     `Pulled a quick Street Hustle for $${payout.toLocaleString()} (+15% Heat).`
   );
+  return recordLedger(hustled, {
+    category: 'finance',
+    kind: 'street_hustle',
+    cityId: state.cityId,
+    cashDelta: payout,
+    titleAr: `شغلانة شارع طارئة (+$${payout.toLocaleString()})`,
+    titleEn: `Emergency Street Hustle (+$${payout.toLocaleString()})`,
+    detailAr: 'دخل كاش قذر طارئ (+15% Heat)',
+    detailEn: 'Emergency dirty cash (+15% Heat)',
+    severity: 'warn',
+  });
 }
 
 export function launderMoney(state: GameState, amount: number): GameState {
@@ -653,7 +824,22 @@ export function launderMoney(state: GameState, amount: number): GameState {
       `Exceeded safe daily laundering cap! Audit suspicion rose (+${suspicionGain}%).`
     );
   }
-  return next;
+  const launderFee = amt - netClean;
+  return recordLedger(
+    next,
+    {
+      category: 'finance',
+      kind: 'launder',
+      cityId: state.cityId,
+      cashDelta: -launderFee,
+      titleAr: `غسيل أموال ($${amt.toLocaleString()} ← $${netClean.toLocaleString()} نضيف)`,
+      titleEn: `Laundered $${amt.toLocaleString()} → $${netClean.toLocaleString()} Clean`,
+      detailAr: `عمولة الواجهة (${Math.round(front.feeRate * 100)}%): -$${launderFee.toLocaleString()}${suspicionGain > 0 ? ` • +${suspicionGain}% شك` : ''}`,
+      detailEn: `Front fee (${Math.round(front.feeRate * 100)}%): -$${launderFee.toLocaleString()}${suspicionGain > 0 ? ` • +${suspicionGain}% Suspicion` : ''}`,
+      severity: suspicionGain > 0 ? 'warn' : 'neutral',
+    },
+    { totalLaunderFees: launderFee }
+  );
 }
 
 export function upgradeFront(state: GameState): GameState {
@@ -665,12 +851,23 @@ export function upgradeFront(state: GameState): GameState {
   const paid = spendCash(state, target.cost, true);
   if (!paid) return state;
 
-  return appendLog(
+  const next = appendLog(
     { ...paid, frontLevel: nextLvl },
     'success',
     `تم تطوير الواجهة الشرعية إلى: ${target.nameAr}!`,
     `Upgraded Legal Front to: ${target.nameEn}!`
   );
+  return recordLedger(next, {
+    category: 'empire',
+    kind: 'upgrade_front',
+    cityId: state.cityId,
+    cashDelta: -target.cost,
+    titleAr: `ترقية الواجهة الشرعية: ${target.nameAr}`,
+    titleEn: `Upgraded Legal Front: ${target.nameEn}`,
+    detailAr: `سقف الغسيل $${target.dailyCap.toLocaleString()}/يوم • دخل نضيف +$${target.passiveIncome.toLocaleString()}/يوم`,
+    detailEn: `Safe cap $${target.dailyCap.toLocaleString()}/d • Clean income +$${target.passiveIncome.toLocaleString()}/d`,
+    severity: 'positive',
+  });
 }
 
 export function upgradeCargo(state: GameState): GameState {
@@ -682,12 +879,23 @@ export function upgradeCargo(state: GameState): GameState {
   const paid = spendCash(state, target.cost, true);
   if (!paid) return state;
 
-  return appendLog(
+  const next = appendLog(
     { ...paid, cargoLevel: nextLvl },
     'success',
     `تم تطوير اللوجستيات إلى: ${target.nameAr} (سعة ${target.capacity}).`,
     `Upgraded Logistics to: ${target.nameEn} (${target.capacity} capacity).`
   );
+  return recordLedger(next, {
+    category: 'empire',
+    kind: 'upgrade_cargo',
+    cityId: state.cityId,
+    cashDelta: -target.cost,
+    titleAr: `ترقية اللوجستيات: ${target.nameAr}`,
+    titleEn: `Upgraded Cargo Fleet: ${target.nameEn}`,
+    detailAr: `السعة الجديدة: ${target.capacity}w`,
+    detailEn: `New capacity: ${target.capacity}w`,
+    severity: 'positive',
+  });
 }
 
 export function spendCash(
@@ -759,6 +967,108 @@ export type GangActionType =
   | 'buy_vehicle';
 
 export function gangAction(state: GameState, action: GangActionType): GameState {
+  const result = executeGangAction(state, action);
+  if (result === state) return state;
+
+  const prevFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
+  const nextFunds = result.dirtyCash + result.cleanCash + result.bank.checking;
+  const spent = Math.max(0, prevFunds - nextFunds);
+  if (spent <= 0) return result;
+
+  let titleAr = 'عملية عصابة وتسليح';
+  let titleEn = 'Syndicate Operation';
+  let detailAr = `المصروف: -$${spent.toLocaleString()}`;
+  let detailEn = `Cost: -$${spent.toLocaleString()}`;
+
+  if (action === 'hire_enforcer' || action.startsWith('hire_combat:')) {
+    const rankId = (action === 'hire_enforcer' ? 'soldiers' : action.slice('hire_combat:'.length)) as CombatRankId;
+    const cfg = COMBAT_RANK_MAP[rankId];
+    titleAr = `تجنيد مقاتل: ${cfg?.nameAr || rankId}`;
+    titleEn = `Recruited Fighter: ${cfg?.nameEn || rankId}`;
+  } else if (action === 'hire_runner' || action.startsWith('hire_runner_rank:')) {
+    const rankId = (action === 'hire_runner' ? 'mules' : action.slice('hire_runner_rank:'.length)) as RunnerRankId;
+    const cfg = RUNNER_RANK_MAP[rankId];
+    titleAr = `تجنيد موزّع: ${cfg?.nameAr || rankId}`;
+    titleEn = `Recruited Distributor: ${cfg?.nameEn || rankId}`;
+  } else if (action === 'buy_light' || action === 'buy_medium' || action === 'buy_heavy' || action.startsWith('buy_weapon:')) {
+    const wId = (
+      action === 'buy_light'
+        ? 'pistol_9mm'
+        : action === 'buy_medium'
+        ? 'smg_mp5'
+        : action === 'buy_heavy'
+        ? 'rifle_ak'
+        : action.slice('buy_weapon:'.length)
+    ) as WeaponId;
+    const w = WEAPON_MAP[wId];
+    titleAr = `شراء سلاح: ${w?.nameAr || wId}`;
+    titleEn = `Bought Weapon: ${w?.nameEn || wId}`;
+  } else if (action.startsWith('restock_ammo:')) {
+    const wId = action.slice('restock_ammo:'.length) as WeaponId;
+    const w = WEAPON_MAP[wId];
+    titleAr = `شراء ذخيرة: ${w?.nameAr || wId}`;
+    titleEn = `Restocked Ammo: ${w?.nameEn || wId}`;
+  } else if (action === 'restock_all_ammo') {
+    titleAr = 'تعبئة شاملة لكل الذخيرة';
+    titleEn = 'Bulk Ammo Restock (All Weapons)';
+  } else if (action.startsWith('maintain_weapon:')) {
+    const wId = action.slice('maintain_weapon:'.length) as WeaponId;
+    const w = WEAPON_MAP[wId];
+    titleAr = `صيانة سلاح: ${w?.nameAr || wId}`;
+    titleEn = `Weapon Maintenance: ${w?.nameEn || wId}`;
+  } else if (action === 'maintain_all_weapons') {
+    titleAr = 'صيانة شاملة لكل الترسانة';
+    titleEn = 'Full Arsenal Maintenance';
+  } else if (action === 'upgrade_armory') {
+    titleAr = 'توسعة مخزن السلاح (Armory)';
+    titleEn = 'Expanded Syndicate Armory';
+  } else if (action === 'upgrade_ammo_depot') {
+    titleAr = 'توسعة مخزن الذخيرة (Ammo Depot)';
+    titleEn = 'Expanded Ammo Depot';
+  } else if (action === 'upgrade_enforcer_tier') {
+    titleAr = 'ترقية عقيدة الجناح القتالي';
+    titleEn = 'Upgraded Paramilitary Doctrine';
+  } else if (action === 'upgrade_runner_tier') {
+    titleAr = 'ترقية عقيدة شبكة التوزيع';
+    titleEn = 'Upgraded Distribution Doctrine';
+  } else if (action === 'hire_driver') {
+    titleAr = 'تعيين سائق هروب محترف';
+    titleEn = 'Hired Getaway Driver';
+  } else if (action === 'hire_lawyer') {
+    titleAr = 'التعاقد مع محامي فاسد';
+    titleEn = 'Retained Corrupt Lawyer';
+  } else if (action === 'pay_bonus') {
+    titleAr = 'توزيع مكافآت ولاء العصابة (+20%)';
+    titleEn = 'Paid Syndicate Loyalty Bonuses (+20%)';
+  } else if (action === 'buy_safehouse') {
+    titleAr = 'شراء مخبأ سري (+16% هروب)';
+    titleEn = 'Bought Safe House (+16% Escape)';
+  } else if (action === 'buy_passport') {
+    titleAr = 'شراء جواز سفر مزوّر';
+    titleEn = 'Bought Fake Passport';
+  } else if (action === 'buy_vehicle') {
+    titleAr = 'شراء مركبة هروب (+14% هروب)';
+    titleEn = 'Bought Escape Vehicle (+14% Escape)';
+  }
+
+  return recordLedger(
+    result,
+    {
+      category: 'gang',
+      kind: `gang_${action.split(':')[0]}`,
+      cityId: result.cityId,
+      cashDelta: -spent,
+      titleAr,
+      titleEn,
+      detailAr,
+      detailEn,
+      severity: 'neutral',
+    },
+    { totalGangSpend: spent }
+  );
+}
+
+function executeGangAction(state: GameState, action: GangActionType): GameState {
   if (state.gameOver || state.activeRaid || state.activeTrial) return state;
 
   const norm = normalizeGangState(state.gang);
@@ -767,21 +1077,21 @@ export function gangAction(state: GameState, action: GangActionType): GameState 
   const armory = ARMORY_UPGRADES[norm.armoryLevel];
   const ammoDepot = AMMO_DEPOT_UPGRADES[norm.ammoDepotLevel];
 
-  // Legacy aliases mapped cleanly
+  // Legacy aliases mapped cleanly (avoid double-logging via executeGangAction)
   if (action === 'hire_runner') {
-    return gangAction(state, 'hire_runner_rank:mules');
+    return executeGangAction(state, 'hire_runner_rank:mules');
   }
   if (action === 'hire_enforcer') {
-    return gangAction(state, 'hire_combat:soldiers');
+    return executeGangAction(state, 'hire_combat:soldiers');
   }
   if (action === 'buy_light') {
-    return gangAction(state, 'buy_weapon:pistol_9mm');
+    return executeGangAction(state, 'buy_weapon:pistol_9mm');
   }
   if (action === 'buy_medium') {
-    return gangAction(state, 'buy_weapon:smg_mp5');
+    return executeGangAction(state, 'buy_weapon:smg_mp5');
   }
   if (action === 'buy_heavy') {
-    return gangAction(state, 'buy_weapon:rifle_ak');
+    return executeGangAction(state, 'buy_weapon:rifle_ak');
   }
 
   // 1. Hire Hierarchical Combat Units
@@ -1181,6 +1491,23 @@ export function advanceDays(
     const paid = spendCash(current, totalTravelCost, true);
     if (!paid) return state;
     current = paid;
+    if (totalTravelCost > 0) {
+      current = recordLedger(
+        current,
+        {
+          category: 'empire',
+          kind: 'travel',
+          cityId: targetCityId,
+          cashDelta: -totalTravelCost,
+          titleAr: `سفر إلى ${target.nameAr}${bribe > 0 ? ' (برشوة جمارك)' : ''}`,
+          titleEn: `Traveled to ${target.nameEn}${bribe > 0 ? ' (Customs Bribed)' : ''}`,
+          detailAr: `تذكرة $${target.travelCost.toLocaleString()}${bribe > 0 ? ` • رشوة جمارك $${bribe.toLocaleString()}` : ''}`,
+          detailEn: `Ticket $${target.travelCost.toLocaleString()}${bribe > 0 ? ` • Customs bribe $${bribe.toLocaleString()}` : ''}`,
+          severity: 'neutral',
+        },
+        bribe > 0 ? { totalFinesAndBribes: bribe } : undefined
+      );
+    }
 
     const cargoUsed = getCargoUsed(current.inventory);
     const customsRisk = calculateCustomsRisk(current, targetCityId, bribeApplicable);
@@ -1272,8 +1599,11 @@ export function advanceDays(
       pendingArrival = null;
     }
 
+    let dayDebtInterest = 0;
     if (current.debt > 0) {
+      const prevDebt = current.debt;
       current.debt = Math.round(current.debt * (1 + current.debtInterestRate));
+      dayDebtInterest = Math.max(0, current.debt - prevDebt);
     }
 
     const front = FRONT_UPGRADES[current.frontLevel];
@@ -1301,9 +1631,13 @@ export function advanceDays(
       }
     }
 
+    let dayAssetOpEx = 0;
+    let dayAssetInputs = 0;
     // Production Assets daily tick (3-Physics)
     if (current.assets.length > 0) {
       const assetRes = processDailyAssetsTick(current);
+      dayAssetOpEx = assetRes.opExSpent;
+      dayAssetInputs = assetRes.inputCostSpent;
       current.assets = assetRes.nextAssets;
       current.dirtyCash = assetRes.dirtyCash;
       current.cleanCash = assetRes.cleanCash;
@@ -1402,6 +1736,12 @@ export function advanceDays(
       current = appendLog(current, l.type, l.ar, l.en);
     }
 
+    // Debt Collector enforcement (only triggers if Loan Shark overdue)
+    const collRes = processDebtCollectorTick(current);
+    if (collRes.triggered) {
+      current = appendLog(collRes.nextState, 'danger', collRes.logAr, collRes.logEn);
+    }
+
     // Heat cooling & Route Heat decay
     const netWorth = calculateNetWorth(current, actorId);
     const heatFloor =
@@ -1445,6 +1785,85 @@ export function advanceDays(
 
     for (const l of councilRes.logs) {
       current = appendLog(current, l.type, l.ar, l.en);
+    }
+
+    // Emit single clean Daily P&L Ledger Summary (explains exactly why cash/debt changed today!)
+    const dayUpkeepTotal =
+      totalUpkeep + dayAssetOpEx + dayAssetInputs + ecoRes.stashUpkeepTotal;
+    const dayPassive = front.passiveIncome + Math.max(0, councilRes.dirtyCashDelta);
+    const dayAutoSales = ecoRes.dripRevenueTotal + ecoRes.wholesaleRevenueTotal;
+    const dayBankYield = bankTick.bankYieldEarned;
+    const dayNetCash = dayPassive + dayAutoSales + dayBankYield - dayUpkeepTotal;
+
+    if (
+      dayUpkeepTotal > 0 ||
+      dayPassive > 0 ||
+      dayAutoSales > 0 ||
+      dayBankYield > 0 ||
+      dayDebtInterest > 0
+    ) {
+      const detAr: string[] = [];
+      const detEn: string[] = [];
+      if (front.passiveIncome > 0) {
+        detAr.push(`دخل واجهة +$${front.passiveIncome.toLocaleString()}`);
+        detEn.push(`Front +$${front.passiveIncome.toLocaleString()}`);
+      }
+      if (councilRes.dirtyCashDelta > 0) {
+        detAr.push(`إتاوة عرّاب +$${councilRes.dirtyCashDelta.toLocaleString()}`);
+        detEn.push(`Tribute +$${councilRes.dirtyCashDelta.toLocaleString()}`);
+      }
+      if (dayAutoSales > 0) {
+        detAr.push(`تقطير/جملة +$${dayAutoSales.toLocaleString()}`);
+        detEn.push(`Drip/WL +$${dayAutoSales.toLocaleString()}`);
+      }
+      if (dayBankYield > 0) {
+        detAr.push(`عوائد بنك +$${dayBankYield.toLocaleString()}`);
+        detEn.push(`Bank Yield +$${dayBankYield.toLocaleString()}`);
+      }
+      if (front.dailyUpkeep + cargo.dailyUpkeep > 0) {
+        detAr.push(`واجهة/شحن -$${(front.dailyUpkeep + cargo.dailyUpkeep).toLocaleString()}`);
+        detEn.push(`Front/Cargo -$${(front.dailyUpkeep + cargo.dailyUpkeep).toLocaleString()}`);
+      }
+      if (gangWages > 0) {
+        detAr.push(`رواتب عصابة -$${gangWages.toLocaleString()}`);
+        detEn.push(`Crew Wages -$${gangWages.toLocaleString()}`);
+      }
+      if (dayAssetOpEx + dayAssetInputs > 0) {
+        detAr.push(`مصانع -$${(dayAssetOpEx + dayAssetInputs).toLocaleString()}`);
+        detEn.push(`Assets -$${(dayAssetOpEx + dayAssetInputs).toLocaleString()}`);
+      }
+      if (ecoRes.stashUpkeepTotal > 0) {
+        detAr.push(`مخازن -$${ecoRes.stashUpkeepTotal.toLocaleString()}`);
+        detEn.push(`Stash -$${ecoRes.stashUpkeepTotal.toLocaleString()}`);
+      }
+      if (dayDebtInterest > 0) {
+        detAr.push(`فائدة دين +$${dayDebtInterest.toLocaleString()}`);
+        detEn.push(`Debt Int +$${dayDebtInterest.toLocaleString()}`);
+      }
+
+      current = recordLedger(
+        current,
+        {
+          category: 'finance',
+          kind: 'daily_pnl',
+          cityId: current.cityId,
+          cashDelta: dayNetCash,
+          debtDelta: dayDebtInterest > 0 ? dayDebtInterest : undefined,
+          titleAr: `ملخص اليوم ${current.day} (Daily P&L)`,
+          titleEn: `Day ${current.day} Financial Summary (P&L)`,
+          detailAr: detAr.join(' • '),
+          detailEn: detEn.join(' • '),
+          severity: dayNetCash >= 0 ? 'positive' : 'neutral',
+        },
+        {
+          totalUpkeepPaid: dayUpkeepTotal,
+          totalPassiveIncome: dayPassive,
+          totalInterestAccrued: dayDebtInterest,
+          totalBankYield: dayBankYield,
+          totalTradeRevenue: dayAutoSales,
+          totalRealizedProfit: ecoRes.dripProfitTotal,
+        }
+      );
     }
 
     // Refresh city prices, stock, demand, thirst & dynamic events
@@ -1502,6 +1921,21 @@ export function advanceDays(
           'danger',
           `تفتيش ضريبي مفاجئ! غرامة $${fine.toLocaleString()} من الكاش النظيف وارتفاع الـ Heat.`,
           `Surprise financial audit! Fined $${fine.toLocaleString()} from Clean Cash and Heat spiked.`
+        );
+        current = recordLedger(
+          current,
+          {
+            category: 'finance',
+            kind: 'tax_audit',
+            cityId: current.cityId,
+            cashDelta: -fine,
+            titleAr: `غرامة تفتيش ضريبي (-$${fine.toLocaleString()})`,
+            titleEn: `Tax Audit Fine (-$${fine.toLocaleString()})`,
+            detailAr: 'خصم من الكاش النظيف +15% Heat',
+            detailEn: 'Deducted from Clean Cash • +15% Heat',
+            severity: 'danger',
+          },
+          { totalFinesAndBribes: fine }
         );
         break;
       }

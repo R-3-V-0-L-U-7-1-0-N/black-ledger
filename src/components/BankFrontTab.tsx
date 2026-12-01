@@ -11,6 +11,7 @@ import {
 import { CARGO_UPGRADES, CD_OPTIONS, FRONT_UPGRADES } from '../data/upgrades';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { GameState, Lang } from '../engine/types';
+import { getLoanSharkStatus } from '../engine/loanShark';
 
 interface Props {
   state: GameState;
@@ -86,6 +87,7 @@ export const BankFrontTab: React.FC<Props> = ({
     bankAmt > 0 &&
     bankAmt <= state.bank.offshore;
 
+  const loanStatus = getLoanSharkStatus(state);
   const canStreetHustle =
     diff.allowStreetHustle &&
     !state.hustledToday &&
@@ -233,19 +235,51 @@ export const BankFrontTab: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Emergency Liquidity Section */}
+          {/* Emergency Liquidity Section (Governed Loan Shark + Street Hustle) */}
           <div className="pt-2 border-t border-zinc-800 space-y-2">
-            <div className="text-[11px] text-zinc-400 font-semibold flex items-center gap-1">
-              <Zap className="w-3.5 h-3.5 text-rose-400" />
-              {isAr ? 'سيولة الطوارئ' : 'Emergency Liquidity'}
+            <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+              <span className="text-zinc-400 font-semibold flex items-center gap-1">
+                <Zap className="w-3.5 h-3.5 text-rose-400" />
+                {isAr ? 'سيولة الطوارئ' : 'Emergency Liquidity'}
+              </span>
+              {loanStatus.allowed && (
+                <span className="font-mono text-[10px] text-zinc-400">
+                  {isAr ? 'سقف الدين:' : 'Cap:'} ${state.debt.toLocaleString()}/$
+                  {loanStatus.maxDebt.toLocaleString()} • +
+                  {Math.round(loanStatus.feeRate * 100)}%
+                </span>
+              )}
             </div>
+
+            {loanStatus.collectorActive && (
+              <div
+                className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-mono border ${
+                  loanStatus.collectorDaysLeft <= 3
+                    ? 'bg-rose-950/60 border-rose-500/60 text-rose-200'
+                    : 'bg-amber-950/35 border-amber-500/40 text-amber-200'
+                }`}
+              >
+                <span>
+                  {isAr
+                    ? `مهلة محصّلي المرابي: باقي ${loanStatus.collectorDaysLeft} يوم`
+                    : `Loan Shark Collectors due in ${loanStatus.collectorDaysLeft}d`}
+                </span>
+                <span className="text-[10px] opacity-80">
+                  {isAr ? '(سدد $1K+ للتمديد)' : '(Pay $1K+ to extend)'}
+                </span>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-2">
               <button
-                disabled={!diff.allowLoanShark}
+                disabled={!loanStatus.eligible}
                 onClick={onEmergencyLoan}
+                title={isAr ? loanStatus.lockReasonAr : loanStatus.lockReasonEn}
                 className="min-h-[42px] md:min-h-0 bg-rose-950/50 hover:bg-rose-900/60 disabled:opacity-30 border border-rose-500/40 text-rose-200 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
               >
-                {isAr ? 'قرض مرابي (+$3,000)' : 'Loan Shark (+$3,000)'}
+                {isAr
+                  ? `قرض مرابي (+$${(loanStatus.loanAmount || 3000).toLocaleString()})`
+                  : `Loan Shark (+$${(loanStatus.loanAmount || 3000).toLocaleString()})`}
               </button>
               <button
                 disabled={!canStreetHustle}
@@ -255,6 +289,12 @@ export const BankFrontTab: React.FC<Props> = ({
                 {isAr ? 'شغلانة شارع (+$1,000)' : 'Street Hustle (+$1,000)'}
               </button>
             </div>
+
+            {!loanStatus.eligible && loanStatus.lockReasonEn && (
+              <div className="text-[10px] text-zinc-500 leading-snug">
+                {isAr ? loanStatus.lockReasonAr : loanStatus.lockReasonEn}
+              </div>
+            )}
           </div>
         </div>
       </div>

@@ -10,6 +10,7 @@ import {
 import { getGangBonusCost, normalizeGangState } from '../data/upgrades';
 import { GameState, PagerMessage, ReputationEvent, ReputationState } from './types';
 import { getNetWorth } from './market';
+import { recordLedger } from './ledger';
 
 export function createInitialReputation(): ReputationState {
   return {
@@ -326,6 +327,16 @@ export function reconcileReputationRank(
       `ترقية في السمعة! وصلت إلى الرتبة R${cfg.level}: ${cfg.nameAr} (${cfg.nameEn})!`,
       `RANK UP! You reached Rank ${cfg.level}: ${cfg.nameEn}!`
     );
+    nextState = recordLedger(nextState, {
+      category: 'empire',
+      kind: 'rank_up',
+      cityId: nextState.cityId,
+      titleAr: `ترقية رتبة: R${cfg.level} ${cfg.nameAr}`,
+      titleEn: `Rank Promotion: R${cfg.level} ${cfg.nameEn}`,
+      detailAr: `السمعة الحالية: ${rep.rp.toLocaleString()} RP`,
+      detailEn: `Current Reputation: ${rep.rp.toLocaleString()} RP`,
+      severity: 'positive',
+    });
   } else if (nextRank < rep.rank) {
     const cfg = getRankConfig(nextRank);
     nextState = pushRepLog(
@@ -334,6 +345,16 @@ export function reconcileReputationRank(
       `تراجعت هيبتك في السوق إلى الرتبة R${cfg.level}: ${cfg.nameAr}!`,
       `REPUTATION DROP! Your street standing fell to Rank ${cfg.level}: ${cfg.nameEn}.`
     );
+    nextState = recordLedger(nextState, {
+      category: 'empire',
+      kind: 'rank_drop',
+      cityId: nextState.cityId,
+      titleAr: `تراجع الرتبة إلى R${cfg.level} ${cfg.nameAr}`,
+      titleEn: `Rank Demoted to R${cfg.level} ${cfg.nameEn}`,
+      detailAr: `السمعة الحالية: ${rep.rp.toLocaleString()} RP`,
+      detailEn: `Current Reputation: ${rep.rp.toLocaleString()} RP`,
+      severity: 'danger',
+    });
   }
 
   return nextState;

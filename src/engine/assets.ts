@@ -21,6 +21,7 @@ import { getCargoCapacity, getCargoUsed, getNetWorth } from './market';
 import { getAssetPhysicsKind, getPrecursorsPerBatch } from './economy';
 import { nextRand } from './prng';
 import { awardReputation } from './reputation';
+import { recordLedger } from './ledger';
 
 function pushLog(
   state: GameState,
@@ -277,7 +278,17 @@ export function buildAsset(
     'Milestone: Established your first production facility',
     { milestoneKey: 'first_asset' }
   );
-  return next;
+  return recordLedger(next, {
+    category: 'empire',
+    kind: 'asset_build',
+    cityId,
+    titleAr: `تأسيس منشأة: ${bp.nameAr}`,
+    titleEn: `Built Facility: ${bp.nameEn}`,
+    detailAr: `المدينة: ${city.nameAr} • رأس المال: $${bp.baseCapEx.toLocaleString()}`,
+    detailEn: `City: ${city.nameEn} • CapEx: $${bp.baseCapEx.toLocaleString()}`,
+    cashDelta: -bp.baseCapEx,
+    severity: 'positive',
+  });
 }
 
 export function upgradeAsset(state: GameState, assetId: string): GameState {
@@ -330,7 +341,17 @@ export function upgradeAsset(state: GameState, assetId: string): GameState {
       { milestoneKey: 'tier4_asset' }
     );
   }
-  return next;
+  return recordLedger(next, {
+    category: 'empire',
+    kind: 'asset_upgrade',
+    cityId: asset.cityId,
+    titleAr: `ترقية ${bp.nameAr} إلى Tier ${nextTier}`,
+    titleEn: `Upgraded ${bp.nameEn} to Tier ${nextTier}`,
+    detailAr: `نقاء ${tierCfg.purity}x • التكلفة: $${cost.toLocaleString()}`,
+    detailEn: `${tierCfg.purity}x Purity • Cost: $${cost.toLocaleString()}`,
+    cashDelta: -cost,
+    severity: 'positive',
+  });
 }
 
 export function switchAssetCommodity(
@@ -503,7 +524,7 @@ export function collectAssetOutput(
     ((prev.qty * prevPurity + takeQty * (asset.storedPurity || 1)) / nextQty).toFixed(3)
   );
 
-  return pushLog(
+  const nextState = pushLog(
     {
       ...state,
       inventory: {
@@ -522,6 +543,19 @@ export function collectAssetOutput(
     `استلمت ${takeQty} وحدة من ${item.nameAr} (نقاء ${asset.storedPurity}x) من مخزن الموقع.`,
     `Collected ${takeQty}x ${item.nameEn} (${asset.storedPurity}x Purity) from site storage.`
   );
+  return recordLedger(nextState, {
+    category: 'trade',
+    kind: 'asset_collect',
+    cityId: asset.cityId,
+    itemId: asset.commodityId,
+    qty: takeQty,
+    unitPrice: asset.storedAvgCost,
+    titleAr: `استلام إنتاج: ${takeQty} ${item.nameAr}`,
+    titleEn: `Collected Output: ${takeQty}x ${item.nameEn}`,
+    detailAr: `نقاء ${asset.storedPurity}x • تكلفة الوحدة ~$${asset.storedAvgCost.toLocaleString()}`,
+    detailEn: `${asset.storedPurity}x Purity • Unit cost ~$${asset.storedAvgCost.toLocaleString()}`,
+    severity: 'positive',
+  });
 }
 
 export function liquidateAsset(state: GameState, assetId: string): GameState {
@@ -532,7 +566,7 @@ export function liquidateAsset(state: GameState, assetId: string): GameState {
   const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
   const refund = Math.round(asset.investedCapEx * 0.55);
 
-  return pushLog(
+  const nextState = pushLog(
     {
       ...state,
       dirtyCash: state.dirtyCash + refund,
@@ -542,6 +576,17 @@ export function liquidateAsset(state: GameState, assetId: string): GameState {
     `تمت تصفية ${bp.nameAr} واسترداد $${refund.toLocaleString()} (55% من رأس المال).`,
     `Liquidated ${bp.nameEn} for $${refund.toLocaleString()} (55% CapEx recovery).`
   );
+  return recordLedger(nextState, {
+    category: 'empire',
+    kind: 'asset_liquidate',
+    cityId: asset.cityId,
+    titleAr: `تصفية منشأة: ${bp.nameAr}`,
+    titleEn: `Liquidated Facility: ${bp.nameEn}`,
+    detailAr: `استرداد 55% من رأس المال (+$${refund.toLocaleString()})`,
+    detailEn: `Recovered 55% CapEx (+$${refund.toLocaleString()})`,
+    cashDelta: refund,
+    severity: 'warn',
+  });
 }
 
 export function processDailyAssetsTick(state: GameState): {
@@ -556,6 +601,8 @@ export function processDailyAssetsTick(state: GameState): {
   loyaltyDelta: number;
   repelledSiteRaids: number;
   dismantledSites: number;
+  opExSpent: number;
+  inputCostSpent: number;
   nextPrng: number;
   logs: { type: PagerMessage['type']; ar: string; en: string }[];
 } {
@@ -569,6 +616,8 @@ export function processDailyAssetsTick(state: GameState): {
   let loyaltyDelta = 0;
   let repelledSiteRaids = 0;
   let dismantledSites = 0;
+  let opExSpent = 0;
+  let inputCostSpent = 0;
   let rng = state.prngState;
   const logs: { type: PagerMessage['type']; ar: string; en: string }[] = [];
 
@@ -653,6 +702,7 @@ export function processDailyAssetsTick(state: GameState): {
         if (rem > 0) {
           checking = Math.max(0, checking - rem);
         }
+        opExSpent += dailyOpEx;
       } else {
         opExPaid = false;
         loyaltyDelta -= 5;
@@ -765,6 +815,7 @@ export function processDailyAssetsTick(state: GameState): {
             if (rem > 0) {
               checking = Math.max(0, checking - rem);
             }
+            inputCostSpent += inputCost;
 
             const spaceLeft = maxStorage - asset.storedQty;
             const produced = Math.min(batchOut, spaceLeft);
@@ -915,6 +966,8 @@ export function processDailyAssetsTick(state: GameState): {
     loyaltyDelta,
     repelledSiteRaids,
     dismantledSites,
+    opExSpent,
+    inputCostSpent,
     nextPrng: rng,
     logs,
   };

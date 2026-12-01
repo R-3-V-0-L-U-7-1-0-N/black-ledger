@@ -178,7 +178,8 @@ describe('Reputation & Rank System (Rank 1 Nobody -> Rank 10 Shadow Sovereign)',
     s = payDebt(s, s.debt);
     expect(normalizeReputationState(s.reputation).rp).toBe(65);
 
-    s = takeEmergencyLoan(s);
+    // Loan Shark requires low liquid funds (< $4,500 on Medium)
+    s = takeEmergencyLoan({ ...s, dirtyCash: 1000, cleanCash: 0 });
     expect(normalizeReputationState(s.reputation).rp).toBe(40);
 
     const emptyFlight = advanceDays(s, 2, 'medellin', false);

@@ -25,6 +25,7 @@ import {
   penalizeReputation,
 } from './reputation';
 import { REPUTATION_CONSTANTS } from '../data/reputation';
+import { recordLedger } from './ledger';
 import {
   decayAllSaturation,
   decayRouteHeat,
@@ -703,8 +704,8 @@ export function resolveRaidChoice(
     if (roll <= raid.escapeChance) {
       const dirtyLost = Math.round(state.dirtyCash * 0.45);
       const relocated = applyRelocationAndTime(state, rng, 'bronx', 0);
-      return {
-        nextState: {
+      const escapedState = recordLedger(
+        {
           ...state,
           ...relocated,
           dirtyCash: state.dirtyCash - dirtyLost,
@@ -712,6 +713,21 @@ export function resolveRaidChoice(
           heat: Math.max(25, state.heat - 25),
           activeRaid: null,
         },
+        {
+          category: 'gang',
+          kind: 'raid_escape',
+          cityId: state.cityId,
+          cashDelta: -dirtyLost,
+          titleAr: `هروب تكتيكي ناجح من ${raid.agency === 'fbi' ? 'الـ FBI' : 'الشرطة'}`,
+          titleEn: `Tactical Escape from ${raid.agency === 'fbi' ? 'FBI' : 'Police'}`,
+          detailAr: `خسرت بضاعة جيبك و$${dirtyLost.toLocaleString()} كاش قذر`,
+          detailEn: `Lost pocket cargo & $${dirtyLost.toLocaleString()} dirty cash`,
+          severity: 'warn',
+        },
+        { totalFinesAndBribes: dirtyLost }
+      );
+      return {
+        nextState: escapedState,
         logType: 'warn',
         ar: `نجحت في الهروب التكتيكي! خسرت بضاعة جيبك و$${dirtyLost.toLocaleString()} كاش قذر، لكنك حي وأموالك البنكية والأوفشور سليمة.`,
         en: `Tactical escape succeeded! Lost pocket cargo & $${dirtyLost.toLocaleString()} dirty cash, but Bank & Offshore are safe.`,
@@ -746,6 +762,25 @@ export function resolveRaidChoice(
         'Milestone: First armed firefight victory',
         { milestoneKey: 'first_firefight_win' }
       );
+      winState = recordLedger(
+        winState,
+        {
+          category: 'gang',
+          kind: 'firefight_win',
+          cityId: state.cityId,
+          titleAr: `انتصار في اشتباك مسلح ضد ${raid.agency === 'fbi' ? 'الـ FBI' : 'الشرطة'}`,
+          titleEn: `Firefight Victory vs ${raid.agency === 'fbi' ? 'FBI' : 'Police'}`,
+          detailAr: `الخسائر: ${attr.casualties} قتلى • ${attr.weaponsLost} أسلحة مفقودة/تالفة • ${attr.ammoSpent} ذخيرة مستهلكة`,
+          detailEn: `Losses: ${attr.casualties} KIA • ${attr.weaponsLost} weapons lost/broken • ${attr.ammoSpent} ammo spent`,
+          severity: 'positive',
+        },
+        {
+          firefightsWon: 1,
+          totalFightersLost: attr.casualties,
+          totalWeaponsLost: attr.weaponsLost,
+          totalAmmoSpent: attr.ammoSpent,
+        }
+      );
       return {
         nextState: winState,
         logType: 'success',
@@ -754,10 +789,28 @@ export function resolveRaidChoice(
       };
     }
 
-    const battleState: GameState = {
-      ...state,
-      gang: attr.nextGang,
-    };
+    const battleState: GameState = recordLedger(
+      {
+        ...state,
+        gang: attr.nextGang,
+      },
+      {
+        category: 'gang',
+        kind: 'firefight_loss',
+        cityId: state.cityId,
+        titleAr: `هزيمة في اشتباك مسلح ضد ${raid.agency === 'fbi' ? 'الـ FBI' : 'الشرطة'}`,
+        titleEn: `Firefight Defeat vs ${raid.agency === 'fbi' ? 'FBI' : 'Police'}`,
+        detailAr: `الخسائر: ${attr.casualties} قتلى • ${attr.weaponsLost} أسلحة مفقودة • ${attr.ammoSpent} ذخيرة • إحالة للاعتقال`,
+        detailEn: `Losses: ${attr.casualties} KIA • ${attr.weaponsLost} weapons lost • ${attr.ammoSpent} ammo spent • Arrested`,
+        severity: 'danger',
+      },
+      {
+        firefightsLost: 1,
+        totalFightersLost: attr.casualties,
+        totalWeaponsLost: attr.weaponsLost,
+        totalAmmoSpent: attr.ammoSpent,
+      }
+    );
     const legalRes = initiateLegalCase(
       battleState,
       attr.nextPrng,
@@ -836,8 +889,23 @@ export function resolveRaidChoice(
         reasonEn: 'Sacrificed crew as Fall Guy',
       }
     );
+    const fgLogged = recordLedger(
+      fgState,
+      {
+        category: 'gang',
+        kind: 'fallguy',
+        cityId: state.cityId,
+        cashDelta: -evalFg.cost,
+        titleAr: `تسوية كبش فداء (${raid.agency === 'fbi' ? 'FBI' : 'شرطة'})`,
+        titleEn: `Fall Guy Settlement (${raid.agency === 'fbi' ? 'FBI' : 'Police'})`,
+        detailAr: evalFg.summaryAr,
+        detailEn: evalFg.summaryEn,
+        severity: 'warn',
+      },
+      { totalFinesAndBribes: evalFg.cost }
+    );
     return {
-      nextState: fgState,
+      nextState: fgLogged,
       logType: 'warn',
       ar: `أغلقت القضية عبر كبش فداء! ${evalFg.summaryAr}${bankNoteAr}`,
       en: `Closed the raid via Fall Guy! ${evalFg.summaryEn}${bankNoteEn}`,
@@ -865,8 +933,8 @@ export function resolveRaidChoice(
       : '';
 
   if (roll <= raid.bribeChance) {
-    return {
-      nextState: {
+    const bribedState = recordLedger(
+      {
         ...state,
         prngState: rng,
         dirtyCash: paid.dirtyCash,
@@ -875,6 +943,21 @@ export function resolveRaidChoice(
         heat: Math.max(10, state.heat - 40),
         activeRaid: null,
       },
+      {
+        category: 'finance',
+        kind: 'raid_bribe',
+        cityId: state.cityId,
+        cashDelta: -raid.bribeCost,
+        titleAr: `رشوة طارئة (${raid.agency === 'fbi' ? 'FBI' : 'شرطة'})`,
+        titleEn: `Emergency Raid Bribe (${raid.agency === 'fbi' ? 'FBI' : 'Police'})`,
+        detailAr: `تم إغلاق الملف مؤقتًا وتبريد -40% Heat`,
+        detailEn: `File closed & -40% Heat relief`,
+        severity: 'warn',
+      },
+      { totalFinesAndBribes: raid.bribeCost }
+    );
+    return {
+      nextState: bribedState,
       logType: 'success',
       ar: `تم قبول الرشوة ($${raid.bribeCost.toLocaleString()})${bankNoteAr} وإغلاق ملف المداهمة مؤقتًا.`,
       en: `Bribe ($${raid.bribeCost.toLocaleString()})${bankNoteEn} accepted! Raid file closed.`,
@@ -1024,8 +1107,8 @@ export function resolveTrialChoice(
           en: 'Not enough funds (cash or checking) to post bail.',
         };
       }
-      return {
-        nextState: {
+      const bailed = recordLedger(
+        {
           ...state,
           prngState: rng,
           dirtyCash: paid.dirtyCash,
@@ -1034,6 +1117,21 @@ export function resolveTrialChoice(
           heat: Math.max(15, state.heat - 30),
           activeTrial: null,
         },
+        {
+          category: 'finance',
+          kind: 'trial_bail',
+          cityId: state.cityId,
+          cashDelta: -trial.bailCost,
+          titleAr: 'كفالة قسم الشرطة',
+          titleEn: 'Police Precinct Bail',
+          detailAr: 'إخلاء سبيل فوري بدون حبس',
+          detailEn: 'Immediate release with zero jail time',
+          severity: 'warn',
+        },
+        { totalFinesAndBribes: trial.bailCost }
+      );
+      return {
+        nextState: bailed,
         logType: 'success',
         ar: `دفعت كفالة القسم ($${trial.bailCost.toLocaleString()}) وخرجت فورًا بدون سجن.`,
         en: `Posted precinct bail ($${trial.bailCost.toLocaleString()}) and walked out immediately.`,
@@ -1095,8 +1193,8 @@ export function resolveTrialChoice(
     const paid = spendCashOrChecking(state, actualFine);
     const relocated = applyRelocationAndTime(state, rng, 'bronx', 5);
 
-    return {
-      nextState: {
+    const pleaState = recordLedger(
+      {
         ...state,
         ...relocated,
         dirtyCash: paid ? paid.dirtyCash : 0,
@@ -1106,6 +1204,21 @@ export function resolveTrialChoice(
         suspicion: 15,
         activeTrial: null,
       },
+      {
+        category: 'finance',
+        kind: 'trial_plea',
+        cityId: 'bronx',
+        cashDelta: -actualFine,
+        titleAr: 'صفقة إقرار بالذنب (محكمة فيدرالية)',
+        titleEn: 'Federal Trial Plea Deal',
+        detailAr: `غرامة -$${actualFine.toLocaleString()} + 5 أيام سجن (الأوفشور سليم)`,
+        detailEn: `Fine -$${actualFine.toLocaleString()} + 5d prison (Offshore safe)`,
+        severity: 'danger',
+      },
+      { totalFinesAndBribes: actualFine }
+    );
+    return {
+      nextState: pleaState,
       logType: 'warn',
       ar: `وقّعت صفقة إقرار بالذنب! دفعت غرامة فيدرالية $${actualFine.toLocaleString()} وقضيت 5 أيام سجنًا، لكنك نجوت وحميت حساب الأوفشور.`,
       en: `Accepted Federal Plea Deal! Paid $${actualFine.toLocaleString()} fine and served 5 days, surviving with Offshore intact.`,
@@ -1170,8 +1283,23 @@ export function resolveTrialChoice(
         reasonEn: `Flipped on ${target.nameEn} (Marked Snitch for 15d)`,
       }
     );
+    const flipLogged = recordLedger(
+      flippedState,
+      {
+        category: 'empire',
+        kind: 'trial_flip',
+        cityId: 'bronx',
+        cashDelta: -actualFine,
+        titleAr: `وشاية فيدرالية ضد ${target.nameAr}`,
+        titleEn: `Flipped on ${target.nameEn} (FBI Informant)`,
+        detailAr: `غرامة مخففة -$${actualFine.toLocaleString()} • وسم وشّاي 15 يومًا • -35 ولاء`,
+        detailEn: `Reduced fine -$${actualFine.toLocaleString()} • Snitch 15d • -35 Loyalty`,
+        severity: 'danger',
+      },
+      { totalFinesAndBribes: actualFine }
+    );
     return {
-      nextState: flippedState,
+      nextState: flipLogged,
       logType: 'warn',
       ar: `سلّمت ملف ${target.nameAr} للـ FBI! خرجت بعد يومين بغرامة مخففة ($${actualFine.toLocaleString()})، لكن سمعتك تضررت وانهار ولاء العصابة (-35).`,
       en: `Flipped on ${target.nameEn} to the FBI! Out in 2 days with a light fine ($${actualFine.toLocaleString()}), but Council hates you and Gang Loyalty plunged (-35).`,
@@ -1199,8 +1327,23 @@ export function resolveTrialChoice(
       'براءة فيدرالية أمام محكمة الـ FBI',
       'Federal Trial Acquittal against FBI'
     );
+    const acqLogged = recordLedger(
+      acquittedState,
+      {
+        category: 'finance',
+        kind: 'trial_acquittal',
+        cityId: state.cityId,
+        cashDelta: -fee,
+        titleAr: 'براءة فيدرالية أمام محكمة الـ FBI',
+        titleEn: 'Federal Trial Acquittal',
+        detailAr: `أتعاب الدفاع القانوني: -$${fee.toLocaleString()}`,
+        detailEn: `Legal defense fees: -$${fee.toLocaleString()}`,
+        severity: 'positive',
+      },
+      { totalFinesAndBribes: fee }
+    );
     return {
-      nextState: acquittedState,
+      nextState: acqLogged,
       logType: 'success',
       ar: `براءة فيدرالية! نجح دفاعك القانوني في إسقاط التهم مقابل أتعاب $${fee.toLocaleString()} وحساباتك البنكية سليمة بالكامل.`,
       en: `FEDERAL ACQUITTAL! Your defense beat the charges for $${fee.toLocaleString()} in legal fees. All bank accounts remain intact!`,

@@ -12,6 +12,8 @@ import {
   getReputationEffects,
   normalizeReputationState,
 } from '../engine/reputation';
+import { normalizeLedgerState } from '../engine/ledger';
+import { normalizeLoanSharkState } from '../engine/loanShark';
 import { DifficultyLevel, DurationMode, GameState } from '../engine/types';
 
 export const SAVE_SCHEMA_VERSION = 1;
@@ -114,6 +116,8 @@ export function hydrateSavedState(parsed: GameState): GameState {
     rivals: parsed.rivals?.length ? parsed.rivals : createInitialRivals(diff),
     council: councilBase,
     reputation: normalizeReputationState(parsed.reputation),
+    loanShark: normalizeLoanSharkState(parsed.loanShark),
+    ledger: normalizeLedgerState(parsed.ledger),
   };
 }
 

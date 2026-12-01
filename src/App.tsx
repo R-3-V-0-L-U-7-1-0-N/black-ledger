@@ -35,6 +35,7 @@ import {
   checkBankruptcy,
   createInitialState,
   doStreetHustle,
+  dumpCargo,
   gangAction,
   launderMoney,
   payDebt,
@@ -113,6 +114,8 @@ import { MultiplayerModal } from './components/MultiplayerModal';
 import { ReputationModal } from './components/ReputationModal';
 import { RankEmblem } from './components/RankEmblem';
 import { SaveLoadModal } from './components/SaveLoadModal';
+import { CargoModal } from './components/CargoModal';
+import { LedgerModal } from './components/LedgerModal';
 
 const CodexModal = lazy(() =>
   import('./components/CodexModal').then((m) => ({ default: m.CodexModal }))
@@ -138,6 +141,8 @@ export default function App() {
   const [codexOpen, setCodexOpen] = useState(false);
   const [repModalOpen, setRepModalOpen] = useState(false);
   const [savesModalOpen, setSavesModalOpen] = useState(false);
+  const [cargoModalOpen, setCargoModalOpen] = useState(false);
+  const [ledgerModalOpen, setLedgerModalOpen] = useState(false);
   const [pendingNewGame, setPendingNewGame] = useState<{
     mode: DurationMode;
     diff?: DifficultyLevel;
@@ -330,6 +335,8 @@ export default function App() {
         codexOpen ||
         repModalOpen ||
         savesModalOpen ||
+        cargoModalOpen ||
+        ledgerModalOpen ||
         Boolean(pendingNewGame) ||
         mpModalOpen ||
         sandboxPanelOpen ||
@@ -365,6 +372,8 @@ export default function App() {
     codexOpen,
     repModalOpen,
     savesModalOpen,
+    cargoModalOpen,
+    ledgerModalOpen,
     pendingNewGame,
     mpModalOpen,
     sandboxPanelOpen,
@@ -583,6 +592,8 @@ export default function App() {
         onOpenCodex={() => setCodexOpen(true)}
         onOpenReputation={() => setRepModalOpen(true)}
         onOpenSaves={() => setSavesModalOpen(true)}
+        onOpenCargo={() => setCargoModalOpen(true)}
+        onOpenLedger={() => setLedgerModalOpen(true)}
         onNewGame={(mode) => handleNewGame(mode)}
         onPayDebt={(amt) => {
           SFX.cash();
@@ -1267,6 +1278,35 @@ export default function App() {
         sandboxUsed={sandboxEverUsed}
         onClose={() => setSavesModalOpen(false)}
         onLoadSave={handleLoadSave}
+      />
+
+      <CargoModal
+        open={cargoModalOpen}
+        state={state}
+        lang={lang}
+        onClose={() => setCargoModalOpen(false)}
+        onSell={(id, qty) => {
+          SFX.cash();
+          if (mpRoom) emitMp('sell', { id, qty });
+          else setLocalState((s) => sellCommodity(s, id, qty));
+        }}
+        onDepositStash={(id, qty) => {
+          SFX.pager();
+          if (mpRoom) emitMp('stash_deposit', { id, qty });
+          else setLocalState((s) => depositCargoToStash(s, id, qty));
+        }}
+        onDumpCargo={(id, qty) => {
+          SFX.danger();
+          if (mpRoom) emitMp('dump_cargo', { id, qty });
+          else setLocalState((s) => dumpCargo(s, id, qty, 'player'));
+        }}
+      />
+
+      <LedgerModal
+        open={ledgerModalOpen}
+        state={state}
+        lang={lang}
+        onClose={() => setLedgerModalOpen(false)}
       />
 
       {pendingNewGame && (

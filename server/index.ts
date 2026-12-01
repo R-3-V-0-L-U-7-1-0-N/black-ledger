@@ -20,6 +20,7 @@ import {
   checkBankruptcy,
   createInitialState,
   doStreetHustle,
+  dumpCargo,
   gangAction,
   launderMoney,
   payDebt,
@@ -81,6 +82,7 @@ import {
 import { resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
 import { getNetWorth } from '../src/engine/market';
 import { awardReputation, getReputationEffects } from '../src/engine/reputation';
+import { recordLedger } from '../src/engine/ledger';
 import { CITY_MAP } from '../src/data/cities';
 import { COMMODITY_MAP } from '../src/data/commodities';
 import { ASSET_BLUEPRINT_MAP, INPUT_CONTRACTS, PRODUCTION_METHODS } from '../src/data/assets';
@@ -124,7 +126,7 @@ const app = express();
 const statusHandler = (_req: express.Request, res: express.Response) => {
   res.json({
     ok: true,
-    version: 'release-v5-reputation',
+    version: 'release-v6-ledger',
     sandboxSupported: true,
     persistence: roomStore.mode,
     corsLocked: ALLOWED_ORIGINS.length > 0,
@@ -1081,6 +1083,13 @@ io.on('connection', (socket) => {
           syncSharedEconomyToPlayers(room);
           break;
         }
+        case 'dump_cargo': {
+          const qty = posInt(p.qty, 100_000);
+          const id = cleanStr(p.id, 32);
+          if (!qty || !id) break;
+          slot.state = dumpCargo(slot.state, id, qty, slot.playerId);
+          break;
+        }
         case 'stash_open_upgrade':
           slot.state = openOrUpgradeStashHouse(slot.state);
           break;
@@ -1172,18 +1181,35 @@ io.on('connection', (socket) => {
             const sellerSlot = room.players[listing.sellerId];
             const rev = boughtQty * listing.unitPrice;
             const item = COMMODITY_MAP[listing.commodityId];
-            sellerSlot.state = appendLog(
+            sellerSlot.state = recordLedger(
+              appendLog(
+                {
+                  ...sellerSlot.state,
+                  dirtyCash: sellerSlot.state.dirtyCash + rev,
+                },
+                'success',
+                `صفقة جملة P2P! اشترى ${slot.name} كمية ${boughtQty} ${
+                  item?.nameAr || ''
+                } من عرضك مقابل $${rev.toLocaleString()}!`,
+                `P2P Wholesale Sale! ${slot.name} bought ${boughtQty}x ${
+                  item?.nameEn || ''
+                } from your lot for $${rev.toLocaleString()}!`
+              ),
               {
-                ...sellerSlot.state,
-                dirtyCash: sellerSlot.state.dirtyCash + rev,
+                category: 'trade',
+                kind: 'p2p_wholesale_sale',
+                cityId: listing.cityId,
+                itemId: listing.commodityId,
+                qty: boughtQty,
+                unitPrice: listing.unitPrice,
+                cashDelta: rev,
+                titleAr: `بيع جملة P2P: ${boughtQty} ${item?.nameAr || ''}`,
+                titleEn: `P2P Wholesale Sale: ${boughtQty}x ${item?.nameEn || ''}`,
+                detailAr: `المشتري: ${slot.name} • +$${rev.toLocaleString()}`,
+                detailEn: `Buyer: ${slot.name} • +$${rev.toLocaleString()}`,
+                severity: 'positive',
               },
-              'success',
-              `صفقة جملة P2P! اشترى ${slot.name} كمية ${boughtQty} ${
-                item?.nameAr || ''
-              } من عرضك مقابل $${rev.toLocaleString()}!`,
-              `P2P Wholesale Sale! ${slot.name} bought ${boughtQty}x ${
-                item?.nameEn || ''
-              } from your lot for $${rev.toLocaleString()}!`
+              { totalTradeRevenue: rev }
             );
           }
           syncSharedEconomyToPlayers(room);

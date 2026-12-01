@@ -11,6 +11,7 @@ import {
   Package,
   RefreshCw,
   Save,
+  ScrollText,
   ShieldAlert,
   Wallet,
   Wifi,
@@ -42,6 +43,8 @@ interface Props {
   onOpenCodex: () => void;
   onOpenReputation: () => void;
   onOpenSaves: () => void;
+  onOpenCargo: () => void;
+  onOpenLedger: () => void;
   onNewGame: (mode: DurationMode) => void;
   onPayDebt: (amount: number) => void;
   onSurrender: () => void;
@@ -72,6 +75,8 @@ export const TopBar: React.FC<Props> = ({
   onOpenCodex,
   onOpenReputation,
   onOpenSaves,
+  onOpenCargo,
+  onOpenLedger,
   onNewGame,
   onPayDebt,
   onSurrender,
@@ -245,12 +250,17 @@ export const TopBar: React.FC<Props> = ({
                 </div>
               )}
 
-              <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-800 text-zinc-300 rounded-md px-1.5 py-1 text-[11px] font-mono font-bold">
-                <Package className="w-3 h-3 text-zinc-400 shrink-0" />
+              <button
+                type="button"
+                onClick={onOpenCargo}
+                title={isAr ? 'عرض بيان الشحنة والمخزون' : 'Open Cargo Manifest'}
+                className="flex items-center gap-1 bg-zinc-900 active:bg-zinc-800 border border-zinc-700/80 text-zinc-200 rounded-md px-1.5 py-1 text-[11px] font-mono font-bold cursor-pointer"
+              >
+                <Package className="w-3 h-3 text-amber-400 shrink-0" />
                 <span>
                   {cargoUsed}/{cargoCap}
                 </span>
-              </div>
+              </button>
 
               <button
                 type="button"
@@ -439,6 +449,16 @@ export const TopBar: React.FC<Props> = ({
 
               <button
                 type="button"
+                onClick={onOpenLedger}
+                title={isAr ? 'سجل التعاملات والمحاسبة الكامل' : 'Open Audit & Activity Ledger'}
+                className="flex items-center gap-1.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+              >
+                <ScrollText className="w-3.5 h-3.5" />
+                {isAr ? 'السجل' : 'Ledger'}
+              </button>
+
+              <button
+                type="button"
                 onClick={onOpenSaves}
                 title={isAr ? 'حفظ وتحميل الجولات' : 'Save & Load Runs'}
                 className="flex items-center gap-1.5 bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
@@ -550,15 +570,20 @@ export const TopBar: React.FC<Props> = ({
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <div className="bg-zinc-900/90 border border-zinc-800 rounded-lg px-2.5 py-1 flex items-center gap-1.5">
-                  <Package className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                <button
+                  type="button"
+                  onClick={onOpenCargo}
+                  title={isAr ? 'اضغط لعرض بيان الشحنة والمخزون' : 'Click to inspect Cargo Manifest'}
+                  className="bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700/80 hover:border-amber-500/50 rounded-lg px-2.5 py-1 flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <Package className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                   <span className="text-zinc-400 text-[11px]">
                     {isAr ? 'الشحن:' : 'Cargo:'}
                   </span>
-                  <span className="font-mono font-bold text-zinc-200">
+                  <span className="font-mono font-bold text-zinc-100">
                     {cargoUsed} / {cargoCap}
                   </span>
-                </div>
+                </button>
 
                 <div
                   className={`border rounded-lg px-2.5 py-1 flex items-center gap-1.5 ${heatBadgeClass}`}
@@ -709,6 +734,18 @@ export const TopBar: React.FC<Props> = ({
                     {isAr ? 'لعب أونلاين' : 'Online MP'}
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenLedger();
+                  }}
+                  className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-bold cursor-pointer"
+                >
+                  <ScrollText className="w-4 h-4" />
+                  {isAr ? 'السجل والمحاسبة' : 'Audit Ledger'}
+                </button>
 
                 <button
                   type="button"

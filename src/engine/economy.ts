@@ -24,6 +24,7 @@ import {
   computeTradeProfitRp,
   getReputationEffects,
 } from './reputation';
+import { recordLedger } from './ledger';
 
 export const AGRICULTURAL_COMMODITIES = new Set<string>([
   'weed',
@@ -235,7 +236,7 @@ export function openOrUpgradeStashHouse(state: GameState): GameState {
     items: existing ? { ...existing.items } : {},
   };
 
-  return pushEcoLog(
+  const nextState = pushEcoLog(
     {
       ...state,
       dirtyCash: paid.dirtyCash,
@@ -251,6 +252,17 @@ export function openOrUpgradeStashHouse(state: GameState): GameState {
       ? `Opened a Stash House in ${city.nameEn} (${nextTier.capacity}w capacity) for hoarding & droughts!`
       : `Upgraded ${city.nameEn} Stash House to Lv.${nextTier.level} (${nextTier.capacity}w).`
   );
+  return recordLedger(nextState, {
+    category: 'empire',
+    kind: 'stash_upgrade',
+    cityId: state.cityId,
+    titleAr: curLvl === 0 ? `فتح مخزن سري (${city.nameAr})` : `ترقية المخزن السري إلى Lv.${nextTier.level}`,
+    titleEn: curLvl === 0 ? `Opened Stash House (${city.nameEn})` : `Upgraded Stash House to Lv.${nextTier.level}`,
+    detailAr: `سعة ${nextTier.capacity}w • حراسة $${nextTier.upkeep}/يوم`,
+    detailEn: `${nextTier.capacity}w capacity • $${nextTier.upkeep}/d upkeep`,
+    cashDelta: -cost,
+    severity: 'positive',
+  });
 }
 
 /**
@@ -309,23 +321,40 @@ export function hoardMarketToStash(
     },
   };
 
-  return {
-    ...state,
-    dirtyCash: paid.dirtyCash,
-    cleanCash: paid.cleanCash,
-    heat: Math.min(100, Math.round((state.heat + Math.min(5, thirstGain * 0.12)) * 10) / 10),
-    stashHouses: { ...(state.stashHouses || {}), [state.cityId]: nextHouse },
-    thirst: nextThirst,
-    saturation: nextSat,
-    prices: {
-      ...state.prices,
-      [commodityId]: {
-        ...entry,
-        stock: Math.max(0, entry.stock - actualQty),
-        thirst: Math.round(nextThirst[state.cityId]?.[commodityId] ?? 0),
+  return recordLedger(
+    {
+      ...state,
+      dirtyCash: paid.dirtyCash,
+      cleanCash: paid.cleanCash,
+      heat: Math.min(100, Math.round((state.heat + Math.min(5, thirstGain * 0.12)) * 10) / 10),
+      stashHouses: { ...(state.stashHouses || {}), [state.cityId]: nextHouse },
+      thirst: nextThirst,
+      saturation: nextSat,
+      prices: {
+        ...state.prices,
+        [commodityId]: {
+          ...entry,
+          stock: Math.max(0, entry.stock - actualQty),
+          thirst: Math.round(nextThirst[state.cityId]?.[commodityId] ?? 0),
+        },
       },
     },
-  };
+    {
+      category: 'trade',
+      kind: 'hoard',
+      cityId: state.cityId,
+      itemId: commodityId,
+      qty: actualQty,
+      unitPrice,
+      cashDelta: -cost,
+      titleAr: `شفط للمخزن: ${actualQty} ${item.nameAr}`,
+      titleEn: `Hoarded to Stash: ${actualQty}x ${item.nameEn}`,
+      detailAr: `سعر الوحدة $${unitPrice.toLocaleString()} • الإجمالي -$${cost.toLocaleString()}`,
+      detailEn: `$${unitPrice.toLocaleString()}/u • Total -$${cost.toLocaleString()}`,
+      severity: 'neutral',
+    },
+    { totalTradeCost: cost }
+  );
 }
 
 export function depositCargoToStash(
@@ -528,7 +557,28 @@ export function peakDumpStash(state: GameState, commodityId: string): GameState 
       );
     }
   }
-  return nextState;
+  return recordLedger(
+    nextState,
+    {
+      category: 'trade',
+      kind: 'peak_dump',
+      cityId: state.cityId,
+      itemId: commodityId,
+      qty: sellQty,
+      unitPrice,
+      cashDelta: revenue,
+      profit,
+      titleAr: `تفريغ ذروة: ${sellQty} ${item.nameAr}`,
+      titleEn: `Peak Dump: ${sellQty}x ${item.nameEn}`,
+      detailAr: `$${unitPrice.toLocaleString()}/وحدة (نقاء ${stashed.purity.toFixed(2)}x) • صافي الربح: ${profit >= 0 ? '+' : ''}$${profit.toLocaleString()}`,
+      detailEn: `$${unitPrice.toLocaleString()}/u (${stashed.purity.toFixed(2)}x) • Realized P&L: ${profit >= 0 ? '+' : ''}$${profit.toLocaleString()}`,
+      severity: profit >= 0 ? 'positive' : 'warn',
+    },
+    {
+      totalTradeRevenue: revenue,
+      totalRealizedProfit: profit,
+    }
+  );
 }
 
 // === 2. Chemical Precursors ===
@@ -546,7 +596,7 @@ export function buyPrecursors(state: GameState, drums: number): GameState {
   const paid = spendAnyCash(state, cost, true);
   if (!paid) return state;
 
-  return pushEcoLog(
+  const nextState = pushEcoLog(
     {
       ...state,
       dirtyCash: paid.dirtyCash,
@@ -558,6 +608,19 @@ export function buyPrecursors(state: GameState, drums: number): GameState {
     `اشتريت ${actualDrums} برميل سلائف كيميائية (Precursors) مقابل $${cost.toLocaleString()}.`,
     `Purchased ${actualDrums} Chemical Precursor drums for $${cost.toLocaleString()}.`
   );
+  return recordLedger(nextState, {
+    category: 'empire',
+    kind: 'buy_precursors',
+    cityId: state.cityId,
+    qty: actualDrums,
+    unitPrice,
+    cashDelta: -cost,
+    titleAr: `شراء ${actualDrums} برميل سلائف كيميائية`,
+    titleEn: `Bought ${actualDrums} Chemical Precursors`,
+    detailAr: `$${unitPrice}/برميل • الإجمالي -$${cost.toLocaleString()}`,
+    detailEn: `$${unitPrice}/drum • Total -$${cost.toLocaleString()}`,
+    severity: 'neutral',
+  });
 }
 
 // === 3. Wholesale Consignment Board (AI Market Makers + Player P2P) ===
@@ -689,7 +752,7 @@ export function buyWholesaleListing(
     thirstGain
   );
 
-  return pushEcoLog(
+  const nextState = pushEcoLog(
     {
       ...state,
       dirtyCash: paid.dirtyCash,
@@ -705,6 +768,24 @@ export function buyWholesaleListing(
     'success',
     `اشتريت ${buyQty} ${item.nameAr} (${listing.purity.toFixed(2)}x) من عرض ${listing.sellerNameAr} مقابل $${cost.toLocaleString()}.`,
     `Bought ${buyQty}x ${item.nameEn} (${listing.purity.toFixed(2)}x) from ${listing.sellerNameEn} for $${cost.toLocaleString()}.`
+  );
+  return recordLedger(
+    nextState,
+    {
+      category: 'trade',
+      kind: 'wholesale_buy',
+      cityId: state.cityId,
+      itemId: listing.commodityId,
+      qty: buyQty,
+      unitPrice: listing.unitPrice,
+      cashDelta: -cost,
+      titleAr: `شراء جملة: ${buyQty} ${item.nameAr}`,
+      titleEn: `Wholesale Buy: ${buyQty}x ${item.nameEn}`,
+      detailAr: `من ${listing.sellerNameAr} • $${listing.unitPrice.toLocaleString()}/وحدة (نقاء ${listing.purity.toFixed(2)}x)`,
+      detailEn: `From ${listing.sellerNameEn} • $${listing.unitPrice.toLocaleString()}/u (${listing.purity.toFixed(2)}x)`,
+      severity: 'neutral',
+    },
+    { totalTradeCost: cost }
   );
 }
 
@@ -838,12 +919,23 @@ export function sabotageRivalSupply(state: GameState, rivalId: string): GameStat
     `ضربة إمداد ناجحة ضد ${rival.nameAr} ($${cost.toLocaleString()})! توقفت شحناته لـ 4 أيام وبدأ السوق يعطش!`,
     `Sabotaged ${rival.nameEn}'s supply line ($${cost.toLocaleString()})! Shipments halted 4d — city Thirst spiking!`
   );
-  return awardReputation(
+  const withRep = awardReputation(
     nextState,
     30,
     `تخريب قوافل ${rival.nameAr}`,
     `Sabotaged ${rival.nameEn}'s supply line`
   );
+  return recordLedger(withRep, {
+    category: 'empire',
+    kind: 'sabotage',
+    cityId: targetCity,
+    cashDelta: -cost,
+    titleAr: `تخريب قوافل ${rival.nameAr}`,
+    titleEn: `Sabotaged ${rival.nameEn}'s Convoys`,
+    detailAr: `تعطيل إمداده 4 أيام وإشعال العطش • التكلفة -$${cost.toLocaleString()}`,
+    detailEn: `4-day supply halt & drought spike • Cost -$${cost.toLocaleString()}`,
+    severity: 'warn',
+  });
 }
 
 // === 5. Generate Initial Market Maker Listings (Solves Day-1 Cold Start) ===
@@ -908,6 +1000,10 @@ export function processLivingEconomyTick(
   heatDelta: number;
   loyaltyDelta: number;
   tradeRpEarned: number;
+  stashUpkeepTotal: number;
+  dripRevenueTotal: number;
+  dripProfitTotal: number;
+  wholesaleRevenueTotal: number;
   nextPrng: number;
   logs: { type: PagerMessage['type']; ar: string; en: string }[];
 } {
@@ -916,6 +1012,10 @@ export function processLivingEconomyTick(
   let heatDelta = 0;
   let loyaltyDelta = 0;
   let tradeRpEarned = 0;
+  let stashUpkeepTotal = 0;
+  let dripRevenueTotal = 0;
+  let dripProfitTotal = 0;
+  let wholesaleRevenueTotal = 0;
   const repFx = getReputationEffects(state, actorId);
   let nextSaturation = state.saturation;
   let nextThirst: Record<string, Record<string, number>> = { ...(state.thirst || {}) };
@@ -937,6 +1037,7 @@ export function processLivingEconomyTick(
 
     // Daily guard upkeep
     dirtyCashDelta -= house.dailyUpkeep;
+    stashUpkeepTotal += house.dailyUpkeep;
 
     for (const [itemId, rawStashed] of Object.entries(house.items)) {
       const item = COMMODITY_MAP[itemId];
@@ -978,7 +1079,9 @@ export function processLivingEconomyTick(
         );
         const rev = dripQty * estUnit;
         dirtyCashDelta += rev;
+        dripRevenueTotal += rev;
         const dripProfit = (estUnit - stashed.avgCost) * dripQty;
+        dripProfitTotal += dripProfit;
         if (dripProfit > 0) {
           tradeRpEarned += computeTradeProfitRp(dripProfit, stashed.purity);
         }
@@ -1034,6 +1137,7 @@ export function processLivingEconomyTick(
         );
         const rev = sellQty * l.unitPrice;
         dirtyCashDelta += rev;
+        wholesaleRevenueTotal += rev;
         tradeRpEarned += computeTradeProfitRp(Math.round(rev * 0.25), l.purity);
         l.qty -= sellQty;
         const item = COMMODITY_MAP[l.commodityId];
@@ -1190,6 +1294,10 @@ export function processLivingEconomyTick(
     heatDelta,
     loyaltyDelta,
     tradeRpEarned,
+    stashUpkeepTotal,
+    dripRevenueTotal,
+    dripProfitTotal,
+    wholesaleRevenueTotal,
     nextPrng: rng,
     logs,
   };
