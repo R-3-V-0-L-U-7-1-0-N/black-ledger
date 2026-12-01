@@ -44,6 +44,7 @@ import {
   getMaxAssets,
 } from '../data/assets';
 import { REPUTATION_RANKS } from '../data/reputation';
+import { HEAT_OPS_CONFIG } from '../engine/heatOps';
 import { RankEmblem } from './RankEmblem';
 import { Lang } from '../engine/types';
 
@@ -838,6 +839,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
                 <th className="p-2 text-start">{isAr ? 'التكلفة' : 'Cost'}</th>
                 <th className="p-2 text-start">{isAr ? 'السعة' : 'Slots'}</th>
                 <th className="p-2 text-start">{isAr ? 'أقصى فئة' : 'Max Tier'}</th>
+                <th className="p-2 text-start">{isAr ? 'تشغيل/يوم' : 'Upkeep/d'}</th>
                 <th className="p-2 text-start">{isAr ? 'خصم صيانة' : 'Repair -'}</th>
               </tr>
             </thead>
@@ -849,6 +851,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
                   <td className="p-2 font-mono">${a.cost.toLocaleString()}</td>
                   <td className="p-2 font-mono text-sky-300">{a.weaponCapacity}</td>
                   <td className="p-2 font-mono text-amber-300">T{a.maxWeaponTier}</td>
+                  <td className="p-2 font-mono text-rose-300">${a.dailyUpkeep.toLocaleString()}</td>
                   <td className="p-2 font-mono text-emerald-400">-{Math.round(a.repairDiscount * 100)}%</td>
                 </tr>
               ))}
@@ -1111,6 +1114,173 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
                 </tr>
               );
             })}
+          </tbody>
+        </table>
+      </TableCard>
+    );
+  }
+
+  if (id === 'heat_countermeasures') {
+    const opsRows = [
+      {
+        nameAr: `الاختفاء في الوكر (Go Dark • ${HEAT_OPS_CONFIG.goDarkDays} أيام)`,
+        nameEn: `Go Dark Lay-Low (${HEAT_OPS_CONFIG.goDarkDays}d)`,
+        reqAr: 'امتلاك Safe House ($40K)',
+        reqEn: 'Own Safe House ($40K)',
+        effectAr: `-${HEAT_OPS_CONFIG.goDarkImmediateCool}% فوري + -${HEAT_OPS_CONFIG.goDarkDailyCool}%/يوم • -65% خطر مداهمة`,
+        effectEn: `-${HEAT_OPS_CONFIG.goDarkImmediateCool}% instant + -${HEAT_OPS_CONFIG.goDarkDailyCool}%/d • -65% raid risk`,
+        costAr: `$${HEAT_OPS_CONFIG.goDarkDailyUpkeep}/يوم • تجميد السوق/السفر/المصانع • خروج مبكر متاح`,
+        costEn: `$${HEAT_OPS_CONFIG.goDarkDailyUpkeep}/d • Pauses Market/Travel/Assets • Early exit allowed`,
+        cd: `${HEAT_OPS_CONFIG.goDarkCooldownDays}d`,
+      },
+      {
+        nameAr: 'طمس الملفات (Burn Dossier)',
+        nameEn: 'Burn the Dossier',
+        reqAr: 'محامي فاسد + واجهة Lv.2+',
+        reqEn: 'Corrupt Lawyer + Front Lv.2+',
+        effectAr: `-${HEAT_OPS_CONFIG.dossierCool}% Heat فوري (0 أيام مفقودة)`,
+        effectEn: `-${HEAT_OPS_CONFIG.dossierCool}% Heat instant (0 days lost)`,
+        costAr: `كاش نظيف/جاري فقط ($12K+ متصاعد 1.6×) • +${HEAT_OPS_CONFIG.dossierSuspicionGain}% شك مالي`,
+        costEn: `Clean/Checking only ($12K+, 1.6× repeat) • +${HEAT_OPS_CONFIG.dossierSuspicionGain}% Suspicion`,
+        cd: `${HEAT_OPS_CONFIG.dossierCooldownDays}d`,
+      },
+      {
+        nameAr: 'كبش فداء استباقي (Scapegoat)',
+        nameEn: 'Preemptive Scapegoat',
+        reqAr: '1 قائد R3+ أو 2 عناصر R2+ + بضاعة $2K+',
+        reqEn: '1 Senior (R3+) or 2 Mid (R2+) + $2K+ Cargo',
+        effectAr: `-${HEAT_OPS_CONFIG.scapegoatCool}% Heat فوري (للطوارئ القصوى)`,
+        effectEn: `-${HEAT_OPS_CONFIG.scapegoatCool}% Heat instant (emergency relief)`,
+        costAr: `خسارة الكوادر + 35%–100% بضاعة الجيب • -${HEAT_OPS_CONFIG.scapegoatLoyaltyHit} ولاء • -${HEAT_OPS_CONFIG.scapegoatRpPenalty} RP`,
+        costEn: `Lose operatives + 35%–100% pocket cargo • -${HEAT_OPS_CONFIG.scapegoatLoyaltyHit} Loyalty • -${HEAT_OPS_CONFIG.scapegoatRpPenalty} RP`,
+        cd: `${HEAT_OPS_CONFIG.scapegoatCooldownDays}d`,
+      },
+    ];
+    return (
+      <TableCard
+        title={isAr ? 'آليات تقليل الـ Heat الفورية (Counter-Surveillance)' : 'Active Heat Countermeasures Reference (Live Config)'}
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2 text-start">{isAr ? 'العملية' : 'Countermeasure'}</th>
+              <th className="p-2 text-start">{isAr ? 'الشرط' : 'Requirement'}</th>
+              <th className="p-2 text-start">{isAr ? 'التأثير' : 'Effect'}</th>
+              <th className="p-2 text-start">{isAr ? 'الثمن والعواقب' : 'Cost & Trade-Off'}</th>
+              <th className="p-2 text-start">CD</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {opsRows.map((r, idx) => (
+              <tr key={idx} className="hover:bg-zinc-800/30">
+                <td className="p-2 font-bold text-amber-300">{isAr ? r.nameAr : r.nameEn}</td>
+                <td className="p-2 text-zinc-300">{isAr ? r.reqAr : r.reqEn}</td>
+                <td className="p-2 font-mono text-emerald-400">{isAr ? r.effectAr : r.effectEn}</td>
+                <td className="p-2 text-rose-300">{isAr ? r.costAr : r.costEn}</td>
+                <td className="p-2 font-mono">{r.cd}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableCard>
+    );
+  }
+
+  if (id === 'daily_expenses_breakdown') {
+    const expRows = [
+      {
+        srcAr: 'الواجهة الشرعية (Legal Front)',
+        srcEn: 'Legal Front (Starter Night Cafe → Lv.6)',
+        whenAr: 'من اليوم الأول (Lv.1 = $100)',
+        whenEn: 'From Day 1 (Lv.1 = $100)',
+        rangeAr: '-$100 إلى -$14,000/يوم (يقابلها دخل نضيف $0 → +$18,000)',
+        rangeEn: '-$100 to -$14,000/d (offset by $0 → +$18,000 clean income)',
+        tipAr: 'من Lv.3 فأعلى تحقق صافي ربح يومي موجب.',
+        tipEn: 'Turns net cash-positive from Lv.3 onward.',
+      },
+      {
+        srcAr: 'أسطول الشحن (Cargo Fleet)',
+        srcEn: 'Cargo Fleet (Lv.1 → Lv.6)',
+        whenAr: 'من Lv.2+',
+        whenEn: 'From Lv.2+',
+        rangeAr: '$0 ثم -$120 إلى -$15,000/يوم',
+        rangeEn: '$0 then -$120 up to -$15,000/d',
+        tipAr: 'لا ترقِّ للغواصات إلا مع تجارة ضخمة تغطي $15K/يوم.',
+        tipEn: 'Avoid upgrading until trade volume easily exceeds upkeep.',
+      },
+      {
+        srcAr: 'رواتب العصابة والمتخصصين',
+        srcEn: 'Syndicate Crew & Specialists',
+        whenAr: 'عند التجنيد',
+        whenEn: 'When hired',
+        rangeAr: 'مقاتل $160–$3.6K • موزّع $110–$2.6K • سائق $600 • محامي $900',
+        rangeEn: 'Fighters $160–$3.6K • Runners $110–$2.6K • Driver $600 • Lawyer $900',
+        tipAr: 'وظّف المتخصصين أولاً قبل تضخيم الجيش.',
+        tipEn: 'Hire Driver & Lawyer early before scaling high-wage ranks.',
+      },
+      {
+        srcAr: 'مخزن السلاح ومخزن الذخيرة',
+        srcEn: 'Armory & Ammo Depot',
+        whenAr: 'من Lv.2+',
+        whenEn: 'From Lv.2+',
+        rangeAr: 'السلاح -$250→-$10,000/يوم • الذخيرة -$60→-$2,500/يوم',
+        rangeEn: 'Armory -$250→-$10,000/d • Depot -$60→-$2,500/d',
+        tipAr: 'لا توسّع مخزن السلاح قبل أن تمتلئ سعته الحالية.',
+        tipEn: 'Expand Armory only when slots or weapon tiers are needed.',
+      },
+      {
+        srcAr: 'المنشآت الإنتاجية (Assets)',
+        srcEn: 'Production Assets (OpEx + Batches)',
+        whenAr: 'عند بناء مصنع',
+        whenEn: 'When built',
+        rangeAr: 'OpEx يومي + تكلفة خامات عند كل دورة',
+        rangeEn: 'Daily OpEx + batch input cost each cycle',
+        tipAr: 'استخدم Mothball (-75% OpEx) واشترِ Precursors (-25% خامات).',
+        tipEn: 'Use Mothball (-75% OpEx) & Precursors (-25% chemical inputs).',
+      },
+      {
+        srcAr: 'المخازن السرية وبورصة الجملة',
+        srcEn: 'Stash Houses & Wholesale Lots',
+        whenAr: 'عند فتح مخزن/عرض',
+        whenEn: 'When active',
+        rangeAr: 'حراسة المخزن -$160/-$380/-$820/يوم • الجملة -($20 + 0.5%/يوم)',
+        rangeEn: 'Stash -$160/-$380/-$820/d • Wholesale -($20 + 0.5%/d)',
+        tipAr: 'فعّل Auto-Drip واسحب العروض غير المبيعة.',
+        tipEn: 'Run Auto-Drip and cancel stale unsold wholesale lots.',
+      },
+      {
+        srcAr: 'الاختفاء بالمخبأ (Go Dark) وفائدة الدين',
+        srcEn: 'Safe House Go Dark & Debt Interest',
+        whenAr: 'أثناء الاختفاء / وجود دين',
+        whenEn: 'While hiding / in debt',
+        rangeAr: 'الاختفاء -$600/يوم • الفائدة تُضاف يوميًا فوق الـ Debt',
+        rangeEn: 'Go Dark -$600/d • Interest compounds onto Debt daily',
+        tipAr: 'سدد الدين مبكرًا وراقب Daily P&L داخل الـ Ledger.',
+        tipEn: 'Clear debt early & audit Daily P&L inside the Ledger.',
+      },
+    ];
+    return (
+      <TableCard
+        title={isAr ? 'خريطة المصاريف اليومية التلقائية (كل الجهات التي تخصم)' : 'Complete Daily Operating Expense Breakdown'}
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2 text-start">{isAr ? 'البند / الجهة' : 'Expense Source'}</th>
+              <th className="p-2 text-start">{isAr ? 'يبدأ من' : 'Starts'}</th>
+              <th className="p-2 text-start">{isAr ? 'القيمة اليومية' : 'Daily Cost'}</th>
+              <th className="p-2 text-start">{isAr ? 'نصيحة كمش المصروف' : 'Optimization Tip'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {expRows.map((r, idx) => (
+              <tr key={idx} className="hover:bg-zinc-800/30">
+                <td className="p-2 font-bold text-amber-300">{isAr ? r.srcAr : r.srcEn}</td>
+                <td className="p-2 font-mono text-zinc-400">{isAr ? r.whenAr : r.whenEn}</td>
+                <td className="p-2 font-mono text-rose-300">{isAr ? r.rangeAr : r.rangeEn}</td>
+                <td className="p-2 text-emerald-300">{isAr ? r.tipAr : r.tipEn}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </TableCard>

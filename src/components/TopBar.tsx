@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   BookOpen,
   DollarSign,
+  EyeOff,
   Flag,
   Flame,
   FlaskConical,
@@ -45,6 +46,7 @@ interface Props {
   onOpenSaves: () => void;
   onOpenCargo: () => void;
   onOpenLedger: () => void;
+  onOpenHeat: () => void;
   onNewGame: (mode: DurationMode) => void;
   onPayDebt: (amount: number) => void;
   onSurrender: () => void;
@@ -77,6 +79,7 @@ export const TopBar: React.FC<Props> = ({
   onOpenSaves,
   onOpenCargo,
   onOpenLedger,
+  onOpenHeat,
   onNewGame,
   onPayDebt,
   onSurrender,
@@ -87,6 +90,7 @@ export const TopBar: React.FC<Props> = ({
   const cargoUsed = getCargoUsed(state.inventory);
   const cargoCap = getCargoCapacity(state);
   const repFx = getReputationEffects(state, myActorId);
+  const layLowDays = state.heatOps?.layingLowDaysLeft ?? 0;
 
   const totalCash = state.dirtyCash + state.cleanCash;
   const maxPayable = Math.floor(Math.min(state.debt, totalCash));
@@ -236,12 +240,24 @@ export const TopBar: React.FC<Props> = ({
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
-              <div
-                className={`flex items-center gap-1 border rounded-md px-1.5 py-1 text-[11px] font-mono font-bold ${heatBadgeClass}`}
+              <button
+                type="button"
+                onClick={onOpenHeat}
+                title={isAr ? 'غرفة التمويه ومكافحة المراقبة' : 'Counter-Surveillance & Heat Ops'}
+                className={`flex items-center gap-1 border rounded-md px-1.5 py-1 text-[11px] font-mono font-bold cursor-pointer transition ${
+                  layLowDays > 0
+                    ? 'bg-sky-950/75 border-sky-500/70 text-sky-200'
+                    : heatBadgeClass
+                }`}
               >
-                <Flame className="w-3 h-3 shrink-0" />
+                {layLowDays > 0 ? (
+                  <EyeOff className="w-3 h-3 shrink-0" />
+                ) : (
+                  <Flame className="w-3 h-3 shrink-0" />
+                )}
                 <span>{Math.round(state.heat)}%</span>
-              </div>
+                {layLowDays > 0 && <span className="text-[9px]">{layLowDays}d</span>}
+              </button>
 
               {state.suspicion > 0 && (
                 <div className="flex items-center gap-0.5 bg-purple-950/60 border border-purple-600/60 text-purple-300 rounded-md px-1.5 py-1 text-[11px] font-mono font-bold">
@@ -585,13 +601,33 @@ export const TopBar: React.FC<Props> = ({
                   </span>
                 </button>
 
-                <div
-                  className={`border rounded-lg px-2.5 py-1 flex items-center gap-1.5 ${heatBadgeClass}`}
+                <button
+                  type="button"
+                  onClick={onOpenHeat}
+                  title={
+                    isAr
+                      ? 'اضغط لفتح غرفة التمويه وتقليل الـ Heat'
+                      : 'Click to open Counter-Surveillance & Heat Ops'
+                  }
+                  className={`border rounded-lg px-2.5 py-1 flex items-center gap-1.5 cursor-pointer transition hover:brightness-115 ${
+                    layLowDays > 0
+                      ? 'bg-sky-950/75 border-sky-500/70 text-sky-200'
+                      : heatBadgeClass
+                  }`}
                 >
-                  <Flame className="w-3.5 h-3.5 shrink-0" />
+                  {layLowDays > 0 ? (
+                    <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Flame className="w-3.5 h-3.5 shrink-0" />
+                  )}
                   <span className="text-[11px] opacity-80">Heat:</span>
                   <span className="font-mono font-bold">{Math.round(state.heat)}%</span>
-                </div>
+                  {layLowDays > 0 && (
+                    <span className="text-[10px] font-mono bg-sky-500/25 px-1 rounded">
+                      {isAr ? `مختبئ ${layLowDays}ي` : `DARK ${layLowDays}d`}
+                    </span>
+                  )}
+                </button>
 
                 {state.suspicion > 0 && (
                   <div className="bg-purple-950/50 border border-purple-700/50 text-purple-300 rounded-lg px-2.5 py-1 flex items-center gap-1">

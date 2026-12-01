@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Flame, Lock, Plane, ShieldCheck } from 'lucide-react';
+import { EyeOff, Flame, Lock, Plane, ShieldCheck } from 'lucide-react';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { CityType, GameState, Lang } from '../engine/types';
 import {
@@ -11,11 +11,13 @@ import {
   getRouteKey,
   isCrossBorderRoute,
 } from '../engine/market';
+import { isLayingLow } from '../engine/heatOps';
 
 interface Props {
   state: GameState;
   lang: Lang;
   onTravel: (cityId: string, withBribe: boolean) => void;
+  onOpenHeat?: () => void;
 }
 
 const GROUPS: { type: CityType; ar: string; en: string; shortAr: string; shortEn: string }[] = [
@@ -49,7 +51,7 @@ const GROUPS: { type: CityType; ar: string; en: string; shortAr: string; shortEn
   },
 ];
 
-export const TravelTab: React.FC<Props> = ({ state, lang, onTravel }) => {
+export const TravelTab: React.FC<Props> = ({ state, lang, onTravel, onOpenHeat }) => {
   const isAr = lang === 'ar';
   const [withBribe, setWithBribe] = useState(false);
   const [groupFilter, setGroupFilter] = useState<'all' | CityType>('all');
@@ -58,12 +60,35 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel }) => {
   const totalFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
   const heatFx = getHeatEffects(state.heat);
   const currentCity = CITY_MAP[state.cityId];
+  const layingLow = isLayingLow(state);
 
   const visibleGroups =
     groupFilter === 'all' ? GROUPS : GROUPS.filter((g) => g.type === groupFilter);
 
   return (
     <div className="space-y-3.5 md:space-y-4 text-xs">
+      {layingLow && (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-sky-950/45 border border-sky-500/50 text-sky-200 px-3 py-2.5 rounded-xl text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <EyeOff className="w-4 h-4 text-sky-300 shrink-0" />
+            <span>
+              {isAr
+                ? `السفر مغلق أثناء الاختفاء في المخبأ السري (متبقي ${state.heatOps?.layingLowDaysLeft} يوم). اكسر الاختفاء للتحرك.`
+                : `Travel is locked while Laying Low (${state.heatOps?.layingLowDaysLeft}d left). Break cover to travel.`}
+            </span>
+          </div>
+          {onOpenHeat && (
+            <button
+              type="button"
+              onClick={onOpenHeat}
+              className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer shrink-0"
+            >
+              {isAr ? 'إدارة الاختفاء' : 'Manage Cover'}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Customs Bribe & Route Heat Banner */}
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 bg-zinc-900/80 border border-zinc-800 rounded-xl p-3">
         <div className="text-zinc-300 leading-relaxed">
@@ -252,7 +277,7 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel }) => {
                         </span>
                       ) : (
                         <button
-                          disabled={!canTravel}
+                          disabled={!canTravel || layingLow}
                           onClick={() => onTravel(city.id, bribeApplies)}
                           className="w-full sm:w-auto min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 bg-sky-600 hover:bg-sky-500 active:bg-sky-400 disabled:opacity-30 text-white px-3.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg font-bold cursor-pointer"
                         >

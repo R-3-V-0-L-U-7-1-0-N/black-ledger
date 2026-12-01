@@ -82,6 +82,12 @@ import {
   onDebtRepaidLoanShark,
   processDebtCollectorTick,
 } from './loanShark';
+import {
+  HEAT_OPS_CONFIG,
+  createInitialHeatOps,
+  isLayingLow,
+  normalizeHeatOpsState,
+} from './heatOps';
 
 export function appendLog(
   state: GameState,
@@ -179,6 +185,7 @@ export function createInitialState(
     reputation: createInitialReputation(),
     loanShark: createInitialLoanShark(),
     ledger: createInitialLedger(),
+    heatOps: createInitialHeatOps(),
 
     activeRaid: null,
     activeTrial: null,
@@ -345,7 +352,7 @@ export function buyCommodity(
   commodityId: string,
   qty: number
 ): GameState {
-  if (qty <= 0 || state.activeRaid || state.activeTrial || state.gameOver) return state;
+  if (qty <= 0 || state.activeRaid || state.activeTrial || state.gameOver || isLayingLow(state)) return state;
   const item = COMMODITY_MAP[commodityId];
   const entry = state.prices[commodityId];
   if (!item || !entry) return state;
@@ -451,7 +458,7 @@ export function sellCommodity(
   commodityId: string,
   qty: number
 ): GameState {
-  if (qty <= 0 || state.activeRaid || state.activeTrial || state.gameOver) return state;
+  if (qty <= 0 || state.activeRaid || state.activeTrial || state.gameOver || isLayingLow(state)) return state;
   const item = COMMODITY_MAP[commodityId];
   const owned = state.inventory[commodityId];
   const entry = state.prices[commodityId];
@@ -1466,6 +1473,14 @@ export function advanceDays(
   } | null = null;
 
   if (targetCityId && targetCityId !== current.cityId) {
+    if (isLayingLow(current)) {
+      return appendLog(
+        current,
+        'warn',
+        'لا يمكنك السفر أثناء الاختفاء في المخبأ السري (Go Dark). اخرج من الاختفاء أولاً.',
+        'Cannot travel while Laying Low (Go Dark). Break cover first.'
+      );
+    }
     const target = CITY_MAP[targetCityId];
     const heatFx = getHeatEffects(current.heat);
     const crossBorder = isCrossBorderRoute(current.cityId, targetCityId);
@@ -1606,11 +1621,15 @@ export function advanceDays(
       dayDebtInterest = Math.max(0, current.debt - prevDebt);
     }
 
+    const heatOpsNorm = normalizeHeatOpsState(current.heatOps);
+    const layingLowToday = heatOpsNorm.layingLowDaysLeft > 0;
+    const hideoutUpkeep = layingLowToday ? HEAT_OPS_CONFIG.goDarkDailyUpkeep : 0;
+
     const front = FRONT_UPGRADES[current.frontLevel];
     const cargo = CARGO_UPGRADES[current.cargoLevel];
     const gangWages = getGangDailyWages(current.gang);
 
-    const totalUpkeep = front.dailyUpkeep + cargo.dailyUpkeep + gangWages;
+    const totalUpkeep = front.dailyUpkeep + cargo.dailyUpkeep + gangWages + hideoutUpkeep;
     current.cleanCash += front.passiveIncome;
 
     if (totalUpkeep > 0) {
@@ -1633,8 +1652,8 @@ export function advanceDays(
 
     let dayAssetOpEx = 0;
     let dayAssetInputs = 0;
-    // Production Assets daily tick (3-Physics)
-    if (current.assets.length > 0) {
+    // Production Assets daily tick (paused/quiet while Laying Low in Safe House)
+    if (current.assets.length > 0 && !layingLowToday) {
       const assetRes = processDailyAssetsTick(current);
       dayAssetOpEx = assetRes.opExSpent;
       dayAssetInputs = assetRes.inputCostSpent;
@@ -1753,7 +1772,8 @@ export function advanceDays(
 
     const lawyerCool = current.gang.hasLawyer ? 1.5 : 0;
     const godfatherCool = current.council.godfatherId === actorId ? 1.2 : 0;
-    const heatDecay = 2.0 + front.heatDecayBonus + lawyerCool + godfatherCool;
+    const goDarkCool = layingLowToday ? HEAT_OPS_CONFIG.goDarkDailyCool : 0;
+    const heatDecay = 2.0 + front.heatDecayBonus + lawyerCool + godfatherCool + goDarkCool;
     current.heat = Math.max(
       heatFloor,
       Math.round((current.heat - heatDecay) * 10) / 10
@@ -1827,6 +1847,10 @@ export function advanceDays(
       if (gangWages > 0) {
         detAr.push(`رواتب عصابة -$${gangWages.toLocaleString()}`);
         detEn.push(`Crew Wages -$${gangWages.toLocaleString()}`);
+      }
+      if (hideoutUpkeep > 0) {
+        detAr.push(`اختفاء بالمخبأ -$${hideoutUpkeep.toLocaleString()}`);
+        detEn.push(`Safe House Hideout -$${hideoutUpkeep.toLocaleString()}`);
       }
       if (dayAssetOpEx + dayAssetInputs > 0) {
         detAr.push(`مصانع -$${(dayAssetOpEx + dayAssetInputs).toLocaleString()}`);
@@ -1945,7 +1969,8 @@ export function advanceDays(
       const rRaid = nextRand(current.prngState);
       current.prngState = rRaid.nextState;
       const baseRaidProb = current.heat >= 85 ? 0.36 : current.heat >= 70 ? 0.22 : 0.13;
-      const raidProb = Math.min(0.65, baseRaidProb * diff.raidProbMult);
+      const rawRaidProb = Math.min(0.65, baseRaidProb * diff.raidProbMult);
+      const raidProb = layingLowToday ? rawRaidProb * HEAT_OPS_CONFIG.goDarkRaidMult : rawRaidProb;
 
       if (rRaid.value < raidProb) {
         const isFBI = current.heat >= 76;
@@ -1968,6 +1993,19 @@ export function advanceDays(
             : 'Police raid! Choose your move.'
         );
         break;
+      }
+    }
+
+    if (layingLowToday) {
+      const remLayLow = Math.max(0, heatOpsNorm.layingLowDaysLeft - 1);
+      current.heatOps = { ...heatOpsNorm, layingLowDaysLeft: remLayLow };
+      if (remLayLow === 0) {
+        current = appendLog(
+          current,
+          'success',
+          `انتهت فترة الاختفاء في المخبأ السري! عدت للشارع بحرارة ${Math.round(current.heat)}%.`,
+          `Safe House Lay-Low completed! Back on the streets at ${Math.round(current.heat)}% Heat.`
+        );
       }
     }
 

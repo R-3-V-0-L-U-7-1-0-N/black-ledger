@@ -25,6 +25,7 @@ import {
   getReputationEffects,
 } from './reputation';
 import { recordLedger } from './ledger';
+import { isLayingLow } from './heatOps';
 
 export const AGRICULTURAL_COMMODITIES = new Set<string>([
   'weed',
@@ -274,7 +275,7 @@ export function hoardMarketToStash(
   commodityId: string,
   qty: number
 ): GameState {
-  if (qty <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (qty <= 0 || state.gameOver || state.activeRaid || state.activeTrial || isLayingLow(state)) return state;
   const house = state.stashHouses?.[state.cityId];
   const item = COMMODITY_MAP[commodityId];
   const entry = state.prices[commodityId];
@@ -484,7 +485,7 @@ export function setCartelPolicy(
  * at live drought price, then crashes Thirst and spikes Saturation.
  */
 export function peakDumpStash(state: GameState, commodityId: string): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || isLayingLow(state)) return state;
   const house = state.stashHouses?.[state.cityId];
   const stashed = house?.items?.[commodityId];
   const entry = state.prices[commodityId];
@@ -635,7 +636,7 @@ export function postWholesaleListing(
   sellerNameAr: string = 'أنت (كارتيل)',
   sellerNameEn: string = 'You (Cartel)'
 ): GameState {
-  if (qty <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (qty <= 0 || state.gameOver || state.activeRaid || state.activeTrial || isLayingLow(state)) return state;
   if (!WHOLESALE_TIER_MULT[priceTier]) return state;
   const entry = state.prices[commodityId];
   const item = COMMODITY_MAP[commodityId];
@@ -707,7 +708,7 @@ export function buyWholesaleListing(
   qty?: number,
   buyerId: string = 'player'
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || isLayingLow(state)) return state;
   const list = state.wholesaleListings || [];
   const listing = list.find((l) => l.id === listingId);
   if (!listing || listing.cityId !== state.cityId || listing.qty <= 0) return state;

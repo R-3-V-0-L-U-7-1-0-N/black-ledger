@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Droplets,
+  EyeOff,
   Flame,
   FlaskConical,
   LayoutGrid,
@@ -34,6 +35,7 @@ import {
   getStashUsedWeight,
 } from '../engine/economy';
 import { MarketMatrixView, MarketRowData } from './MarketMatrixView';
+import { isLayingLow } from '../engine/heatOps';
 
 interface Props {
   state: GameState;
@@ -57,6 +59,7 @@ interface Props {
   ) => void;
   onBuyWholesale?: (listingId: string) => void;
   onCancelWholesale?: (listingId: string) => void;
+  onOpenHeat?: () => void;
 }
 
 const CATEGORIES: { id: 'all' | CommodityCategory; ar: string; en: string }[] = [
@@ -100,6 +103,7 @@ export const MarketTab: React.FC<Props> = ({
   onPostWholesale,
   onBuyWholesale,
   onCancelWholesale,
+  onOpenHeat,
 }) => {
   const isAr = lang === 'ar';
   const [subView, setSubView] = useState<SubView>('street');
@@ -126,6 +130,7 @@ export const MarketTab: React.FC<Props> = ({
   const totalWithChecking = totalCash + state.bank.checking;
   const freeCargo = Math.max(0, getCargoCapacity(state) - getCargoUsed(state.inventory));
   const heatFx = getHeatEffects(state.heat);
+  const layingLow = isLayingLow(state);
 
   const city = CITY_MAP[state.cityId];
   const localStash = state.stashHouses?.[state.cityId];
@@ -310,6 +315,29 @@ export const MarketTab: React.FC<Props> = ({
           </div>
         )}
       </div>
+
+      {/* Active Safe House Lay-Low Banner */}
+      {layingLow && (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-sky-950/45 border border-sky-500/50 text-sky-200 px-3 py-2.5 rounded-xl text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <EyeOff className="w-4 h-4 text-sky-300 shrink-0" />
+            <span>
+              {isAr
+                ? `أنت مختبئ في المخبأ السري (متبقي ${state.heatOps?.layingLowDaysLeft} يوم): التداول في الشارع والجملة مجمّد مؤقتًا لتبريد حرارتك.`
+                : `Laying Low in Safe House (${state.heatOps?.layingLowDaysLeft}d left): Street trading & wholesale deals are paused while cooling Heat.`}
+            </span>
+          </div>
+          {onOpenHeat && (
+            <button
+              type="button"
+              onClick={onOpenHeat}
+              className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer shrink-0"
+            >
+              {isAr ? 'إدارة الاختفاء' : 'Manage Cover'}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Heat Penalty Banner */}
       {heatFx.brokerTax > 0 && (

@@ -18,7 +18,9 @@ export type CodexLiveTableId =
   | 'weapon_arsenal'
   | 'gang_roster'
   | 'gang_tiers'
-  | 'reputation_ranks';
+  | 'reputation_ranks'
+  | 'heat_countermeasures'
+  | 'daily_expenses_breakdown';
 
 export interface CodexCallout {
   kind: CodexCalloutKind;
@@ -107,12 +109,12 @@ export const CODEX_PAGES: CodexPage[] = [
         bodyEn:
           'Debt compounds every single day based on (Duration Base Rate × Difficulty Multiplier). If you hit rock bottom, two emergency lifelines exist in the Bank tab depending on difficulty:',
         bulletsAr: [
-          'قرض المرابي (Loan Shark): يمنحك +$3,000 كاش قذر فورًا مقابل +$3,450 دين (+15%) و+5% Heat. متاح في Easy وMedium وHard، ومغلق تمامًا في Legendary (وفي Legendary يُفعَّل الإفلاس التلقائي إذا وصلت السيولة إلى $0 دون أي أصول قابلة للاسترداد لمنع الـ Softlock).',
+          'قرض المرابي المحكوم (Loan Shark): يمنحك +$3,000 كاش قذر للطوارئ فقط (بشرط أن تقل سيولتك عن $6K/$4.5K/$3K حسب الصعوبة)، وبسقف دين صارم ($18K Easy / $14K Medium / $11K Hard)، ومهلة انتظار (4/5/7 أيام)، وعمولة متصاعدة (+15% ← +22% ← +30%) و-25 RP. إذا تأخرت عن السداد بعد مهلة الصعوبة (18/12/8 أيام) يداهمك محصّلو المرابي! ومغلق تمامًا في Legendary.',
           'سداد الدين المخصّص والاستسلام: اضغط «سداد / Pay» بجانب الدين للدفع بمبلغ مخصّص أو نسب سريعة (25% / 50% / 75% / 100%) مع تحذير إفلاس فوري في Legendary. كما يمكنك إنهاء الجولة طوعًا عبر زر «استسلام / Give Up».',
           'شغلانة الشارع (Street Hustle): تمنحك +$1,000 كاش قذر مقابل +15% Heat مرة واحدة يوميًا فقط بشرط أن يكون إجمالي الكاش أقل من $500 والشنطة فارغة. متاحة في Easy وMedium فقط.',
         ],
         bulletsEn: [
-          'Loan Shark: Grants +$3,000 Dirty Cash immediately for +$3,450 Debt (+15%) and +5% Heat. Available on Easy, Medium, and Hard; disabled on Legendary (where Automatic Bankruptcy ends the run cleanly if liquid cash hits $0 with zero recoverable assets, preventing softlocks).',
+          'Governed Loan Shark: Emergency +$3,000 Dirty Cash gated by low liquidity (<$6K/$4.5K/$3K), strict debt ceilings ($18K Easy / $14K Medium / $11K Hard), cooldowns (4/5/7d), escalating fees (+15% → +22% → +30%), and -25 RP. Missing the difficulty-scaled grace period (18/12/8d) triggers Debt Collector strikes! Disabled on Legendary (where Automatic Bankruptcy prevents softlocks).',
           'Custom Debt Repayment & Surrender: Click Pay next to Debt to repay any custom amount or 25% / 50% / 75% / 100% presets with a live Legendary bankruptcy warning. You can also forfeit anytime via Surrender / Give Up.',
           'Street Hustle: Grants +$1,000 Dirty Cash for +15% Heat once per day, only when (Dirty + Clean) < $500 and inventory is empty. Available on Easy and Medium only.',
         ],
@@ -247,10 +249,28 @@ export const CODEX_PAGES: CodexPage[] = [
         bodyAr:
           'البضاعة المشتراة من الشارع نقاؤها القياسي 1.00×، أما البضاعة المنتَجة من مصانعك المطوّرة فتصل حتى 1.38× (Tier 4). عند البيع يُضرب السعر مباشرةً في معامل النقاء (قبل خصم ضريبة الوسطاء إن وجدت). خلط بضاعة نقية مع بضاعة شارع يحسب متوسطًا مرجّحًا للنقاء.',
         bodyEn:
-          'Street-bought stock has 1.00× purity, while upgraded production assets yield up to 1.38× purity (Tier 4). Selling automatically multiplies the market price by your batch purity (before any broker tax). Mixing street stock with pure stock blends them via weighted average.',
+          'Street-bought stock has 1.00× purity, while upgraded production assets yield up to 1.38× purity (Tier 4). Selling automatically multiplies the market price by your batch purity (before any broker tax). Mixing street stock with pure stock blends them via weighted average. You can also toggle between the Classic list and the 5×4 Matrix Board + Trade Ticket directly in the Market bar.',
+      },
+      {
+        headingAr: '5. غرفة التمويه وتقليل الـ Heat الفوري (Counter-Surveillance)',
+        headingEn: '5. Counter-Surveillance & Active Heat Countermeasures',
+        bodyAr:
+          'اضغط على شارة الـ Heat في الشريط العلوي لفتح غرفة مكافحة المراقبة. عند وصول حرارتك لمستويات خطرة (76%–100% FBI) لديك 3 مسارات تكتيكية حقيقية لكل منها ثمن ومهلة انتظار (ولا يكسر أي منها أرضية المليونيرات Heat Floor):',
+        bodyEn:
+          'Click the Heat pill in the Top Bar to open Counter-Surveillance. When Heat spikes into FBI territory (76%–100%), you have three tactical countermeasures — each with real trade-offs and cooldowns (none can breach millionaire Heat Floors):',
+        bulletsAr: [
+          '1) الاختفاء في المخبأ السري (Go Dark — يتطلب Safe House): تبريد فوري −14% + تبريد يومي إضافي −10%/يوم لمدة 3 أيام + خفض احتمال مداهمة الليل −65%. تعيشها يومًا بيوم (السوق والسفر والمصانع مجمّدة مؤقتًا بتكلفة $600/يوم، مع بقاء البنك والديون والدفتر متاحين) ويمكنك كسر الاختفاء مبكرًا في أي لحظة (Cooldown: 10 أيام).',
+          '2) طمس الملفات الفيدرالية (Burn Dossier — يتطلب Lawyer + Front Lv.2+): خفض فوري −20% بدون خسارة أيام، يُدفع حصرًا من الكاش النظيف/الجاري بتكلفة تتناسب مع الثروة والحرارة (وتتضاعف 1.6× عند التكرار خلال 15 يومًا) ويضيف +10% شك مالي (Cooldown: 6 أيام).',
+          '3) كبش فداء استباقي (Preemptive Scapegoat): أقوى تبريد فوري (−32% Heat) عبر تسليم 1 قيادي رتبة 3+ (أو 2 عناصر رتبة 2+ — تُرفض الرتبة الأولى!) مع شحنة بضاعة بقيمة $2,000+ من جيبك، مقابل −20 ولاء عصابة و−35 RP (Cooldown: 8 أيام).',
+        ],
+        bulletsEn: [
+          '1) Go Dark in Safe House (requires Safe House): Instant −14% Heat + −10%/day bonus cooling for 3 days + −65% nightly raid risk. Runs day-by-day ($600/d hideout upkeep; pauses Market, Travel & Assets while keeping Bank, Debt & Ledger accessible) with Break Cover Early anytime (10d cooldown).',
+          '2) Burn the Dossier (requires Lawyer + Front Lv.2+): Instant −20% Heat with zero days lost. Paid strictly from Clean Cash / Checking (scales with Net Worth, Heat tier & 1.6× repeat escalation within 15d), adding +10% Audit Suspicion (6d cooldown).',
+          '3) Preemptive Scapegoat: Steepest emergency drop (−32% Heat) by sacrificing 1 Senior Officer (R3+) or 2 Mid Operatives (R2+ — Rank 1 rejected!) plus $2,000+ pocket cargo evidence, at the cost of −20 Loyalty and −35 RP (8d cooldown).',
+        ],
       },
     ],
-    liveTables: ['heat_tiers'],
+    liveTables: ['heat_tiers', 'heat_countermeasures'],
   },
   {
     id: 'commodities',
@@ -339,6 +359,12 @@ export const CODEX_PAGES: CodexPage[] = [
           'كل رحلة ببضاعة بين مدينتين ترفع حرارة ذلك المسار بمقدار +20 (حتى 100)، مما يزيد خطر التفتيش حتى +40% ويضاعف تكلفة الرشوة حتى 2.5×! تبرد حرارة المسار بمقدار −3 يوميًا، لذا نوّع مساراتك باستمرار. وإذا بلغت حرارتك 80%+ يُمنع السفر الدولي تمامًا ما لم تمتلك جواز سفر مزوّرًا أو تدفع رشوة الجمارك.',
         bodyEn:
           'Every cargo-bearing trip between two cities adds +20 Route Heat (cap 100), adding up to +40% customs risk and up to 2.5× bribe cost! Route Heat cools by −3/day, so rotate your corridors. At 80%+ Heat, cross-border flights are blocked unless you own a Fake Passport or pay the Customs Bribe.',
+        bulletsAr: [
+          'بيان الشحنة والتخلص التكتيكي (Cargo Manifest & Dump): اضغط على شارة الشحن (Cargo) في الشريط العلوي لمعاينة حمولتك ومعامل كشف الجمارك لكل صنف، أو بيع/إيداع فوري، أو التخلص من كمية مخصّصة (Dump). رمي البضاعة لا يخفض الـ Heat العام، لكنه يخفض الوزن وخطر الجمارك والمضبوطات فورًا!',
+        ],
+        bulletsEn: [
+          'Actionable Cargo Manifest & Custom Dump: Click the Cargo pill in the Top Bar to inspect live pocket value, customs detection factors, remote Stash/Asset stock, or dump a custom quantity. Dumping does NOT lower global Heat, but immediately cuts carried weight, customs risk, bribe cost, and arrest seizure value!',
+        ],
         callout: {
           kind: 'warning',
           titleAr: 'الاعتراض الجمركي = مداهمة فورية',
@@ -850,8 +876,98 @@ export const CODEX_PAGES: CodexPage[] = [
     liveTables: ['reputation_ranks'],
   },
   {
-    id: 'faqs',
+    id: 'budget_and_tips',
     pageNumber: 14,
+    categoryAr: 'الميزانية والأرباح',
+    categoryEn: 'Budget & Profit Mastery',
+    titleAr: 'الميزانية التشغيلية: المصاريف، الإيرادات، وأسرار تعظيم الأرباح',
+    titleEn: 'Operating Budget: Expenses, Revenues & Profit Optimization',
+    subtitleAr: 'أين تذهب أموالك كل يوم بالتفصيل؟ وكيف تضغط المصروفات وتضاعف هامش الربح بذكاء',
+    subtitleEn: 'Every daily automatic deduction explained — plus actionable tips to slash upkeep and compound profit',
+    sections: [
+      {
+        headingAr: '1. المصاريف اليومية التلقائية — من يخصم أموالك كل دور؟',
+        headingEn: '1. Daily Automatic Deductions — Who Charges You Every Turn?',
+        bodyAr:
+          'في كل مرة تنهي فيها يومًا (+1 Day / End Day)، يخصم المحرك المصاريف التشغيلية الثابتة تلقائيًا من الكاش القذر أولاً ثم النظيف (وإذا عجز الكاش عن السداد ينخفض ولاء العصابة −8 يوميًا). يمكنك مراجعة ملخص كل يوم بدقة داخل الدفتر الأسود (Ledger → Finance → Daily P&L):',
+        bodyEn:
+          'Every time a day advances, the engine deducts fixed operating expenses from Dirty Cash first then Clean Cash (failing to cover upkeep drains Gang Loyalty −8/day). Inspect every dollar inside the Audit Ledger (Ledger → Finance → Daily P&L):',
+        bulletsAr: [
+          '1) إيجار الواجهة الشرعية (من اليوم الأول!): تبدأ اللعبة تلقائيًا بالكافيه الليلي (Lv.1) بمصروف تشغيل $100/يوم ودخل $0 — هذا هو سبب خصم $100 كل يوم منذ اليوم الأول! عند Front Lv.2+ يبدأ الدخل النظيف اليومي، ومن Lv.3 فأعلى يصبح صافي الواجهة موجبًا ومربحًا (+$200 حتى +$4,000/يوم صافي).',
+          '2) أسطول الشحن (Cargo Fleet): مجاني في Lv.1 ($0)، ثم يرتفع من $120/يوم حتى $15,000/يوم في الغواصات Lv.6.',
+          '3) رواتب العصابة ومخازن التسليح: رواتب المقاتلين ($160–$3,600/فرد) + الموزّعين ($110–$2,600/فرد) + السائق ($600) + المحامي ($900) + تشغيل مخزن السلاح Armory ($250–$10,000/يوم) + مخزن الذخيرة Ammo Depot ($60–$2,500/يوم).',
+          '4) المصانع والمخازن السرية وبورصة الجملة: مصاريف المصانع اليومية (OpEx) + خامات كل دفعة إنتاج، وحراسة المخازن السرية ($160/$380/$820 لكل مدينة)، ورسوم عرض الجملة المفتوح ($20 + 0.5% من قيمة العرض يوميًا)، و$600/يوم أثناء الاختفاء في المخبأ (Go Dark).',
+          '5) فائدة الدين اليومية: لا تُخصم من كاشك مباشرةً، بل تُضاف يوميًا فوق رصيد الـ Debt وتتضاعف مركّبًا حتى تسدده.',
+        ],
+        bulletsEn: [
+          '1) Legal Front Upkeep (Active from Day 1!): You start with Night Cafe (Lv.1) costing $100/day upkeep ($0 income) — that is the $100 deducted every single turn from Day 1! From Front Lv.2+ clean passive income begins, turning net cash-positive from Lv.3 onward (+$200 up to +$4,000/day net).',
+          '2) Cargo Fleet Upkeep: Free at Lv.1 ($0), scaling from $120/day up to $15,000/day at Submarines Lv.6.',
+          '3) Crew Payroll & Arsenal Storage: Fighters ($160–$3,600/unit) + Runners ($110–$2,600/unit) + Driver ($600) + Lawyer ($900) + Armory upkeep ($250–$10,000/day) + Ammo Depot upkeep ($60–$2,500/day).',
+          '4) Facilities, Stash Houses & Wholesale: Asset daily OpEx + batch input costs, Stash House guards ($160/$380/$820 per city), open Wholesale listing carry fees ($20 + 0.5% of lot value daily), and $600/day while Laying Low (Go Dark).',
+          '5) Compounding Debt Interest: Never deducted from cash directly — it compounds onto your Debt balance daily until repaid.',
+        ],
+      },
+      {
+        headingAr: '2. خريطة الإيرادات (كيف تتدفق الأموال لصالحك؟)',
+        headingEn: '2. Revenue Streams — How Money Compounds',
+        bodyAr:
+          'إمبراطورية ناجحة لا تعتمد على التداول اليدوي وحده؛ بل تجمع 5 مصادر دخل متكاملة:',
+        bodyEn:
+          'A resilient empire combines five synergistic revenue streams rather than relying on manual flips alone:',
+        bulletsAr: [
+          'أرباح المراجحة والتداول (Street Arbitrage): الشراء من مدن المنبع عند Surplus أو السعر المنخفض والبيع في الأسواق الفاخرة عند Shortage أو Thirst 50%+.',
+          'علاوة النقاء الإنتاجية (Asset Purity): تصنيع السلع بتكلفة منخفضة وبيعها بنقاء 1.25×–1.38× (+38% فوق سعر السوق).',
+          'التقطير الذكي وبورصة الجملة (Auto-Drip & Wholesale): مبيعات يومية تلقائية من مخازنك السرية وعروضك (ترتفع فرصة تصريفها +2% لكل Rank!).',
+          'الدخل النظيف والعوائد البنكية: صافي دخل الواجهات الشرعية (Lv.3–6) + أرباح الشهادات (3%–18%) + كوبونات السندات الشهرية + فوائد الأوفشور.',
+          'إتاوة العرّاب (Godfather Market Tax): دخل يومي يصل إلى $25,000/يوم لمدة 5 أيام مجانًا من ثروات المنافسين.',
+        ],
+        bulletsEn: [
+          'Street Arbitrage: Buy low in Source hubs (or Surplus events) and sell high in Luxury hubs (Shortage or 50%+ Drought Thirst).',
+          'Manufacturing Purity Premium: Produce at low unit cost and sell at 1.25×–1.38× purity (+38% above market price).',
+          'Controlled Drip & Wholesale Board: Passive daily sales from Stash Houses and Wholesale lots (buyer match chance grows +2% per Rank!).',
+          'Clean Passive & Bank Yield: Net-positive Legal Front income (Lv.3–6) + Term CDs (3%–18%) + monthly Bond coupons + Offshore interest.',
+          'Godfather Market Tax: Up to $25,000/day tribute for 5 days collected directly from rival syndicates.',
+        ],
+      },
+      {
+        headingAr: '3. أسرار كمش المصروفات ومضاعفة الأرباح (Pro Tips & Tricks)',
+        headingEn: '3. Pro Tips & Tricks: Cutting Costs & Maximizing Margins',
+        bodyAr:
+          'القواعد العملية التي تصنع الفارق بين الإفلاس والمليارات على Hard وLegendary:',
+        bodyEn:
+          'Practical rules that separate bankruptcy from billionaire empires on Hard and Legendary:',
+        bulletsAr: [
+          'اقضِ على الدين أولاً (أول 5–7 أيام): فائدة الدين المركبة في جولات 30–90 يوم تلتهم أرباحك أسرع من أي مصروف آخر. استخدم نافذة السداد المخصّص لسداد أقصى مبلغ مع إبقاء رأس مال للتداول.',
+          'تجنّب «فخ الترقية المبكرة»: لا ترقِّ Cargo أو Armory أو Front إلى Lv.4–5 إلا بعد أن يتجاوز ربحك اليومي مصروفها الثابت بمراحل؛ مخزن سلاح Lv.6 يكلفك $10,000 يوميًا حتى لو كان فارغًا!',
+          'استخدم Mothball للمصانع عند امتلاء المخزن أو تشبّع السوق: يخفض المصروف اليومي إلى 25% فورًا ويبرد حرارة الموقع −3/يوم بدل أن يحرق كاشك بدون إنتاج.',
+          'لا تترك عروض جملة راكدة ولا مخازن سرية فارغة: العرض المفتوح يخصم يوميًا، والمخزن السري الفارغ يخصم $160–$820 يوميًا بلا فائدة.',
+          'اشترِ السلائف الكيميائية (Precursors) لمصانع الكيمياء: توفر 25% من تكلفة خامات كل دفعة وتمنع غرامة النقص (+35% تكلفة و+6 حرارة)!',
+          'استغل الوزن الذكي والـ 5×4 Matrix: ركّز على السلع خفيفة الوزن عالية السعر (LSD / Xanax / DMT / Cocaine / Meth) لرفع الربح لكل وحدة وزن، وافحص صافي أرباحك ومصروفاتك بانتظام من نافذة الدفتر الأسود (Ledger).',
+        ],
+        bulletsEn: [
+          'Kill Debt First (Days 1–7): Compounding debt interest in 30d–90d runs outpaces almost every expense. Use Custom Debt Repayment to slash principal while keeping trading capital.',
+          'Avoid the Over-Upgrading Trap: Never rush Cargo, Armory, or Front to Lv.4–5 before your daily cashflow easily covers upkeep; an empty Lv.6 Armory still bleeds $10,000/day!',
+          'Mothball Idle or Hot Facilities: If storage is full or local prices crashed, Mothball cuts daily OpEx to 25% and cools Asset Heat −3/day instead of burning cash.',
+          'Prune Idle Stash Houses & Stale Wholesale Lots: Open wholesale lots charge daily carry fees, and empty Stash Houses still bill $160–$820/day for guards.',
+          'Stock Precursors for Chemical Labs: Buying Precursor drums in port hubs cuts chemical batch input costs by −25% and avoids the +35% shortage surcharge & +6 Heat penalty.',
+          'Optimize Profit-per-Weight & Audit via Ledger: Prioritize high-margin lightweight goods (LSD, Xanax, DMT, Cocaine, Meth), switch to the 5×4 Matrix view for instant market scanning, and audit every cashflow leak inside the Black Ledger (Ledger button).',
+        ],
+        callout: {
+          kind: 'tip',
+          titleAr: 'قاعدة إدارة الحفظ والمحاسبة',
+          titleEn: 'Ledger & Save Hygiene Tip',
+          textAr:
+            'افتح «السجل / Ledger» بعد كل أسبوع تداول وقارن بين «صافي أرباح التجارة» و«إجمالي المصاريف والفوائد» — إذا اقترب مصروفك اليومي من نصف أرباحك فقلّل الرتب العالية غير المستغلة أو جمّد المصانع المشبّعة. ولا تنسَ استخدام 5 خانات الحفظ اليدوية وتصدير .blsave في اللعب الفردي!',
+          textEn:
+            'Open the Audit Ledger weekly to compare Lifetime Trade P&L against Upkeep, Interest & Fees — whenever daily upkeep eats half your trade profit, trim idle overhead or Mothball saturated sites. In Solo mode, use the 5 Manual Save Slots & .blsave exports to back up long runs!',
+        },
+      },
+    ],
+    liveTables: ['daily_expenses_breakdown'],
+  },
+  {
+    id: 'faqs',
+    pageNumber: 15,
     categoryAr: 'الأسئلة الشائعة',
     categoryEn: 'FAQs',
     titleAr: 'الأسئلة الشائعة (FAQs) — إجابات سريعة لكل ما يهمك',
@@ -865,12 +981,18 @@ export const CODEX_PAGES: CodexPage[] = [
         bodyAr: 'أهم الأسئلة حول السيولة، السداد المخصّص، والنجاة المالية:',
         bodyEn: 'Key answers about liquidity, custom debt repayment, and financial survival:',
         bulletsAr: [
+          'س: لماذا يُخصم مني $100 كل يوم منذ اليوم الأول حتى بدون شراء أي شيء؟ — ج: لأنك تبدأ اللعبة بواجهة غسيل الأموال الابتدائية «الكافيه الليلي (Night Cafe)» ومصروف تشغيلها اليومي $100. يمكنك رؤية تفصيل كل دولار يُخصم أو يُضاف يوميًا داخل «السجل / Ledger → المال والتدفق (Daily P&L)».',
+          'س: كيف أخفّض الـ Heat إذا وصل 90%–100% قبل مداهمة الـ FBI؟ — ج: اضغط على شارة الـ Heat في الشريط العلوي لفتح «غرفة التمويه (Heat Ops)» واختر بين: الاختفاء في المخبأ السري يومًا بيوم (Go Dark: −14% فوري و−10%/يوم و−65% خطر مداهمة مع إمكانية الخروج المبكر)، أو طمس الملفات (Burn Dossier: −20% بالكاش النظيف)، أو كبش الفداء الاستباقي (−32%).',
+          'س: هل رمي البضاعة (Dump) من نافذة Cargo يخفض الـ Heat؟ — ج: لا، رمي البضاعة لا يخفض الـ Heat العام (لمنع الاستغلال)، لكنه يخفض فورًا وزن الشحنة وخطر التفتيش الجمركي وتكلفة الرشوة وحجم المضبوطات لو قُبض عليك.',
           'س: لماذا انتهت جولتي فجأة بإعلان «إفلاس تام» في Legendary؟ — ج: لأن مستوى Legendary لا يحتوي على Loan Shark ولا Street Hustle؛ فعندما تصل سيولتك إلى $0 (أو مبلغ أقل من أرخص سلعة ومصاريف اليوم) بدون أي بضاعة أو مخزن سري أو عروض جملة أو ودائع/سندات أو مصانع، تنهي اللعبة الجولة تلقائيًا بدل حبسك في Softlock.',
           'س: كيف أسدد جزءًا محددًا من الدين دون أن أصفّر الكاش؟ — ج: اضغط على زر «سداد / Pay» بجانب الدين في الشريط العلوي (أو شريط الهاتف)، وستفتح نافذة السداد المخصّص بنسب سريعة (25% / 50% / 75% / 100%) أو رقم تكتبه بنفسك مع تحذير أحمر لو كان المبلغ سيفلسك في Legendary.',
           'س: ما الفرق بين الكاش القذر والكاش النظيف؟ — ج: الكاش القذر يأتي من التداول والبيع ويُصادَر جزئيًا في المداهمات؛ الكاش النظيف ينتج من غسيل الأموال عبر الواجهة الشرعية (Front) ويلزم للإيداع في البنك وشراء الشهادات والسندات وفتح الأوفشور.',
           'س: كيف أستفيد من المخزن السري (Stash House) والعطش (Thirst)؟ — ج: افتح مخزنًا سريًا في مدينة ما، ثم استخدم زر «تخزين / Hoard» لشفط البضاعة من السوق وتعطيش المدينة (يرتفع السعر حتى 2.6×)، ثم فعّل «التقطير الذكي / Auto Drip» للبيع اليومي الهادئ أو «تفريغ الذروة / Peak Dump» للربح الفوري.',
         ],
         bulletsEn: [
+          'Q: Why is $100 deducted every turn starting on Day 1 even if I buy nothing? — A: You start with the Lv.1 Legal Front (Night Cafe), which carries $100/day operating upkeep. Open the Audit Ledger (Ledger → Finance → Daily P&L) anytime to see every single daily deduction and revenue line.',
+          'Q: How do I survive 90%–100% Heat before repeated FBI raids wipe me out? — A: Click the Heat pill in the Top Bar to open Counter-Surveillance (Heat Ops): Go Dark in your Safe House day-by-day (−14% instant, −10%/day, −65% raid chance, with Break Cover Early), Burn the Federal Dossier (−20% using Clean Cash/Checking), or execute a Preemptive Scapegoat (−32%).',
+          'Q: Does dumping cargo from the Cargo Manifest reduce global Heat? — A: No — dumping does not reduce global Heat (anti-exploit), but it immediately lowers carried weight, cross-border customs risk, border bribe cost, and arrest seizure value.',
           'Q: Why did my Legendary run end with Automatic Bankruptcy? — A: Legendary disables Loan Shark and Street Hustle. If your liquid cash hits $0 (or hopeless dust cash below the cheapest commodity & upkeep) with zero recoverable cargo, stash, wholesale lots, CDs, bonds, or facilities, the engine ends the run cleanly instead of softlocking you.',
           'Q: How do I pay only part of my debt? — A: Click Pay next to your Debt in the top HUD to open the Custom Debt Repayment modal with 25% / 50% / 75% / 100% quick buttons or any custom amount, plus a live Legendary bankruptcy warning.',
           'Q: What is the difference between Dirty Cash and Clean Cash? — A: Dirty Cash comes from street/wholesale sales and can be seized during raids; Clean Cash comes from laundering through your Legal Front and is required for Checking deposits, CDs, Bonds, and Offshore accounts.',

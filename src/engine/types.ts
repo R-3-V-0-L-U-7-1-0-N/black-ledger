@@ -406,6 +406,15 @@ export interface LedgerState {
   stats: LedgerLifetimeStats;
 }
 
+export interface HeatOpsState {
+  layingLowDaysLeft: number;      // > 0 while hiding day-by-day in Safe House
+  goDarkCooldownUntil: number;    // Day when Go Dark is available again
+  dossierCooldownUntil: number;   // Day when Burn Dossier is available again
+  dossierBurnCount: number;       // Recent burns within escalation window
+  lastDossierBurnDay: number;     // Last day Burn Dossier was used
+  scapegoatCooldownUntil: number; // Day when Preemptive Scapegoat is available again
+}
+
 export interface GameState {
   seed: number;
   prngState: number;
@@ -449,6 +458,7 @@ export interface GameState {
   reputation?: ReputationState;
   loanShark?: LoanSharkState;
   ledger?: LedgerState;
+  heatOps?: HeatOpsState;
 
   activeRaid: RaidEncounter | null;
   activeTrial: LegalCase | null;

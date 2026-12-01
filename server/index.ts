@@ -83,6 +83,12 @@ import { resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
 import { getNetWorth } from '../src/engine/market';
 import { awardReputation, getReputationEffects } from '../src/engine/reputation';
 import { recordLedger } from '../src/engine/ledger';
+import {
+  activateGoDark,
+  breakCoverEarly,
+  burnFederalDossier,
+  executePreemptiveScapegoat,
+} from '../src/engine/heatOps';
 import { CITY_MAP } from '../src/data/cities';
 import { COMMODITY_MAP } from '../src/data/commodities';
 import { ASSET_BLUEPRINT_MAP, INPUT_CONTRACTS, PRODUCTION_METHODS } from '../src/data/assets';
@@ -126,7 +132,7 @@ const app = express();
 const statusHandler = (_req: express.Request, res: express.Response) => {
   res.json({
     ok: true,
-    version: 'release-v6-ledger',
+    version: 'release-v7-heat-codex',
     sandboxSupported: true,
     persistence: roomStore.mode,
     corsLocked: ALLOWED_ORIGINS.length > 0,
@@ -1090,6 +1096,18 @@ io.on('connection', (socket) => {
           slot.state = dumpCargo(slot.state, id, qty, slot.playerId);
           break;
         }
+        case 'heat_go_dark':
+          slot.state = activateGoDark(slot.state, slot.playerId);
+          break;
+        case 'heat_break_cover':
+          slot.state = breakCoverEarly(slot.state);
+          break;
+        case 'heat_burn_dossier':
+          slot.state = burnFederalDossier(slot.state, slot.playerId);
+          break;
+        case 'heat_scapegoat':
+          slot.state = executePreemptiveScapegoat(slot.state, slot.playerId);
+          break;
         case 'stash_open_upgrade':
           slot.state = openOrUpgradeStashHouse(slot.state);
           break;

@@ -92,6 +92,12 @@ import { resolveRaidChoice, resolveTrialChoice } from './engine/combat';
 import { getNetWorth } from './engine/market';
 import { getReputationEffects } from './engine/reputation';
 import {
+  activateGoDark,
+  breakCoverEarly,
+  burnFederalDossier,
+  executePreemptiveScapegoat,
+} from './engine/heatOps';
+import {
   SaveEnvelope,
   readAutoSave,
   writeAutoSave,
@@ -116,6 +122,7 @@ import { RankEmblem } from './components/RankEmblem';
 import { SaveLoadModal } from './components/SaveLoadModal';
 import { CargoModal } from './components/CargoModal';
 import { LedgerModal } from './components/LedgerModal';
+import { HeatModal } from './components/HeatModal';
 
 const CodexModal = lazy(() =>
   import('./components/CodexModal').then((m) => ({ default: m.CodexModal }))
@@ -143,6 +150,7 @@ export default function App() {
   const [savesModalOpen, setSavesModalOpen] = useState(false);
   const [cargoModalOpen, setCargoModalOpen] = useState(false);
   const [ledgerModalOpen, setLedgerModalOpen] = useState(false);
+  const [heatModalOpen, setHeatModalOpen] = useState(false);
   const [pendingNewGame, setPendingNewGame] = useState<{
     mode: DurationMode;
     diff?: DifficultyLevel;
@@ -337,6 +345,7 @@ export default function App() {
         savesModalOpen ||
         cargoModalOpen ||
         ledgerModalOpen ||
+        heatModalOpen ||
         Boolean(pendingNewGame) ||
         mpModalOpen ||
         sandboxPanelOpen ||
@@ -374,6 +383,7 @@ export default function App() {
     savesModalOpen,
     cargoModalOpen,
     ledgerModalOpen,
+    heatModalOpen,
     pendingNewGame,
     mpModalOpen,
     sandboxPanelOpen,
@@ -594,6 +604,7 @@ export default function App() {
         onOpenSaves={() => setSavesModalOpen(true)}
         onOpenCargo={() => setCargoModalOpen(true)}
         onOpenLedger={() => setLedgerModalOpen(true)}
+        onOpenHeat={() => setHeatModalOpen(true)}
         onNewGame={(mode) => handleNewGame(mode)}
         onPayDebt={(amt) => {
           SFX.cash();
@@ -767,11 +778,17 @@ export default function App() {
                 if (mpRoom) emitMp('wholesale_cancel', { listingId });
                 else setLocalState((s) => cancelWholesaleListing(s, listingId));
               }}
+              onOpenHeat={() => setHeatModalOpen(true)}
             />
           )}
 
           {tab === 'travel' && (
-            <TravelTab state={state} lang={lang} onTravel={handleTravel} />
+            <TravelTab
+              state={state}
+              lang={lang}
+              onTravel={handleTravel}
+              onOpenHeat={() => setHeatModalOpen(true)}
+            />
           )}
 
           {tab === 'assets' && (
@@ -1307,6 +1324,34 @@ export default function App() {
         state={state}
         lang={lang}
         onClose={() => setLedgerModalOpen(false)}
+      />
+
+      <HeatModal
+        open={heatModalOpen}
+        state={state}
+        lang={lang}
+        myActorId={myActorId}
+        onClose={() => setHeatModalOpen(false)}
+        onGoDark={() => {
+          SFX.pager();
+          if (mpRoom) emitMp('heat_go_dark');
+          else setLocalState((s) => activateGoDark(s, 'player'));
+        }}
+        onBreakCover={() => {
+          SFX.pager();
+          if (mpRoom) emitMp('heat_break_cover');
+          else setLocalState((s) => breakCoverEarly(s));
+        }}
+        onBurnDossier={() => {
+          SFX.cash();
+          if (mpRoom) emitMp('heat_burn_dossier');
+          else applyLocalWithBankruptcy((s) => burnFederalDossier(s, 'player'));
+        }}
+        onScapegoat={() => {
+          SFX.danger();
+          if (mpRoom) emitMp('heat_scapegoat');
+          else applyLocalWithBankruptcy((s) => executePreemptiveScapegoat(s, 'player'));
+        }}
       />
 
       {pendingNewGame && (
