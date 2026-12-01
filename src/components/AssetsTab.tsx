@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ArrowUpCircle,
+  EyeOff,
   Factory,
   Flame,
   FlaskConical,
@@ -42,6 +43,7 @@ import {
 } from '../engine/assets';
 import { getAssetPhysicsKind, getPrecursorsPerBatch } from '../engine/economy';
 import { getNetWorth } from '../engine/market';
+import { isLayingLow } from '../engine/heatOps';
 
 interface Props {
   state: GameState;
@@ -55,6 +57,7 @@ interface Props {
   onAssignGarrison: (assetId: string, delta: number) => void;
   onCollect: (assetId: string) => void;
   onLiquidate: (assetId: string) => void;
+  onOpenHeat?: () => void;
 }
 
 export const AssetsTab: React.FC<Props> = ({
@@ -69,6 +72,7 @@ export const AssetsTab: React.FC<Props> = ({
   onAssignGarrison,
   onCollect,
   onLiquidate,
+  onOpenHeat,
 }) => {
   const isAr = lang === 'ar';
   const assets = state.assets || [];
@@ -79,6 +83,7 @@ export const AssetsTab: React.FC<Props> = ({
   const totalDailyOpEx = assets.reduce((sum, a) => sum + getAssetDailyOpEx(a), 0);
   const totalEquity = getTotalAssetEquity(state);
   const precursors = state.precursors ?? 0;
+  const layingLow = isLayingLow(state);
 
   const [selectedCities, setSelectedCities] = useState<Record<string, string>>({});
 
@@ -112,6 +117,28 @@ export const AssetsTab: React.FC<Props> = ({
   return (
     <div className="space-y-4 text-xs">
       {/* Executive Portfolio Summary */}
+      {layingLow && (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-sky-950/45 border border-sky-500/50 text-sky-200 px-3 py-2.5 rounded-xl text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <EyeOff className="w-4 h-4 text-sky-300 shrink-0" />
+            <span>
+              {isAr
+                ? `جميع المنشآت الإنتاجية في وضع سكون مؤقت أثناء الاختفاء (متبقي ${state.heatOps?.layingLowDaysLeft} يوم): لا إنتاج ولا مصاريف تشغيل ولا حرارة مواقع حتى العودة للشارع.`
+                : `All facilities are quiet/paused while Laying Low (${state.heatOps?.layingLowDaysLeft}d left): no production, no asset OpEx, and no site heat until you return.`}
+            </span>
+          </div>
+          {onOpenHeat && (
+            <button
+              type="button"
+              onClick={onOpenHeat}
+              className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer shrink-0"
+            >
+              {isAr ? 'إدارة الاختفاء' : 'Manage Cover'}
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
           <div className="text-zinc-400">

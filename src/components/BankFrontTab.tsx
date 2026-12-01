@@ -74,8 +74,13 @@ export const BankFrontTab: React.FC<Props> = ({
   const safeMaxLaunder = Math.min(state.dirtyCash, safeRemaining);
 
   const bankAmt = Math.max(0, Math.floor(Number(bankInput) || 0));
-  const canDepositChecking = bankAmt > 0 && bankAmt <= state.cleanCash;
-  const canWithdrawChecking = bankAmt > 0 && bankAmt <= state.bank.checking;
+  // Smart capped amounts: pressing Max ($Clean + $Checking) never locks Checking/Offshore buttons!
+  const depositCheckingAmt = Math.min(bankAmt, state.cleanCash);
+  const withdrawCheckingAmt = Math.min(bankAmt, state.bank.checking);
+  const withdrawOffshoreAmt = Math.min(bankAmt, state.bank.offshore);
+
+  const canDepositChecking = depositCheckingAmt > 0;
+  const canWithdrawChecking = withdrawCheckingAmt > 0;
   const canOpenCD = bankAmt >= MIN_CD_AMOUNT && bankAmt <= bankInvestable;
   const canBuyBond = bankAmt >= MIN_BOND_AMOUNT && bankAmt <= bankInvestable;
   const canDepositOffshore =
@@ -83,9 +88,7 @@ export const BankFrontTab: React.FC<Props> = ({
     bankAmt >= MIN_OFFSHORE_AMOUNT &&
     bankAmt <= bankInvestable;
   const canWithdrawOffshore =
-    state.bank.offshoreUnlocked &&
-    bankAmt > 0 &&
-    bankAmt <= state.bank.offshore;
+    state.bank.offshoreUnlocked && withdrawOffshoreAmt > 0;
 
   const loanStatus = getLoanSharkStatus(state);
   const canStreetHustle =
@@ -341,10 +344,18 @@ export const BankFrontTab: React.FC<Props> = ({
           <div className="space-y-3">
             {/* Checking Account */}
             <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-3 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-zinc-200">
-                  {isAr ? 'الحساب الجاري (Checking)' : 'Checking Account'}
-                </span>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="font-bold text-zinc-200 block">
+                    {isAr ? 'الحساب الجاري (Checking)' : 'Checking Account'}
+                  </span>
+                  <span className="text-[10px] font-mono text-zinc-500">
+                    {isAr ? 'نضيف متاح للإيداع:' : 'Clean to deposit:'}{' '}
+                    <strong className="text-emerald-400">
+                      ${state.cleanCash.toLocaleString()}
+                    </strong>
+                  </span>
+                </div>
                 <span className="font-mono font-bold text-sky-300">
                   ${state.bank.checking.toLocaleString()}
                 </span>
@@ -352,17 +363,29 @@ export const BankFrontTab: React.FC<Props> = ({
               <div className="flex gap-2">
                 <button
                   disabled={!canDepositChecking}
-                  onClick={() => onDepositChecking(bankAmt)}
-                  className="flex-1 min-h-[42px] md:min-h-0 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white py-1.5 rounded-lg font-bold cursor-pointer"
+                  onClick={() => onDepositChecking(depositCheckingAmt)}
+                  className="flex-1 min-h-[42px] md:min-h-0 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 disabled:cursor-not-allowed text-white py-1.5 px-2 rounded-lg font-bold cursor-pointer truncate"
                 >
-                  {isAr ? 'إيداع' : 'Deposit'}
+                  {canDepositChecking && depositCheckingAmt < bankAmt
+                    ? isAr
+                      ? `إيداع ($${depositCheckingAmt.toLocaleString()})`
+                      : `Deposit ($${depositCheckingAmt.toLocaleString()})`
+                    : isAr
+                    ? 'إيداع'
+                    : 'Deposit'}
                 </button>
                 <button
                   disabled={!canWithdrawChecking}
-                  onClick={() => onWithdrawChecking(bankAmt)}
-                  className="flex-1 min-h-[42px] md:min-h-0 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 py-1.5 rounded-lg font-bold cursor-pointer"
+                  onClick={() => onWithdrawChecking(withdrawCheckingAmt)}
+                  className="flex-1 min-h-[42px] md:min-h-0 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 disabled:cursor-not-allowed text-zinc-200 py-1.5 px-2 rounded-lg font-bold cursor-pointer truncate"
                 >
-                  {isAr ? 'سحب' : 'Withdraw'}
+                  {canWithdrawChecking && withdrawCheckingAmt < bankAmt
+                    ? isAr
+                      ? `سحب ($${withdrawCheckingAmt.toLocaleString()})`
+                      : `Withdraw ($${withdrawCheckingAmt.toLocaleString()})`
+                    : isAr
+                    ? 'سحب'
+                    : 'Withdraw'}
                 </button>
               </div>
             </div>
@@ -407,10 +430,16 @@ export const BankFrontTab: React.FC<Props> = ({
                     </button>
                     <button
                       disabled={!canWithdrawOffshore}
-                      onClick={() => onWithdrawOffshore(bankAmt)}
-                      className="flex-1 min-h-[42px] md:min-h-0 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 py-1.5 rounded-lg font-bold cursor-pointer"
+                      onClick={() => onWithdrawOffshore(withdrawOffshoreAmt)}
+                      className="flex-1 min-h-[42px] md:min-h-0 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 disabled:cursor-not-allowed text-zinc-200 py-1.5 px-2 rounded-lg font-bold cursor-pointer truncate"
                     >
-                      {isAr ? 'سحب' : 'Withdraw'}
+                      {canWithdrawOffshore && withdrawOffshoreAmt < bankAmt
+                        ? isAr
+                          ? `سحب ($${withdrawOffshoreAmt.toLocaleString()})`
+                          : `Withdraw ($${withdrawOffshoreAmt.toLocaleString()})`
+                        : isAr
+                        ? 'سحب'
+                        : 'Withdraw'}
                     </button>
                   </div>
                   {bankAmt > 0 && bankAmt < MIN_OFFSHORE_AMOUNT && (

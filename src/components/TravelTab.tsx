@@ -270,6 +270,11 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel, onOpenHeat }
                             ? `يتطلب $${city.unlockMinNetWorth.toLocaleString()}`
                             : `Requires $${city.unlockMinNetWorth.toLocaleString()}`}
                         </span>
+                      ) : layingLow ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-950/50 border border-sky-500/40 text-sky-300 font-bold text-[11px] select-none cursor-not-allowed">
+                          <Lock className="w-3.5 h-3.5" />
+                          {isAr ? 'مغلق (اختفاء)' : 'Locked (Go Dark)'}
+                        </span>
                       ) : noFlyBlocked ? (
                         <span className="inline-flex items-center gap-1 text-rose-400 font-bold text-[11px]">
                           <Lock className="w-3.5 h-3.5" />
@@ -277,7 +282,7 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel, onOpenHeat }
                         </span>
                       ) : (
                         <button
-                          disabled={!canTravel || layingLow}
+                          disabled={!canTravel}
                           onClick={() => onTravel(city.id, bribeApplies)}
                           className="w-full sm:w-auto min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 bg-sky-600 hover:bg-sky-500 active:bg-sky-400 disabled:opacity-30 text-white px-3.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg font-bold cursor-pointer"
                         >

@@ -6,6 +6,7 @@ import {
   FlaskConical,
   LayoutGrid,
   List,
+  Lock,
   Package,
   Store,
   TrendingDown,
@@ -446,6 +447,7 @@ export const MarketTab: React.FC<Props> = ({
               lang={lang}
               brokerTax={heatFx.brokerTax}
               hasLocalStash={Boolean(localStash)}
+              locked={layingLow}
               onBuy={onBuy}
               onSell={onSell}
               onHoardStash={onHoardStash}
@@ -635,6 +637,15 @@ export const MarketTab: React.FC<Props> = ({
                       </div>
                     )}
 
+                    {layingLow ? (
+                      <div className="min-h-[38px] flex items-center justify-center gap-1.5 rounded-xl bg-sky-950/40 border border-sky-500/35 text-sky-300/90 font-bold text-[11px] select-none cursor-not-allowed">
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {isAr ? 'مغلق أثناء الاختفاء (Go Dark)' : 'Locked (Laying Low)'}
+                        </span>
+                      </div>
+                    ) : (
+                      <>
                     {/* Action Row 1: Buy / Max / (Hoard) */}
                     <div
                       className={`grid gap-1.5 text-xs ${
@@ -644,7 +655,7 @@ export const MarketTab: React.FC<Props> = ({
                       <button
                         disabled={maxBuy <= 0}
                         onClick={() => onBuy(c.id, Math.min(qtyMode, maxBuy))}
-                        className="min-h-[40px] px-2 py-1.5 rounded-xl bg-emerald-600/20 active:bg-emerald-600/40 disabled:opacity-30 text-emerald-300 border border-emerald-500/35 font-bold cursor-pointer"
+                        className="min-h-[40px] px-2 py-1.5 rounded-xl bg-emerald-600/20 active:bg-emerald-600/40 disabled:opacity-30 disabled:cursor-not-allowed text-emerald-300 border border-emerald-500/35 font-bold cursor-pointer"
                       >
                         {isAr ? `شراء ${buyBtnQty}` : `Buy ${buyBtnQty}`}
                       </button>
@@ -652,7 +663,7 @@ export const MarketTab: React.FC<Props> = ({
                       <button
                         disabled={maxBuy <= 0}
                         onClick={() => onBuy(c.id, maxBuy)}
-                        className="min-h-[40px] px-2 py-1.5 rounded-xl bg-emerald-600 active:bg-emerald-500 disabled:opacity-30 text-white font-bold cursor-pointer"
+                        className="min-h-[40px] px-2 py-1.5 rounded-xl bg-emerald-600 active:bg-emerald-500 disabled:opacity-30 disabled:cursor-not-allowed text-white font-bold cursor-pointer"
                       >
                         {isAr
                           ? `الأقصى${maxBuy > 0 ? ` (${maxBuy})` : ''}`
@@ -663,7 +674,7 @@ export const MarketTab: React.FC<Props> = ({
                         <button
                           disabled={maxHoard <= 0}
                           onClick={() => onHoardStash(c.id, maxHoard)}
-                          className="min-h-[40px] px-2 py-1.5 rounded-xl bg-purple-600/25 active:bg-purple-600/45 disabled:opacity-30 text-purple-200 border border-purple-500/40 font-bold cursor-pointer"
+                          className="min-h-[40px] px-2 py-1.5 rounded-xl bg-purple-600/25 active:bg-purple-600/45 disabled:opacity-30 disabled:cursor-not-allowed text-purple-200 border border-purple-500/40 font-bold cursor-pointer"
                         >
                           {isAr ? 'تخزين' : 'Hoard'}
                         </button>
@@ -676,18 +687,20 @@ export const MarketTab: React.FC<Props> = ({
                         <button
                           disabled={maxSell <= 0}
                           onClick={() => onSell(c.id, Math.min(qtyMode, maxSell))}
-                          className="min-h-[40px] px-2 py-1.5 rounded-xl bg-amber-500/20 active:bg-amber-500/40 disabled:opacity-30 text-amber-300 border border-amber-500/35 font-bold cursor-pointer"
+                          className="min-h-[40px] px-2 py-1.5 rounded-xl bg-amber-500/20 active:bg-amber-500/40 disabled:opacity-30 disabled:cursor-not-allowed text-amber-300 border border-amber-500/35 font-bold cursor-pointer"
                         >
                           {isAr ? `بيع ${sellBtnQty}` : `Sell ${sellBtnQty}`}
                         </button>
                         <button
                           disabled={maxSell <= 0}
                           onClick={() => onSell(c.id, maxSell)}
-                          className="min-h-[40px] px-2 py-1.5 rounded-xl bg-amber-600 active:bg-amber-500 disabled:opacity-30 text-zinc-950 font-black cursor-pointer"
+                          className="min-h-[40px] px-2 py-1.5 rounded-xl bg-amber-600 active:bg-amber-500 disabled:opacity-30 disabled:cursor-not-allowed text-zinc-950 font-black cursor-pointer"
                         >
                           {isAr ? `بيع الكل (${maxSell})` : `Sell All (${maxSell})`}
                         </button>
                       </div>
+                    )}
+                      </>
                     )}
                   </div>
                 );
@@ -866,6 +879,14 @@ export const MarketTab: React.FC<Props> = ({
                       </td>
 
                       <td className="p-2.5 whitespace-nowrap">
+                        {layingLow ? (
+                          <div className="flex justify-end">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-950/45 border border-sky-500/35 text-sky-300/85 font-bold text-[11px] select-none cursor-not-allowed">
+                              <Lock className="w-3 h-3 shrink-0" />
+                              {isAr ? 'مغلق (اختفاء)' : 'Locked (Go Dark)'}
+                            </span>
+                          </div>
+                        ) : (
                         <div className="flex flex-nowrap items-center justify-end gap-1">
                           <button
                             disabled={maxBuy <= 0}
@@ -907,11 +928,12 @@ export const MarketTab: React.FC<Props> = ({
                           <button
                             disabled={maxSell <= 0}
                             onClick={() => onSell(c.id, maxSell)}
-                            className="shrink-0 whitespace-nowrap px-2 py-1 rounded bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 font-bold cursor-pointer"
+                            className="shrink-0 whitespace-nowrap px-2 py-1 rounded bg-amber-600 hover:bg-amber-500 disabled:opacity-30 disabled:cursor-not-allowed text-zinc-950 font-bold cursor-pointer"
                           >
                             {isAr ? 'الكل' : 'All'}
                           </button>
                         </div>
+                        )}
                       </td>
                     </tr>
                   )
@@ -1100,12 +1122,24 @@ export const MarketTab: React.FC<Props> = ({
 
                           {onPeakDump && (
                             <button
+                              disabled={layingLow}
                               onClick={() => onPeakDump(cid)}
-                              className="min-h-[38px] sm:min-h-0 flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-zinc-950 font-bold cursor-pointer text-[11px] sm:text-xs"
+                              title={layingLow ? (isAr ? 'مغلق أثناء الاختفاء' : 'Locked while Laying Low') : undefined}
+                              className="min-h-[38px] sm:min-h-0 flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-35 disabled:cursor-not-allowed text-zinc-950 font-bold cursor-pointer text-[11px] sm:text-xs"
                             >
-                              <Zap className="w-3.5 h-3.5 shrink-0" />
+                              {layingLow ? (
+                                <Lock className="w-3.5 h-3.5 shrink-0" />
+                              ) : (
+                                <Zap className="w-3.5 h-3.5 shrink-0" />
+                              )}
                               <span className="truncate">
-                                {isAr ? 'تفريغ الذروة' : 'Peak Dump'}
+                                {layingLow
+                                  ? isAr
+                                    ? 'مغلق (اختفاء)'
+                                    : 'Locked'
+                                  : isAr
+                                  ? 'تفريغ الذروة'
+                                  : 'Peak Dump'}
                               </span>
                             </button>
                           )}
@@ -1210,7 +1244,7 @@ export const MarketTab: React.FC<Props> = ({
                 </div>
 
                 <button
-                  disabled={postSourceQty <= 0}
+                  disabled={layingLow || postSourceQty <= 0}
                   onClick={() =>
                     onPostWholesale(
                       postItem,
@@ -1219,9 +1253,18 @@ export const MarketTab: React.FC<Props> = ({
                       postFromStash
                     )
                   }
-                  className="col-span-2 md:col-span-1 min-h-[42px] md:min-h-0 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white font-bold py-2 md:py-1.5 px-3 rounded-xl md:rounded-lg cursor-pointer"
+                  className="col-span-2 md:col-span-1 min-h-[42px] md:min-h-0 inline-flex items-center justify-center gap-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-35 disabled:cursor-not-allowed text-white font-bold py-2 md:py-1.5 px-3 rounded-xl md:rounded-lg cursor-pointer"
                 >
-                  {isAr ? 'طرح العرض' : 'Post Lot'}
+                  {layingLow && <Lock className="w-3.5 h-3.5 shrink-0" />}
+                  <span>
+                    {layingLow
+                      ? isAr
+                        ? 'مغلق (اختفاء)'
+                        : 'Locked'
+                      : isAr
+                      ? 'طرح العرض'
+                      : 'Post Lot'}
+                  </span>
                 </button>
               </div>
             </div>
@@ -1282,11 +1325,20 @@ export const MarketTab: React.FC<Props> = ({
                       ) : (
                         onBuyWholesale && (
                           <button
-                            disabled={totalCash < l.unitPrice || freeCargo < item.weight}
+                            disabled={layingLow || totalCash < l.unitPrice || freeCargo < item.weight}
                             onClick={() => onBuyWholesale(l.id)}
-                            className="w-full sm:w-auto min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-xl sm:rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white font-bold cursor-pointer"
+                            className="w-full sm:w-auto min-h-[40px] sm:min-h-0 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl sm:rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 disabled:cursor-not-allowed text-white font-bold cursor-pointer"
                           >
-                            {isAr ? 'شراء الدفعة' : 'Buy Lot'}
+                            {layingLow && <Lock className="w-3.5 h-3.5 shrink-0" />}
+                            <span>
+                              {layingLow
+                                ? isAr
+                                  ? 'مغلق (اختفاء)'
+                                  : 'Locked (Go Dark)'
+                                : isAr
+                                ? 'شراء الدفعة'
+                                : 'Buy Lot'}
+                            </span>
                           </button>
                         )
                       )}

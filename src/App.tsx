@@ -840,6 +840,7 @@ export default function App() {
                 if (mpRoom) emitMp('asset_liquidate', { assetId });
                 else setLocalState((s) => liquidateAsset(s, assetId));
               }}
+              onOpenHeat={() => setHeatModalOpen(true)}
             />
           )}
 

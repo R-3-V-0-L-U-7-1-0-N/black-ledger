@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Factory,
+  Lock,
   Package,
   ShieldAlert,
   Trash2,
@@ -18,6 +19,7 @@ import {
   getHeatEffects,
 } from '../engine/market';
 import { CARTEL_POLICY_CONFIG, getStashUsedWeight } from '../engine/economy';
+import { isLayingLow } from '../engine/heatOps';
 import { GameState, Lang } from '../engine/types';
 
 interface Props {
@@ -61,6 +63,7 @@ export const CargoModal: React.FC<Props> = ({
   const city = CITY_MAP[state.cityId];
   const isBlocked =
     state.gameOver || Boolean(state.activeRaid) || Boolean(state.activeTrial);
+  const layingLow = isLayingLow(state);
 
   const cargoUsed = getCargoUsed(state.inventory);
   const cargoCap = getCargoCapacity(state);
@@ -397,13 +400,20 @@ export const CargoModal: React.FC<Props> = ({
                           <div className="flex flex-wrap items-center gap-1.5">
                             <button
                               type="button"
-                              disabled={isBlocked || maxSellHere <= 0}
+                              disabled={isBlocked || layingLow || maxSellHere <= 0}
                               onClick={() => onSell(cid, maxSellHere)}
-                              className="min-h-[36px] flex-1 bg-amber-600/20 hover:bg-amber-600/35 disabled:opacity-30 text-amber-300 border border-amber-500/40 px-2.5 py-1 rounded-lg font-bold cursor-pointer"
+                              className="min-h-[36px] flex-1 inline-flex items-center justify-center gap-1 bg-amber-600/20 hover:bg-amber-600/35 disabled:opacity-35 disabled:cursor-not-allowed text-amber-300 border border-amber-500/40 px-2.5 py-1 rounded-lg font-bold cursor-pointer"
                             >
-                              {isAr
-                                ? `بيع هنا (${maxSellHere})`
-                                : `Sell Here (${maxSellHere})`}
+                              {layingLow && <Lock className="w-3 h-3 shrink-0" />}
+                              <span>
+                                {layingLow
+                                  ? isAr
+                                    ? 'مغلق (اختفاء)'
+                                    : 'Locked (Go Dark)'
+                                  : isAr
+                                  ? `بيع هنا (${maxSellHere})`
+                                  : `Sell Here (${maxSellHere})`}
+                              </span>
                             </button>
 
                             {localStash && (

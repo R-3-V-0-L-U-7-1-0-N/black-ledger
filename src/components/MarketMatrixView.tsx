@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Flame,
+  Lock,
   TrendingDown,
   TrendingUp,
   Warehouse,
@@ -40,6 +41,7 @@ interface Props {
   lang: Lang;
   brokerTax: number;
   hasLocalStash: boolean;
+  locked?: boolean;
   onBuy: (id: string, qty: number) => void;
   onSell: (id: string, qty: number) => void;
   onHoardStash?: (id: string, qty: number) => void;
@@ -70,13 +72,14 @@ interface TileProps {
   row: MarketRowData;
   isAr: boolean;
   selected: boolean;
+  locked: boolean;
   onSelect: (id: string) => void;
   onQuickBuyMax: (id: string, qty: number) => void;
   onQuickSellAll: (id: string, qty: number) => void;
 }
 
 const MatrixTile: React.FC<TileProps> = React.memo(
-  ({ row, isAr, selected, onSelect, onQuickBuyMax, onQuickSellAll }) => {
+  ({ row, isAr, selected, locked, onSelect, onQuickBuyMax, onQuickSellAll }) => {
     const {
       c,
       p,
@@ -204,9 +207,11 @@ const MatrixTile: React.FC<TileProps> = React.memo(
             </div>
           </div>
 
-          {/* Default vsAvg pill (swaps smoothly to 1-click Max/All on Desktop hover!) */}
+          {/* Default vsAvg pill (swaps to 1-click Max/All on Desktop hover only when unlocked) */}
           <span
-            className={`font-mono text-[10px] font-bold px-1 py-0.5 rounded leading-none shrink-0 md:group-hover:hidden ${
+            className={`font-mono text-[10px] font-bold px-1 py-0.5 rounded leading-none shrink-0 ${
+              locked ? '' : 'md:group-hover:hidden'
+            } ${
               diffPct <= -15
                 ? 'bg-emerald-500/20 text-emerald-300'
                 : diffPct >= 20
@@ -217,7 +222,8 @@ const MatrixTile: React.FC<TileProps> = React.memo(
             {diffPct > 0 ? `+${diffPct}%` : `${diffPct}%`}
           </span>
 
-          {/* Desktop Quick Hover Trade Pills */}
+          {/* Desktop Quick Hover Trade Pills (strictly hidden while Laying Low) */}
+          {!locked && (
           <div className="hidden md:group-hover:flex items-center gap-1 shrink-0">
             {maxBuy > 0 && (
               <button
@@ -246,6 +252,7 @@ const MatrixTile: React.FC<TileProps> = React.memo(
               </button>
             )}
           </div>
+          )}
         </div>
 
         {/* Bottom Micro Stock/Demand Bar */}
@@ -273,6 +280,7 @@ export const MarketMatrixView: React.FC<Props> = ({
   lang,
   brokerTax,
   hasLocalStash,
+  locked = false,
   onBuy,
   onSell,
   onHoardStash,
@@ -429,13 +437,23 @@ export const MarketMatrixView: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Direct Execution Controls (1-Click Buy / Sell / Hoard) */}
+          {/* Direct Execution Controls (1-Click Buy / Sell / Hoard — Visually Locked during Go Dark) */}
+          {locked ? (
+            <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-sky-950/55 border border-sky-500/45 text-sky-300 font-bold text-xs select-none cursor-not-allowed">
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {isAr
+                  ? 'التداول مغلق أثناء الاختفاء (Go Dark)'
+                  : 'Trading Locked (Laying Low)'}
+              </span>
+            </div>
+          ) : (
           <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono">
             {/* Buy Cluster */}
             <div className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 p-1 rounded-lg">
               <button
                 type="button"
-                disabled={maxBuy <= 0}
+                disabled={locked || maxBuy <= 0}
                 onClick={() => onBuy(c.id, 1)}
                 className="px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/40 disabled:opacity-30 text-emerald-300 font-bold cursor-pointer"
               >
@@ -443,7 +461,7 @@ export const MarketMatrixView: React.FC<Props> = ({
               </button>
               <button
                 type="button"
-                disabled={maxBuy <= 0}
+                disabled={locked || maxBuy <= 0}
                 onClick={() => onBuy(c.id, Math.min(10, maxBuy))}
                 className="px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/40 disabled:opacity-30 text-emerald-300 font-bold cursor-pointer"
               >
@@ -451,7 +469,7 @@ export const MarketMatrixView: React.FC<Props> = ({
               </button>
               <button
                 type="button"
-                disabled={maxBuy <= 0}
+                disabled={locked || maxBuy <= 0}
                 onClick={() => onBuy(c.id, Math.min(50, maxBuy))}
                 className="px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/40 disabled:opacity-30 text-emerald-300 font-bold cursor-pointer"
               >
@@ -459,7 +477,7 @@ export const MarketMatrixView: React.FC<Props> = ({
               </button>
               <button
                 type="button"
-                disabled={maxBuy <= 0}
+                disabled={locked || maxBuy <= 0}
                 onClick={() => onBuy(c.id, maxBuy)}
                 className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white font-sans font-bold cursor-pointer"
               >
@@ -473,7 +491,7 @@ export const MarketMatrixView: React.FC<Props> = ({
             <div className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 p-1 rounded-lg">
               <button
                 type="button"
-                disabled={maxSell <= 0}
+                disabled={locked || maxSell <= 0}
                 onClick={() => onSell(c.id, 1)}
                 className="px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/40 disabled:opacity-30 text-amber-300 font-bold cursor-pointer"
               >
@@ -481,7 +499,7 @@ export const MarketMatrixView: React.FC<Props> = ({
               </button>
               <button
                 type="button"
-                disabled={maxSell <= 0}
+                disabled={locked || maxSell <= 0}
                 onClick={() => onSell(c.id, Math.min(10, maxSell))}
                 className="px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/40 disabled:opacity-30 text-amber-300 font-bold cursor-pointer"
               >
@@ -489,7 +507,7 @@ export const MarketMatrixView: React.FC<Props> = ({
               </button>
               <button
                 type="button"
-                disabled={maxSell <= 0}
+                disabled={locked || maxSell <= 0}
                 onClick={() => onSell(c.id, maxSell)}
                 className="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 disabled:opacity-30 text-zinc-950 font-sans font-black cursor-pointer"
               >
@@ -503,7 +521,7 @@ export const MarketMatrixView: React.FC<Props> = ({
             {showHoard && onHoardStash && (
               <button
                 type="button"
-                disabled={maxHoard <= 0}
+                disabled={locked || maxHoard <= 0}
                 onClick={() => onHoardStash(c.id, maxHoard)}
                 title={
                   isAr
@@ -517,6 +535,7 @@ export const MarketMatrixView: React.FC<Props> = ({
               </button>
             )}
           </div>
+          )}
         </div>
       </div>
 
@@ -540,6 +559,7 @@ export const MarketMatrixView: React.FC<Props> = ({
             row={row}
             isAr={isAr}
             selected={row.c.id === activeRow.c.id}
+            locked={locked}
             onSelect={handleTileSelect}
             onQuickBuyMax={onBuy}
             onQuickSellAll={onSell}
@@ -673,6 +693,17 @@ export const MarketMatrixView: React.FC<Props> = ({
               </div>
             ) : null}
 
+            {locked && (
+              <div className="flex items-center gap-2 bg-sky-950/55 border border-sky-500/50 text-sky-200 rounded-xl px-3 py-2 text-[11px] font-bold">
+                <Lock className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                <span>
+                  {isAr
+                    ? 'التداول مغلق مؤقتًا أثناء الاختفاء (Go Dark) — اكسر الاختفاء للعودة للبيع والشراء.'
+                    : 'Trading is locked while Laying Low (Go Dark) — break cover to trade.'}
+                </span>
+              </div>
+            )}
+
             {/* Phone Buy Controls */}
             <div className="space-y-1.5">
               <div className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider">
@@ -681,7 +712,7 @@ export const MarketMatrixView: React.FC<Props> = ({
               <div className="grid grid-cols-4 gap-1.5 font-mono">
                 <button
                   type="button"
-                  disabled={maxBuy <= 0}
+                  disabled={locked || maxBuy <= 0}
                   onClick={() => onBuy(c.id, 1)}
                   className="min-h-[42px] rounded-xl bg-emerald-600/20 active:bg-emerald-600/40 disabled:opacity-30 text-emerald-300 border border-emerald-500/35 font-bold cursor-pointer"
                 >
@@ -689,7 +720,7 @@ export const MarketMatrixView: React.FC<Props> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={maxBuy <= 0}
+                  disabled={locked || maxBuy <= 0}
                   onClick={() => onBuy(c.id, Math.min(10, maxBuy))}
                   className="min-h-[42px] rounded-xl bg-emerald-600/20 active:bg-emerald-600/40 disabled:opacity-30 text-emerald-300 border border-emerald-500/35 font-bold cursor-pointer"
                 >
@@ -697,7 +728,7 @@ export const MarketMatrixView: React.FC<Props> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={maxBuy <= 0}
+                  disabled={locked || maxBuy <= 0}
                   onClick={() => onBuy(c.id, Math.min(50, maxBuy))}
                   className="min-h-[42px] rounded-xl bg-emerald-600/20 active:bg-emerald-600/40 disabled:opacity-30 text-emerald-300 border border-emerald-500/35 font-bold cursor-pointer"
                 >
@@ -705,7 +736,7 @@ export const MarketMatrixView: React.FC<Props> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={maxBuy <= 0}
+                  disabled={locked || maxBuy <= 0}
                   onClick={() => onBuy(c.id, maxBuy)}
                   className="min-h-[42px] rounded-xl bg-emerald-600 active:bg-emerald-500 disabled:opacity-30 text-white font-sans font-black cursor-pointer"
                 >
@@ -722,7 +753,7 @@ export const MarketMatrixView: React.FC<Props> = ({
               <div className="grid grid-cols-3 gap-1.5 font-mono">
                 <button
                   type="button"
-                  disabled={maxSell <= 0}
+                  disabled={locked || maxSell <= 0}
                   onClick={() => onSell(c.id, 1)}
                   className="min-h-[42px] rounded-xl bg-amber-500/20 active:bg-amber-500/40 disabled:opacity-30 text-amber-300 border border-amber-500/35 font-bold cursor-pointer"
                 >
@@ -730,7 +761,7 @@ export const MarketMatrixView: React.FC<Props> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={maxSell <= 0}
+                  disabled={locked || maxSell <= 0}
                   onClick={() => onSell(c.id, Math.min(10, maxSell))}
                   className="min-h-[42px] rounded-xl bg-amber-500/20 active:bg-amber-500/40 disabled:opacity-30 text-amber-300 border border-amber-500/35 font-bold cursor-pointer"
                 >
@@ -738,7 +769,7 @@ export const MarketMatrixView: React.FC<Props> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={maxSell <= 0}
+                  disabled={locked || maxSell <= 0}
                   onClick={() => onSell(c.id, maxSell)}
                   className="min-h-[42px] rounded-xl bg-amber-500 active:bg-amber-400 disabled:opacity-30 text-zinc-950 font-sans font-black cursor-pointer"
                 >
@@ -751,7 +782,7 @@ export const MarketMatrixView: React.FC<Props> = ({
             {showHoard && onHoardStash && (
               <button
                 type="button"
-                disabled={maxHoard <= 0}
+                disabled={locked || maxHoard <= 0}
                 onClick={() => onHoardStash(c.id, maxHoard)}
                 className="w-full min-h-[42px] flex items-center justify-center gap-1.5 rounded-xl bg-purple-600/25 active:bg-purple-600/45 disabled:opacity-30 text-purple-200 border border-purple-500/40 font-bold cursor-pointer"
               >
