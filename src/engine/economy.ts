@@ -608,7 +608,7 @@ export function setCartelPolicy(
  * Peak Dump: instantly unloads stashed commodity into local street demand
  * at live drought price, then crashes Thirst and spikes Saturation.
  */
-export function peakDumpStash(state: GameState, commodityId: string): GameState {
+export function peakDumpStash(state: GameState, commodityId: string, actorId: string = 'player'): GameState {
   if (state.gameOver || state.activeRaid || state.activeTrial || isLayingLow(state)) return state;
   const house = state.stashHouses?.[state.cityId];
   const stashed = house?.items?.[commodityId];
@@ -681,7 +681,7 @@ export function peakDumpStash(state: GameState, commodityId: string): GameState 
       35,
       `تفريغ ذروة عطش (${item.nameAr})`,
       `Drought Peak Dump (${item.nameEn})`,
-      { isTradeProfit: true }
+      { isTradeProfit: true, actorId }
     );
   } else {
     const tradeRp = computeTradeProfitRp(profit, stashed.purity);
@@ -691,7 +691,7 @@ export function peakDumpStash(state: GameState, commodityId: string): GameState 
         tradeRp,
         `أرباح تفريغ المخزن (${item.nameAr})`,
         `Stash sale profit (${item.nameEn})`,
-        { isTradeProfit: true }
+        { isTradeProfit: true, actorId }
       );
     }
   }
@@ -820,6 +820,7 @@ export function postWholesaleListing(
 
   let actualQty = 0;
   let purity = 1;
+  let origAvgCost = entry.price;
   let nextInventory = state.inventory;
   let nextStashHouses = state.stashHouses || {};
 
@@ -829,6 +830,7 @@ export function postWholesaleListing(
     if (!house || !stashed || stashed.qty <= 0) return state;
     actualQty = Math.min(qty, stashed.qty);
     purity = stashed.purity || 1;
+    origAvgCost = stashed.avgCost || entry.price;
     const nextItems = { ...house.items };
     if (stashed.qty - actualQty <= 0) delete nextItems[commodityId];
     else nextItems[commodityId] = { ...stashed, qty: stashed.qty - actualQty };
@@ -838,6 +840,7 @@ export function postWholesaleListing(
     if (!owned || owned.qty <= 0) return state;
     actualQty = Math.min(qty, owned.qty);
     purity = owned.purity ?? 1;
+    origAvgCost = owned.avgCost || entry.price;
     nextInventory = { ...state.inventory };
     if (owned.qty - actualQty <= 0) delete nextInventory[commodityId];
     else nextInventory[commodityId] = { ...owned, qty: owned.qty - actualQty };
@@ -858,6 +861,7 @@ export function postWholesaleListing(
     isHuman: true,
     qty: actualQty,
     unitPrice,
+    origAvgCost,
     priceTier,
     purity,
     createdDay: state.day,
@@ -995,16 +999,17 @@ export function cancelWholesaleListing(
     listing.cityId === state.cityId &&
     getCargoUsed(state.inventory) + lotWeight <= getCargoCapacity(state) + 0.001;
 
+  const restoredCost = listing.origAvgCost ?? listing.unitPrice;
   if (fitsInCityStash && house) {
     const prev = house.items[listing.commodityId] || {
       qty: 0,
-      avgCost: listing.unitPrice,
+      avgCost: restoredCost,
       purity: listing.purity,
       dripEnabled: false,
     };
     const nextQty = prev.qty + listing.qty;
     const nextAvg = Math.round(
-      (prev.qty * prev.avgCost + listing.qty * listing.unitPrice) / nextQty
+      (prev.qty * prev.avgCost + listing.qty * restoredCost) / nextQty
     );
     const nextPurity = Number(
       ((prev.qty * (prev.purity || 1) + listing.qty * listing.purity) / nextQty).toFixed(3)
@@ -1039,12 +1044,12 @@ export function cancelWholesaleListing(
   if (fitsInLocalCargo) {
     const prev = nextInventory[listing.commodityId] || {
       qty: 0,
-      avgCost: listing.unitPrice,
+      avgCost: restoredCost,
       purity: listing.purity,
     };
     const nextQty = prev.qty + listing.qty;
     const nextAvg = Math.round(
-      (prev.qty * prev.avgCost + listing.qty * listing.unitPrice) / nextQty
+      (prev.qty * prev.avgCost + listing.qty * restoredCost) / nextQty
     );
     const nextPurity = Number(
       ((prev.qty * (prev.purity ?? 1) + listing.qty * listing.purity) / nextQty).toFixed(3)
@@ -1382,15 +1387,16 @@ export function processLivingEconomyTick(
         // Return expired unsold units to local Stash House (preserving weighted purity) or liquidate at 65%
         const house = nextHouses[l.cityId];
         if (house) {
+          const expCost = l.origAvgCost ?? l.unitPrice;
           const prev = house.items[l.commodityId] || {
             qty: 0,
-            avgCost: l.unitPrice,
+            avgCost: expCost,
             purity: l.purity,
             dripEnabled: false,
           };
           const nextQty = prev.qty + l.qty;
           const nextAvg = Math.round(
-            (prev.qty * prev.avgCost + l.qty * l.unitPrice) / nextQty
+            (prev.qty * prev.avgCost + l.qty * expCost) / nextQty
           );
           const nextPurity = Number(
             ((prev.qty * (prev.purity || 1) + l.qty * l.purity) / nextQty).toFixed(3)

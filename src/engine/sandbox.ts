@@ -212,51 +212,56 @@ export function applySandboxAction(
 ): GameState {
   switch (action.kind) {
     case 'set_wallets': {
+      const capMoney = (n: number | undefined, fallback: number) =>
+        typeof n === 'number' && Number.isFinite(n)
+          ? Math.max(0, Math.min(1_000_000_000_000, Math.round(n)))
+          : fallback;
+      const nextOffshore = capMoney(action.offshore, state.bank.offshore);
       return {
         ...state,
-        dirtyCash:
-          action.dirtyCash !== undefined ? Math.max(0, Math.round(action.dirtyCash)) : state.dirtyCash,
-        cleanCash:
-          action.cleanCash !== undefined ? Math.max(0, Math.round(action.cleanCash)) : state.cleanCash,
-        debt: action.debt !== undefined ? Math.max(0, Math.round(action.debt)) : state.debt,
+        dirtyCash: capMoney(action.dirtyCash, state.dirtyCash),
+        cleanCash: capMoney(action.cleanCash, state.cleanCash),
+        debt: capMoney(action.debt, state.debt),
         precursors:
-          action.precursors !== undefined
+          typeof action.precursors === 'number' && Number.isFinite(action.precursors)
             ? Math.max(0, Math.min(500, Math.round(action.precursors)))
             : state.precursors ?? 0,
         bank: {
           ...state.bank,
-          checking:
-            action.checking !== undefined
-              ? Math.max(0, Math.round(action.checking))
-              : state.bank.checking,
-          offshore:
-            action.offshore !== undefined
-              ? Math.max(0, Math.round(action.offshore))
-              : state.bank.offshore,
+          checking: capMoney(action.checking, state.bank.checking),
+          offshore: nextOffshore,
           offshoreUnlocked:
             action.offshoreUnlocked !== undefined
-              ? action.offshoreUnlocked
-              : state.bank.offshoreUnlocked || (action.offshore ?? 0) > 0,
+              ? Boolean(action.offshoreUnlocked)
+              : state.bank.offshoreUnlocked || nextOffshore > 0,
         },
       };
     }
 
     case 'add_cash': {
+      const addMoney = (cur: number, delta: number | undefined) =>
+        typeof delta === 'number' && Number.isFinite(delta)
+          ? Math.max(0, Math.min(1_000_000_000_000, cur + Math.round(delta)))
+          : cur;
+      const offDelta =
+        typeof action.offshore === 'number' && Number.isFinite(action.offshore)
+          ? Math.round(action.offshore)
+          : 0;
+      const precDelta =
+        typeof action.precursors === 'number' && Number.isFinite(action.precursors)
+          ? Math.round(action.precursors)
+          : 0;
       return {
         ...state,
-        dirtyCash: Math.max(0, state.dirtyCash + Math.round(action.dirty ?? 0)),
-        cleanCash: Math.max(0, state.cleanCash + Math.round(action.clean ?? 0)),
-        debt: Math.max(0, state.debt + Math.round(action.debt ?? 0)),
-        precursors: Math.max(
-          0,
-          Math.min(500, (state.precursors ?? 0) + Math.round(action.precursors ?? 0))
-        ),
+        dirtyCash: addMoney(state.dirtyCash, action.dirty),
+        cleanCash: addMoney(state.cleanCash, action.clean),
+        debt: addMoney(state.debt, action.debt),
+        precursors: Math.max(0, Math.min(500, (state.precursors ?? 0) + precDelta)),
         bank: {
           ...state.bank,
-          checking: Math.max(0, state.bank.checking + Math.round(action.checking ?? 0)),
-          offshore: Math.max(0, state.bank.offshore + Math.round(action.offshore ?? 0)),
-          offshoreUnlocked:
-            state.bank.offshoreUnlocked || (action.offshore ?? 0) > 0,
+          checking: addMoney(state.bank.checking, action.checking),
+          offshore: addMoney(state.bank.offshore, offDelta),
+          offshoreUnlocked: state.bank.offshoreUnlocked || offDelta > 0,
         },
       };
     }
@@ -819,8 +824,39 @@ export function applySandboxAction(
     }
 
     case 'load_snapshot': {
-      if (!action.snapshot || typeof action.snapshot.day !== 'number') return state;
-      return action.snapshot;
+      const snap = action.snapshot;
+      if (
+        !snap ||
+        typeof snap !== 'object' ||
+        typeof snap.day !== 'number' ||
+        !Number.isFinite(snap.day) ||
+        snap.day < 1 ||
+        typeof snap.cityId !== 'string' ||
+        !CITY_MAP[snap.cityId] ||
+        !snap.bank ||
+        typeof snap.bank !== 'object' ||
+        !snap.gang ||
+        typeof snap.gang !== 'object'
+      ) {
+        return state;
+      }
+      return {
+        ...snap,
+        frontLevel: Math.max(0, Math.min(FRONT_UPGRADES.length - 1, Math.floor(Number(snap.frontLevel) || 0))),
+        cargoLevel: Math.max(0, Math.min(CARGO_UPGRADES.length - 1, Math.floor(Number(snap.cargoLevel) || 0))),
+        heat: Math.max(0, Math.min(100, Number.isFinite(snap.heat) ? snap.heat : 0)),
+        suspicion: Math.max(0, Math.min(100, Number.isFinite(snap.suspicion) ? snap.suspicion : 0)),
+        bank: {
+          checking: Math.max(0, Number.isFinite(snap.bank.checking) ? Math.round(snap.bank.checking) : 0),
+          offshore: Math.max(0, Number.isFinite(snap.bank.offshore) ? Math.round(snap.bank.offshore) : 0),
+          offshoreUnlocked: Boolean(snap.bank.offshoreUnlocked),
+          cds: Array.isArray(snap.bank.cds) ? snap.bank.cds : [],
+          bonds: Array.isArray(snap.bank.bonds) ? snap.bank.bonds : [],
+        },
+        gang: normalizeGangState(snap.gang),
+        assets: Array.isArray(snap.assets) ? snap.assets : [],
+        pagerLog: Array.isArray(snap.pagerLog) ? snap.pagerLog : [],
+      };
     }
 
     default:

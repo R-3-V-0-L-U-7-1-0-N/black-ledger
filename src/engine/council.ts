@@ -596,7 +596,11 @@ export function resolveMultiplayerElection(
   return { nextRivals, nextCouncil, nextPrng: rng };
 }
 
-export function lobbyRival(state: GameState, rivalId: string): GameState {
+export function lobbyRival(
+  state: GameState,
+  rivalId: string,
+  actorId: string = 'player'
+): GameState {
   const rival = state.rivals.find((r) => r.id === rivalId);
   if (
     !rival ||
@@ -608,7 +612,7 @@ export function lobbyRival(state: GameState, rivalId: string): GameState {
     return state;
   }
 
-  const cost = getEffectiveLobbyCost(rival.netWorth, state);
+  const cost = getEffectiveLobbyCost(rival.netWorth, state, actorId);
   const paid = spendCash(state, cost);
   if (!paid) return state;
 

@@ -237,10 +237,11 @@ export interface FallGuyAssessment {
  */
 export function evaluateFallGuy(
   state: GameState,
-  raid: RaidEncounter
+  raid: RaidEncounter,
+  actorId: string = 'player'
 ): FallGuyAssessment {
   const norm = normalizeGangState(state.gang);
-  const netWorth = getNetWorth(state);
+  const netWorth = getNetWorth(state, actorId);
   const lawyerDisc = norm.hasLawyer ? 0.65 : 1.0;
 
   const isFBI = raid.agency === 'fbi';
@@ -482,11 +483,12 @@ export function createRaidEncounter(
   state: GameState,
   agency: 'police' | 'fbi',
   reasonAr: string,
-  reasonEn: string
+  reasonEn: string,
+  actorId: string = 'player'
 ): RaidEncounter {
   const isFBI = agency === 'fbi';
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
-  const netWorth = getNetWorth(state);
+  const netWorth = getNetWorth(state, actorId);
 
   const severity = isFBI
     ? Math.min(10, Math.max(5, Math.round(state.heat / 10)))
@@ -520,7 +522,7 @@ export function createRaidEncounter(
   }
 
   const lawyerDiscount = state.gang.hasLawyer ? 0.65 : 1.0;
-  const repFx = getReputationEffects(state);
+  const repFx = getReputationEffects(state, actorId);
   const fbiProfileMult = isFBI ? repFx.federalScrutinyMult : 1.0;
   const bribeCost = Math.round(
     (isFBI
@@ -747,12 +749,15 @@ function clearLayingLowState(state: GameState): GameState['heatOps'] {
 
 export function resolveRaidChoice(
   state: GameState,
-  choice: 'escape' | 'firefight' | 'fallguy' | 'bribe'
+  choice: 'escape' | 'firefight' | 'fallguy' | 'bribe',
+  actorId: string = 'player',
+  deferTimeAdvance: boolean = false
 ): {
   nextState: GameState;
   logType: 'success' | 'warn' | 'danger';
   ar: string;
   en: string;
+  deferredDays?: number;
 } {
   const raid = state.activeRaid;
   if (!raid) {
@@ -780,8 +785,9 @@ export function resolveRaidChoice(
       // Local -> slip to Bronx (0d); Abroad + Fake Passport -> 1d emergency flight to Bronx; Abroad without Passport -> hide in same city (0d)
       const destCity = !isIntl || normGang.hasFakePassport ? 'bronx' : state.cityId;
       const escapeDays = isIntl && normGang.hasFakePassport ? 1 : 0;
-      const relocated = applyRelocationAndTime(state, rng, destCity, escapeDays);
-      const heatFloor = getPlayerHeatFloor(state);
+      const actualDays = deferTimeAdvance ? 0 : escapeDays;
+      const relocated = applyRelocationAndTime(state, rng, destCity, actualDays);
+      const heatFloor = getPlayerHeatFloor(state, actorId);
       const nextHeat = Math.max(
         heatFloor,
         Math.round((state.heat - 30) * 10) / 10
@@ -828,6 +834,7 @@ export function resolveRaidChoice(
         logType: 'warn',
         ar: `نجحت في الهروب التكتيكي! خسرت بضاعة جيبك و$${dirtyLost.toLocaleString()} (${Math.round(cashLossRate * 100)}% كاش قذر)${moveNoteAr}، والبنك والأوفشور سليمان.`,
         en: `Tactical escape succeeded! Lost pocket cargo & $${dirtyLost.toLocaleString()} (${Math.round(cashLossRate * 100)}% dirty cash)${moveNoteEn}; Bank & Offshore are safe.`,
+        deferredDays: deferTimeAdvance ? escapeDays : 0,
       };
     }
     return initiateLegalCase(state, rng, raid.agency, raid.reasonAr, raid.reasonEn);
@@ -848,11 +855,11 @@ export function resolveRaidChoice(
     const attr = applyFirefightAttrition(state, raid, won, rng);
 
     if (won) {
-      // Break Police Win -> Heat 100% FBI death spiral: Police win adds +18% (capped 82%), FBI win spikes to 92%-100%
+      // Break Police Win -> Heat 100% FBI death spiral without ever REDUCING Heat if already > 82% (S1.8)
       const nextWinHeat =
         raid.agency === 'fbi'
           ? Math.min(100, Math.max(92, Math.round((state.heat + 10) * 10) / 10))
-          : Math.min(82, Math.round((state.heat + 18) * 10) / 10);
+          : Math.min(100, Math.max(state.heat, Math.min(82, Math.round((state.heat + 18) * 10) / 10)));
 
       let winState: GameState = {
         ...state,
@@ -865,14 +872,15 @@ export function resolveRaidChoice(
         winState,
         raid.agency === 'fbi' ? 140 : 60,
         raid.agency === 'fbi' ? 'انتصار في اشتباك مسلح مع الـ FBI!' : 'انتصار في اشتباك مع الشرطة',
-        raid.agency === 'fbi' ? 'Won armed firefight against FBI!' : 'Won armed firefight vs Police'
+        raid.agency === 'fbi' ? 'Won armed firefight against FBI!' : 'Won armed firefight vs Police',
+        { actorId }
       );
       winState = awardReputation(
         winState,
         50,
         'إنجاز: أول انتصار في اشتباك مسلح',
         'Milestone: First armed firefight victory',
-        { milestoneKey: 'first_firefight_win' }
+        { milestoneKey: 'first_firefight_win', actorId }
       );
       winState = recordLedger(
         winState,
@@ -935,7 +943,7 @@ export function resolveRaidChoice(
 
   // 3. Dynamic Proportional Fall Guy + Settlement
   if (choice === 'fallguy') {
-    const evalFg = evaluateFallGuy(state, raid);
+    const evalFg = evaluateFallGuy(state, raid, actorId);
     if (!evalFg.eligible) {
       return {
         nextState: state,
@@ -999,6 +1007,7 @@ export function resolveRaidChoice(
         flatPenalty: REPUTATION_CONSTANTS.fallGuyRpPenalty,
         reasonAr: 'التضحية بكبش فداء من رجالك',
         reasonEn: 'Sacrificed crew as Fall Guy',
+        actorId,
       }
     );
     const fgLogged = recordLedger(
@@ -1192,12 +1201,15 @@ function initiateLegalCase(
 export function resolveTrialChoice(
   state: GameState,
   choice: 'bail' | 'acquittal' | 'detention' | 'defense' | 'plea' | 'flip',
-  targetRivalId?: string
+  targetRivalId?: string,
+  actorId: string = 'player',
+  deferTimeAdvance: boolean = false
 ): {
   nextState: GameState;
   logType: 'success' | 'warn' | 'danger';
   ar: string;
   en: string;
+  deferredDays?: number;
 } {
   const trial = state.activeTrial;
   if (!trial) {
@@ -1268,7 +1280,7 @@ export function resolveTrialChoice(
       }
       const fine = Math.min(state.cleanCash + state.bank.checking, 2500);
       const paid = spendCashOrChecking(state, fine);
-      const relocated = applyRelocationAndTime(state, rng, 'bronx', 3);
+      const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 3);
       return {
         nextState: {
           ...state,
@@ -1282,10 +1294,11 @@ export function resolveTrialChoice(
         logType: 'warn',
         ar: `رُفض الطعن! قضيت 3 أيام حبسًا في القسم مع غرامة $${fine.toLocaleString()} ثم خرجت لتكمل طريقك.`,
         en: `Dismissal motion denied! Served 3 days detention and fined $${fine.toLocaleString()}, now back on the streets.`,
+        deferredDays: deferTimeAdvance ? 3 : 0,
       };
     }
 
-    const relocated = applyRelocationAndTime(state, rng, 'bronx', 3);
+    const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 3);
     return {
       nextState: {
         ...state,
@@ -1296,6 +1309,7 @@ export function resolveTrialChoice(
       logType: 'warn',
       ar: 'قضيت 3 أيام احتجاز لدى الشرطة وخرجت بحساباتك البنكية والأوفشور سليمة.',
       en: 'Served 3 days in police custody; Bank & Offshore accounts remained untouched.',
+      deferredDays: deferTimeAdvance ? 3 : 0,
     };
   }
 
@@ -1304,7 +1318,7 @@ export function resolveTrialChoice(
     const available = state.dirtyCash + state.cleanCash + state.bank.checking;
     const actualFine = Math.min(available, trial.pleaFine);
     const paid = spendCashOrChecking(state, actualFine);
-    const relocated = applyRelocationAndTime(state, rng, 'bronx', 5);
+    const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 5);
 
     const pleaState = recordLedger(
       {
@@ -1335,6 +1349,7 @@ export function resolveTrialChoice(
       logType: 'warn',
       ar: `وقّعت صفقة إقرار بالذنب! دفعت غرامة فيدرالية $${actualFine.toLocaleString()} وقضيت 5 أيام سجنًا، لكنك نجوت وحميت حساب الأوفشور.`,
       en: `Accepted Federal Plea Deal! Paid $${actualFine.toLocaleString()} fine and served 5 days, surviving with Offshore intact.`,
+      deferredDays: deferTimeAdvance ? 5 : 0,
     };
   }
 
@@ -1353,7 +1368,7 @@ export function resolveTrialChoice(
     const available = state.dirtyCash + state.cleanCash + state.bank.checking;
     const actualFine = Math.min(available, reducedFine);
     const paid = spendCashOrChecking(state, actualFine);
-    const relocated = applyRelocationAndTime(state, rng, 'bronx', 2);
+    const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 2);
 
     const nextRivals = state.rivals.map((rv) => {
       if (rv.id === targetRivalId) {
@@ -1394,6 +1409,7 @@ export function resolveTrialChoice(
         markSnitch: true,
         reasonAr: `وشاية فيدرالية ضد ${target.nameAr} (وسم وشّاي 15 يومًا)`,
         reasonEn: `Flipped on ${target.nameEn} (Marked Snitch for 15d)`,
+        actorId,
       }
     );
     const flipLogged = recordLedger(
@@ -1416,6 +1432,7 @@ export function resolveTrialChoice(
       logType: 'warn',
       ar: `سلّمت ملف ${target.nameAr} للـ FBI! خرجت بعد يومين بغرامة مخففة ($${actualFine.toLocaleString()})، لكن سمعتك تضررت وانهار ولاء العصابة (-35).`,
       en: `Flipped on ${target.nameEn} to the FBI! Out in 2 days with a light fine ($${actualFine.toLocaleString()}), but Council hates you and Gang Loyalty plunged (-35).`,
+      deferredDays: deferTimeAdvance ? 2 : 0,
     };
   }
 
@@ -1438,7 +1455,8 @@ export function resolveTrialChoice(
       },
       90,
       'براءة فيدرالية أمام محكمة الـ FBI',
-      'Federal Trial Acquittal against FBI'
+      'Federal Trial Acquittal against FBI',
+      { actorId }
     );
     const acqLogged = recordLedger(
       acquittedState,
@@ -1464,7 +1482,7 @@ export function resolveTrialChoice(
   }
 
   if (state.bank.offshore >= 10000) {
-    const relocated = applyRelocationAndTime(state, rng, 'bronx', 10);
+    const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 10);
     const prisonState = penalizeReputation(
       {
         ...state,
@@ -1488,6 +1506,7 @@ export function resolveTrialChoice(
         flatPenalty: REPUTATION_CONSTANTS.federalPrisonFlatPenalty,
         reasonAr: 'إدانة فيدرالية وتجميد الأصول المحلية',
         reasonEn: 'Federal conviction & domestic asset freeze',
+        actorId,
       }
     );
     return {
@@ -1495,6 +1514,7 @@ export function resolveTrialChoice(
       logType: 'danger',
       ar: 'خسرت المحاكمة الفيدرالية! تم تجميد حسابك الجاري وشهاداتك وسنداتك المحلية ومصادرة كاشك، لكن حساب الأوفشور أنقذك بعد 10 أيام سجن للعودة من جديد.',
       en: 'Convicted in Federal Court! Cash, Checking, CDs & Bonds frozen, but your Offshore account rescued you after 10 days to rebuild.',
+      deferredDays: deferTimeAdvance ? 10 : 0,
     };
   }
 

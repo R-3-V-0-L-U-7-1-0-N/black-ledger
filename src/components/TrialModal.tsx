@@ -124,8 +124,8 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
                   ? `شبكة أمان الأوفشور مفعّلة ($${state.bank.offshore.toLocaleString()}): حتى لو خسرت الدفاع القانوني ستنجو بعد 10 أيام سجن.`
                   : `Offshore Backup Active ($${state.bank.offshore.toLocaleString()}): Even if Legal Defense fails, you survive after 10 days.`
                 : isAr
-                ? 'تحذير: لا تملك $10,000 في الأوفشور! خسارة الدفاع القانوني = Game Over. صفقة الإقرار بالذنب أو الوشاية تضمن نجاتك.'
-                : 'WARNING: No $10K+ Offshore backup! Losing Legal Defense = Game Over. Plea Deal or Flipping guarantees survival.'}
+                ? 'تحذير: لا تملك $10,000+ في الأوفشور! خسارة الدفاع القانوني = Game Over. صفقة الإقرار بالذنب أو الوشاية تضمن نجاتك.'
+                : 'WARNING: No $10,000+ Offshore backup! Losing Legal Defense = Game Over. Plea Deal or Flipping guarantees survival.'}
             </span>
           </div>
         )}
@@ -206,8 +206,8 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
                 </div>
                 <div className="text-[11px] text-zinc-400">
                   {isAr
-                    ? `الفوز = براءة كاملة مقابل أتعاب $${trial.defenseLegalFee.toLocaleString()}. الخسارة = تجميد الحساب الجاري (أو Game Over بلا أوفشور).`
-                    : `Win = Federal Acquittal ($${trial.defenseLegalFee.toLocaleString()} fee). Loss = Checking frozen (or Game Over without Offshore).`}
+                    ? `الفوز = براءة كاملة مقابل أتعاب $${trial.defenseLegalFee.toLocaleString()}. الخسارة = تجميد الجاري والشهادات والسندات المحلية (أو Game Over بلا أوفشور $10K+).`
+                    : `Win = Federal Acquittal ($${trial.defenseLegalFee.toLocaleString()} fee). Loss = Checking, CDs & Bonds frozen (or Game Over without $10K+ Offshore).`}
                 </div>
               </div>
               <span className="font-mono font-bold text-emerald-400 text-sm shrink-0 ms-2">

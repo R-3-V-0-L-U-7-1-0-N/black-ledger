@@ -22,6 +22,7 @@ import { getAssetPhysicsKind, getPrecursorsPerBatch } from './economy';
 import { nextRand } from './prng';
 import { awardReputation } from './reputation';
 import { recordLedger } from './ledger';
+import { isLayingLow } from './heatOps';
 
 function pushLog(
   state: GameState,
@@ -212,9 +213,10 @@ export function getTotalAssetEquity(state: GameState): number {
 export function buildAsset(
   state: GameState,
   typeId: AssetTypeId,
-  cityId: string
+  cityId: string,
+  actorId: string = 'player'
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || isLayingLow(state)) return state;
   const bp = ASSET_BLUEPRINT_MAP[typeId];
   const city = CITY_MAP[cityId];
   if (!bp || !city) return state;
@@ -224,7 +226,7 @@ export function buildAsset(
   if (assets.length >= maxAssets) return state;
   if (state.frontLevel < bp.unlockFrontLevel) return state;
 
-  const netWorth = getNetWorth(state);
+  const netWorth = getNetWorth(state, actorId);
   if (netWorth < bp.unlockNetWorth) return state;
   if (city.unlockMinNetWorth > 0 && netWorth < city.unlockMinNetWorth) return state;
   if (bp.agricultural && !bp.idealCities.includes(cityId)) return state;
@@ -265,18 +267,20 @@ export function buildAsset(
     `تم تأسيس ${bp.nameAr} في ${city.nameAr} مقابل $${bp.baseCapEx.toLocaleString()}!`,
     `Established ${bp.nameEn} in ${city.nameEn} for $${bp.baseCapEx.toLocaleString()}!`
   );
+  // One-time milestone per blueprint type prevents infinite same-day Build -> Liquidate RP farming (S1.7)
   next = awardReputation(
     next,
     25,
     `تأسيس منشأة ${bp.nameAr}`,
-    `Established ${bp.nameEn}`
+    `Established ${bp.nameEn}`,
+    { milestoneKey: `asset_build_${typeId}`, actorId }
   );
   next = awardReputation(
     next,
     80,
     'إنجاز: تأسيس أول أصل إنتاجي',
     'Milestone: Established your first production facility',
-    { milestoneKey: 'first_asset' }
+    { milestoneKey: 'first_asset', actorId }
   );
   return recordLedger(next, {
     category: 'empire',
@@ -291,8 +295,12 @@ export function buildAsset(
   });
 }
 
-export function upgradeAsset(state: GameState, assetId: string): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+export function upgradeAsset(
+  state: GameState,
+  assetId: string,
+  actorId: string = 'player'
+): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial || isLayingLow(state)) return state;
   const asset = (state.assets || []).find((a) => a.id === assetId);
   if (!asset || asset.sealedDaysLeft > 0) return state;
 
@@ -330,7 +338,8 @@ export function upgradeAsset(state: GameState, assetId: string): GameState {
     next,
     30,
     `ترقية ${bp.nameAr} إلى Tier ${nextTier}`,
-    `Upgraded ${bp.nameEn} to Tier ${nextTier}`
+    `Upgraded ${bp.nameEn} to Tier ${nextTier}`,
+    { milestoneKey: `asset_tier_${asset.typeId}_${nextTier}`, actorId }
   );
   if (nextTier >= 4) {
     next = awardReputation(
@@ -338,7 +347,7 @@ export function upgradeAsset(state: GameState, assetId: string): GameState {
       120,
       'إنجاز: تشغيل مصنع بمستوى Tier 4 الفائق',
       'Milestone: Reached Tier 4 Industrial Production',
-      { milestoneKey: 'tier4_asset' }
+      { milestoneKey: 'tier4_asset', actorId }
     );
   }
   return recordLedger(next, {
@@ -497,7 +506,7 @@ export function collectAssetOutput(
   assetId: string,
   requestedQty?: number
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || isLayingLow(state)) return state;
   const asset = (state.assets || []).find((a) => a.id === assetId);
   if (!asset || asset.storedQty <= 0) return state;
   if (asset.cityId !== state.cityId) return state;

@@ -28,6 +28,7 @@ import {
   launderMoney,
   payDebt,
   sellCommodity,
+  spendCash,
   surrenderGame,
   takeEmergencyLoan,
   upgradeCargo,
@@ -85,7 +86,11 @@ import {
   applySandboxAction,
 } from '../src/engine/sandbox';
 import { resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
-import { getNetWorth } from '../src/engine/market';
+import {
+  doesCustomsBribeApply,
+  getCustomsBribeCost,
+  getNetWorth,
+} from '../src/engine/market';
 import { awardReputation, getReputationEffects } from '../src/engine/reputation';
 import { recordLedger } from '../src/engine/ledger';
 import {
@@ -138,7 +143,7 @@ const app = express();
 const statusHandler = (_req: express.Request, res: express.Response) => {
   res.json({
     ok: true,
-    version: 'release-v9.2-hardening-rebalance',
+    version: 'release-v9.3-deep-seal',
     sandboxSupported: true,
     persistence: roomStore.mode,
     corsLocked: ALLOWED_ORIGINS.length > 0,
@@ -246,7 +251,8 @@ interface PlayerSlot {
   ready: boolean;
   autoVoteMode: AutoVoteMode;
   pendingTravel: { cityId: string; withBribe: boolean } | null;
-  inTransit?: { cityId: string; daysLeft: number; withBribe: boolean } | null;
+  inTransit?: { cityId: string; daysLeft: number; withBribe: boolean; paidUpfront?: boolean } | null;
+  inCustodyDaysLeft?: number;
   bribedRivals: string[];
   state: GameState;
 }
@@ -669,34 +675,58 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
     let arriveCityId: string | undefined;
     let arriveWithBribe = false;
 
-    // Synchronized 1-day-per-turn transit so ALL players stay locked on room.day!
-    if (p.inTransit) {
+    let skipTravelCost = false;
+
+    // S0.4: Synchronized 1-day-per-turn custody / prison sentence (keeps ALL players locked on room.day!)
+    if ((p.inCustodyDaysLeft ?? 0) > 0) {
+      p.inCustodyDaysLeft = Math.max(0, (p.inCustodyDaysLeft ?? 0) - 1);
+      if (p.inCustodyDaysLeft === 0) {
+        p.state = appendLog(
+          p.state,
+          'info',
+          'انتهت مدة الاحتجاز/السفر الطارئ — عدت للتحرك بحرية الآن.',
+          'Custody / emergency transit completed — you are free to act again.'
+        );
+      }
+    } else if (p.inTransit) {
       const rem = p.inTransit.daysLeft - 1;
       if (rem <= 0) {
         arriveCityId = p.inTransit.cityId;
         arriveWithBribe = p.inTransit.withBribe;
+        skipTravelCost = Boolean(p.inTransit.paidUpfront);
         p.inTransit = null;
       } else {
         p.inTransit = { ...p.inTransit, daysLeft: rem };
       }
     } else if (p.pendingTravel) {
-      const tDays = Math.max(1, CITY_MAP[p.pendingTravel.cityId]?.travelDays ?? 1);
+      const dest = CITY_MAP[p.pendingTravel.cityId];
+      const tDays = Math.max(1, dest?.travelDays ?? 1);
       if (tDays <= 1) {
         arriveCityId = p.pendingTravel.cityId;
         arriveWithBribe = p.pendingTravel.withBribe;
-      } else {
-        p.inTransit = {
-          cityId: p.pendingTravel.cityId,
-          daysLeft: tDays - 1,
-          withBribe: p.pendingTravel.withBribe,
-        };
-        const dest = CITY_MAP[p.pendingTravel.cityId];
-        p.state = appendLog(
-          p.state,
-          'info',
-          `بدأت رحلتك إلى ${dest?.nameAr || p.pendingTravel.cityId} (الوصول بعد ${tDays - 1} يوم).`,
-          `Departed toward ${dest?.nameEn || p.pendingTravel.cityId} (arriving in ${tDays - 1}d).`
-        );
+      } else if (dest) {
+        // S0.2: Deduct ticket + customs bribe UPFRONT on departure so mid-flight upkeep never breaks arrival!
+        const bribeApp =
+          p.pendingTravel.withBribe &&
+          doesCustomsBribeApply(p.state, p.pendingTravel.cityId);
+        const bribeCost = bribeApp ? getCustomsBribeCost(p.state, p.pendingTravel.cityId) : 0;
+        const upfrontFare = dest.travelCost + bribeCost;
+        const paidUpfront = upfrontFare > 0 ? spendCash(p.state, upfrontFare, true) : p.state;
+        if (paidUpfront) {
+          p.state = paidUpfront;
+          p.inTransit = {
+            cityId: p.pendingTravel.cityId,
+            daysLeft: tDays - 1,
+            withBribe: bribeApp,
+            paidUpfront: true,
+          };
+          p.state = appendLog(
+            p.state,
+            'info',
+            `انطلقت رحلتك إلى ${dest.nameAr} (خصم $${upfrontFare.toLocaleString()} مقدمًا • الوصول بعد ${tDays - 1} يوم).`,
+            `Departed toward ${dest.nameEn} ($${upfrontFare.toLocaleString()} paid upfront • arriving in ${tDays - 1}d).`
+          );
+        }
       }
     }
 
@@ -718,7 +748,8 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
       arriveCityId,
       arriveWithBribe,
       p.playerId,
-      idx === 0
+      idx === 0,
+      skipTravelCost
     );
 
     room.sharedSaturation = p.state.saturation;
@@ -728,12 +759,12 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
       room.sharedMapEvents = p.state.mapEvents || [];
     }
     p.pendingTravel = null;
-    // If interrupted by raid/trial/gameover, cancel transit; otherwise keep in-transit players auto-ready
     if (p.state.activeRaid || p.state.activeTrial || p.state.gameOver) {
       p.inTransit = null;
+      p.inCustodyDaysLeft = 0;
       p.ready = false;
     } else {
-      p.ready = Boolean(p.inTransit);
+      p.ready = Boolean(p.inTransit) || (p.inCustodyDaysLeft ?? 0) > 0;
     }
   }
 
@@ -1129,6 +1160,20 @@ io.on('connection', (socket) => {
 
       const p = payload && typeof payload === 'object' ? payload : {};
 
+      // S0.2 & S0.4: Lock actions while in mid-flight transit or serving synchronized custody days
+      const isLockedInTransitOrCustody =
+        Boolean(slot.inTransit) || (slot.inCustodyDaysLeft ?? 0) > 0;
+      if (
+        isLockedInTransitOrCustody &&
+        type !== 'surrender' &&
+        type !== 'council_vote' &&
+        type !== 'council_set_autovote' &&
+        type !== 'force_tally_election' &&
+        type !== 'sandbox_force_turn'
+      ) {
+        return;
+      }
+
       switch (type) {
         case 'buy': {
           const qty = posInt(p.qty, 100_000);
@@ -1144,7 +1189,7 @@ io.on('connection', (socket) => {
           const qty = posInt(p.qty, 100_000);
           const id = cleanStr(p.id, 32);
           if (!qty || !id) break;
-          slot.state = sellCommodity(slot.state, id, qty);
+          slot.state = sellCommodity(slot.state, id, qty, slot.playerId);
           room.sharedSaturation = slot.state.saturation;
           room.sharedThirst = slot.state.thirst || room.sharedThirst;
           syncSharedEconomyToPlayers(room);
@@ -1208,7 +1253,7 @@ io.on('connection', (socket) => {
         case 'stash_peak_dump': {
           const id = cleanStr(p.id, 32);
           if (!id) break;
-          slot.state = peakDumpStash(slot.state, id);
+          slot.state = peakDumpStash(slot.state, id, slot.playerId);
           room.sharedSaturation = slot.state.saturation;
           room.sharedThirst = slot.state.thirst || room.sharedThirst;
           syncSharedEconomyToPlayers(room);
@@ -1353,8 +1398,10 @@ io.on('connection', (socket) => {
           break;
         }
         case 'sandbox_action': {
-          if (!canUseSandbox(room, slot) || !p.action) break;
+          if (!canUseSandbox(room, slot) || !p.action || typeof p.action !== 'object') break;
           const act = p.action as SandboxAction;
+          // S0.1 Security: Never allow arbitrary client GameState snapshot injection on multiplayer server!
+          if (act.kind === 'load_snapshot') break;
 
           if (act.kind === 'fast_forward') {
             const steps = boundedInt(act.days, 1, 30) ?? 1;
@@ -1434,11 +1481,11 @@ io.on('connection', (socket) => {
           const typeId = cleanStr(p.typeId, 32);
           const cityId = cleanStr(p.cityId, 32);
           if (!ASSET_BLUEPRINT_MAP[typeId as keyof typeof ASSET_BLUEPRINT_MAP] || !CITY_MAP[cityId]) break;
-          slot.state = buildAsset(slot.state, typeId as any, cityId);
+          slot.state = buildAsset(slot.state, typeId as any, cityId, slot.playerId);
           break;
         }
         case 'asset_upgrade':
-          slot.state = upgradeAsset(slot.state, cleanStr(p.assetId, 64));
+          slot.state = upgradeAsset(slot.state, cleanStr(p.assetId, 64), slot.playerId);
           break;
         case 'asset_switch_commodity':
           slot.state = switchAssetCommodity(
@@ -1478,7 +1525,7 @@ io.on('connection', (socket) => {
           const rivalId = cleanStr(p.rivalId, 32);
           if (!rivalId) break;
           const prevBribed = slot.bribedRivals.includes(rivalId);
-          slot.state = lobbyRival(slot.state, rivalId);
+          slot.state = lobbyRival(slot.state, rivalId, slot.playerId);
           const nowBribed = slot.state.rivals.find(
             (r) => r.id === rivalId
           )?.bribedForElection;
@@ -1567,7 +1614,7 @@ io.on('connection', (socket) => {
         case 'gang': {
           const act = cleanStr(p.action, 48);
           if (!act) break;
-          slot.state = gangAction(slot.state, act as any);
+          slot.state = gangAction(slot.state, act as any, slot.playerId);
           break;
         }
         case 'bank_deposit': {
@@ -1631,8 +1678,12 @@ io.on('connection', (socket) => {
           ) {
             break;
           }
-          const res = resolveRaidChoice(slot.state, p.choice);
+          const res = resolveRaidChoice(slot.state, p.choice, slot.playerId, true);
           slot.state = appendLog(res.nextState, res.logType, res.ar, res.en);
+          if ((res.deferredDays ?? 0) > 0) {
+            slot.inCustodyDaysLeft = (slot.inCustodyDaysLeft ?? 0) + (res.deferredDays ?? 0);
+            slot.ready = true;
+          }
           break;
         }
         case 'trial_choice': {
@@ -1641,9 +1692,15 @@ io.on('connection', (socket) => {
           const res = resolveTrialChoice(
             slot.state,
             p.choice,
-            cleanStr(p.targetRivalId, 32) || undefined
+            cleanStr(p.targetRivalId, 32) || undefined,
+            slot.playerId,
+            true
           );
           slot.state = appendLog(res.nextState, res.logType, res.ar, res.en);
+          if ((res.deferredDays ?? 0) > 0) {
+            slot.inCustodyDaysLeft = (slot.inCustodyDaysLeft ?? 0) + (res.deferredDays ?? 0);
+            slot.ready = true;
+          }
           if (p.choice === 'flip' && p.targetRivalId) {
             room.rivals = slot.state.rivals.map((r) => ({
               ...r,

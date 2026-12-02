@@ -1039,7 +1039,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                   {isAr ? 'سائق هروب محترف' : 'Getaway Driver'}
                 </div>
                 <div className="text-zinc-500">
-                  +24% Escape • ${GANG_PRICES.driverDailyWage}/d
+                  +22% Escape • ${GANG_PRICES.driverDailyWage}/d
                 </div>
               </div>
               {norm.hasDriver ? (
@@ -1121,7 +1121,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                 <div>
                   <ShieldAlert className="w-5 h-5 mx-auto mb-1 text-emerald-400" />
                   <div className="font-bold">{isAr ? 'مخبأ سري' : 'Safe House'}</div>
-                  <div className="text-[10px] text-zinc-400 mt-0.5">+16% & Go Dark</div>
+                  <div className="text-[10px] text-zinc-400 mt-0.5">+15% & Go Dark</div>
                 </div>
                 {norm.hasSafeHouse ? (
                   <button
@@ -1155,7 +1155,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                 <div>
                   <ShieldAlert className="w-5 h-5 mx-auto mb-1 text-sky-400" />
                   <div className="font-bold">{isAr ? 'جواز مزور' : 'Fake Passport'}</div>
-                  <div className="text-[10px] text-zinc-400 mt-0.5">+14% & Flights</div>
+                  <div className="text-[10px] text-zinc-400 mt-0.5">+13% & Flights</div>
                 </div>
                 {norm.hasFakePassport ? (
                   <span className="text-[10px] font-bold text-sky-400 py-1">
@@ -1177,7 +1177,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                 <div>
                   <ShieldAlert className="w-5 h-5 mx-auto mb-1 text-amber-400" />
                   <div className="font-bold">{isAr ? 'مركبة هروب' : 'Escape Rig'}</div>
-                  <div className="text-[10px] text-zinc-400 mt-0.5">+14% Escape</div>
+                  <div className="text-[10px] text-zinc-400 mt-0.5">+13% Escape</div>
                 </div>
                 {norm.hasEscapeVehicle ? (
                   <button

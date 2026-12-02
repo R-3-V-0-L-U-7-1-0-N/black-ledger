@@ -258,6 +258,7 @@ export interface WholesaleListing {
   isHuman: boolean;
   qty: number;
   unitPrice: number;
+  origAvgCost?: number;
   priceTier: WholesalePriceTier;
   purity: number;
   createdDay: number;

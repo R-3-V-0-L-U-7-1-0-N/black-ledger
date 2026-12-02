@@ -1204,9 +1204,19 @@ export const MarketTab: React.FC<Props> = ({
 
                           {onPeakDump && (
                             <button
-                              disabled={layingLow}
+                              disabled={layingLow || (state.prices[cid]?.demand ?? 0) <= 0}
                               onClick={() => onPeakDump(cid)}
-                              title={layingLow ? (isAr ? 'مغلق أثناء الاختفاء' : 'Locked while Laying Low') : undefined}
+                              title={
+                                layingLow
+                                  ? isAr
+                                    ? 'مغلق أثناء الاختفاء'
+                                    : 'Locked while Laying Low'
+                                  : (state.prices[cid]?.demand ?? 0) <= 0
+                                  ? isAr
+                                    ? 'نفد الطلب اليومي في السوق — انتظر لليوم التالي'
+                                    : 'Daily street demand exhausted — wait until tomorrow'
+                                  : undefined
+                              }
                               className="min-h-[38px] sm:min-h-0 flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-35 disabled:cursor-not-allowed text-zinc-950 font-bold cursor-pointer text-[11px] sm:text-xs"
                             >
                               {layingLow ? (

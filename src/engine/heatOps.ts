@@ -369,7 +369,10 @@ export function activateGoDark(
 }
 
 /**
- * Early Exit from Go Dark — keeps all cooling already achieved.
+ * Early Exit from Go Dark:
+ * - After >= 1 full night hidden: keeps all cooling earned.
+ * - Breaking cover on the SAME day (0 nights hidden): reverses the instant -14% Heat drop
+ *   to prevent zero-day free Heat-cooling toggle exploits!
  */
 export function breakCoverEarly(state: GameState): GameState {
   const ops = normalizeHeatOpsState(state.heatOps);
@@ -382,28 +385,38 @@ export function breakCoverEarly(state: GameState): GameState {
     return state;
   }
 
+  const sameDayAbort = ops.layingLowDaysLeft >= HEAT_OPS_CONFIG.goDarkDays;
+  const nextHeat = sameDayAbort
+    ? Math.min(100, Math.round((state.heat + HEAT_OPS_CONFIG.goDarkImmediateCool) * 10) / 10)
+    : state.heat;
+
   let next = pushHeatLog(
     {
       ...state,
+      heat: nextHeat,
       heatOps: {
         ...ops,
         layingLowDaysLeft: 0,
       },
     },
-    'info',
-    'خرجت مبكرًا من المخبأ السري وعدت للشارع — السوق والسفر والمصانع مفتوحة الآن.',
-    'Broke cover early and returned to the streets — Market, Travel & Assets unlocked.'
+    sameDayAbort ? 'warn' : 'info',
+    sameDayAbort
+      ? `ألغيت الاختفاء في نفس اليوم (0 ليالٍ مخفيًا) — تم إلغاء التبريد الفوري وعادت الحرارة إلى ${Math.round(nextHeat)}%.`
+      : 'خرجت مبكرًا من المخبأ السري وعدت للشارع — السوق والسفر والمصانع مفتوحة الآن.',
+    sameDayAbort
+      ? `Aborted Go Dark on the same day (0 nights hidden) — instant cooling reverted (Heat back to ${Math.round(nextHeat)}%).`
+      : 'Broke cover early and returned to the streets — Market, Travel & Assets unlocked.'
   );
 
   next = recordLedger(next, {
     category: 'empire',
     kind: 'heat_break_cover',
     cityId: state.cityId,
-    titleAr: 'خروج مبكر من الاختفاء (Break Cover)',
-    titleEn: 'Broke Cover Early (Exited Lay-Low)',
-    detailAr: `العودة للنشاط بحرارة ${Math.round(state.heat)}%`,
-    detailEn: `Returned to active operations at ${Math.round(state.heat)}% Heat`,
-    severity: 'neutral',
+    titleAr: sameDayAbort ? 'إلغاء الاختفاء بنفس اليوم (تراجع التبريد)' : 'خروج مبكر من الاختفاء (Break Cover)',
+    titleEn: sameDayAbort ? 'Aborted Go Dark Same-Day (Cool Reverted)' : 'Broke Cover Early (Exited Lay-Low)',
+    detailAr: `العودة للنشاط بحرارة ${Math.round(nextHeat)}%`,
+    detailEn: `Returned to active operations at ${Math.round(nextHeat)}% Heat`,
+    severity: sameDayAbort ? 'warn' : 'neutral',
   });
 
   return next;

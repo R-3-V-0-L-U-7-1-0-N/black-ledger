@@ -219,20 +219,22 @@ export function getReputationEffects(
 
 export function getEffectiveLobbyCost(
   rivalNetWorth: number,
-  state: GameState
+  state: GameState,
+  actorId: string = 'player'
 ): number {
   const base = Math.max(3000, Math.round(rivalNetWorth * 0.12));
-  const fx = getReputationEffects(state);
+  const fx = getReputationEffects(state, actorId);
   return Math.max(2000, Math.round(base * fx.lobbyCostMult));
 }
 
 export function getEffectiveGangBonusCost(
   gang: GameState['gang'],
   netWorth: number,
-  state: GameState
+  state: GameState,
+  actorId: string = 'player'
 ): number {
   const base = getGangBonusCost(gang, netWorth);
-  const fx = getReputationEffects(state);
+  const fx = getReputationEffects(state, actorId);
   return Math.max(500, Math.round(base * fx.loyaltyBonusCostMult));
 }
 

@@ -1,6 +1,6 @@
 import { CITY_MAP } from '../data/cities';
 import { getRankConfig } from '../data/reputation';
-import { normalizeGangState } from '../data/upgrades';
+import { CARGO_UPGRADES, FRONT_UPGRADES, normalizeGangState } from '../data/upgrades';
 import {
   ELECTION_CYCLE_DAYS,
   ELECTION_WINDOW_SECONDS,
@@ -99,23 +99,57 @@ export function hydrateSavedState(parsed: GameState): GameState {
     councilBase.electionDeadlineTs = Date.now() + ELECTION_WINDOW_SECONDS * 1000;
   }
 
+  const safeNum = (v: unknown, fallback: number = 0) =>
+    typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+  const safeBank = parsed.bank && typeof parsed.bank === 'object' ? parsed.bank : {
+    checking: 0,
+    offshore: 0,
+    offshoreUnlocked: false,
+    cds: [],
+    bonds: [],
+  };
+
   return {
     ...parsed,
+    day: Math.max(1, Math.floor(safeNum(parsed.day, 1))),
     cityId,
-    prngState,
+    prngState: Math.floor(safeNum(prngState, 12345)) >>> 0,
     prices,
     difficulty: diff,
-    hustledToday: parsed.hustledToday ?? false,
-    routeHeat: parsed.routeHeat || {},
-    thirst: parsed.thirst || {},
-    stashHouses: parsed.stashHouses || {},
-    wholesaleListings: parsed.wholesaleListings || [],
-    cartelPolicy: parsed.cartelPolicy || 'balanced',
-    precursors: parsed.precursors ?? 0,
-    assets: parsed.assets || [],
+    dirtyCash: Math.max(0, Math.round(safeNum(parsed.dirtyCash, 0))),
+    cleanCash: Math.max(0, Math.round(safeNum(parsed.cleanCash, 0))),
+    debt: Math.max(0, Math.round(safeNum(parsed.debt, 0))),
+    debtInterestRate: Math.max(0, Math.min(0.25, safeNum(parsed.debtInterestRate, 0.025))),
+    heat: Math.max(0, Math.min(100, safeNum(parsed.heat, 0))),
+    suspicion: Math.max(0, Math.min(100, safeNum(parsed.suspicion, 0))),
+    launderedToday: Math.max(0, Math.round(safeNum(parsed.launderedToday, 0))),
+    frontLevel: Math.max(0, Math.min(FRONT_UPGRADES.length - 1, Math.floor(safeNum(parsed.frontLevel, 0)))),
+    cargoLevel: Math.max(0, Math.min(CARGO_UPGRADES.length - 1, Math.floor(safeNum(parsed.cargoLevel, 0)))),
+    hustledToday: Boolean(parsed.hustledToday),
+    inventory: parsed.inventory && typeof parsed.inventory === 'object' ? parsed.inventory : {},
+    saturation: parsed.saturation && typeof parsed.saturation === 'object' ? parsed.saturation : {},
+    routeHeat: parsed.routeHeat && typeof parsed.routeHeat === 'object' ? parsed.routeHeat : {},
+    thirst: parsed.thirst && typeof parsed.thirst === 'object' ? parsed.thirst : {},
+    stashHouses: parsed.stashHouses && typeof parsed.stashHouses === 'object' ? parsed.stashHouses : {},
+    wholesaleListings: Array.isArray(parsed.wholesaleListings) ? parsed.wholesaleListings : [],
+    cartelPolicy:
+      parsed.cartelPolicy === 'undercut' || parsed.cartelPolicy === 'squeeze'
+        ? parsed.cartelPolicy
+        : 'balanced',
+    precursors: Math.max(0, Math.min(500, Math.floor(safeNum(parsed.precursors, 0)))),
+    bank: {
+      checking: Math.max(0, Math.round(safeNum(safeBank.checking, 0))),
+      offshore: Math.max(0, Math.round(safeNum(safeBank.offshore, 0))),
+      offshoreUnlocked: Boolean(safeBank.offshoreUnlocked),
+      cds: Array.isArray(safeBank.cds) ? safeBank.cds : [],
+      bonds: Array.isArray(safeBank.bonds) ? safeBank.bonds : [],
+    },
+    assets: Array.isArray(parsed.assets) ? parsed.assets : [],
     activeTrial: parsed.activeTrial ?? null,
+    activeRaid: parsed.activeRaid ?? null,
+    pagerLog: Array.isArray(parsed.pagerLog) ? parsed.pagerLog : [],
     gang: normalizeGangState(parsed.gang),
-    rivals: parsed.rivals?.length ? parsed.rivals : createInitialRivals(diff),
+    rivals: Array.isArray(parsed.rivals) && parsed.rivals.length ? parsed.rivals : createInitialRivals(diff),
     council: councilBase,
     reputation: normalizeReputationState(parsed.reputation),
     loanShark: normalizeLoanSharkState(parsed.loanShark),

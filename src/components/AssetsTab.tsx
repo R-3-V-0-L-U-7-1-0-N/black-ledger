@@ -357,7 +357,7 @@ export const AssetsTab: React.FC<Props> = ({
                         />
                       </div>
                       <button
-                        disabled={!inSameCity || asset.storedQty <= 0}
+                        disabled={layingLow || !inSameCity || asset.storedQty <= 0}
                         onClick={() => onCollect(asset.id)}
                         className="w-full flex items-center justify-center gap-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white py-1 rounded-lg font-bold cursor-pointer mt-1"
                       >
@@ -667,7 +667,7 @@ export const AssetsTab: React.FC<Props> = ({
                       })}
                     </select>
                     <button
-                      disabled={!canBuild}
+                      disabled={layingLow || !canBuild}
                       onClick={() => onBuild(bp.id, defaultCity)}
                       className="w-full sm:w-auto min-h-[42px] sm:min-h-0 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white px-3.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg font-bold cursor-pointer shrink-0"
                     >

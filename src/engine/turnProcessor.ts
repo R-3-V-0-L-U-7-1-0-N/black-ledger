@@ -500,7 +500,8 @@ export function buyCommodity(
 export function sellCommodity(
   state: GameState,
   commodityId: string,
-  qty: number
+  qty: number,
+  actorId: string = 'player'
 ): GameState {
   if (qty <= 0 || state.activeRaid || state.activeTrial || state.gameOver || isLayingLow(state)) return state;
   const item = COMMODITY_MAP[commodityId];
@@ -592,7 +593,7 @@ export function sellCommodity(
       tradeRp,
       `صفقة مربحة (${item.nameAr})`,
       `Profitable sale (${item.nameEn})`,
-      { isTradeProfit: true }
+      { isTradeProfit: true, actorId }
     );
   }
   if (purityMult >= 1.2 && realizedProfit > 0) {
@@ -601,7 +602,7 @@ export function sellCommodity(
       40,
       'إنجاز: أول صفقة بضاعة فائقة النقاء (1.2x+)',
       'Milestone: First high-purity (1.2x+) sale',
-      { milestoneKey: 'pure_sale' }
+      { milestoneKey: 'pure_sale', actorId }
     );
   }
 
@@ -1318,8 +1319,8 @@ export type GangActionType =
   | 'buy_vehicle'
   | 'sell_vehicle';
 
-export function gangAction(state: GameState, action: GangActionType): GameState {
-  const result = executeGangAction(state, action);
+export function gangAction(state: GameState, action: GangActionType, actorId: string = 'player'): GameState {
+  const result = executeGangAction(state, action, actorId);
   if (result === state) return state;
 
   const prevFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
@@ -1404,14 +1405,14 @@ export function gangAction(state: GameState, action: GangActionType): GameState 
     titleAr = 'توزيع مكافآت ولاء العصابة (+20%)';
     titleEn = 'Paid Syndicate Loyalty Bonuses (+20%)';
   } else if (action === 'buy_safehouse') {
-    titleAr = 'شراء مخبأ سري (+16% هروب)';
-    titleEn = 'Bought Safe House (+16% Escape)';
+    titleAr = 'شراء مخبأ سري (+15% هروب)';
+    titleEn = 'Bought Safe House (+15% Escape)';
   } else if (action === 'buy_passport') {
     titleAr = 'شراء جواز سفر مزوّر';
     titleEn = 'Bought Fake Passport';
   } else if (action === 'buy_vehicle') {
-    titleAr = 'شراء مركبة هروب (+14% هروب)';
-    titleEn = 'Bought Escape Vehicle (+14% Escape)';
+    titleAr = 'شراء مركبة هروب (+13% هروب)';
+    titleEn = 'Bought Escape Vehicle (+13% Escape)';
   } else if (action.startsWith('dismiss_combat:')) {
     const rankId = action.slice('dismiss_combat:'.length) as CombatRankId;
     const cfg = COMBAT_RANK_MAP[rankId];
@@ -1487,7 +1488,7 @@ export function gangAction(state: GameState, action: GangActionType): GameState 
   );
 }
 
-function executeGangAction(state: GameState, action: GangActionType): GameState {
+function executeGangAction(state: GameState, action: GangActionType, actorId: string = 'player'): GameState {
   if (state.gameOver || state.activeRaid || state.activeTrial) return state;
 
   const norm = normalizeGangState(state.gang);
@@ -1788,8 +1789,8 @@ function executeGangAction(state: GameState, action: GangActionType): GameState 
     return appendLog(
       { ...paid, gang: normalizeGangState({ ...norm, hasDriver: true }) },
       'success',
-      'تم تعيين سائق هروب محترف (+24% فرصة نجاة).',
-      'Hired a Getaway Driver (+24% escape odds).'
+      'تم تعيين سائق هروب محترف (+22% فرصة نجاة).',
+      'Hired a Getaway Driver (+22% escape odds).'
     );
   }
 
@@ -1807,7 +1808,7 @@ function executeGangAction(state: GameState, action: GangActionType): GameState 
   // 11. Loyalty Bonus — strictly blocked at 100% & scales with Wealth + Payroll!
   if (action === 'pay_bonus') {
     if (norm.loyalty >= 100) return state;
-    const cost = getEffectiveGangBonusCost(norm, getNetWorth(state), state);
+    const cost = getEffectiveGangBonusCost(norm, getNetWorth(state, actorId), state, actorId);
     const paid = spendCash(state, cost, true);
     if (!paid) return state;
     return appendLog(
@@ -2086,7 +2087,8 @@ export function advanceDays(
   targetCityId?: string,
   withCustomsBribe: boolean = false,
   actorId: string = 'player',
-  generateMarketMakers: boolean = true
+  generateMarketMakers: boolean = true,
+  skipTravelCost: boolean = false
 ): GameState {
   if (
     state.gameOver ||
@@ -2120,6 +2122,11 @@ export function advanceDays(
     bribed: boolean;
     crossBorder: boolean;
     cargoWeight: number;
+  } | null = null;
+  let pendingCustomsIntercept: {
+    agency: 'police' | 'fbi';
+    targetNameAr: string;
+    targetNameEn: string;
   } | null = null;
 
   if (targetCityId && targetCityId !== current.cityId) {
@@ -2164,10 +2171,12 @@ export function advanceDays(
     }
 
     const bribe = bribeApplicable ? getCustomsBribeCost(current, targetCityId) : 0;
-    const totalTravelCost = target.travelCost + bribe;
-    const paid = spendCash(current, totalTravelCost, true);
-    if (!paid) return state;
-    current = paid;
+    const totalTravelCost = skipTravelCost ? 0 : target.travelCost + bribe;
+    if (totalTravelCost > 0) {
+      const paid = spendCash(current, totalTravelCost, true);
+      if (!paid) return state;
+      current = paid;
+    }
     if (totalTravelCost > 0) {
       current = recordLedger(
         current,
@@ -2207,31 +2216,11 @@ export function advanceDays(
       const r = nextRand(current.prngState);
       current.prngState = r.nextState;
       if (r.value < customsRisk) {
-        current.cityId = targetCityId;
-        const pRes = generateCityPrices(
-          targetCityId,
-          current.saturation,
-          null,
-          current.prngState,
-          current.difficulty,
-          false,
-          current.thirst,
-          current.mapEvents
-        );
-        current.prices = pRes.prices;
-        current.prngState = pRes.nextPrng;
-        current.activeRaid = createRaidEncounter(
-          current,
-          customsRisk > 0.38 || current.heat >= 70 ? 'fbi' : 'police',
-          `كمين جمارك مشدد أثناء العبور إلى ${target.nameAr}!`,
-          `Heavy customs interception while crossing into ${target.nameEn}!`
-        );
-        return appendLog(
-          current,
-          'danger',
-          `إنذار أحمر! تم إيقافك في جمارك ${target.nameAr}.`,
-          `RED ALERT! Intercepted at ${target.nameEn} customs.`
-        );
+        pendingCustomsIntercept = {
+          agency: customsRisk > 0.38 || current.heat >= 70 ? 'fbi' : 'police',
+          targetNameAr: target.nameAr,
+          targetNameEn: target.nameEn,
+        };
       }
     }
 
@@ -2251,7 +2240,7 @@ export function advanceDays(
     current.hustledToday = false;
     const diff = DIFFICULTY_CONFIGS[current.difficulty || 'medium'];
 
-    if (pendingArrival && i === days - 1) {
+    if (pendingArrival && i === days - 1 && !pendingCustomsIntercept) {
       const arr = pendingArrival;
       current = appendLog(
         current,
@@ -2620,6 +2609,26 @@ export function advanceDays(
       break;
     }
 
+    if (pendingCustomsIntercept && i === days - 1) {
+      const ci = pendingCustomsIntercept;
+      pendingCustomsIntercept = null;
+      pendingArrival = null;
+      current.activeRaid = createRaidEncounter(
+        current,
+        ci.agency,
+        `كمين جمارك مشدد أثناء العبور إلى ${ci.targetNameAr}!`,
+        `Heavy customs interception while crossing into ${ci.targetNameEn}!`,
+        actorId
+      );
+      current = appendLog(
+        current,
+        'danger',
+        `إنذار أحمر! تم إيقافك في جمارك ${ci.targetNameAr}.`,
+        `RED ALERT! Intercepted at ${ci.targetNameEn} customs.`
+      );
+      break;
+    }
+
     if (pendingArrival !== null) {
       continue;
     }
@@ -2679,7 +2688,8 @@ export function advanceDays(
             : 'فرقة مكافحة المخدرات داهمت الحي!',
           isFBI
             ? 'The FBI surrounded your location due to extreme Heat!'
-            : 'Local narcotics squad raided your district!'
+            : 'Local narcotics squad raided your district!',
+          actorId
         );
         current = appendLog(
           current,
