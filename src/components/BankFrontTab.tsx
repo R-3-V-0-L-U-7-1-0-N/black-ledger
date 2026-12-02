@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDownCircle,
   ArrowLeftRight,
   Building2,
   Landmark,
@@ -20,6 +21,7 @@ import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { GameState, Lang } from '../engine/types';
 import { getLoanSharkStatus } from '../engine/loanShark';
 import { getOffshoreWireFeeRate } from '../engine/bank';
+import { getCargoDowngradeStatus, getFrontDowngradeStatus } from '../engine/turnProcessor';
 import { BankAccountId, BankTransferModal } from './BankTransferModal';
 
 interface Props {
@@ -27,7 +29,9 @@ interface Props {
   lang: Lang;
   onLaunder: (amount: number) => void;
   onUpgradeFront: () => void;
+  onDowngradeFront: () => void;
   onUpgradeCargo: () => void;
+  onDowngradeCargo: () => void;
   onDepositChecking: (amount: number) => void;
   onWithdrawChecking: (amount: number) => void;
   onOpenCD: (amount: number, termDays: number) => void;
@@ -50,7 +54,9 @@ export const BankFrontTab: React.FC<Props> = ({
   lang,
   onLaunder,
   onUpgradeFront,
+  onDowngradeFront,
   onUpgradeCargo,
+  onDowngradeCargo,
   onDepositChecking,
   onWithdrawChecking,
   onOpenCD,
@@ -70,6 +76,16 @@ export const BankFrontTab: React.FC<Props> = ({
 
   // Clean Transfer Modal Trigger (Zero cluttered inline buttons!)
   const [transferModalFrom, setTransferModalFrom] = useState<BankAccountId | null>(null);
+  const [confirmKey, setConfirmKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!confirmKey) return;
+    const t = setTimeout(() => setConfirmKey(null), 4000);
+    return () => clearTimeout(t);
+  }, [confirmKey]);
+
+  const frontDown = getFrontDowngradeStatus(state);
+  const cargoDown = getCargoDowngradeStatus(state);
 
   const front = FRONT_UPGRADES[state.frontLevel];
   const nextFront = FRONT_UPGRADES[state.frontLevel + 1];
@@ -191,6 +207,50 @@ export const BankFrontTab: React.FC<Props> = ({
               {isAr ? 'أقصى مستوى واجهة شرعية' : 'Max Legal Front Reached'}
             </div>
           )}
+
+          {state.frontLevel > 0 && (
+            <div className="space-y-1">
+              <button
+                type="button"
+                disabled={!frontDown.eligible}
+                title={isAr ? frontDown.reasonAr : frontDown.reasonEn}
+                onClick={() => {
+                  if (confirmKey === 'down_front') {
+                    setConfirmKey(null);
+                    onDowngradeFront();
+                  } else {
+                    setConfirmKey('down_front');
+                  }
+                }}
+                className={`w-full min-h-[38px] md:min-h-0 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl md:rounded-lg border font-bold cursor-pointer transition disabled:opacity-35 disabled:cursor-not-allowed ${
+                  confirmKey === 'down_front'
+                    ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                    : 'bg-zinc-950 hover:bg-rose-950/40 text-zinc-300 hover:text-rose-200 border-zinc-800 hover:border-rose-500/40'
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  <ArrowDownCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {confirmKey === 'down_front'
+                      ? isAr
+                        ? `تأكيد بيع الواجهة إلى Lv.${frontDown.targetLevel + 1}؟`
+                        : `Confirm Downgrade to Lv.${frontDown.targetLevel + 1}?`
+                      : isAr
+                      ? `بيع/تخفيض إلى Lv.${frontDown.targetLevel + 1} (55% نضيف)`
+                      : `Downgrade to Lv.${frontDown.targetLevel + 1} (55% Clean)`}
+                  </span>
+                </span>
+                <span className="font-mono text-emerald-400 shrink-0">
+                  +${frontDown.refund.toLocaleString()}
+                </span>
+              </button>
+              {!frontDown.eligible && frontDown.reasonEn && (
+                <div className="text-[10px] text-amber-400/90 px-0.5 leading-snug">
+                  {isAr ? frontDown.reasonAr : frontDown.reasonEn}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Logistics & Cargo Fleet */}
@@ -242,6 +302,50 @@ export const BankFrontTab: React.FC<Props> = ({
           ) : (
             <div className="text-center text-amber-400 font-bold py-1">
               {isAr ? 'أقصى مستوى شحن' : 'Max Cargo Fleet Reached'}
+            </div>
+          )}
+
+          {state.cargoLevel > 0 && (
+            <div className="space-y-1">
+              <button
+                type="button"
+                disabled={!cargoDown.eligible}
+                title={isAr ? cargoDown.reasonAr : cargoDown.reasonEn}
+                onClick={() => {
+                  if (confirmKey === 'down_cargo') {
+                    setConfirmKey(null);
+                    onDowngradeCargo();
+                  } else {
+                    setConfirmKey('down_cargo');
+                  }
+                }}
+                className={`w-full min-h-[38px] md:min-h-0 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl md:rounded-lg border font-bold cursor-pointer transition disabled:opacity-35 disabled:cursor-not-allowed ${
+                  confirmKey === 'down_cargo'
+                    ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                    : 'bg-zinc-950 hover:bg-rose-950/40 text-zinc-300 hover:text-rose-200 border-zinc-800 hover:border-rose-500/40'
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  <ArrowDownCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {confirmKey === 'down_cargo'
+                      ? isAr
+                        ? `تأكيد بيع الأسطول إلى Lv.${cargoDown.targetLevel + 1}؟`
+                        : `Confirm Downgrade to Lv.${cargoDown.targetLevel + 1}?`
+                      : isAr
+                      ? `بيع/تخفيض إلى Lv.${cargoDown.targetLevel + 1} (55%)`
+                      : `Downgrade to Lv.${cargoDown.targetLevel + 1} (55%)`}
+                  </span>
+                </span>
+                <span className="font-mono text-emerald-400 shrink-0">
+                  +${cargoDown.refund.toLocaleString()}
+                </span>
+              </button>
+              {!cargoDown.eligible && cargoDown.reasonEn && (
+                <div className="text-[10px] text-amber-400/90 px-0.5 leading-snug">
+                  {isAr ? cargoDown.reasonAr : cargoDown.reasonEn}
+                </div>
+              )}
             </div>
           )}
 

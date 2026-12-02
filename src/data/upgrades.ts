@@ -1134,3 +1134,27 @@ export function getWeaponMaintainCost(
     Math.round(stock.qty * w.maintainCostPerGun * damageRatio * (1 - armory.repairDiscount))
   );
 }
+
+export const LIQUIDATION_REFUND_RATE = 0.55;
+export const AMMO_SELL_RATE = 0.45;
+
+/**
+ * Black-market weapon resale value scales with condition so damaged guns
+ * cannot be bought, worn down, and flipped at full resale value.
+ */
+export function getWeaponSellValue(weaponId: WeaponId, condition: number): number {
+  const w = WEAPON_MAP[weaponId];
+  if (!w) return 0;
+  const condFactor = Math.max(0.1, Math.min(100, condition) / 100);
+  return Math.max(50, Math.round(w.unitCost * LIQUIDATION_REFUND_RATE * condFactor));
+}
+
+/**
+ * Bulk munitions resale (45% of base pack price — strictly below the max 28%
+ * Ammo Depot buy discount of 72%, preventing any buy-low/sell-high exploit).
+ */
+export function getAmmoSellValue(weaponId: WeaponId, qtyToSell: number): number {
+  const w = WEAPON_MAP[weaponId];
+  if (!w || qtyToSell <= 0) return 0;
+  return Math.max(15, Math.round(((w.ammoPackCost * qtyToSell) / w.ammoPackSize) * AMMO_SELL_RATE));
+}

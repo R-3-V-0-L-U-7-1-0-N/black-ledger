@@ -2,6 +2,9 @@ import React from 'react';
 import { AlertTriangle, Crosshair, DollarSign, Footprints, UserMinus } from 'lucide-react';
 import { GameState, Lang } from '../engine/types';
 import { computeCombatDeployment, evaluateFallGuy } from '../engine/combat';
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
+import { getTotalArsenalWeapons, normalizeGangState } from '../data/upgrades';
+import { getNetWorth } from '../engine/market';
 
 interface Props {
   state: GameState;
@@ -17,6 +20,16 @@ export const RaidModal: React.FC<Props> = ({ state, lang, onChoice }) => {
   const totalFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
   const deployment = computeCombatDeployment(state);
   const fallGuy = evaluateFallGuy(state, raid);
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+  const netWorth = getNetWorth(state);
+  const totalWeapons = getTotalArsenalWeapons(normalizeGangState(state.gang).arsenal);
+  const spareWeapons = Math.max(
+    0,
+    totalWeapons -
+      deployment.armedFighters -
+      deployment.unloadedWeapons -
+      deployment.jammedWeapons
+  );
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -39,18 +52,46 @@ export const RaidModal: React.FC<Props> = ({ state, lang, onChoice }) => {
           </div>
         </div>
 
-        <div className="flex flex-wrap justify-between gap-2 bg-zinc-900/80 border border-zinc-800 rounded-lg px-3 py-2 text-[11px] font-mono text-zinc-300">
-          <span>
-            {isAr ? 'قوتك النارية:' : 'Your Power:'}{' '}
-            <strong className="text-rose-400">
-              {deployment.totalFirepower.toLocaleString()}
-            </strong>{' '}
-            / {raid.requiredFirepower.toLocaleString()}
-          </span>
-          <span>
-            {isAr ? 'الرصيد المتاح (كاش + بنك):' : 'Funds (Cash + Bank):'}{' '}
-            <strong className="text-emerald-400">${totalFunds.toLocaleString()}</strong>
-          </span>
+        <div className="bg-zinc-900/80 border border-zinc-800 rounded-lg px-3 py-2 space-y-1 text-[11px] font-mono text-zinc-300">
+          <div className="flex flex-wrap justify-between gap-2">
+            <span>
+              {isAr ? 'قوتك النارية:' : 'Your Power:'}{' '}
+              <strong
+                className={
+                  deployment.totalFirepower >= raid.requiredFirepower
+                    ? 'text-emerald-400'
+                    : 'text-rose-400'
+                }
+              >
+                {deployment.totalFirepower.toLocaleString()}
+              </strong>{' '}
+              / {raid.requiredFirepower.toLocaleString()}
+            </span>
+            <span>
+              {isAr ? 'الرصيد المتاح (كاش + بنك):' : 'Funds (Cash + Bank):'}{' '}
+              <strong className="text-emerald-400">${totalFunds.toLocaleString()}</strong>
+            </span>
+          </div>
+          <div className="text-[10px] text-zinc-400 flex flex-wrap justify-between gap-x-3 gap-y-0.5 border-t border-zinc-800/80 pt-1">
+            <span>
+              {isAr
+                ? `مقاتلون مسلّحون: ${deployment.armedFighters}/${deployment.totalFighters}${
+                    spareWeapons > 0
+                      ? ` • ${spareWeapons} سلاح احتياطي بالمخزن`
+                      : ''
+                  }`
+                : `Armed Fighters: ${deployment.armedFighters}/${deployment.totalFighters}${
+                    spareWeapons > 0
+                      ? ` • ${spareWeapons} spare gun(s) in armory`
+                      : ''
+                  }`}
+            </span>
+            <span>
+              {isAr
+                ? `حجم الفرقة حسب ثروة $${netWorth.toLocaleString()} (${diff.nameAr} ${diff.raidPowerMult}×)`
+                : `Squad scaled to $${netWorth.toLocaleString()} NW (${diff.nameEn} ${diff.raidPowerMult}×)`}
+            </span>
+          </div>
         </div>
 
         {(deployment.unloadedWeapons > 0 || deployment.jammedWeapons > 0) && (

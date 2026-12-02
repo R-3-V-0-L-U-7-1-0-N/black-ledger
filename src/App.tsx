@@ -35,6 +35,8 @@ import {
   checkBankruptcy,
   createInitialState,
   doStreetHustle,
+  downgradeCargo,
+  downgradeFront,
   dumpCargo,
   gangAction,
   launderMoney,
@@ -78,11 +80,13 @@ import {
   buyWholesaleListing,
   cancelWholesaleListing,
   depositCargoToStash,
+  downgradeOrCloseStashHouse,
   hoardMarketToStash,
   openOrUpgradeStashHouse,
   peakDumpStash,
   postWholesaleListing,
   sabotageRivalSupply,
+  sellPrecursors,
   setCartelPolicy,
   toggleStashDrip,
   withdrawStashToCargo,
@@ -723,6 +727,11 @@ export default function App() {
                 if (mpRoom) emitMp('stash_open_upgrade');
                 else applyLocalWithBankruptcy((s) => openOrUpgradeStashHouse(s));
               }}
+              onDowngradeOrCloseStash={() => {
+                SFX.cash();
+                if (mpRoom) emitMp('stash_downgrade_close');
+                else setLocalState((s) => downgradeOrCloseStashHouse(s));
+              }}
               onHoardStash={(id, qty) => {
                 SFX.cash();
                 if (mpRoom) emitMp('stash_hoard', { id, qty });
@@ -757,6 +766,11 @@ export default function App() {
                 SFX.cash();
                 if (mpRoom) emitMp('buy_precursors', { drums });
                 else applyLocalWithBankruptcy((s) => buyPrecursors(s, drums));
+              }}
+              onSellPrecursors={(drums) => {
+                SFX.cash();
+                if (mpRoom) emitMp('sell_precursors', { drums });
+                else setLocalState((s) => sellPrecursors(s, drums));
               }}
               onPostWholesale={(
                 id: string,
@@ -858,10 +872,20 @@ export default function App() {
                 if (mpRoom) emitMp('upgrade_front');
                 else applyLocalWithBankruptcy((s) => upgradeFront(s));
               }}
+              onDowngradeFront={() => {
+                SFX.cash();
+                if (mpRoom) emitMp('downgrade_front');
+                else setLocalState((s) => downgradeFront(s));
+              }}
               onUpgradeCargo={() => {
                 SFX.cash();
                 if (mpRoom) emitMp('upgrade_cargo');
                 else applyLocalWithBankruptcy((s) => upgradeCargo(s));
+              }}
+              onDowngradeCargo={() => {
+                SFX.cash();
+                if (mpRoom) emitMp('downgrade_cargo');
+                else setLocalState((s) => downgradeCargo(s));
               }}
               onDepositChecking={(amt) =>
                 mpRoom

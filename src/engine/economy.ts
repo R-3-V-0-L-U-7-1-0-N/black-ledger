@@ -266,6 +266,126 @@ export function openOrUpgradeStashHouse(state: GameState): GameState {
   });
 }
 
+export function getStashDowngradeInfo(state: GameState): {
+  eligible: boolean;
+  isClose: boolean;
+  refund: number;
+  reasonAr: string;
+  reasonEn: string;
+} {
+  const house = state.stashHouses?.[state.cityId];
+  if (!house) {
+    return { eligible: false, isClose: false, refund: 0, reasonAr: '', reasonEn: '' };
+  }
+  const isBlocked =
+    state.gameOver || Boolean(state.activeRaid) || Boolean(state.activeTrial);
+  const curCost = getStashOpenOrUpgradeCost(state.cityId, house.level - 1) ?? 0;
+  const refund = Math.round(curCost * 0.55);
+  const usedWeight = getStashUsedWeight(house);
+
+  if (isBlocked) {
+    return {
+      eligible: false,
+      isClose: house.level === 1,
+      refund,
+      reasonAr: 'مغلق أثناء الأزمات.',
+      reasonEn: 'Blocked during active crisis.',
+    };
+  }
+
+  if (house.level <= 1) {
+    const hasItems = usedWeight > 0 || Object.keys(house.items || {}).length > 0;
+    if (hasItems) {
+      return {
+        eligible: false,
+        isClose: true,
+        refund,
+        reasonAr: 'أفرغ جميع البضائع من المخزن أولاً قبل إغلاقه.',
+        reasonEn: 'Empty all stored goods before closing this Stash House.',
+      };
+    }
+    return { eligible: true, isClose: true, refund, reasonAr: '', reasonEn: '' };
+  }
+
+  const prevTier = STASH_HOUSE_TIERS[house.level - 2];
+  if (usedWeight > prevTier.capacity) {
+    return {
+      eligible: false,
+      isClose: false,
+      refund,
+      reasonAr: `الوزن المخزّن (${usedWeight}w) يتجاوز سعة Lv.${prevTier.level} (${prevTier.capacity}w).`,
+      reasonEn: `Stored weight (${usedWeight}w) exceeds Lv.${prevTier.level} cap (${prevTier.capacity}w).`,
+    };
+  }
+  return { eligible: true, isClose: false, refund, reasonAr: '', reasonEn: '' };
+}
+
+export function downgradeOrCloseStashHouse(state: GameState): GameState {
+  const info = getStashDowngradeInfo(state);
+  if (!info.eligible) return state;
+
+  const houses = state.stashHouses || {};
+  const house = houses[state.cityId];
+  if (!house) return state;
+
+  const city = CITY_MAP[state.cityId];
+  const nextHouses = { ...houses };
+
+  if (info.isClose) {
+    delete nextHouses[state.cityId];
+    const nextState = pushEcoLog(
+      {
+        ...state,
+        dirtyCash: state.dirtyCash + info.refund,
+        stashHouses: nextHouses,
+      },
+      'info',
+      `أغلقت المخزن السري في ${city.nameAr} واسترددت $${info.refund.toLocaleString()} (توقف مصروف الحراسة اليومي).`,
+      `Closed ${city.nameEn} Stash House and recovered $${info.refund.toLocaleString()} (daily upkeep stopped).`
+    );
+    return recordLedger(nextState, {
+      category: 'empire',
+      kind: 'stash_close',
+      cityId: state.cityId,
+      titleAr: `إغلاق المخزن السري (${city.nameAr})`,
+      titleEn: `Closed Stash House (${city.nameEn})`,
+      detailAr: `تصفية 55%: +$${info.refund.toLocaleString()} • توفير $${house.dailyUpkeep}/يوم`,
+      detailEn: `55% liquidation: +$${info.refund.toLocaleString()} • saved $${house.dailyUpkeep}/d`,
+      cashDelta: info.refund,
+      severity: 'neutral',
+    });
+  }
+
+  const prevTier = STASH_HOUSE_TIERS[house.level - 2];
+  nextHouses[state.cityId] = {
+    ...house,
+    level: prevTier.level,
+    capacity: prevTier.capacity,
+    dailyUpkeep: prevTier.upkeep,
+  };
+  const nextState = pushEcoLog(
+    {
+      ...state,
+      dirtyCash: state.dirtyCash + info.refund,
+      stashHouses: nextHouses,
+    },
+    'info',
+    `خفّضت المخزن السري في ${city.nameAr} إلى Lv.${prevTier.level} (${prevTier.capacity}w) واسترددت $${info.refund.toLocaleString()}.`,
+    `Downgraded ${city.nameEn} Stash House to Lv.${prevTier.level} (${prevTier.capacity}w) for +$${info.refund.toLocaleString()}.`
+  );
+  return recordLedger(nextState, {
+    category: 'empire',
+    kind: 'stash_downgrade',
+    cityId: state.cityId,
+    titleAr: `تخفيض المخزن السري إلى Lv.${prevTier.level} (${city.nameAr})`,
+    titleEn: `Downgraded Stash House to Lv.${prevTier.level} (${city.nameEn})`,
+    detailAr: `استرداد 55%: +$${info.refund.toLocaleString()} • الحراسة الجديدة $${prevTier.upkeep}/يوم`,
+    detailEn: `55% refund: +$${info.refund.toLocaleString()} • new upkeep $${prevTier.upkeep}/d`,
+    cashDelta: info.refund,
+    severity: 'neutral',
+  });
+}
+
 /**
  * Hoards stock directly from the local city market into the local Stash House,
  * bypassing pocket cargo limits and spiking city Thirst.
@@ -620,6 +740,45 @@ export function buyPrecursors(state: GameState, drums: number): GameState {
     titleEn: `Bought ${actualDrums} Chemical Precursors`,
     detailAr: `$${unitPrice}/برميل • الإجمالي -$${cost.toLocaleString()}`,
     detailEn: `$${unitPrice}/drum • Total -$${cost.toLocaleString()}`,
+    severity: 'neutral',
+  });
+}
+
+
+export function sellPrecursors(state: GameState, drums: number): GameState {
+  if (drums <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const unitBuy = getPrecursorCityPrice(state.cityId);
+  if (!unitBuy) return state;
+
+  const current = state.precursors || 0;
+  const actualDrums = Math.min(Math.floor(drums), current);
+  if (actualDrums <= 0) return state;
+
+  // 55% of local port buy price (max $264 < min global buy $360 -> 0% arbitrage exploit!)
+  const unitSell = Math.round(unitBuy * 0.55);
+  const proceeds = actualDrums * unitSell;
+
+  const nextState = pushEcoLog(
+    {
+      ...state,
+      dirtyCash: state.dirtyCash + proceeds,
+      precursors: current - actualDrums,
+    },
+    'info',
+    `بعت ${actualDrums} برميل سلائف كيميائية في السوق السوداء مقابل +$${proceeds.toLocaleString()}.`,
+    `Liquidated ${actualDrums} Precursor drums for +$${proceeds.toLocaleString()}.`
+  );
+  return recordLedger(nextState, {
+    category: 'empire',
+    kind: 'sell_precursors',
+    cityId: state.cityId,
+    qty: actualDrums,
+    unitPrice: unitSell,
+    cashDelta: proceeds,
+    titleAr: `تصفية ${actualDrums} برميل سلائف كيميائية`,
+    titleEn: `Sold ${actualDrums} Chemical Precursors`,
+    detailAr: `$${unitSell}/برميل (55%) • الإجمالي +$${proceeds.toLocaleString()}`,
+    detailEn: `$${unitSell}/drum (55%) • Total +$${proceeds.toLocaleString()}`,
     severity: 'neutral',
   });
 }

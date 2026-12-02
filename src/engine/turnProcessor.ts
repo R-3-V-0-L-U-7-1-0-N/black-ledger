@@ -12,6 +12,9 @@ import {
   GANG_PRICES,
   RUNNER_RANK_MAP,
   RUNNER_TIERS,
+  COMBAT_RANKS,
+  LIQUIDATION_REFUND_RATE,
+  RUNNER_RANKS,
   WEAPON_CATALOG,
   WEAPON_MAP,
   createDefaultGangState,
@@ -22,10 +25,18 @@ import {
   getMaxRunners,
   getTotalArsenalAmmo,
   getTotalArsenalWeapons,
+  getAmmoSellValue,
   getWeaponMaintainCost,
   getWeaponRestockCost,
+  getWeaponSellValue,
   normalizeGangState,
 } from '../data/upgrades';
+import {
+  ASSET_BLUEPRINT_MAP,
+  INPUT_CONTRACTS,
+  PRODUCTION_METHODS,
+  getMaxAssets,
+} from '../data/assets';
 import {
   CombatRankId,
   DifficultyLevel,
@@ -64,7 +75,7 @@ import {
   createInitialRivals,
   processRivalsAndCouncilTurn,
 } from './council';
-import { processDailyAssetsTick } from './assets';
+import { getAvailableEnforcers, processDailyAssetsTick } from './assets';
 import {
   awardReputation,
   computeTradeProfitRp,
@@ -234,11 +245,23 @@ export function isBankrupt(
     return false;
   }
 
-  // 4. Stash house inventory across all cities
-  const hasStashStock = Object.values(state.stashHouses || {}).some((sh) =>
-    Object.values(sh?.items || {}).some((it) => it && it.qty > 0)
-  );
-  if (hasStashStock) return false;
+  // 4. Stash houses (stock or liquidatable empty stash houses)
+  if (Object.keys(state.stashHouses || {}).length > 0) return false;
+
+  // 4b. Liquidatable upgrades, arsenal, or escape gear (can be sold/downgraded for cash!)
+  const normBankruptGang = normalizeGangState(state.gang);
+  if (
+    state.frontLevel > 0 ||
+    state.cargoLevel > 0 ||
+    normBankruptGang.armoryLevel > 0 ||
+    normBankruptGang.ammoDepotLevel > 0 ||
+    normBankruptGang.hasSafeHouse ||
+    normBankruptGang.hasEscapeVehicle ||
+    getTotalArsenalWeapons(normBankruptGang.arsenal) > 0 ||
+    getTotalArsenalAmmo(normBankruptGang.arsenal) > 0
+  ) {
+    return false;
+  }
 
   // 5. Active wholesale listings owned by the player (can cancel to reclaim goods)
   if (
@@ -905,6 +928,291 @@ export function upgradeCargo(state: GameState): GameState {
   });
 }
 
+
+export function getFrontDowngradeStatus(state: GameState): {
+  eligible: boolean;
+  refund: number;
+  targetLevel: number;
+  reasonAr: string;
+  reasonEn: string;
+} {
+  if (state.frontLevel <= 0) {
+    return { eligible: false, refund: 0, targetLevel: 0, reasonAr: '', reasonEn: '' };
+  }
+  const prevLvl = state.frontLevel - 1;
+  const curFront = FRONT_UPGRADES[state.frontLevel];
+  const refund = Math.round(curFront.cost * LIQUIDATION_REFUND_RATE);
+
+  if (state.gameOver || state.activeRaid || state.activeTrial) {
+    return {
+      eligible: false,
+      refund,
+      targetLevel: prevLvl,
+      reasonAr: 'مغلق أثناء الأزمات.',
+      reasonEn: 'Blocked during active crisis.',
+    };
+  }
+
+  const assets = state.assets || [];
+  const nextAssetCap = getMaxAssets(prevLvl);
+  if (assets.length > nextAssetCap) {
+    return {
+      eligible: false,
+      refund,
+      targetLevel: prevLvl,
+      reasonAr: `لديك ${assets.length} منشآت، والحد الأقصى لـ Lv.${prevLvl + 1} هو ${nextAssetCap}. صفِّ منشأة أولاً.`,
+      reasonEn: `You own ${assets.length} facilities; Front Lv.${prevLvl + 1} cap is ${nextAssetCap}. Liquidate first.`,
+    };
+  }
+
+  for (const a of assets) {
+    const bp = ASSET_BLUEPRINT_MAP[a.typeId];
+    const mCfg = PRODUCTION_METHODS[a.method];
+    const cCfg = INPUT_CONTRACTS[a.inputContract];
+    if (
+      (bp && bp.unlockFrontLevel > prevLvl) ||
+      (mCfg && mCfg.minFrontLevel > prevLvl) ||
+      (cCfg && cCfg.minFrontLevel > prevLvl)
+    ) {
+      return {
+        eligible: false,
+        refund,
+        targetLevel: prevLvl,
+        reasonAr: `أحد مصانعك (أو أسلوبه/عقده) يتطلب واجهة Lv.${state.frontLevel + 1}. عدّله أو صفّه أولاً.`,
+        reasonEn: `An active facility (or its method/contract) requires Front Lv.${state.frontLevel + 1}. Adjust or liquidate first.`,
+      };
+    }
+  }
+
+  const norm = normalizeGangState(state.gang);
+  const nextEnfCap = getMaxEnforcers(prevLvl);
+  if (norm.enforcers > nextEnfCap) {
+    return {
+      eligible: false,
+      refund,
+      targetLevel: prevLvl,
+      reasonAr: `لديك ${norm.enforcers} مقاتل، وحد Lv.${prevLvl + 1} هو ${nextEnfCap}. سرّح الزيادة أولاً.`,
+      reasonEn: `You have ${norm.enforcers} fighters; Front Lv.${prevLvl + 1} cap is ${nextEnfCap}. Dismiss excess first.`,
+    };
+  }
+
+  for (const r of COMBAT_RANKS) {
+    if (norm.combatUnits[r.id] > 0 && r.minFrontLevel > prevLvl) {
+      return {
+        eligible: false,
+        refund,
+        targetLevel: prevLvl,
+        reasonAr: `رتبة ${r.nameAr} تتطلب واجهة Lv.${r.minFrontLevel + 1}. سرّحهم أولاً.`,
+        reasonEn: `${r.nameEn} require Front Lv.${r.minFrontLevel + 1}. Dismiss them first.`,
+      };
+    }
+  }
+
+  return { eligible: true, refund, targetLevel: prevLvl, reasonAr: '', reasonEn: '' };
+}
+
+export function downgradeFront(state: GameState): GameState {
+  const st = getFrontDowngradeStatus(state);
+  if (!st.eligible) return state;
+
+  const prev = FRONT_UPGRADES[st.targetLevel];
+  const sold = FRONT_UPGRADES[state.frontLevel];
+  // Selling a legitimate business front credits Clean Cash!
+  const next = appendLog(
+    {
+      ...state,
+      cleanCash: state.cleanCash + st.refund,
+      frontLevel: st.targetLevel,
+    },
+    'info',
+    `بعت/خفّضت الواجهة الشرعية (${sold.nameAr} ← ${prev.nameAr}) واسترددت +$${st.refund.toLocaleString()} كاش نضيف.`,
+    `Downgraded Legal Front (${sold.nameEn} → ${prev.nameEn}) for +$${st.refund.toLocaleString()} Clean Cash.`
+  );
+  return recordLedger(next, {
+    category: 'empire',
+    kind: 'downgrade_front',
+    cityId: state.cityId,
+    cashDelta: st.refund,
+    titleAr: `تخفيض الواجهة الشرعية: ${prev.nameAr}`,
+    titleEn: `Downgraded Legal Front: ${prev.nameEn}`,
+    detailAr: `تصفية 55% إلى الكاش النظيف: +$${st.refund.toLocaleString()} • التشغيل الجديد $${prev.dailyUpkeep.toLocaleString()}/يوم`,
+    detailEn: `55% sale to Clean Cash: +$${st.refund.toLocaleString()} • new upkeep $${prev.dailyUpkeep.toLocaleString()}/d`,
+    severity: 'neutral',
+  });
+}
+
+export function getCargoDowngradeStatus(state: GameState): {
+  eligible: boolean;
+  refund: number;
+  targetLevel: number;
+  reasonAr: string;
+  reasonEn: string;
+} {
+  if (state.cargoLevel <= 0) {
+    return { eligible: false, refund: 0, targetLevel: 0, reasonAr: '', reasonEn: '' };
+  }
+  const prevLvl = state.cargoLevel - 1;
+  const curCargo = CARGO_UPGRADES[state.cargoLevel];
+  const refund = Math.round(curCargo.cost * LIQUIDATION_REFUND_RATE);
+
+  if (state.gameOver || state.activeRaid || state.activeTrial) {
+    return {
+      eligible: false,
+      refund,
+      targetLevel: prevLvl,
+      reasonAr: 'مغلق أثناء الأزمات.',
+      reasonEn: 'Blocked during active crisis.',
+    };
+  }
+
+  const usedCargo = getCargoUsed(state.inventory);
+  const nextCap = getCargoCapacity({ ...state, cargoLevel: prevLvl });
+  if (usedCargo > nextCap) {
+    return {
+      eligible: false,
+      refund,
+      targetLevel: prevLvl,
+      reasonAr: `حمولة جيبك (${usedCargo}w) تتجاوز السعة الجديدة (${nextCap}w). خفّف الشحنة أولاً.`,
+      reasonEn: `Pocket cargo (${usedCargo}w) exceeds downgraded cap (${nextCap}w). Unload cargo first.`,
+    };
+  }
+
+  const norm = normalizeGangState(state.gang);
+  const nextRunCap = getMaxRunners(prevLvl);
+  if (norm.runners > nextRunCap) {
+    return {
+      eligible: false,
+      refund,
+      targetLevel: prevLvl,
+      reasonAr: `لديك ${norm.runners} موزّع، وحد Lv.${prevLvl + 1} هو ${nextRunCap}. سرّح الزيادة أولاً.`,
+      reasonEn: `You have ${norm.runners} distributors; Cargo Lv.${prevLvl + 1} cap is ${nextRunCap}. Dismiss excess first.`,
+    };
+  }
+
+  for (const r of RUNNER_RANKS) {
+    if (norm.runnerUnits[r.id] > 0 && r.minCargoLevel > prevLvl) {
+      return {
+        eligible: false,
+        refund,
+        targetLevel: prevLvl,
+        reasonAr: `رتبة ${r.nameAr} تتطلب أسطول شحن Lv.${r.minCargoLevel + 1}. سرّحهم أولاً.`,
+        reasonEn: `${r.nameEn} require Cargo Lv.${r.minCargoLevel + 1}. Dismiss them first.`,
+      };
+    }
+  }
+
+  return { eligible: true, refund, targetLevel: prevLvl, reasonAr: '', reasonEn: '' };
+}
+
+export function downgradeCargo(state: GameState): GameState {
+  const st = getCargoDowngradeStatus(state);
+  if (!st.eligible) return state;
+
+  const prev = CARGO_UPGRADES[st.targetLevel];
+  const sold = CARGO_UPGRADES[state.cargoLevel];
+  const next = appendLog(
+    {
+      ...state,
+      dirtyCash: state.dirtyCash + st.refund,
+      cargoLevel: st.targetLevel,
+    },
+    'info',
+    `بعت/خفّضت أسطول الشحن (${sold.nameAr} ← ${prev.nameAr}) واسترددت +$${st.refund.toLocaleString()}.`,
+    `Downgraded Cargo Fleet (${sold.nameEn} → ${prev.nameEn}) for +$${st.refund.toLocaleString()}.`
+  );
+  return recordLedger(next, {
+    category: 'empire',
+    kind: 'downgrade_cargo',
+    cityId: state.cityId,
+    cashDelta: st.refund,
+    titleAr: `تخفيض أسطول الشحن: ${prev.nameAr}`,
+    titleEn: `Downgraded Cargo Fleet: ${prev.nameEn}`,
+    detailAr: `تصفية 55%: +$${st.refund.toLocaleString()} • السعة ${prev.capacity}w • التشغيل $${prev.dailyUpkeep.toLocaleString()}/يوم`,
+    detailEn: `55% sale: +$${st.refund.toLocaleString()} • ${prev.capacity}w cap • upkeep $${prev.dailyUpkeep.toLocaleString()}/d`,
+    severity: 'neutral',
+  });
+}
+
+export function getArmoryDowngradeStatus(state: GameState): {
+  eligible: boolean;
+  refund: number;
+  targetLevel: number;
+  reasonAr: string;
+  reasonEn: string;
+} {
+  const norm = normalizeGangState(state.gang);
+  if (norm.armoryLevel <= 0) {
+    return { eligible: false, refund: 0, targetLevel: 0, reasonAr: '', reasonEn: '' };
+  }
+  const prevLvl = norm.armoryLevel - 1;
+  const cur = ARMORY_UPGRADES[norm.armoryLevel];
+  const prev = ARMORY_UPGRADES[prevLvl];
+  const refund = Math.round(cur.cost * LIQUIDATION_REFUND_RATE);
+
+  if (state.gameOver || state.activeRaid || state.activeTrial) {
+    return { eligible: false, refund, targetLevel: prevLvl, reasonAr: 'مغلق أثناء الأزمات.', reasonEn: 'Blocked during crisis.' };
+  }
+
+  const usedWeapons = getTotalArsenalWeapons(norm.arsenal);
+  if (usedWeapons > prev.weaponCapacity) {
+    return {
+      eligible: false,
+      refund,
+      targetLevel: prevLvl,
+      reasonAr: `لديك ${usedWeapons} سلاح وسعة Lv.${prevLvl + 1} هي ${prev.weaponCapacity}. بِع الزيادة أولاً.`,
+      reasonEn: `You own ${usedWeapons} guns; Armory Lv.${prevLvl + 1} holds ${prev.weaponCapacity}. Sell excess first.`,
+    };
+  }
+
+  for (const w of WEAPON_CATALOG) {
+    if ((norm.arsenal[w.id]?.qty ?? 0) > 0 && w.tier > prev.maxWeaponTier) {
+      return {
+        eligible: false,
+        refund,
+        targetLevel: prevLvl,
+        reasonAr: `تملك ${w.nameAr} (T${w.tier}) ويتطلب مخزن Lv.${norm.armoryLevel + 1}. بِعه أولاً.`,
+        reasonEn: `You still own ${w.nameEn} (T${w.tier}). Sell high-tier guns first.`,
+      };
+    }
+  }
+
+  return { eligible: true, refund, targetLevel: prevLvl, reasonAr: '', reasonEn: '' };
+}
+
+export function getAmmoDepotDowngradeStatus(state: GameState): {
+  eligible: boolean;
+  refund: number;
+  targetLevel: number;
+  reasonAr: string;
+  reasonEn: string;
+} {
+  const norm = normalizeGangState(state.gang);
+  if (norm.ammoDepotLevel <= 0) {
+    return { eligible: false, refund: 0, targetLevel: 0, reasonAr: '', reasonEn: '' };
+  }
+  const prevLvl = norm.ammoDepotLevel - 1;
+  const cur = AMMO_DEPOT_UPGRADES[norm.ammoDepotLevel];
+  const prev = AMMO_DEPOT_UPGRADES[prevLvl];
+  const refund = Math.round(cur.cost * LIQUIDATION_REFUND_RATE);
+
+  if (state.gameOver || state.activeRaid || state.activeTrial) {
+    return { eligible: false, refund, targetLevel: prevLvl, reasonAr: 'مغلق أثناء الأزمات.', reasonEn: 'Blocked during crisis.' };
+  }
+
+  const usedAmmo = getTotalArsenalAmmo(norm.arsenal);
+  if (usedAmmo > prev.ammoCapacity) {
+    return {
+      eligible: false,
+      refund,
+      targetLevel: prevLvl,
+      reasonAr: `الذخيرة الحالية (${usedAmmo}) تتجاوز سعة Lv.${prevLvl + 1} (${prev.ammoCapacity}). بِع الفائض أولاً.`,
+      reasonEn: `Current ammo (${usedAmmo}) exceeds Depot Lv.${prevLvl + 1} cap (${prev.ammoCapacity}). Sell excess first.`,
+    };
+  }
+
+  return { eligible: true, refund, targetLevel: prevLvl, reasonAr: '', reasonEn: '' };
+}
+
 export function spendCash(
   state: GameState,
   cost: number,
@@ -953,25 +1261,37 @@ export type GangActionType =
   | 'hire_runner'
   | 'hire_enforcer'
   | `hire_combat:${CombatRankId}`
+  | `dismiss_combat:${CombatRankId}`
   | `hire_runner_rank:${RunnerRankId}`
+  | `dismiss_runner:${RunnerRankId}`
   | 'upgrade_runner_tier'
+  | 'downgrade_runner_tier'
   | 'upgrade_enforcer_tier'
+  | 'downgrade_enforcer_tier'
   | 'upgrade_armory'
+  | 'downgrade_armory'
   | 'upgrade_ammo_depot'
+  | 'downgrade_ammo_depot'
   | 'hire_driver'
+  | 'fire_driver'
   | 'hire_lawyer'
+  | 'fire_lawyer'
   | 'pay_bonus'
   | 'buy_light'
   | 'buy_medium'
   | 'buy_heavy'
   | `buy_weapon:${WeaponId}`
+  | `sell_weapon:${WeaponId}`
   | `restock_ammo:${WeaponId}`
+  | `sell_ammo:${WeaponId}`
   | `maintain_weapon:${WeaponId}`
   | 'restock_all_ammo'
   | 'maintain_all_weapons'
   | 'buy_safehouse'
+  | 'sell_safehouse'
   | 'buy_passport'
-  | 'buy_vehicle';
+  | 'buy_vehicle'
+  | 'sell_vehicle';
 
 export function gangAction(state: GameState, action: GangActionType): GameState {
   const result = executeGangAction(state, action);
@@ -979,13 +1299,24 @@ export function gangAction(state: GameState, action: GangActionType): GameState 
 
   const prevFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
   const nextFunds = result.dirtyCash + result.cleanCash + result.bank.checking;
-  const spent = Math.max(0, prevFunds - nextFunds);
-  if (spent <= 0) return result;
+  const netDelta = nextFunds - prevFunds; // negative = spent, positive = sold/refunded, 0 = dismissal
+  const spent = Math.max(0, -netDelta);
+  const earned = Math.max(0, netDelta);
 
   let titleAr = 'عملية عصابة وتسليح';
   let titleEn = 'Syndicate Operation';
-  let detailAr = `المصروف: -$${spent.toLocaleString()}`;
-  let detailEn = `Cost: -$${spent.toLocaleString()}`;
+  let detailAr =
+    earned > 0
+      ? `تصفية واسترداد: +$${earned.toLocaleString()}`
+      : spent > 0
+      ? `المصروف: -$${spent.toLocaleString()}`
+      : 'إعادة هيكلة وخفض مصاريف التشغيل اليومية';
+  let detailEn =
+    earned > 0
+      ? `Liquidation proceeds: +$${earned.toLocaleString()}`
+      : spent > 0
+      ? `Cost: -$${spent.toLocaleString()}`
+      : 'Restructured crew & lowered daily payroll';
 
   if (action === 'hire_enforcer' || action.startsWith('hire_combat:')) {
     const rankId = (action === 'hire_enforcer' ? 'soldiers' : action.slice('hire_combat:'.length)) as CombatRankId;
@@ -1056,6 +1387,62 @@ export function gangAction(state: GameState, action: GangActionType): GameState 
   } else if (action === 'buy_vehicle') {
     titleAr = 'شراء مركبة هروب (+14% هروب)';
     titleEn = 'Bought Escape Vehicle (+14% Escape)';
+  } else if (action.startsWith('dismiss_combat:')) {
+    const rankId = action.slice('dismiss_combat:'.length) as CombatRankId;
+    const cfg = COMBAT_RANK_MAP[rankId];
+    titleAr = `تسريح مقاتل: ${cfg?.nameAr || rankId}`;
+    titleEn = `Dismissed Fighter: ${cfg?.nameEn || rankId}`;
+    detailAr = 'توقف الراتب اليومي (-2 ولاء)';
+    detailEn = 'Daily wage stopped (-2 Loyalty)';
+  } else if (action.startsWith('dismiss_runner:')) {
+    const rankId = action.slice('dismiss_runner:'.length) as RunnerRankId;
+    const cfg = RUNNER_RANK_MAP[rankId];
+    titleAr = `تسريح موزّع: ${cfg?.nameAr || rankId}`;
+    titleEn = `Dismissed Distributor: ${cfg?.nameEn || rankId}`;
+    detailAr = 'توقف الراتب اليومي (-2 ولاء)';
+    detailEn = 'Daily wage stopped (-2 Loyalty)';
+  } else if (action === 'downgrade_enforcer_tier') {
+    titleAr = 'تخفيض عقيدة الجناح القتالي';
+    titleEn = 'Stepped Down Paramilitary Doctrine';
+    detailAr = 'خفض الأجر الإضافي اليومي (-3 ولاء)';
+    detailEn = 'Reduced extra daily wages (-3 Loyalty)';
+  } else if (action === 'downgrade_runner_tier') {
+    titleAr = 'تخفيض عقيدة شبكة التوزيع';
+    titleEn = 'Stepped Down Distribution Doctrine';
+    detailAr = 'خفض الأجر الإضافي اليومي (-3 ولاء)';
+    detailEn = 'Reduced extra daily wages (-3 Loyalty)';
+  } else if (action === 'downgrade_armory') {
+    titleAr = 'تخفيض مخزن السلاح (Armory)';
+    titleEn = 'Downgraded Syndicate Armory';
+  } else if (action === 'downgrade_ammo_depot') {
+    titleAr = 'تخفيض مخزن الذخيرة (Ammo Depot)';
+    titleEn = 'Downgraded Ammo Depot';
+  } else if (action.startsWith('sell_weapon:')) {
+    const wId = action.slice('sell_weapon:'.length) as WeaponId;
+    const w = WEAPON_MAP[wId];
+    titleAr = `بيع سلاح: ${w?.nameAr || wId}`;
+    titleEn = `Sold Weapon: ${w?.nameEn || wId}`;
+  } else if (action.startsWith('sell_ammo:')) {
+    const wId = action.slice('sell_ammo:'.length) as WeaponId;
+    const w = WEAPON_MAP[wId];
+    titleAr = `بيع ذخيرة: ${w?.nameAr || wId}`;
+    titleEn = `Sold Ammo: ${w?.nameEn || wId}`;
+  } else if (action === 'fire_driver') {
+    titleAr = 'إنهاء عقد سائق الهروب';
+    titleEn = 'Dismissed Getaway Driver';
+    detailAr = `توفير $${GANG_PRICES.driverDailyWage}/يوم (-5 ولاء)`;
+    detailEn = `Saved $${GANG_PRICES.driverDailyWage}/d (-5 Loyalty)`;
+  } else if (action === 'fire_lawyer') {
+    titleAr = 'إنهاء عقد المحامي الفاسد';
+    titleEn = 'Dismissed Corrupt Lawyer';
+    detailAr = `توفير $${GANG_PRICES.lawyerDailyWage}/يوم (-5 ولاء)`;
+    detailEn = `Saved $${GANG_PRICES.lawyerDailyWage}/d (-5 Loyalty)`;
+  } else if (action === 'sell_safehouse') {
+    titleAr = 'بيع المخبأ السري (55%)';
+    titleEn = 'Sold Safe House (55%)';
+  } else if (action === 'sell_vehicle') {
+    titleAr = 'بيع مركبة الهروب (55%)';
+    titleEn = 'Sold Escape Vehicle (55%)';
   }
 
   return recordLedger(
@@ -1064,14 +1451,14 @@ export function gangAction(state: GameState, action: GangActionType): GameState 
       category: 'gang',
       kind: `gang_${action.split(':')[0]}`,
       cityId: result.cityId,
-      cashDelta: -spent,
+      cashDelta: netDelta,
       titleAr,
       titleEn,
       detailAr,
       detailEn,
-      severity: 'neutral',
+      severity: earned > 0 ? 'positive' : 'neutral',
     },
-    { totalGangSpend: spent }
+    spent > 0 ? { totalGangSpend: spent } : undefined
   );
 }
 
@@ -1425,6 +1812,235 @@ function executeGangAction(state: GameState, action: GangActionType): GameState 
     const paid = spendCash(state, GANG_PRICES.escapeVehicleCost, true);
     if (!paid) return state;
     return { ...paid, gang: normalizeGangState({ ...norm, hasEscapeVehicle: true }) };
+  }
+
+  // 12. Dismiss Combat / Runner Personnel ($0 refund, immediate wage stop, -2 Loyalty)
+  if (action.startsWith('dismiss_combat:')) {
+    const rankId = action.slice('dismiss_combat:'.length) as CombatRankId;
+    const cfg = COMBAT_RANK_MAP[rankId];
+    if (!cfg || norm.combatUnits[rankId] <= 0) return state;
+    // Guard: cannot dismiss if all combat fighters are currently garrisoned at assets
+    if (getAvailableEnforcers(state) <= 0) return state;
+
+    const nextGang = normalizeGangState({
+      ...norm,
+      loyalty: Math.max(0, norm.loyalty - 2),
+      combatUnits: {
+        ...norm.combatUnits,
+        [rankId]: norm.combatUnits[rankId] - 1,
+      },
+    });
+    return appendLog(
+      { ...state, gang: nextGang },
+      'info',
+      `سرّحت عنصرًا من ${cfg.nameAr} (توقف الراتب اليومي، -2 ولاء).`,
+      `Dismissed 1 ${cfg.nameEn} (daily wage stopped, -2 Loyalty).`
+    );
+  }
+
+  if (action.startsWith('dismiss_runner:')) {
+    const rankId = action.slice('dismiss_runner:'.length) as RunnerRankId;
+    const cfg = RUNNER_RANK_MAP[rankId];
+    if (!cfg || norm.runnerUnits[rankId] <= 0) return state;
+
+    const candidateGang = normalizeGangState({
+      ...norm,
+      loyalty: Math.max(0, norm.loyalty - 2),
+      runnerUnits: {
+        ...norm.runnerUnits,
+        [rankId]: norm.runnerUnits[rankId] - 1,
+      },
+    });
+    // Guard: cannot drop cargo capacity below currently carried inventory weight
+    const usedCargo = getCargoUsed(state.inventory);
+    const nextCap = getCargoCapacity({ ...state, gang: candidateGang });
+    if (usedCargo > nextCap) return state;
+
+    return appendLog(
+      { ...state, gang: candidateGang },
+      'info',
+      `سرّحت عنصرًا من ${cfg.nameAr} (توقف الراتب اليومي، -2 ولاء).`,
+      `Dismissed 1 ${cfg.nameEn} (daily wage stopped, -2 Loyalty).`
+    );
+  }
+
+  // 13. Step Down Division Doctrines ($0 refund, cuts extra per-member daily wage, -3 Loyalty)
+  if (action === 'downgrade_enforcer_tier') {
+    if (norm.enforcerTier <= 1) return state;
+    const prevTier = ENFORCER_TIERS[norm.enforcerTier - 2];
+    return appendLog(
+      {
+        ...state,
+        gang: normalizeGangState({
+          ...norm,
+          enforcerTier: prevTier.tier,
+          loyalty: Math.max(0, norm.loyalty - 3),
+        }),
+      },
+      'info',
+      `خفّضت عقيدة الجناح القتالي إلى Tier ${prevTier.tier}: ${prevTier.nameAr} (تقليص مصاريف الأجور).`,
+      `Stepped down Paramilitary Doctrine to Tier ${prevTier.tier}: ${prevTier.nameEn}.`
+    );
+  }
+
+  if (action === 'downgrade_runner_tier') {
+    if (norm.runnerTier <= 1) return state;
+    const prevTier = RUNNER_TIERS[norm.runnerTier - 2];
+    const candidateGang = normalizeGangState({
+      ...norm,
+      runnerTier: prevTier.tier,
+      loyalty: Math.max(0, norm.loyalty - 3),
+    });
+    if (getCargoUsed(state.inventory) > getCargoCapacity({ ...state, gang: candidateGang })) {
+      return state;
+    }
+    return appendLog(
+      { ...state, gang: candidateGang },
+      'info',
+      `خفّضت عقيدة شبكة التوزيع إلى Tier ${prevTier.tier}: ${prevTier.nameAr} (تقليص مصاريف الأجور).`,
+      `Stepped down Distribution Doctrine to Tier ${prevTier.tier}: ${prevTier.nameEn}.`
+    );
+  }
+
+  // 14. Downgrade Armory & Ammo Depot (55% liquidation refund, strictly guarded)
+  if (action === 'downgrade_armory') {
+    const st = getArmoryDowngradeStatus(state);
+    if (!st.eligible) return state;
+    const prevArmory = ARMORY_UPGRADES[st.targetLevel];
+    return appendLog(
+      {
+        ...state,
+        dirtyCash: state.dirtyCash + st.refund,
+        gang: normalizeGangState({ ...norm, armoryLevel: st.targetLevel }),
+      },
+      'info',
+      `خفّضت مخزن السلاح إلى: ${prevArmory.nameAr} واسترددت +$${st.refund.toLocaleString()}.`,
+      `Downgraded Armory to ${prevArmory.nameEn} for +$${st.refund.toLocaleString()}.`
+    );
+  }
+
+  if (action === 'downgrade_ammo_depot') {
+    const st = getAmmoDepotDowngradeStatus(state);
+    if (!st.eligible) return state;
+    const prevDepot = AMMO_DEPOT_UPGRADES[st.targetLevel];
+    return appendLog(
+      {
+        ...state,
+        dirtyCash: state.dirtyCash + st.refund,
+        gang: normalizeGangState({ ...norm, ammoDepotLevel: st.targetLevel }),
+      },
+      'info',
+      `خفّضت مخزن الذخيرة إلى: ${prevDepot.nameAr} واسترددت +$${st.refund.toLocaleString()}.`,
+      `Downgraded Ammo Depot to ${prevDepot.nameEn} for +$${st.refund.toLocaleString()}.`
+    );
+  }
+
+  // 15. Sell Weapons (55% * condition) & Sell Ammo (45% base pack price)
+  if (action.startsWith('sell_weapon:')) {
+    const wId = action.slice('sell_weapon:'.length) as WeaponId;
+    const w = WEAPON_MAP[wId];
+    const st = norm.arsenal[wId];
+    if (!w || !st || st.qty <= 0) return state;
+
+    const proceeds = getWeaponSellValue(wId, st.condition);
+    const nextQty = st.qty - 1;
+    const nextGang = normalizeGangState({
+      ...norm,
+      arsenal: {
+        ...norm.arsenal,
+        [wId]: {
+          ...st,
+          qty: nextQty,
+          condition: nextQty === 0 ? 100 : st.condition,
+        },
+      },
+    });
+    return appendLog(
+      { ...state, dirtyCash: state.dirtyCash + proceeds, gang: nextGang },
+      'info',
+      `بعت قطعة ${w.nameAr} في السوق السوداء مقابل +$${proceeds.toLocaleString()}.`,
+      `Sold 1x ${w.nameEn} on the black market for +$${proceeds.toLocaleString()}.`
+    );
+  }
+
+  if (action.startsWith('sell_ammo:')) {
+    const wId = action.slice('sell_ammo:'.length) as WeaponId;
+    const w = WEAPON_MAP[wId];
+    const st = norm.arsenal[wId];
+    if (!w || !st || st.ammo <= 0) return state;
+
+    const soldAmt = Math.min(w.ammoPackSize, st.ammo);
+    const proceeds = getAmmoSellValue(wId, soldAmt);
+    const nextGang = normalizeGangState({
+      ...norm,
+      arsenal: {
+        ...norm.arsenal,
+        [wId]: { ...st, ammo: st.ammo - soldAmt },
+      },
+    });
+    return { ...state, dirtyCash: state.dirtyCash + proceeds, gang: nextGang };
+  }
+
+  // 16. Fire Specialists & Sell Escape Gear (Safe House guarded against Go Dark!)
+  if (action === 'fire_driver' && norm.hasDriver) {
+    return appendLog(
+      {
+        ...state,
+        gang: normalizeGangState({
+          ...norm,
+          hasDriver: false,
+          loyalty: Math.max(0, norm.loyalty - 5),
+        }),
+      },
+      'info',
+      `أنهيت عقد سائق الهروب (توفير $${GANG_PRICES.driverDailyWage}/يوم، -5 ولاء).`,
+      `Dismissed Getaway Driver (saved $${GANG_PRICES.driverDailyWage}/d, -5 Loyalty).`
+    );
+  }
+
+  if (action === 'fire_lawyer' && norm.hasLawyer) {
+    return appendLog(
+      {
+        ...state,
+        gang: normalizeGangState({
+          ...norm,
+          hasLawyer: false,
+          loyalty: Math.max(0, norm.loyalty - 5),
+        }),
+      },
+      'info',
+      `أنهيت عقد المحامي الفاسد (توفير $${GANG_PRICES.lawyerDailyWage}/يوم، -5 ولاء).`,
+      `Dismissed Corrupt Lawyer (saved $${GANG_PRICES.lawyerDailyWage}/d, -5 Loyalty).`
+    );
+  }
+
+  if (action === 'sell_safehouse' && norm.hasSafeHouse) {
+    if (isLayingLow(state)) return state;
+    const proceeds = Math.round(GANG_PRICES.safeHouseCost * LIQUIDATION_REFUND_RATE);
+    return appendLog(
+      {
+        ...state,
+        dirtyCash: state.dirtyCash + proceeds,
+        gang: normalizeGangState({ ...norm, hasSafeHouse: false }),
+      },
+      'info',
+      `بعت المخبأ السري (55%) مقابل +$${proceeds.toLocaleString()}.`,
+      `Liquidated Safe House (55%) for +$${proceeds.toLocaleString()}.`
+    );
+  }
+
+  if (action === 'sell_vehicle' && norm.hasEscapeVehicle) {
+    const proceeds = Math.round(GANG_PRICES.escapeVehicleCost * LIQUIDATION_REFUND_RATE);
+    return appendLog(
+      {
+        ...state,
+        dirtyCash: state.dirtyCash + proceeds,
+        gang: normalizeGangState({ ...norm, hasEscapeVehicle: false }),
+      },
+      'info',
+      `بعت مركبة الهروب (55%) مقابل +$${proceeds.toLocaleString()}.`,
+      `Liquidated Escape Vehicle (55%) for +$${proceeds.toLocaleString()}.`
+    );
   }
 
   return state;

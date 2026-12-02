@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowUpCircle,
   EyeOff,
@@ -86,6 +86,13 @@ export const AssetsTab: React.FC<Props> = ({
   const layingLow = isLayingLow(state);
 
   const [selectedCities, setSelectedCities] = useState<Record<string, string>>({});
+  const [confirmAssetId, setConfirmAssetId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!confirmAssetId) return;
+    const t = setTimeout(() => setConfirmAssetId(null), 4000);
+    return () => clearTimeout(t);
+  }, [confirmAssetId]);
 
   const renderPhysicsBadge = (typeId: AssetTypeId, tier: number = 1) => {
     const kind = getAssetPhysicsKind(typeId);
@@ -294,17 +301,35 @@ export const AssetsTab: React.FC<Props> = ({
                       </button>
 
                       <button
+                        type="button"
                         disabled={asset.sealedDaysLeft > 0}
-                        onClick={() => onLiquidate(asset.id)}
+                        onClick={() => {
+                          if (confirmAssetId === asset.id) {
+                            setConfirmAssetId(null);
+                            onLiquidate(asset.id);
+                          } else {
+                            setConfirmAssetId(asset.id);
+                          }
+                        }}
                         title={
                           isAr
                             ? `تصفية مقابل $${Math.round(asset.investedCapEx * 0.55).toLocaleString()}`
                             : `Liquidate for $${Math.round(asset.investedCapEx * 0.55).toLocaleString()}`
                         }
-                        className="min-h-[38px] sm:min-h-0 flex items-center gap-1 bg-rose-950/60 hover:bg-rose-900/70 disabled:opacity-30 text-rose-300 border border-rose-600/40 px-2.5 py-1.5 rounded-lg cursor-pointer"
+                        className={`min-h-[38px] sm:min-h-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold border cursor-pointer transition disabled:opacity-30 ${
+                          confirmAssetId === asset.id
+                            ? 'bg-rose-600 text-white border-rose-400'
+                            : 'bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 border-rose-600/40'
+                        }`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        {isAr ? 'تصفية (55%)' : 'Sell (55%)'}
+                        {confirmAssetId === asset.id
+                          ? isAr
+                            ? `تأكيد (+$${Math.round(asset.investedCapEx * 0.55).toLocaleString()})؟`
+                            : `Confirm (+$${Math.round(asset.investedCapEx * 0.55).toLocaleString()})?`
+                          : isAr
+                          ? 'تصفية (55%)'
+                          : 'Sell (55%)'}
                       </button>
                     </div>
                   </div>

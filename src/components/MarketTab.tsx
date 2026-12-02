@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Droplets,
   EyeOff,
@@ -32,6 +32,7 @@ import {
 import {
   CARTEL_POLICY_CONFIG,
   getPrecursorCityPrice,
+  getStashDowngradeInfo,
   getStashOpenOrUpgradeCost,
   getStashUsedWeight,
 } from '../engine/economy';
@@ -45,6 +46,7 @@ interface Props {
   onBuy: (id: string, qty: number) => void;
   onSell: (id: string, qty: number) => void;
   onOpenOrUpgradeStash?: () => void;
+  onDowngradeOrCloseStash?: () => void;
   onHoardStash?: (id: string, qty: number) => void;
   onDepositStash?: (id: string, qty: number) => void;
   onWithdrawStash?: (id: string, qty: number) => void;
@@ -52,6 +54,7 @@ interface Props {
   onPeakDump?: (id: string) => void;
   onSetCartelPolicy?: (policy: CartelPricingPolicy) => void;
   onBuyPrecursors?: (drums: number) => void;
+  onSellPrecursors?: (drums: number) => void;
   onPostWholesale?: (
     id: string,
     qty: number,
@@ -94,6 +97,7 @@ export const MarketTab: React.FC<Props> = ({
   onBuy,
   onSell,
   onOpenOrUpgradeStash,
+  onDowngradeOrCloseStash,
   onHoardStash,
   onDepositStash,
   onWithdrawStash,
@@ -101,6 +105,7 @@ export const MarketTab: React.FC<Props> = ({
   onPeakDump,
   onSetCartelPolicy,
   onBuyPrecursors,
+  onSellPrecursors,
   onPostWholesale,
   onBuyWholesale,
   onCancelWholesale,
@@ -111,6 +116,13 @@ export const MarketTab: React.FC<Props> = ({
   const [streetLayout, setStreetLayout] = useState<StreetLayout>(readInitialLayout);
   const [filter, setFilter] = useState<'all' | CommodityCategory>('all');
   const [qtyMode, setQtyMode] = useState<number>(10);
+  const [confirmKey, setConfirmKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!confirmKey) return;
+    const t = setTimeout(() => setConfirmKey(null), 4000);
+    return () => clearTimeout(t);
+  }, [confirmKey]);
 
   const handleSetLayout = (next: StreetLayout) => {
     setStreetLayout(next);
@@ -141,6 +153,7 @@ export const MarketTab: React.FC<Props> = ({
     localStash?.level ?? 0
   );
   const precursorPrice = getPrecursorCityPrice(state.cityId);
+  const stashDown = getStashDowngradeInfo(state);
 
   const localListings = (state.wholesaleListings || []).filter(
     (l) => l.cityId === state.cityId && l.qty > 0
@@ -312,6 +325,35 @@ export const MarketTab: React.FC<Props> = ({
               >
                 +20
               </button>
+              {onSellPrecursors && (state.precursors ?? 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (confirmKey === 'sell_prec') {
+                      setConfirmKey(null);
+                      onSellPrecursors(Math.min(5, state.precursors ?? 0));
+                    } else {
+                      setConfirmKey('sell_prec');
+                    }
+                  }}
+                  title={
+                    isAr
+                      ? `بيع 5 براميل (55% = $${Math.round(precursorPrice * 0.55)}/برميل)`
+                      : `Sell 5 drums (55% = $${Math.round(precursorPrice * 0.55)}/drum)`
+                  }
+                  className={`min-h-[32px] md:min-h-0 px-2 py-0.5 rounded font-bold cursor-pointer transition ${
+                    confirmKey === 'sell_prec'
+                      ? 'bg-amber-500 text-zinc-950'
+                      : 'bg-zinc-900 hover:bg-rose-950/70 text-rose-300 border border-rose-500/40'
+                  }`}
+                >
+                  {confirmKey === 'sell_prec'
+                    ? isAr
+                      ? 'تأكيد؟'
+                      : 'Sure?'
+                    : `-${Math.min(5, state.precursors ?? 0)}`}
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -969,20 +1011,60 @@ export const MarketTab: React.FC<Props> = ({
               </p>
             </div>
 
-            {onOpenOrUpgradeStash && stashUpgradeCost !== null && (
-              <button
-                disabled={totalWithChecking < stashUpgradeCost}
-                onClick={onOpenOrUpgradeStash}
-                className="w-full sm:w-auto min-h-[42px] sm:min-h-0 bg-amber-500 hover:bg-amber-400 disabled:opacity-30 text-zinc-950 font-bold px-3.5 py-2 rounded-xl sm:rounded-lg font-mono cursor-pointer"
-              >
-                {localStash
-                  ? isAr
-                    ? `ترقية Lv.${localStash.level + 1} ($${stashUpgradeCost.toLocaleString()})`
-                    : `Upgrade Lv.${localStash.level + 1} ($${stashUpgradeCost.toLocaleString()})`
-                  : isAr
-                  ? `فتح مخزن ($${stashUpgradeCost.toLocaleString()})`
-                  : `Open Stash ($${stashUpgradeCost.toLocaleString()})`}
-              </button>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              {onOpenOrUpgradeStash && stashUpgradeCost !== null && (
+                <button
+                  disabled={totalWithChecking < stashUpgradeCost}
+                  onClick={onOpenOrUpgradeStash}
+                  className="w-full sm:w-auto min-h-[42px] sm:min-h-0 bg-amber-500 hover:bg-amber-400 disabled:opacity-30 text-zinc-950 font-bold px-3.5 py-2 rounded-xl sm:rounded-lg font-mono cursor-pointer"
+                >
+                  {localStash
+                    ? isAr
+                      ? `ترقية Lv.${localStash.level + 1} ($${stashUpgradeCost.toLocaleString()})`
+                      : `Upgrade Lv.${localStash.level + 1} ($${stashUpgradeCost.toLocaleString()})`
+                    : isAr
+                    ? `فتح مخزن ($${stashUpgradeCost.toLocaleString()})`
+                    : `Open Stash ($${stashUpgradeCost.toLocaleString()})`}
+                </button>
+              )}
+
+              {localStash && onDowngradeOrCloseStash && (
+                <button
+                  type="button"
+                  disabled={!stashDown.eligible}
+                  title={isAr ? stashDown.reasonAr : stashDown.reasonEn}
+                  onClick={() => {
+                    if (confirmKey === 'down_stash') {
+                      setConfirmKey(null);
+                      onDowngradeOrCloseStash();
+                    } else {
+                      setConfirmKey('down_stash');
+                    }
+                  }}
+                  className={`w-full sm:w-auto min-h-[42px] sm:min-h-0 px-3.5 py-2 rounded-xl sm:rounded-lg font-mono font-bold border cursor-pointer transition disabled:opacity-35 disabled:cursor-not-allowed ${
+                    confirmKey === 'down_stash'
+                      ? 'bg-rose-600 text-white border-rose-400'
+                      : 'bg-zinc-950 hover:bg-rose-950/60 text-rose-300 border-rose-500/40'
+                  }`}
+                >
+                  {confirmKey === 'down_stash'
+                    ? isAr
+                      ? `تأكيد (+$${stashDown.refund.toLocaleString()})؟`
+                      : `Confirm (+$${stashDown.refund.toLocaleString()})?`
+                    : stashDown.isClose
+                    ? isAr
+                      ? `إغلاق المخزن (+$${stashDown.refund.toLocaleString()})`
+                      : `Close Stash (+$${stashDown.refund.toLocaleString()})`
+                    : isAr
+                    ? `تخفيض Lv.${localStash.level - 1} (+$${stashDown.refund.toLocaleString()})`
+                    : `Downgrade Lv.${localStash.level - 1} (+$${stashDown.refund.toLocaleString()})`}
+                </button>
+              )}
+            </div>
+            {localStash && !stashDown.eligible && stashDown.reasonEn && (
+              <div className="w-full text-[10px] text-amber-400/90">
+                {isAr ? stashDown.reasonAr : stashDown.reasonEn}
+              </div>
             )}
           </div>
 

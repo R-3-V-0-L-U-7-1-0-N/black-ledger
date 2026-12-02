@@ -20,6 +20,8 @@ import {
   checkBankruptcy,
   createInitialState,
   doStreetHustle,
+  downgradeCargo,
+  downgradeFront,
   dumpCargo,
   gangAction,
   launderMoney,
@@ -65,11 +67,13 @@ import {
   buyWholesaleListing,
   cancelWholesaleListing,
   depositCargoToStash,
+  downgradeOrCloseStashHouse,
   hoardMarketToStash,
   openOrUpgradeStashHouse,
   peakDumpStash,
   postWholesaleListing,
   sabotageRivalSupply,
+  sellPrecursors,
   setCartelPolicy,
   toggleStashDrip,
   withdrawStashToCargo,
@@ -1111,6 +1115,9 @@ io.on('connection', (socket) => {
         case 'stash_open_upgrade':
           slot.state = openOrUpgradeStashHouse(slot.state);
           break;
+        case 'stash_downgrade_close':
+          slot.state = downgradeOrCloseStashHouse(slot.state);
+          break;
         case 'stash_hoard': {
           const qty = posInt(p.qty, 100_000);
           const id = cleanStr(p.id, 32);
@@ -1159,6 +1166,12 @@ io.on('connection', (socket) => {
           const drums = posInt(p.drums, 500);
           if (!drums) break;
           slot.state = buyPrecursors(slot.state, drums);
+          break;
+        }
+        case 'sell_precursors': {
+          const drums = posInt(p.drums, 500);
+          if (!drums) break;
+          slot.state = sellPrecursors(slot.state, drums);
           break;
         }
         case 'wholesale_post': {
@@ -1485,8 +1498,14 @@ io.on('connection', (socket) => {
         case 'upgrade_front':
           slot.state = upgradeFront(slot.state);
           break;
+        case 'downgrade_front':
+          slot.state = downgradeFront(slot.state);
+          break;
         case 'upgrade_cargo':
           slot.state = upgradeCargo(slot.state);
+          break;
+        case 'downgrade_cargo':
+          slot.state = downgradeCargo(slot.state);
           break;
         case 'gang': {
           const act = cleanStr(p.action, 48);

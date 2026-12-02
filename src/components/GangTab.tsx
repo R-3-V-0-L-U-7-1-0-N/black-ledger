@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDownCircle,
   ArrowUpCircle,
   Boxes,
   Crosshair,
@@ -21,10 +22,12 @@ import {
   COMBAT_RANK_MAP,
   ENFORCER_TIERS,
   GANG_PRICES,
+  LIQUIDATION_REFUND_RATE,
   RUNNER_RANKS,
   RUNNER_TIERS,
   WEAPON_CATALOG,
   WEAPON_MAP,
+  getAmmoSellValue,
   getGangDailyWages,
   getMaxEnforcers,
   getMaxRunners,
@@ -32,12 +35,15 @@ import {
   getTotalArsenalWeapons,
   getWeaponMaintainCost,
   getWeaponRestockCost,
+  getWeaponSellValue,
   normalizeGangState,
 } from '../data/upgrades';
 import { GameState, Lang } from '../engine/types';
-import { GangActionType } from '../engine/turnProcessor';
+import { GangActionType, getAmmoDepotDowngradeStatus, getArmoryDowngradeStatus } from '../engine/turnProcessor';
 import { computeCombatDeployment, getEscapeChance } from '../engine/combat';
-import { getNetWorth } from '../engine/market';
+import { getCargoCapacity, getCargoUsed, getNetWorth } from '../engine/market';
+import { getAvailableEnforcers } from '../engine/assets';
+import { isLayingLow } from '../engine/heatOps';
 import { getEffectiveGangBonusCost } from '../engine/reputation';
 
 interface Props {
@@ -51,6 +57,22 @@ type GangSubTab = 'crew' | 'arsenal' | 'specialists';
 export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
   const isAr = lang === 'ar';
   const [subTab, setSubTab] = useState<GangSubTab>('crew');
+  const [confirmKey, setConfirmKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!confirmKey) return;
+    const t = setTimeout(() => setConfirmKey(null), 4000);
+    return () => clearTimeout(t);
+  }, [confirmKey]);
+
+  const triggerConfirm = (key: string, action: GangActionType) => {
+    if (confirmKey === key) {
+      setConfirmKey(null);
+      onAction(action);
+    } else {
+      setConfirmKey(key);
+    }
+  };
 
   const norm = normalizeGangState(state.gang);
   const netWorth = getNetWorth(state);
@@ -78,6 +100,12 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
 
   const dailyPayroll = getGangDailyWages(norm);
   const bonusCost = getEffectiveGangBonusCost(norm, netWorth, state);
+  const freeEnforcers = getAvailableEnforcers(state);
+  const usedCargo = getCargoUsed(state.inventory);
+  const armoryDown = getArmoryDowngradeStatus(state);
+  const depotDown = getAmmoDepotDowngradeStatus(state);
+  const layingLow = isLayingLow(state);
+  const isCrisis = state.gameOver || Boolean(state.activeRaid) || Boolean(state.activeTrial);
   const isMaxLoyalty = norm.loyalty >= 100;
 
   // Bulk repair & restock cost previews
@@ -257,15 +285,35 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                     : 'Max Paramilitary Doctrine reached (2.1x firepower & -45% losses)!'}
                 </div>
               </div>
-              {nextEnforcerTier && (
-                <button
-                  disabled={totalFunds < nextEnforcerTier.cost}
-                  onClick={() => onAction('upgrade_enforcer_tier')}
-                  className="bg-rose-600 hover:bg-rose-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold shrink-0 cursor-pointer"
-                >
-                  ${nextEnforcerTier.cost.toLocaleString()}
-                </button>
-              )}
+              <div className="flex flex-col items-end gap-1.5 shrink-0">
+                {nextEnforcerTier && (
+                  <button
+                    type="button"
+                    disabled={isCrisis || totalFunds < nextEnforcerTier.cost}
+                    onClick={() => onAction('upgrade_enforcer_tier')}
+                    className="bg-rose-600 hover:bg-rose-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
+                  >
+                    ${nextEnforcerTier.cost.toLocaleString()}
+                  </button>
+                )}
+                {norm.enforcerTier > 1 && (
+                  <button
+                    type="button"
+                    disabled={isCrisis}
+                    onClick={() => triggerConfirm('down_enf_tier', 'downgrade_enforcer_tier')}
+                    title={isAr ? 'خفض العقيدة يقلص الأجر الإضافي اليومي (-3 ولاء)' : 'Step down doctrine to cut extra daily wages (-3 Loyalty)'}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition disabled:opacity-30 ${
+                      confirmKey === 'down_enf_tier'
+                        ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                        : 'bg-zinc-950 hover:bg-rose-950/50 text-zinc-300 border-zinc-700'
+                    }`}
+                  >
+                    {confirmKey === 'down_enf_tier'
+                      ? isAr ? 'تأكيد الخفض؟' : 'Confirm?'
+                      : isAr ? `خفض لـ T${norm.enforcerTier - 1}` : `Step Down T${norm.enforcerTier - 1}`}
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="bg-sky-950/20 border border-sky-500/30 rounded-xl p-3.5 flex items-center justify-between gap-2">
@@ -286,15 +334,43 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                     : 'Max Distribution Doctrine reached (2.15x cargo & -22% Heat)!'}
                 </div>
               </div>
-              {nextRunnerTier && (
-                <button
-                  disabled={totalFunds < nextRunnerTier.cost}
-                  onClick={() => onAction('upgrade_runner_tier')}
-                  className="bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold shrink-0 cursor-pointer"
-                >
-                  ${nextRunnerTier.cost.toLocaleString()}
-                </button>
-              )}
+              <div className="flex flex-col items-end gap-1.5 shrink-0">
+                {nextRunnerTier && (
+                  <button
+                    type="button"
+                    disabled={isCrisis || totalFunds < nextRunnerTier.cost}
+                    onClick={() => onAction('upgrade_runner_tier')}
+                    className="bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
+                  >
+                    ${nextRunnerTier.cost.toLocaleString()}
+                  </button>
+                )}
+                {norm.runnerTier > 1 && (() => {
+                  const candGang = normalizeGangState({ ...norm, runnerTier: norm.runnerTier - 1 });
+                  const canStepDown = !isCrisis && usedCargo <= getCargoCapacity({ ...state, gang: candGang });
+                  return (
+                    <button
+                      type="button"
+                      disabled={!canStepDown}
+                      title={
+                        canStepDown
+                          ? (isAr ? 'خفض العقيدة يقلص الأجر الإضافي اليومي (-3 ولاء)' : 'Step down doctrine to cut extra daily wages (-3 Loyalty)')
+                          : (isAr ? 'خفّف حمولة الشنطة أولاً قبل خفض العقيدة.' : 'Unload pocket cargo before stepping down capacity.')
+                      }
+                      onClick={() => triggerConfirm('down_run_tier', 'downgrade_runner_tier')}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition disabled:opacity-30 ${
+                        confirmKey === 'down_run_tier'
+                          ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                          : 'bg-zinc-950 hover:bg-rose-950/50 text-zinc-300 border-zinc-700'
+                      }`}
+                    >
+                      {confirmKey === 'down_run_tier'
+                        ? isAr ? 'تأكيد الخفض؟' : 'Confirm?'
+                        : isAr ? `خفض لـ T${norm.runnerTier - 1}` : `Step Down T${norm.runnerTier - 1}`}
+                    </button>
+                  );
+                })()}
+              </div>
             </div>
           </div>
 
@@ -317,8 +393,8 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
 
               <div className="text-[11px] text-zinc-400 bg-zinc-950 border border-zinc-800/80 rounded-lg px-2.5 py-1.5">
                 {isAr
-                  ? 'أقوى الأسلحة تُسلَّم تلقائيًا لأعلى رتبة قتالية متاحة أولاً، ثم تنزل للرتب الأدنى.'
-                  : 'Strongest ready weapons auto-equip to your highest combat rank first, then cascade down.'}
+                  ? 'كل عنصر = مقاتل واحد يحمل قطعة سلاح واحدة (1:1). الواجهة الشرعية توفر غطاء الرواتب الوهمية وتفتح الرتب العليا.'
+                  : '1 unit = 1 individual fighter equipped with 1 weapon (1:1). Legal Front provides no-show payroll cover & unlocks elite ranks.'}
               </div>
 
               {COMBAT_RANKS.map((rank) => {
@@ -353,20 +429,48 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                       </div>
                     </div>
 
-                    {!unlocked ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-400 shrink-0">
-                        <Lock className="w-3 h-3" />
-                        Front Lv.{rank.minFrontLevel + 1}
-                      </span>
-                    ) : (
-                      <button
-                        disabled={atCap || totalFunds < rank.hireCost}
-                        onClick={() => onAction(`hire_combat:${rank.id}`)}
-                        className="bg-rose-600 hover:bg-rose-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold shrink-0 cursor-pointer"
-                      >
-                        {atCap ? 'MAX' : `$${rank.hireCost.toLocaleString()}`}
-                      </button>
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {count > 0 && (
+                        <button
+                          type="button"
+                          disabled={isCrisis || freeEnforcers <= 0}
+                          title={
+                            freeEnforcers <= 0
+                              ? isAr
+                                ? 'اسحب حارسًا من حامية المصانع أولاً قبل التسريح.'
+                                : 'Unassign a site garrison guard before dismissing.'
+                              : isAr
+                              ? 'تسريح فرد واحد (إيقاف الراتب، -2 ولاء)'
+                              : 'Dismiss 1 fighter (stops wage, -2 Loyalty)'
+                          }
+                          onClick={() => triggerConfirm(`dis_c_${rank.id}`, `dismiss_combat:${rank.id}`)}
+                          className={`px-2 py-1.5 rounded-lg text-[10px] font-bold border cursor-pointer transition disabled:opacity-30 ${
+                            confirmKey === `dis_c_${rank.id}`
+                              ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                              : 'bg-zinc-900 hover:bg-rose-950/60 text-zinc-300 hover:text-rose-300 border-zinc-700'
+                          }`}
+                        >
+                          {confirmKey === `dis_c_${rank.id}`
+                            ? isAr ? 'تأكيد؟' : 'Sure?'
+                            : isAr ? 'تسريح' : '-1'}
+                        </button>
+                      )}
+                      {!unlocked ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-400">
+                          <Lock className="w-3 h-3" />
+                          Front Lv.{rank.minFrontLevel + 1}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isCrisis || atCap || totalFunds < rank.hireCost}
+                          onClick={() => onAction(`hire_combat:${rank.id}`)}
+                          className="bg-rose-600 hover:bg-rose-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
+                        >
+                          {atCap ? 'MAX' : `$${rank.hireCost.toLocaleString()}`}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -424,20 +528,55 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                       </div>
                     </div>
 
-                    {!unlocked ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-400 shrink-0">
-                        <Lock className="w-3 h-3" />
-                        Cargo Lv.{rank.minCargoLevel + 1}
-                      </span>
-                    ) : (
-                      <button
-                        disabled={atCap || totalFunds < rank.hireCost}
-                        onClick={() => onAction(`hire_runner_rank:${rank.id}`)}
-                        className="bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold shrink-0 cursor-pointer"
-                      >
-                        {atCap ? 'MAX' : `$${rank.hireCost.toLocaleString()}`}
-                      </button>
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {count > 0 && (() => {
+                        const candGang = normalizeGangState({
+                          ...norm,
+                          runnerUnits: { ...norm.runnerUnits, [rank.id]: count - 1 },
+                        });
+                        const canDismissRunner = !isCrisis && usedCargo <= getCargoCapacity({ ...state, gang: candGang });
+                        return (
+                          <button
+                            type="button"
+                            disabled={!canDismissRunner}
+                            title={
+                              canDismissRunner
+                                ? isAr
+                                  ? 'تسريح فرد واحد (إيقاف الراتب، -2 ولاء)'
+                                  : 'Dismiss 1 distributor (stops wage, -2 Loyalty)'
+                                : isAr
+                                ? 'خفّف حمولة الشنطة أولاً قبل التسريح.'
+                                : 'Unload pocket cargo before dismissing.'
+                            }
+                            onClick={() => triggerConfirm(`dis_r_${rank.id}`, `dismiss_runner:${rank.id}`)}
+                            className={`px-2 py-1.5 rounded-lg text-[10px] font-bold border cursor-pointer transition disabled:opacity-30 ${
+                              confirmKey === `dis_r_${rank.id}`
+                                ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                                : 'bg-zinc-900 hover:bg-rose-950/60 text-zinc-300 hover:text-rose-300 border-zinc-700'
+                            }`}
+                          >
+                            {confirmKey === `dis_r_${rank.id}`
+                              ? isAr ? 'تأكيد؟' : 'Sure?'
+                              : isAr ? 'تسريح' : '-1'}
+                          </button>
+                        );
+                      })()}
+                      {!unlocked ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-400">
+                          <Lock className="w-3 h-3" />
+                          Cargo Lv.{rank.minCargoLevel + 1}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isCrisis || atCap || totalFunds < rank.hireCost}
+                          onClick={() => onAction(`hire_runner_rank:${rank.id}`)}
+                          className="bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
+                        >
+                          {atCap ? 'MAX' : `$${rank.hireCost.toLocaleString()}`}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -465,16 +604,42 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                     {isAr ? armory.descAr : armory.descEn}
                   </div>
                 </div>
-                {nextArmory && (
-                  <button
-                    disabled={totalFunds < nextArmory.cost}
-                    onClick={() => onAction('upgrade_armory')}
-                    className="bg-rose-600 hover:bg-rose-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold shrink-0 cursor-pointer"
-                  >
-                    Lv.{nextArmory.level + 1} (${nextArmory.cost.toLocaleString()})
-                  </button>
-                )}
+                <div className="flex flex-col items-end gap-1.5 shrink-0">
+                  {nextArmory && (
+                    <button
+                      type="button"
+                      disabled={isCrisis || totalFunds < nextArmory.cost}
+                      onClick={() => onAction('upgrade_armory')}
+                      className="bg-rose-600 hover:bg-rose-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
+                    >
+                      Lv.{nextArmory.level + 1} (${nextArmory.cost.toLocaleString()})
+                    </button>
+                  )}
+                  {norm.armoryLevel > 0 && (
+                    <button
+                      type="button"
+                      disabled={!armoryDown.eligible}
+                      title={isAr ? armoryDown.reasonAr : armoryDown.reasonEn}
+                      onClick={() => triggerConfirm('down_armory', 'downgrade_armory')}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-mono text-[10px] font-bold border cursor-pointer transition disabled:opacity-30 ${
+                        confirmKey === 'down_armory'
+                          ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                          : 'bg-zinc-950 hover:bg-rose-950/60 text-zinc-300 border-zinc-700'
+                      }`}
+                    >
+                      <ArrowDownCircle className="w-3 h-3 shrink-0" />
+                      {confirmKey === 'down_armory'
+                        ? isAr ? `تأكيد (+$${armoryDown.refund.toLocaleString()})؟` : `Confirm (+$${armoryDown.refund.toLocaleString()})?`
+                        : `Lv.${armoryDown.targetLevel + 1} (+$${armoryDown.refund.toLocaleString()})`}
+                    </button>
+                  )}
+                </div>
               </div>
+              {norm.armoryLevel > 0 && !armoryDown.eligible && armoryDown.reasonEn && (
+                <div className="text-[10px] text-amber-400/90 leading-snug">
+                  {isAr ? armoryDown.reasonAr : armoryDown.reasonEn}
+                </div>
+              )}
 
               <div className="space-y-1 font-mono text-[11px]">
                 <div className="flex justify-between text-zinc-300">
@@ -511,16 +676,42 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                     {isAr ? ammoDepot.descAr : ammoDepot.descEn}
                   </div>
                 </div>
-                {nextAmmoDepot && (
-                  <button
-                    disabled={totalFunds < nextAmmoDepot.cost}
-                    onClick={() => onAction('upgrade_ammo_depot')}
-                    className="bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 px-3 py-1.5 rounded-lg font-mono font-bold shrink-0 cursor-pointer"
-                  >
-                    Lv.{nextAmmoDepot.level + 1} (${nextAmmoDepot.cost.toLocaleString()})
-                  </button>
-                )}
+                <div className="flex flex-col items-end gap-1.5 shrink-0">
+                  {nextAmmoDepot && (
+                    <button
+                      type="button"
+                      disabled={isCrisis || totalFunds < nextAmmoDepot.cost}
+                      onClick={() => onAction('upgrade_ammo_depot')}
+                      className="bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
+                    >
+                      Lv.{nextAmmoDepot.level + 1} (${nextAmmoDepot.cost.toLocaleString()})
+                    </button>
+                  )}
+                  {norm.ammoDepotLevel > 0 && (
+                    <button
+                      type="button"
+                      disabled={!depotDown.eligible}
+                      title={isAr ? depotDown.reasonAr : depotDown.reasonEn}
+                      onClick={() => triggerConfirm('down_depot', 'downgrade_ammo_depot')}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-mono text-[10px] font-bold border cursor-pointer transition disabled:opacity-30 ${
+                        confirmKey === 'down_depot'
+                          ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                          : 'bg-zinc-950 hover:bg-rose-950/60 text-zinc-300 border-zinc-700'
+                      }`}
+                    >
+                      <ArrowDownCircle className="w-3 h-3 shrink-0" />
+                      {confirmKey === 'down_depot'
+                        ? isAr ? `تأكيد (+$${depotDown.refund.toLocaleString()})؟` : `Confirm (+$${depotDown.refund.toLocaleString()})?`
+                        : `Lv.${depotDown.targetLevel + 1} (+$${depotDown.refund.toLocaleString()})`}
+                    </button>
+                  )}
+                </div>
               </div>
+              {norm.ammoDepotLevel > 0 && !depotDown.eligible && depotDown.reasonEn && (
+                <div className="text-[10px] text-amber-400/90 leading-snug">
+                  {isAr ? depotDown.reasonAr : depotDown.reasonEn}
+                </div>
+              )}
 
               <div className="space-y-1 font-mono text-[11px]">
                 <div className="flex justify-between text-zinc-300">
@@ -721,40 +912,84 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                         : `Requires Armory Lv.${Math.max(1, w.tier - 1)}`}
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 font-mono text-[11px]">
-                      <button
-                        disabled={armoryFull || totalFunds < w.unitCost}
-                        onClick={() => onAction(`buy_weapon:${w.id}`)}
-                        className="col-span-2 sm:col-span-1 min-h-[40px] sm:min-h-0 bg-rose-600 hover:bg-rose-500 disabled:opacity-30 text-white py-1.5 px-2 rounded-lg font-bold cursor-pointer"
-                      >
-                        {armoryFull
-                          ? isAr
-                            ? 'المخزن ممتلئ'
-                            : 'Full'
-                          : `${isAr ? 'شراء' : 'Buy'} $${w.unitCost.toLocaleString()}`}
-                      </button>
+                    <div className="space-y-1.5 font-mono text-[11px]">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isCrisis || armoryFull || totalFunds < w.unitCost}
+                          onClick={() => onAction(`buy_weapon:${w.id}`)}
+                          className="col-span-2 sm:col-span-1 min-h-[40px] sm:min-h-0 bg-rose-600 hover:bg-rose-500 disabled:opacity-30 text-white py-1.5 px-2 rounded-lg font-bold cursor-pointer"
+                        >
+                          {armoryFull
+                            ? isAr
+                              ? 'المخزن ممتلئ'
+                              : 'Full'
+                            : `${isAr ? 'شراء' : 'Buy'} $${w.unitCost.toLocaleString()}`}
+                        </button>
 
-                      <button
-                        disabled={freeAmmoSpace <= 0 || totalFunds < restockCost}
-                        onClick={() => onAction(`restock_ammo:${w.id}`)}
-                        className="min-h-[40px] sm:min-h-0 bg-amber-600/25 hover:bg-amber-600/40 disabled:opacity-30 text-amber-200 border border-amber-500/40 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
-                      >
-                        +{Math.min(w.ammoPackSize, freeAmmoSpace || w.ammoPackSize)} ($
-                        {restockCost.toLocaleString()})
-                      </button>
+                        <button
+                          type="button"
+                          disabled={isCrisis || freeAmmoSpace <= 0 || totalFunds < restockCost}
+                          onClick={() => onAction(`restock_ammo:${w.id}`)}
+                          className="min-h-[40px] sm:min-h-0 bg-amber-600/25 hover:bg-amber-600/40 disabled:opacity-30 text-amber-200 border border-amber-500/40 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
+                        >
+                          +{Math.min(w.ammoPackSize, freeAmmoSpace || w.ammoPackSize)} ($
+                          {restockCost.toLocaleString()})
+                        </button>
 
-                      <button
-                        disabled={
-                          st.qty <= 0 || st.condition >= 100 || totalFunds < maintainCost
-                        }
-                        onClick={() => onAction(`maintain_weapon:${w.id}`)}
-                        className="min-h-[40px] sm:min-h-0 flex items-center justify-center gap-1 bg-sky-600/25 hover:bg-sky-600/40 disabled:opacity-30 text-sky-200 border border-sky-500/40 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
-                      >
-                        <Wrench className="w-3 h-3" />
-                        {st.condition >= 100
-                          ? '100%'
-                          : `$${maintainCost.toLocaleString()}`}
-                      </button>
+                        <button
+                          type="button"
+                          disabled={
+                            isCrisis || st.qty <= 0 || st.condition >= 100 || totalFunds < maintainCost
+                          }
+                          onClick={() => onAction(`maintain_weapon:${w.id}`)}
+                          className="min-h-[40px] sm:min-h-0 flex items-center justify-center gap-1 bg-sky-600/25 hover:bg-sky-600/40 disabled:opacity-30 text-sky-200 border border-sky-500/40 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
+                        >
+                          <Wrench className="w-3 h-3" />
+                          {st.condition >= 100
+                            ? '100%'
+                            : `$${maintainCost.toLocaleString()}`}
+                        </button>
+                      </div>
+
+                      {(st.qty > 0 || st.ammo > 0) && (() => {
+                        const gunSell = getWeaponSellValue(w.id, st.condition);
+                        const ammoSellQty = Math.min(w.ammoPackSize, st.ammo);
+                        const ammoSell = getAmmoSellValue(w.id, ammoSellQty);
+                        return (
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isCrisis || st.qty <= 0}
+                              onClick={() => triggerConfirm(`sell_w_${w.id}`, `sell_weapon:${w.id}`)}
+                              className={`min-h-[34px] sm:min-h-0 py-1 px-2 rounded-lg border font-bold cursor-pointer transition disabled:opacity-25 ${
+                                confirmKey === `sell_w_${w.id}`
+                                  ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                                  : 'bg-zinc-950 hover:bg-rose-950/60 text-zinc-300 hover:text-emerald-300 border-zinc-800'
+                              }`}
+                            >
+                              {confirmKey === `sell_w_${w.id}`
+                                ? isAr ? `تأكيد (+$${gunSell.toLocaleString()})؟` : `Confirm (+$${gunSell.toLocaleString()})?`
+                                : isAr ? `بيع 1 (+$${gunSell.toLocaleString()})` : `Sell 1 (+$${gunSell.toLocaleString()})`}
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={isCrisis || st.ammo <= 0}
+                              onClick={() => triggerConfirm(`sell_a_${w.id}`, `sell_ammo:${w.id}`)}
+                              className={`min-h-[34px] sm:min-h-0 py-1 px-2 rounded-lg border font-bold cursor-pointer transition disabled:opacity-25 ${
+                                confirmKey === `sell_a_${w.id}`
+                                  ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                                  : 'bg-zinc-950 hover:bg-amber-950/50 text-zinc-400 hover:text-amber-300 border-zinc-800'
+                              }`}
+                            >
+                              {confirmKey === `sell_a_${w.id}`
+                                ? isAr ? `تأكيد (+$${ammoSell.toLocaleString()})؟` : `Confirm (+$${ammoSell.toLocaleString()})?`
+                                : isAr ? `بيع -${ammoSellQty} ذخيرة (+$${ammoSell})` : `Sell -${ammoSellQty} Ammo (+$${ammoSell})`}
+                            </button>
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>
@@ -782,10 +1017,27 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                 </div>
               </div>
               {norm.hasDriver ? (
-                <span className="text-emerald-400 font-bold">{isAr ? 'معيّن ✓' : 'Hired ✓'}</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-emerald-400 font-bold">{isAr ? 'معيّن ✓' : 'Hired ✓'}</span>
+                  <button
+                    type="button"
+                    disabled={isCrisis}
+                    onClick={() => triggerConfirm('fire_driver', 'fire_driver')}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition disabled:opacity-30 ${
+                      confirmKey === 'fire_driver'
+                        ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                        : 'bg-zinc-900 hover:bg-rose-950/60 text-rose-300 border-rose-500/35'
+                    }`}
+                  >
+                    {confirmKey === 'fire_driver'
+                      ? isAr ? 'تأكيد (-5 ولاء)؟' : 'Confirm (-5 Lyl)?'
+                      : isAr ? 'إنهاء العقد' : 'Fire'}
+                  </button>
+                </div>
               ) : (
                 <button
-                  disabled={totalFunds < GANG_PRICES.driverHire}
+                  type="button"
+                  disabled={isCrisis || totalFunds < GANG_PRICES.driverHire}
                   onClick={() => onAction('hire_driver')}
                   className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
                 >
@@ -804,10 +1056,27 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                 </div>
               </div>
               {norm.hasLawyer ? (
-                <span className="text-emerald-400 font-bold">{isAr ? 'معيّن ✓' : 'Hired ✓'}</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-emerald-400 font-bold">{isAr ? 'معيّن ✓' : 'Hired ✓'}</span>
+                  <button
+                    type="button"
+                    disabled={isCrisis}
+                    onClick={() => triggerConfirm('fire_lawyer', 'fire_lawyer')}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition disabled:opacity-30 ${
+                      confirmKey === 'fire_lawyer'
+                        ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                        : 'bg-zinc-900 hover:bg-rose-950/60 text-rose-300 border-rose-500/35'
+                    }`}
+                  >
+                    {confirmKey === 'fire_lawyer'
+                      ? isAr ? 'تأكيد (-5 ولاء)؟' : 'Confirm (-5 Lyl)?'
+                      : isAr ? 'إنهاء العقد' : 'Fire'}
+                  </button>
+                </div>
               ) : (
                 <button
-                  disabled={totalFunds < GANG_PRICES.lawyerHire}
+                  type="button"
+                  disabled={isCrisis || totalFunds < GANG_PRICES.lawyerHire}
                   onClick={() => onAction('hire_lawyer')}
                   className="bg-purple-600 hover:bg-purple-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
                 >
@@ -822,44 +1091,94 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
               {isAr ? 'معدات الهروب التكتيكي' : 'Tactical Escape Gear'}
             </h3>
             <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
-              <button
-                disabled={norm.hasSafeHouse || totalFunds < GANG_PRICES.safeHouseCost}
-                onClick={() => onAction('buy_safehouse')}
-                className="p-2.5 sm:p-3 rounded-lg border border-zinc-700 bg-zinc-950 hover:bg-zinc-800 disabled:opacity-40 text-center cursor-pointer"
-              >
-                <ShieldAlert className="w-5 h-5 mx-auto mb-1 text-emerald-400" />
-                <div className="font-bold">{isAr ? 'مخبأ سري' : 'Safe House'}</div>
-                <div className="text-[10px] text-zinc-400 mt-0.5">+16% Escape</div>
-                <div className="text-[11px] font-mono text-emerald-300 mt-1">
-                  {norm.hasSafeHouse ? '✓' : `$${GANG_PRICES.safeHouseCost / 1000}K`}
+              <div className="p-2.5 sm:p-3 rounded-lg border border-zinc-700 bg-zinc-950 flex flex-col items-center justify-between text-center gap-1.5">
+                <div>
+                  <ShieldAlert className="w-5 h-5 mx-auto mb-1 text-emerald-400" />
+                  <div className="font-bold">{isAr ? 'مخبأ سري' : 'Safe House'}</div>
+                  <div className="text-[10px] text-zinc-400 mt-0.5">+16% & Go Dark</div>
                 </div>
-              </button>
+                {norm.hasSafeHouse ? (
+                  <button
+                    type="button"
+                    disabled={isCrisis || layingLow}
+                    title={layingLow ? (isAr ? 'لا يمكن البيع أثناء الاختفاء بالداخل!' : 'Cannot sell while Laying Low inside!') : undefined}
+                    onClick={() => triggerConfirm('sell_sh', 'sell_safehouse')}
+                    className={`w-full py-1 px-1.5 rounded-lg text-[10px] font-mono font-bold border cursor-pointer transition disabled:opacity-30 ${
+                      confirmKey === 'sell_sh'
+                        ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                        : 'bg-zinc-900 hover:bg-rose-950/60 text-rose-300 border-rose-500/35'
+                    }`}
+                  >
+                    {confirmKey === 'sell_sh'
+                      ? isAr ? 'تأكيد؟' : 'Sure?'
+                      : `${isAr ? 'بيع' : 'Sell'} +$${Math.round((GANG_PRICES.safeHouseCost * LIQUIDATION_REFUND_RATE) / 1000)}K`}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isCrisis || totalFunds < GANG_PRICES.safeHouseCost}
+                    onClick={() => onAction('buy_safehouse')}
+                    className="w-full py-1 px-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white font-mono font-bold text-[11px] cursor-pointer"
+                  >
+                    ${GANG_PRICES.safeHouseCost / 1000}K
+                  </button>
+                )}
+              </div>
 
-              <button
-                disabled={norm.hasFakePassport || totalFunds < GANG_PRICES.fakePassportCost}
-                onClick={() => onAction('buy_passport')}
-                className="p-2.5 sm:p-3 rounded-lg border border-zinc-700 bg-zinc-950 hover:bg-zinc-800 disabled:opacity-40 text-center cursor-pointer"
-              >
-                <ShieldAlert className="w-5 h-5 mx-auto mb-1 text-sky-400" />
-                <div className="font-bold">{isAr ? 'جواز مزور' : 'Fake Passport'}</div>
-                <div className="text-[10px] text-zinc-400 mt-0.5">+14% & Flights</div>
-                <div className="text-[11px] font-mono text-sky-300 mt-1">
-                  {norm.hasFakePassport ? '✓' : `$${GANG_PRICES.fakePassportCost / 1000}K`}
+              <div className="p-2.5 sm:p-3 rounded-lg border border-zinc-700 bg-zinc-950 flex flex-col items-center justify-between text-center gap-1.5">
+                <div>
+                  <ShieldAlert className="w-5 h-5 mx-auto mb-1 text-sky-400" />
+                  <div className="font-bold">{isAr ? 'جواز مزور' : 'Fake Passport'}</div>
+                  <div className="text-[10px] text-zinc-400 mt-0.5">+14% & Flights</div>
                 </div>
-              </button>
+                {norm.hasFakePassport ? (
+                  <span className="text-[10px] font-bold text-sky-400 py-1">
+                    {isAr ? 'شخصي ✓' : 'Owned ✓'}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isCrisis || totalFunds < GANG_PRICES.fakePassportCost}
+                    onClick={() => onAction('buy_passport')}
+                    className="w-full py-1 px-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white font-mono font-bold text-[11px] cursor-pointer"
+                  >
+                    ${GANG_PRICES.fakePassportCost / 1000}K
+                  </button>
+                )}
+              </div>
 
-              <button
-                disabled={norm.hasEscapeVehicle || totalFunds < GANG_PRICES.escapeVehicleCost}
-                onClick={() => onAction('buy_vehicle')}
-                className="p-2.5 sm:p-3 rounded-lg border border-zinc-700 bg-zinc-950 hover:bg-zinc-800 disabled:opacity-40 text-center cursor-pointer"
-              >
-                <ShieldAlert className="w-5 h-5 mx-auto mb-1 text-amber-400" />
-                <div className="font-bold">{isAr ? 'مركبة هروب' : 'Escape Rig'}</div>
-                <div className="text-[10px] text-zinc-400 mt-0.5">+14% Escape</div>
-                <div className="text-[11px] font-mono text-amber-300 mt-1">
-                  {norm.hasEscapeVehicle ? '✓' : `$${GANG_PRICES.escapeVehicleCost / 1000}K`}
+              <div className="p-2.5 sm:p-3 rounded-lg border border-zinc-700 bg-zinc-950 flex flex-col items-center justify-between text-center gap-1.5">
+                <div>
+                  <ShieldAlert className="w-5 h-5 mx-auto mb-1 text-amber-400" />
+                  <div className="font-bold">{isAr ? 'مركبة هروب' : 'Escape Rig'}</div>
+                  <div className="text-[10px] text-zinc-400 mt-0.5">+14% Escape</div>
                 </div>
-              </button>
+                {norm.hasEscapeVehicle ? (
+                  <button
+                    type="button"
+                    disabled={isCrisis}
+                    onClick={() => triggerConfirm('sell_veh', 'sell_vehicle')}
+                    className={`w-full py-1 px-1.5 rounded-lg text-[10px] font-mono font-bold border cursor-pointer transition disabled:opacity-30 ${
+                      confirmKey === 'sell_veh'
+                        ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                        : 'bg-zinc-900 hover:bg-rose-950/60 text-rose-300 border-rose-500/35'
+                    }`}
+                  >
+                    {confirmKey === 'sell_veh'
+                      ? isAr ? 'تأكيد؟' : 'Sure?'
+                      : `${isAr ? 'بيع' : 'Sell'} +$${(Math.round(GANG_PRICES.escapeVehicleCost * LIQUIDATION_REFUND_RATE) / 1000).toFixed(1)}K`}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isCrisis || totalFunds < GANG_PRICES.escapeVehicleCost}
+                    onClick={() => onAction('buy_vehicle')}
+                    className="w-full py-1 px-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 font-mono font-bold text-[11px] cursor-pointer"
+                  >
+                    ${GANG_PRICES.escapeVehicleCost / 1000}K
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
