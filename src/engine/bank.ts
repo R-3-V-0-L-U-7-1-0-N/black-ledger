@@ -2,6 +2,10 @@ import { BANK_CONSTANTS, CD_OPTIONS } from '../data/upgrades';
 import { GameState } from './types';
 import { nextRand } from './prng';
 import { recordLedger } from './ledger';
+import {
+  getEffectiveCityOffshoreFeeRate,
+  getEffectiveOffshoreRepatriationRate,
+} from './worldEvents';
 
 /**
  * Realistic Offshore wire structuring fee:
@@ -300,7 +304,7 @@ export function depositOffshore(state: GameState, amount: number): GameState {
   const amt = Math.floor(Math.min(amount, state.bank.checking));
   if (amt < 1000) return state;
 
-  const feeRate = getOffshoreWireFeeRate(state.frontLevel);
+  const feeRate = getEffectiveCityOffshoreFeeRate(state);
   const fee = Math.round(amt * feeRate);
   const net = amt - fee;
   const feePct = Math.round(feeRate * 100);
@@ -335,7 +339,7 @@ export function withdrawOffshore(state: GameState, amount: number): GameState {
   const amt = Math.floor(Math.min(amount, state.bank.offshore));
   if (amt <= 0) return state;
 
-  const feeRate = getOffshoreRepatriationFeeRate();
+  const feeRate = getEffectiveOffshoreRepatriationRate(state);
   const fee = Math.round(amt * feeRate);
   const net = amt - fee;
   const feePct = Math.round(feeRate * 100);

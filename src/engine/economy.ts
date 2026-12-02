@@ -36,12 +36,16 @@ export const AGRICULTURAL_COMMODITIES = new Set<string>([
 ]);
 
 export const PRECURSOR_HUB_PRICES: Record<string, number> = {
-  local_docks: 460,
+  mumbai: 310,
   rotterdam: 360,
   antwerp: 390,
   prague: 410,
   tijuana: 420,
+  marseille: 420,
+  juarez: 425,
+  istanbul: 430,
   hongkong: 440,
+  local_docks: 460,
   schiphol: 480,
 };
 

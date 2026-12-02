@@ -26,9 +26,6 @@ import {
   getTotalArsenalAmmo,
   getTotalArsenalWeapons,
   getAmmoSellValue,
-  getWeaponMaintainCost,
-  getWeaponRestockCost,
-  getWeaponSellValue,
   normalizeGangState,
 } from '../data/upgrades';
 import {
@@ -99,6 +96,18 @@ import {
   isLayingLow,
   normalizeHeatOpsState,
 } from './heatOps';
+import {
+  createInitialMapEvents,
+  getCityCustomsEventModifiers,
+  getEffectiveAmmoRestockCost,
+  getEffectiveDailyLaunderCap,
+  getEffectiveWeaponBuyCost,
+  getEffectiveWeaponMaintainCost,
+  getEffectiveWeaponSellValue,
+  getUnderworldWeaponBuyHeat,
+  normalizeMapEvents,
+  processGlobalMapEventsTick,
+} from './worldEvents';
 
 export function appendLog(
   state: GameState,
@@ -197,6 +206,7 @@ export function createInitialState(
     loanShark: createInitialLoanShark(),
     ledger: createInitialLedger(),
     heatOps: createInitialHeatOps(),
+    mapEvents: createInitialMapEvents(seed),
 
     activeRaid: null,
     activeTrial: null,
@@ -417,10 +427,12 @@ export function buyCommodity(
 
   const volumeHeat = actualQty * item.weight * 0.08;
   const valueHeat = Math.pow(cost / 12000, 0.78) * 3.2;
+  const evPolMult = getCityCustomsEventModifiers(state.mapEvents, state.cityId).policeMult;
   const heatGain =
     (volumeHeat + valueHeat) *
     item.heatFactor *
     city.policeMult *
+    evPolMult *
     diff.heatGainMult *
     stealthMult;
 
@@ -519,10 +531,12 @@ export function sellCommodity(
 
   const volumeHeat = actualQty * item.weight * 0.1;
   const valueHeat = Math.pow(revenue / 10000, 0.8) * 3.8;
+  const evPolMult = getCityCustomsEventModifiers(state.mapEvents, state.cityId).policeMult;
   const heatGain =
     (volumeHeat + valueHeat) *
     item.heatFactor *
     city.policeMult *
+    evPolMult *
     diff.heatGainMult *
     stealthMult;
 
@@ -829,13 +843,15 @@ export function launderMoney(state: GameState, amount: number): GameState {
   if (amt <= 0) return state;
 
   const front = FRONT_UPGRADES[state.frontLevel];
+  const effectiveCap = getEffectiveDailyLaunderCap(state);
+  const citySuspMult = CITY_MAP[state.cityId]?.traits?.launderSuspMult ?? 1.0;
   const netClean = Math.round(amt * (1 - front.feeRate));
   const nextLaunderedToday = state.launderedToday + amt;
 
   let suspicionGain = 0;
-  if (nextLaunderedToday > front.dailyCap) {
-    const excessRatio = (nextLaunderedToday - front.dailyCap) / front.dailyCap;
-    suspicionGain = Math.round(8 + excessRatio * 28);
+  if (nextLaunderedToday > effectiveCap) {
+    const excessRatio = (nextLaunderedToday - effectiveCap) / Math.max(1, effectiveCap);
+    suspicionGain = Math.round((8 + excessRatio * 28) * citySuspMult);
   }
 
   let next: GameState = {
@@ -1607,7 +1623,8 @@ function executeGangAction(state: GameState, action: GangActionType): GameState 
     const usedWeapons = getTotalArsenalWeapons(norm.arsenal);
     if (usedWeapons >= armory.weaponCapacity) return state;
 
-    const paid = spendCash(state, w.unitCost, true);
+    const unitBuyCost = getEffectiveWeaponBuyCost(wId, state.cityId, state.cargoLevel);
+    const paid = spendCash(state, unitBuyCost, true);
     if (!paid) return state;
 
     const prev = norm.arsenal[wId];
@@ -1618,6 +1635,7 @@ function executeGangAction(state: GameState, action: GangActionType): GameState 
     const usedAmmo = getTotalArsenalAmmo(norm.arsenal);
     const freeAmmoSpace = Math.max(0, ammoDepot.ammoCapacity - usedAmmo);
     const starterAmmo = Math.min(freeAmmoSpace, w.ammoPerFight * 2);
+    const armsSmuggleHeat = getUnderworldWeaponBuyHeat(wId, state.cityId, state.cargoLevel);
 
     const nextGang = normalizeGangState({
       ...norm,
@@ -1630,7 +1648,14 @@ function executeGangAction(state: GameState, action: GangActionType): GameState 
         },
       },
     });
-    return { ...paid, gang: nextGang };
+    return {
+      ...paid,
+      heat:
+        armsSmuggleHeat > 0
+          ? Math.min(100, Math.round((paid.heat + armsSmuggleHeat) * 10) / 10)
+          : paid.heat,
+      gang: nextGang,
+    };
   }
 
   // 6. Restock Ammo for Specific Weapon
@@ -1644,7 +1669,7 @@ function executeGangAction(state: GameState, action: GangActionType): GameState 
     if (freeSpace <= 0) return state;
 
     const addAmt = Math.min(w.ammoPackSize, freeSpace);
-    const packCost = getWeaponRestockCost(wId, norm.ammoDepotLevel);
+    const packCost = getEffectiveAmmoRestockCost(wId, norm.ammoDepotLevel, state.cityId);
     const cost = Math.max(20, Math.round((packCost * addAmt) / w.ammoPackSize));
 
     const paid = spendCash(state, cost, true);
@@ -1679,7 +1704,7 @@ function executeGangAction(state: GameState, action: GangActionType): GameState 
       const add = Math.min(needed, freeSpace);
       if (add <= 0) continue;
 
-      const unitPrice = getWeaponRestockCost(w.id, norm.ammoDepotLevel) / w.ammoPackSize;
+      const unitPrice = getEffectiveAmmoRestockCost(w.id, norm.ammoDepotLevel, state.cityId) / w.ammoPackSize;
       totalCost += Math.round(add * unitPrice);
       totalAdded += add;
       freeSpace -= add;
@@ -1704,7 +1729,7 @@ function executeGangAction(state: GameState, action: GangActionType): GameState 
     const st = norm.arsenal[wId];
     if (!st || st.qty <= 0 || st.condition >= 100) return state;
 
-    const cost = getWeaponMaintainCost(wId, st, norm.armoryLevel);
+    const cost = getEffectiveWeaponMaintainCost(wId, st, norm.armoryLevel, state.cityId);
     const paid = spendCash(state, cost, true);
     if (!paid) return state;
 
@@ -1731,7 +1756,7 @@ function executeGangAction(state: GameState, action: GangActionType): GameState 
     for (const w of WEAPON_CATALOG) {
       const st = norm.arsenal[w.id];
       if (!st || st.qty <= 0 || st.condition >= 100) continue;
-      totalCost += getWeaponMaintainCost(w.id, st, norm.armoryLevel);
+      totalCost += getEffectiveWeaponMaintainCost(w.id, st, norm.armoryLevel, state.cityId);
       nextArsenal[w.id] = { ...st, condition: 100 };
     }
 
@@ -1942,7 +1967,7 @@ function executeGangAction(state: GameState, action: GangActionType): GameState 
     const st = norm.arsenal[wId];
     if (!w || !st || st.qty <= 0) return state;
 
-    const proceeds = getWeaponSellValue(wId, st.condition);
+    const proceeds = getEffectiveWeaponSellValue(wId, st.condition, state.cityId, state.cargoLevel);
     const nextQty = st.qty - 1;
     const nextGang = normalizeGangState({
       ...norm,
@@ -2146,9 +2171,14 @@ export function advanceDays(
     if (cargoUsed > 0) {
       const rKey = getRouteKey(current.cityId, targetCityId);
       const prevRouteHeat = current.routeHeat[rKey] ?? 0;
+      const routeMult = Math.max(
+        CITY_MAP[current.cityId]?.traits?.routeHeatGainMult ?? 1.0,
+        target.traits?.routeHeatGainMult ?? 1.0
+      );
+      const routeGain = Math.round(20 * routeMult);
       current.routeHeat = {
         ...current.routeHeat,
-        [rKey]: Math.min(100, prevRouteHeat + 20),
+        [rKey]: Math.min(100, prevRouteHeat + routeGain),
       };
     }
 
@@ -2164,7 +2194,8 @@ export function advanceDays(
           current.prngState,
           current.difficulty,
           false,
-          current.thirst
+          current.thirst,
+          current.mapEvents
         );
         current.prices = pRes.prices;
         current.prngState = pRes.nextPrng;
@@ -2386,15 +2417,22 @@ export function advanceDays(
         ? diff.heatFloorMillion
         : 0;
 
+    const activeCityTraits = CITY_MAP[current.cityId]?.traits;
+    const cityCoolBonus = activeCityTraits?.heatDecayBonus ?? 0;
+    const suspDecayMult = activeCityTraits?.suspicionDecayMult ?? 1.0;
     const lawyerCool = current.gang.hasLawyer ? 1.5 : 0;
     const godfatherCool = current.council.godfatherId === actorId ? 1.2 : 0;
     const goDarkCool = layingLowToday ? HEAT_OPS_CONFIG.goDarkDailyCool : 0;
-    const heatDecay = 2.0 + front.heatDecayBonus + lawyerCool + godfatherCool + goDarkCool;
+    const heatDecay =
+      2.0 + front.heatDecayBonus + lawyerCool + godfatherCool + goDarkCool + cityCoolBonus;
     current.heat = Math.max(
       heatFloor,
       Math.round((current.heat - heatDecay) * 10) / 10
     );
-    current.suspicion = Math.max(0, Math.round((current.suspicion - 3) * 10) / 10);
+    current.suspicion = Math.max(
+      0,
+      Math.round((current.suspicion - 3 * suspDecayMult) * 10) / 10
+    );
     current.routeHeat = decayRouteHeat(current.routeHeat, 1);
 
     // Saturation decay & 7 Rivals (Market Makers) + Godfather Council turn
@@ -2506,6 +2544,22 @@ export function advanceDays(
       );
     }
 
+    // Global Map Events daily tick (once per room turn)
+    if (generateMarketMakers) {
+      const evTick = processGlobalMapEventsTick(
+        current.mapEvents,
+        current.day,
+        current.prngState
+      );
+      current.mapEvents = evTick.nextEvents;
+      current.prngState = evTick.nextPrng;
+      for (const l of evTick.logs) {
+        current = appendLog(current, l.type, l.ar, l.en);
+      }
+    } else {
+      current.mapEvents = normalizeMapEvents(current.mapEvents);
+    }
+
     // Refresh city prices, stock, demand, thirst & dynamic events
     const pRes = generateCityPrices(
       current.cityId,
@@ -2514,7 +2568,8 @@ export function advanceDays(
       current.prngState,
       current.difficulty,
       false,
-      current.thirst
+      current.thirst,
+      current.mapEvents
     );
     current.prices = pRes.prices;
     current.prngState = pRes.nextPrng;
@@ -2552,7 +2607,8 @@ export function advanceDays(
       const rAud = nextRand(current.prngState);
       current.prngState = rAud.nextState;
       if (rAud.value < 0.25) {
-        const fine = Math.round(current.cleanCash * 0.25 + 2500);
+        const auditMult = CITY_MAP[current.cityId]?.traits?.auditFineMult ?? 1.0;
+        const fine = Math.round((current.cleanCash * 0.25 + 2500) * auditMult);
         current.cleanCash = Math.max(0, current.cleanCash - fine);
         current.suspicion = 20;
         current.heat = Math.min(100, current.heat + 15);

@@ -11,10 +11,15 @@ import {
 import {
   DifficultyLevel,
   GameState,
+  GlobalMapEvent,
   MarketItemStatus,
   MarketPriceEntry,
 } from './types';
 import { nextRand } from './prng';
+import {
+  getCityCustomsEventModifiers,
+  getCityMarketEventModifiers,
+} from './worldEvents';
 
 export function getRouteKey(cityA: string, cityB: string): string {
   return [cityA, cityB].sort().join('__');
@@ -191,7 +196,8 @@ export function generateCityPrices(
   prngState: number,
   difficulty: DifficultyLevel = 'medium',
   isDayOne: boolean = false,
-  thirstMap?: Record<string, Record<string, number>>
+  thirstMap?: Record<string, Record<string, number>>,
+  mapEvents?: GlobalMapEvent[]
 ): { prices: Record<string, MarketPriceEntry>; nextPrng: number } {
   const city = CITY_MAP[cityId];
   const diff = DIFFICULTY_CONFIGS[difficulty] || DIFFICULTY_CONFIGS.medium;
@@ -220,7 +226,9 @@ export function generateCityPrices(
     const sat = citySat[c.id] ?? 0;
     const thirst = Math.max(0, Math.min(100, Math.round(cityThirst[c.id] ?? 0)));
     const thirstMult = getThirstPriceMultiplier(thirst);
-    const swing = (rPrice.value * 2 - 1) * c.volatility;
+    const volMult = city.traits?.volatilityMult ?? 1.0;
+    const swing = (rPrice.value * 2 - 1) * c.volatility * volMult;
+    const evMod = getCityMarketEventModifiers(mapEvents, cityId, c.id);
 
     const isSourceSpecialty = cityMult <= 0.72;
     const canHaveSurplus = cityMult <= 1.25 && thirst < 35;
@@ -251,7 +259,7 @@ export function generateCityPrices(
     }
 
     const satFactor = Math.max(0.32, 1 - sat);
-    let rawPrice = c.basePrice * cityMult * satFactor * thirstMult * (1 + swing);
+    let rawPrice = c.basePrice * cityMult * satFactor * thirstMult * evMod.priceMult * (1 + swing);
 
     if (status === 'crackdown') {
       rawPrice *= 1.18;
@@ -286,6 +294,7 @@ export function generateCityPrices(
       supplyAffinity *
       diff.stockMult *
       thirstStockFactor *
+      evMod.stockMult *
       (0.72 + rQty.value * 0.55);
 
     if (status === 'crackdown') rawStock = 0;
@@ -297,6 +306,7 @@ export function generateCityPrices(
     let rawDemand =
       (city.marketCapacity / valueDivisor) *
       demandAffinity *
+      evMod.demandMult *
       (0.78 + (1 - rQty.value) * 0.5);
 
     if (status === 'surplus') rawDemand *= 0.65;
@@ -418,13 +428,19 @@ export function calculateCustomsRisk(
   const rHeat = state.routeHeat?.[routeKey] ?? 0;
   const routePenalty = Math.min(0.4, rHeat * 0.006);
 
-  const isAirport = targetCityId === 'schiphol' || targetCityId === 'hongkong';
+  const isAirport = Boolean(
+    target.traits?.heavyAirportPenalty ||
+      targetCityId === 'schiphol' ||
+      targetCityId === 'hongkong'
+  );
   const airportPenalty = isAirport && cargoUsed > 120 ? 0.16 : 0;
+  const evCustoms = getCityCustomsEventModifiers(state.mapEvents, targetCityId);
 
   let risk =
     (baseRisk + weightPenalty + heatPenalty + routePenalty + airportPenalty) *
     avgCustomsFactor *
-    diff.customsRiskMult;
+    diff.customsRiskMult *
+    evCustoms.riskMult;
 
   const normGang = normalizeGangState(state.gang);
   const frontRed = FRONT_UPGRADES[state.frontLevel]?.customsReduction ?? 0;
@@ -451,6 +467,13 @@ export function getCustomsBribeCost(state: GameState, targetCityId: string): num
   const rHeat = state.routeHeat?.[routeKey] ?? 0;
   const routeMult = 1 + rHeat * 0.015;
 
-  const base = (target.travelCost * 0.85 + cargoUsed * 16) * heatFx.bribeMult * routeMult;
-  return Math.max(1200, Math.round(base / 100) * 100);
+  const cityBribeMult = target.traits?.bribeCostMult ?? 1.0;
+  const evCustoms = getCityCustomsEventModifiers(state.mapEvents, targetCityId);
+  const base =
+    (target.travelCost * 0.85 + cargoUsed * 16) *
+    heatFx.bribeMult *
+    routeMult *
+    cityBribeMult *
+    evCustoms.bribeMult;
+  return Math.max(1000, Math.round(base / 100) * 100);
 }

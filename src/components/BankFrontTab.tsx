@@ -20,7 +20,13 @@ import {
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { GameState, Lang } from '../engine/types';
 import { getLoanSharkStatus } from '../engine/loanShark';
-import { getOffshoreWireFeeRate } from '../engine/bank';
+import { CITY_MAP } from '../data/cities';
+import {
+  getActiveCityEvent,
+  getEffectiveCityOffshoreFeeRate,
+  getEffectiveDailyLaunderCap,
+  getEffectiveOffshoreRepatriationRate,
+} from '../engine/worldEvents';
 import { getCargoDowngradeStatus, getFrontDowngradeStatus } from '../engine/turnProcessor';
 import { BankAccountId, BankTransferModal } from './BankTransferModal';
 
@@ -98,16 +104,36 @@ export const BankFrontTab: React.FC<Props> = ({
   const totalAllFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
   const bankInvestable = state.cleanCash + state.bank.checking;
 
+  const effectiveDailyCap = getEffectiveDailyLaunderCap(state);
   const launderAmt = Math.max(0, Math.floor(Number(launderInput) || 0));
-  const safeRemaining = Math.max(0, front.dailyCap - state.launderedToday);
+  const safeRemaining = Math.max(0, effectiveDailyCap - state.launderedToday);
   const safeMaxLaunder = Math.min(state.dirtyCash, safeRemaining);
 
   const investAmt = Math.max(0, Math.floor(Number(investInput) || 0));
   const canOpenCD = !isCrisis && investAmt >= MIN_CD_AMOUNT && investAmt <= bankInvestable;
   const canBuyBond = !isCrisis && investAmt >= MIN_BOND_AMOUNT && investAmt <= bankInvestable;
 
-  const offshoreWirePct = Math.round(getOffshoreWireFeeRate(state.frontLevel) * 100);
-  const offshoreRepatPct = Math.round(BANK_CONSTANTS.offshoreWithdrawFee * 100);
+  const offshoreWirePct = Math.round(getEffectiveCityOffshoreFeeRate(state) * 100);
+  const offshoreRepatPct = Math.round(getEffectiveOffshoreRepatriationRate(state) * 100);
+
+  const curCity = CITY_MAP[state.cityId];
+  const curTraits = curCity?.traits;
+  const activeCityEvent = getActiveCityEvent(state.mapEvents, state.cityId);
+  const hasShadowEvent = activeCityEvent?.kind === 'shadow_amnesty';
+  const hasFinanceModifier = Boolean(
+    hasShadowEvent ||
+      curTraits?.offshoreFeeDelta ||
+      curTraits?.offshoreWithdrawDelta ||
+      curTraits?.launderCapMult ||
+      curTraits?.launderSuspMult ||
+      curTraits?.suspicionDecayMult
+  );
+  const isFinanceWarningOnly = Boolean(
+    !hasShadowEvent &&
+      curTraits?.launderSuspMult &&
+      !curTraits?.offshoreFeeDelta &&
+      !curTraits?.launderCapMult
+  );
 
   const loanStatus = getLoanSharkStatus(state);
   const canStreetHustle =
@@ -118,6 +144,46 @@ export const BankFrontTab: React.FC<Props> = ({
 
   return (
     <div className="space-y-4 text-xs">
+      {hasFinanceModifier && curCity && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+            isFinanceWarningOnly
+              ? 'bg-amber-950/40 border-amber-500/45 text-amber-200'
+              : 'bg-teal-950/40 border-teal-500/45 text-teal-100'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Landmark className="w-4 h-4 shrink-0" />
+            <span className="font-bold">
+              {isAr
+                ? `تأثير ${curCity.nameAr} المالي النشط:`
+                : `Active ${curCity.nameEn} Finance Modifier:`}
+            </span>
+            <span className="opacity-95">
+              {[
+                curTraits?.badgeAr && curTraits?.badgeEn
+                  ? isAr
+                    ? curTraits.badgeAr
+                    : curTraits.badgeEn
+                  : null,
+                hasShadowEvent
+                  ? isAr
+                    ? 'حدث نافذة تمويل ظل (-2% أوفشور • +30% سقف غسيل)'
+                    : 'Shadow Finance Window (-2% Offshore • +30% Launder Cap)'
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' • ')}
+            </span>
+          </div>
+          <span className="font-mono text-[11px] opacity-90 shrink-0">
+            {isAr
+              ? `إيداع أوفشور ${offshoreWirePct}% • سحب ${offshoreRepatPct}%`
+              : `Offshore In ${offshoreWirePct}% • Out ${offshoreRepatPct}%`}
+          </span>
+        </div>
+      )}
+
       {/* Top Row: Front & Cargo Upgrades */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Money Laundering & Legal Front */}
@@ -140,7 +206,7 @@ export const BankFrontTab: React.FC<Props> = ({
               <span>
                 {isAr ? 'السقف الآمن:' : 'Safe Cap:'} $
                 {state.launderedToday.toLocaleString()} / $
-                {front.dailyCap.toLocaleString()}
+                {effectiveDailyCap.toLocaleString()}
               </span>
               <span>
                 {isAr ? 'العمولة:' : 'Fee:'} {Math.round(front.feeRate * 100)}%

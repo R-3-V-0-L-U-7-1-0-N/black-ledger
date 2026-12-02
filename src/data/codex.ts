@@ -312,16 +312,32 @@ export const CODEX_PAGES: CodexPage[] = [
     categoryEn: 'World & Smuggling',
     titleAr: 'الخريطة العالمية، الجمارك، وحرارة المسار',
     titleEn: 'Global Map, Customs & Route Heat',
-    subtitleAr: 'الـ 16 وجهة، معادلة التفتيش الجمركي الدقيقة، رشوة الحدود (-55%)، وقواعد العودة',
-    subtitleEn: 'All 16 destinations, exact customs risk formula, border bribes (-55%), and return rules',
+    subtitleAr: 'الـ 24 وجهة عبر 6 أقسام متوازنة، سمات المدن الحقيقية، والأحداث العالمية الديناميكية',
+    subtitleEn: 'All 24 destinations across 6 balanced tiers, mechanical City Traits & Global Map Events',
     sections: [
       {
-        headingAr: '1. تصنيف المدن والفتح التدريجي',
-        headingEn: '1. City Tiers & Progressive Unlocks',
+        headingAr: '1. الخريطة العالمية (24 مدينة × 6 أقسام متوازنة) وسمات المدن',
+        headingEn: '1. World Atlas (24 Cities × 6 Balanced Tiers) & City Traits',
         bodyAr:
-          'تبدأ بـ 6 مدن مفتوحة من اليوم الأول (الأحياء المحلية الثلاثة + ميديلين + الشفشاون + ميامي). مع ارتفاع صافي ثروتك تُفتح باقي الـ 10 مدن تلقائيًا حتى طوكيو ($150,000). كل رحلة تستغرق 1–3 أيام تُحسب خلالها فائدة الدين والمصاريف اليومية ودخل الواجهة وإنتاج المصانع.',
+          'تبدأ بـ 6 مدن مفتوحة من اليوم الأول (الأحياء المحلية الثلاثة + ميديلين + الشفشاون + ميامي)، ومع نمو ثروتك تُفتح 18 وجهة عالمية إضافية عبر 6 أقسام متوازنة لكل منها هوية اقتصادية وميكانيكية مستقلة (بدون تكرار عشوائي للسلع):',
         bodyEn:
-          'You begin with 6 unlocked cities (3 Local Districts + Medellin + Chefchaouen + Miami). The remaining 10 global markets unlock automatically as Net Worth rises up to Tokyo ($150,000). Multi-day travel ticks debt interest, upkeep, front income, and asset production for every day in transit.',
+          'You begin with 6 unlocked cities (3 Local Districts + Medellin + Chefchaouen + Miami), unlocking 18 more worldwide destinations across 6 balanced strategic tiers — each with distinct commodity niches and live mechanical traits:',
+        bulletsAr: [
+          'مناطق المنبع (6 مدن): مومباي (منبع الأدوية العالمي وأرخص سلائف $310)، ميديلين (كوكايين)، الشفشاون (حشيش)، تيجوانا (ميث/فينتانيل)، براغ (سبيد/كبتاجون)، وكابول (هيروين/مورفين).',
+          'المواني والمطارات (5 مدن): مضيق إسطنبول (سعة 320 ورشاوى حدود أرخص -20% مقابل تسخين مسار +35%)، روتردام، أنتويرب، وسخيبول وهونج كونج.',
+          'الأسواق الفاخرة (6 مدن بهويات مستقلة): ميامي (كوكايين/أوكسي/كودايين)، لندن (كيتامين/هيروين/زاناكس +20% شك غسيل)، لاس فيغاس (إكستاسي ومهلوسات +35% تذبذب)، دبي (كبتاجون/حشيش/مورفين + خصم -2% لحوالة الأوفشور)، سيدني (ميث/سبيد/كراك)، وطوكيو (فينتانيل/ميث/LSD).',
+          'الملاذات المالية (2 مدينة — Havens): زيورخ (+40% سقف غسيل، تبريد شك 2×، -2% أوفشور مقابل غرامة تدقيق +35%)، وجزر كايمان (رحلة يوم واحد، سحب الأوفشور 0% مجانًا، إيداع أوفشور -2%، وسقف غسيل +25%).',
+          'معاقل العالم السفلي (2 مدينة — Underworld): مرسيليا (-15% سلاح/ذخيرة، بيع سلاح 65%، وتبريد +1.5/يوم) وسيوداد خواريز (يوم واحد، -15% سلاح/ذخيرة، -25% صيانة أسلحة، بيع سلاح 60%، وتبريد +1.0/يوم). ملاحظة واقعية: خصم السلاح الثقيل في الخارج يتطلب حاويات شحن Cargo Lv.4+ ويرفع الـ Heat قليلًا (+1.5% محمول / +3% ثقيل).',
+          'الأحداث العالمية ومعاينة ربح الشحنة الصادقة: تظهر 2–3 أحداث عالمية مؤقتة (موسم مهرجانات +45%، إضراب جمارك -45%، فائض شحنات -28%، حملة DEA، أو نافذة تمويل ظل). وعند حمل بضاعة يعرض كل كارت مدينة تقدير بيع يوم الوصول وفق سقف الطلب الفعلي بالمدينة، وينبّهك إذا كانت شحنتك تحتاج أكثر من يوم لتصريفها!',
+        ],
+        bulletsEn: [
+          'Source Regions (6): Mumbai (Global Pharma origin & cheapest $310 Precursors), Medellin (Cocaine), Chefchaouen (Hashish), Tijuana (Meth/Fentanyl), Prague (Speed/Captagon), Kabul (Heroin/Morphine).',
+          'Ports & Airport Hubs (5): Istanbul Strait (320 cap & -20% border bribes vs +35% Route Heat), Rotterdam, Antwerp, Schiphol & Hong Kong.',
+          'Luxury Markets (6 — Distinct Identities): Miami (Cocaine/Oxy/Codeine), London (Ketamine/Heroin/Xanax, +20% launder suspicion), Las Vegas (Ecstasy/Psychedelics, +35% swings), Dubai (Captagon/Hashish/Morphine & -2% Offshore wire), Sydney (Meth/Speed/Crack), Tokyo (Fentanyl/Meth/LSD).',
+          'Shadow Finance Havens (2): Zurich (+40% Safe Launder Cap, 2× Suspicion cooling, -2% Offshore wire, +35% audit fine) & Cayman Islands (1d express, 0% Offshore withdrawal, -2% wire in, +25% Safe Launder Cap).',
+          'Underworld Black Markets (2): Marseille (-15% Arms/Ammo, 65% resale, +1.5/d cooling) & Ciudad Juarez (1d, -15% Arms/Ammo, -25% Weapon Repair, 60% resale, +1.0/d cooling). Realism guard: heavy non-portable arms discounts abroad require Cargo Lv.4+ and add minor smuggling Heat (+1.5% portable / +3% heavy).',
+          'Global Map Events & Honest Demand-Capped Payout Preview: 2–3 active global events reshape routes dynamically, and every city card previews realistic Day-1 unload revenue capped by actual city demand (flagging multi-day clear time when carrying bulk loads)!',
+        ],
       },
       {
         headingAr: '2. معادلة التفتيش الجمركي والرشوة (-55%)',
@@ -334,13 +350,13 @@ export const CODEX_PAGES: CodexPage[] = [
           'السفر الدولي بدون بضاعة (0w): خطر الجمارك 0% ولا تُخصم أي رشوة (إلا إذا كانت حرارتك 80%+ ولا تملك جواز سفر مزوّرًا، فتُستخدم الرشوة لكسر حظر الطيران).',
           'العودة من الخارج ببضاعة: العودة من مدينة دولية مثل الشفشاون إلى أي حي محلي تعبر الجمارك وتُظهر نسبة الخطر وتكلفة الرشوة بدقة.',
           'عقوبة المطارات الثقيلة: مطار سخيبول ومطار هونج كونج يضيفان +16% خطر جمارك إذا تجاوز وزن بضاعتك 120w.',
-          'تأثير الرشوة الجمركية: يخفض خطر التفتيش النهائي بنسبة 55% (×0.45)، وتكلفتها بحد أدنى $1,200 وتزيد مع التذكرة ووزن الشحنة وشريحة الحرارة وحرارة المسار.',
+          'تأثير الرشوة الجمركية: يخفض خطر التفتيش النهائي بنسبة 55% (×0.45)، وتكلفتها بحد أدنى $1,000 وتزيد مع التذكرة ووزن الشحنة وشريحة الحرارة وحرارة المسار (وتنخفض في مضيق إسطنبول -20% أو أثناء إضراب الجمارك -30%).',
         ],
         bulletsEn: [
           'Empty-Cargo International Travel (0w): 0% customs risk and $0 bribe charged (unless Heat ≥ 80% without a Fake Passport, where the bribe bypasses the No-Fly Alert).',
           'Returning Home with Cargo: Returning from any international city to a Local District crosses customs and carries full risk and bribe pricing.',
           'Heavy Airport Penalty: Flying into Schiphol or Hong Kong with >120w cargo adds a +16% customs risk penalty.',
-          'Border Bribe Effect: Cuts final interception risk by 55% (×0.45). Minimum cost is $1,200 and scales with ticket cost, cargo weight, Heat tier, and Route Heat.',
+          'Border Bribe Effect: Cuts final interception risk by 55% (×0.45). Minimum cost is $1,000 and scales with ticket cost, cargo weight, Heat tier, and Route Heat (discounted -20% in Istanbul or -30% during Customs Strikes).',
         ],
         callout: {
           kind: 'formula',

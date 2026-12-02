@@ -33,9 +33,6 @@ import {
   getMaxRunners,
   getTotalArsenalAmmo,
   getTotalArsenalWeapons,
-  getWeaponMaintainCost,
-  getWeaponRestockCost,
-  getWeaponSellValue,
   normalizeGangState,
 } from '../data/upgrades';
 import { GameState, Lang } from '../engine/types';
@@ -44,6 +41,13 @@ import { computeCombatDeployment, getEscapeChance } from '../engine/combat';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from '../engine/market';
 import { getAvailableEnforcers } from '../engine/assets';
 import { isLayingLow } from '../engine/heatOps';
+import {
+  getEffectiveAmmoRestockCost,
+  getEffectiveWeaponBuyCost,
+  getEffectiveWeaponMaintainCost,
+  getEffectiveWeaponSellValue,
+} from '../engine/worldEvents';
+import { CITY_MAP } from '../data/cities';
 import { getEffectiveGangBonusCost } from '../engine/reputation';
 
 interface Props {
@@ -111,7 +115,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
   // Bulk repair & restock cost previews
   const totalMaintainAllCost = WEAPON_CATALOG.reduce((sum, w) => {
     const st = norm.arsenal[w.id];
-    return sum + getWeaponMaintainCost(w.id, st, norm.armoryLevel);
+    return sum + getEffectiveWeaponMaintainCost(w.id, st, norm.armoryLevel, state.cityId);
   }, 0);
 
   let estRestockAllCost = 0;
@@ -125,7 +129,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
       const needed = Math.max(0, st.qty * w.ammoPerFight * 3 - st.ammo);
       const add = Math.min(needed, remSpace);
       if (add <= 0) continue;
-      const unitPrice = getWeaponRestockCost(w.id, norm.ammoDepotLevel) / w.ammoPackSize;
+      const unitPrice = getEffectiveAmmoRestockCost(w.id, norm.ammoDepotLevel, state.cityId) / w.ammoPackSize;
       estRestockAllCost += Math.round(add * unitPrice);
       estRestockAllRounds += add;
       remSpace -= add;
@@ -588,6 +592,27 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
       {/* === SUB-TAB 2: ARMORY, AMMO DEPOT & 7-CLASS ARSENAL === */}
       {subTab === 'arsenal' && (
         <div className="space-y-4">
+          {Boolean(CITY_MAP[state.cityId]?.traits?.weaponBuyDiscount) && (() => {
+            const c = CITY_MAP[state.cityId];
+            const sellPct = Math.round((c?.traits?.weaponSellRate ?? 0.55) * 100);
+            const repDisc = Math.round((c?.traits?.weaponRepairDiscount ?? 0) * 100);
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-950/45 border border-emerald-500/45 text-emerald-200 rounded-xl px-3 py-2 text-xs">
+                <span className="font-bold">
+                  {isAr
+                    ? `سوق السلاح السوداء (${c?.nameAr}): خصم -15% أسلحة وذخيرة • بيع ${sellPct}%${repDisc > 0 ? ` • صيانة -${repDisc}%` : ''}`
+                    : `Underworld Arms Bazaar (${c?.nameEn}): -15% Arms & Ammo • ${sellPct}% Resale${repDisc > 0 ? ` • -${repDisc}% Repair` : ''}`}
+                </span>
+                {!heavyTransit && (
+                  <span className="text-[11px] text-amber-300 font-semibold">
+                    {isAr
+                      ? 'خصم السلاح الثقيل يتطلب شحن Cargo Lv.4+'
+                      : 'Heavy arms discount requires Cargo Lv.4+'}
+                  </span>
+                )}
+              </div>
+            );
+          })()}
           {/* Armory vs Ammo Depot Infrastructure Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {/* Armory (Expensive Weapons Storage) */}
@@ -814,8 +839,9 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
               const st = norm.arsenal[w.id];
               const unlocked = w.tier <= armory.maxWeaponTier;
               const armoryFull = usedWeapons >= armory.weaponCapacity;
-              const restockCost = getWeaponRestockCost(w.id, norm.ammoDepotLevel);
-              const maintainCost = getWeaponMaintainCost(w.id, st, norm.armoryLevel);
+              const weaponBuyCost = getEffectiveWeaponBuyCost(w.id, state.cityId, state.cargoLevel);
+              const restockCost = getEffectiveAmmoRestockCost(w.id, norm.ammoDepotLevel, state.cityId);
+              const maintainCost = getEffectiveWeaponMaintainCost(w.id, st, norm.armoryLevel, state.cityId);
               const condColor =
                 st.condition >= 75
                   ? 'bg-emerald-500'
@@ -916,7 +942,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                         <button
                           type="button"
-                          disabled={isCrisis || armoryFull || totalFunds < w.unitCost}
+                          disabled={isCrisis || armoryFull || totalFunds < weaponBuyCost}
                           onClick={() => onAction(`buy_weapon:${w.id}`)}
                           className="col-span-2 sm:col-span-1 min-h-[40px] sm:min-h-0 bg-rose-600 hover:bg-rose-500 disabled:opacity-30 text-white py-1.5 px-2 rounded-lg font-bold cursor-pointer"
                         >
@@ -924,7 +950,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                             ? isAr
                               ? 'المخزن ممتلئ'
                               : 'Full'
-                            : `${isAr ? 'شراء' : 'Buy'} $${w.unitCost.toLocaleString()}`}
+                            : `${isAr ? 'شراء' : 'Buy'} $${weaponBuyCost.toLocaleString()}`}
                         </button>
 
                         <button
@@ -953,7 +979,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                       </div>
 
                       {(st.qty > 0 || st.ammo > 0) && (() => {
-                        const gunSell = getWeaponSellValue(w.id, st.condition);
+                        const gunSell = getEffectiveWeaponSellValue(w.id, st.condition, state.cityId, state.cargoLevel);
                         const ammoSellQty = Math.min(w.ammoPackSize, st.ammo);
                         const ammoSell = getAmmoSellValue(w.id, ammoSellQty);
                         return (

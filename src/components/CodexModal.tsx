@@ -367,7 +367,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
   if (id === 'cities') {
     return (
       <TableCard
-        title={isAr ? 'جدول الـ 16 مدينة عالمية بالكامل (مباشر)' : 'Complete 16-City Global Atlas (Live Data)'}
+        title={isAr ? `جدول الـ ${CITIES.length} مدينة عالمية بالكامل (مباشر)` : `Complete ${CITIES.length}-City Global Atlas (Live Data)`}
       >
         <table className="w-full text-[11px] text-start border-collapse">
           <thead className="bg-zinc-950/70 text-zinc-400">

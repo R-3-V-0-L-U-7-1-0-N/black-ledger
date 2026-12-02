@@ -12,9 +12,9 @@ import {
 } from 'lucide-react';
 import { BANK_CONSTANTS } from '../data/upgrades';
 import {
-  getOffshoreRepatriationFeeRate,
-  getOffshoreWireFeeRate,
-} from '../engine/bank';
+  getEffectiveCityOffshoreFeeRate,
+  getEffectiveOffshoreRepatriationRate,
+} from '../engine/worldEvents';
 import { GameState, Lang } from '../engine/types';
 
 export type BankAccountId = 'clean' | 'checking' | 'offshore';
@@ -98,8 +98,8 @@ export const BankTransferModal: React.FC<Props> = ({
 
   if (!open) return null;
 
-  const offshoreWireRate = getOffshoreWireFeeRate(state.frontLevel);
-  const offshoreRepatRate = getOffshoreRepatriationFeeRate();
+  const offshoreWireRate = getEffectiveCityOffshoreFeeRate(state);
+  const offshoreRepatRate = getEffectiveOffshoreRepatriationRate(state);
 
   const accountMeta: Record<
     BankAccountId,

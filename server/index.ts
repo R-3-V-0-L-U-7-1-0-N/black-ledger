@@ -11,6 +11,7 @@ import {
   DurationMode,
   ElectionCandidate,
   GameState,
+  GlobalMapEvent,
   WholesaleListing,
 } from '../src/engine/types';
 import {
@@ -136,7 +137,7 @@ const app = express();
 const statusHandler = (_req: express.Request, res: express.Response) => {
   res.json({
     ok: true,
-    version: 'release-v7-heat-codex',
+    version: 'release-v9.1-world-atlas',
     sandboxSupported: true,
     persistence: roomStore.mode,
     corsLocked: ALLOWED_ORIGINS.length > 0,
@@ -261,6 +262,7 @@ interface Room {
   sharedSaturation: GameState['saturation'];
   sharedThirst: Record<string, Record<string, number>>;
   sharedWholesaleListings: WholesaleListing[];
+  sharedMapEvents: GlobalMapEvent[];
   rivals: CouncilRival[];
   council: CouncilState;
   electionVotes: Record<string, string>;
@@ -471,6 +473,7 @@ function syncSharedEconomyToPlayers(room: Room) {
       saturation: room.sharedSaturation,
       thirst: room.sharedThirst,
       wholesaleListings: room.sharedWholesaleListings,
+      mapEvents: room.sharedMapEvents || [],
     };
   }
 }
@@ -486,6 +489,7 @@ function syncRoomCouncilToPlayers(room: Room) {
       saturation: room.sharedSaturation,
       thirst: room.sharedThirst,
       wholesaleListings: room.sharedWholesaleListings,
+      mapEvents: room.sharedMapEvents || [],
       council: {
         ...room.council,
         autoVoteMode: p.autoVoteMode,
@@ -665,6 +669,7 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
     p.state.saturation = room.sharedSaturation;
     p.state.thirst = room.sharedThirst;
     p.state.wholesaleListings = room.sharedWholesaleListings;
+    p.state.mapEvents = room.sharedMapEvents || [];
     p.state.council = {
       ...room.council,
       autoVoteMode: p.autoVoteMode,
@@ -684,6 +689,9 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
     room.sharedSaturation = p.state.saturation;
     room.sharedThirst = p.state.thirst || room.sharedThirst;
     room.sharedWholesaleListings = p.state.wholesaleListings || [];
+    if (idx === 0) {
+      room.sharedMapEvents = p.state.mapEvents || [];
+    }
     p.ready = false;
     p.pendingTravel = null;
   }
@@ -812,6 +820,7 @@ io.on('connection', (socket) => {
         sharedSaturation: initial.saturation,
         sharedThirst: initial.thirst || {},
         sharedWholesaleListings: initial.wholesaleListings || [],
+        sharedMapEvents: initial.mapEvents || [],
         rivals: initial.rivals,
         council: createInitialCouncil(),
         electionVotes: {},
@@ -906,6 +915,7 @@ io.on('connection', (socket) => {
       initial.saturation = room.sharedSaturation;
       initial.thirst = room.sharedThirst;
       initial.wholesaleListings = room.sharedWholesaleListings;
+      initial.mapEvents = room.sharedMapEvents || [];
 
       room.players[pid] = {
         playerId: pid,
@@ -1680,6 +1690,7 @@ async function bootstrap() {
 
     const restoredRoom: Room = {
       ...data,
+      sharedMapEvents: data.sharedMapEvents || [],
       players: restoredPlayers,
       electionTimer: null,
     };

@@ -139,7 +139,7 @@ type TabId = 'market' | 'travel' | 'assets' | 'bank' | 'gang' | 'council';
 
 const NAV_TABS = [
   { id: 'market', icon: ShoppingBag, ar: 'السوق (20)', en: 'Market (20)', shortAr: 'السوق', shortEn: 'Market' },
-  { id: 'travel', icon: Plane, ar: 'السفر (16)', en: 'Map (16)', shortAr: 'السفر', shortEn: 'Map' },
+  { id: 'travel', icon: Plane, ar: 'السفر (24)', en: 'Map (24)', shortAr: 'السفر', shortEn: 'Map' },
   { id: 'assets', icon: Factory, ar: 'الأصول', en: 'Assets', shortAr: 'الأصول', shortEn: 'Assets' },
   { id: 'bank', icon: Landmark, ar: 'البنك', en: 'Bank', shortAr: 'البنك', shortEn: 'Bank' },
   { id: 'gang', icon: Users, ar: 'العصابة', en: 'Gang', shortAr: 'العصابة', shortEn: 'Gang' },

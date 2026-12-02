@@ -1,10 +1,22 @@
 import React, { useState } from 'react';
-import { EyeOff, Flame, Lock, Plane, ShieldCheck } from 'lucide-react';
+import {
+  AlertTriangle,
+  EyeOff,
+  Flame,
+  Globe2,
+  Lock,
+  Plane,
+  ShieldCheck,
+  Sparkles,
+  TrendingUp,
+} from 'lucide-react';
 import { CITIES, CITY_MAP } from '../data/cities';
+import { COMMODITY_MAP } from '../data/commodities';
 import { CityType, GameState, Lang } from '../engine/types';
 import {
   calculateCustomsRisk,
   doesCustomsBribeApply,
+  getCargoUsed,
   getCustomsBribeCost,
   getHeatEffects,
   getNetWorth,
@@ -12,6 +24,11 @@ import {
   isCrossBorderRoute,
 } from '../engine/market';
 import { isLayingLow } from '../engine/heatOps';
+import {
+  estimateCargoPayoutInCity,
+  getActiveCityEvent,
+  normalizeMapEvents,
+} from '../engine/worldEvents';
 
 interface Props {
   state: GameState;
@@ -20,7 +37,13 @@ interface Props {
   onOpenHeat?: () => void;
 }
 
-const GROUPS: { type: CityType; ar: string; en: string; shortAr: string; shortEn: string }[] = [
+const GROUPS: {
+  type: CityType;
+  ar: string;
+  en: string;
+  shortAr: string;
+  shortEn: string;
+}[] = [
   {
     type: 'local',
     ar: 'الأحياء المحلية (مجاني)',
@@ -30,24 +53,38 @@ const GROUPS: { type: CityType; ar: string; en: string; shortAr: string; shortEn
   },
   {
     type: 'source',
-    ar: 'مناطق المنبع والإنتاج',
-    en: 'Global Source Regions',
+    ar: 'مناطق المنبع والإنتاج (أرخص شراء)',
+    en: 'Global Source Regions (Cheapest Buy)',
     shortAr: 'المنبع',
     shortEn: 'Source',
   },
   {
     type: 'hub',
-    ar: 'المواني والمطارات الاستراتيجية',
-    en: 'Ports & Airport Hubs',
+    ar: 'المواني والمطارات الاستراتيجية (سعة ضخمة)',
+    en: 'Ports & Airport Hubs (High Volume)',
     shortAr: 'المواني',
     shortEn: 'Hubs',
   },
   {
     type: 'luxury',
-    ar: 'الأسواق الفاخرة (أعلى بيع)',
-    en: 'Luxury Markets (Top Selling)',
+    ar: 'الأسواق الفاخرة (أعلى بيع — تخصصات متميزة)',
+    en: 'Luxury Markets (Top Selling — Distinct Demand)',
     shortAr: 'الفاخرة',
     shortEn: 'Luxury',
+  },
+  {
+    type: 'haven',
+    ar: 'الملاذات المالية (غسيل وأوفشور)',
+    en: 'Shadow Finance Havens (Laundering & Offshore)',
+    shortAr: 'ملاذ مالي',
+    shortEn: 'Havens',
+  },
+  {
+    type: 'underworld',
+    ar: 'معاقل العالم السفلي (سوق السلاح والتبريد)',
+    en: 'Underworld Black Markets (Arms Bazaar & Cool-Off)',
+    shortAr: 'عالم سفلي',
+    shortEn: 'Underworld',
   },
 ];
 
@@ -61,6 +98,8 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel, onOpenHeat }
   const heatFx = getHeatEffects(state.heat);
   const currentCity = CITY_MAP[state.cityId];
   const layingLow = isLayingLow(state);
+  const cargoUsed = getCargoUsed(state.inventory);
+  const activeEvents = normalizeMapEvents(state.mapEvents);
 
   const visibleGroups =
     groupFilter === 'all' ? GROUPS : GROUPS.filter((g) => g.type === groupFilter);
@@ -86,6 +125,52 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel, onOpenHeat }
               {isAr ? 'إدارة الاختفاء' : 'Manage Cover'}
             </button>
           )}
+        </div>
+      )}
+
+      {/* Live Global Map Events Ticker */}
+      {activeEvents.length > 0 && (
+        <div className="bg-zinc-900/90 border border-amber-500/35 rounded-xl p-3 space-y-2">
+          <div className="flex items-center gap-1.5 font-bold text-amber-300">
+            <Globe2 className="w-4 h-4 shrink-0" />
+            <span>
+              {isAr
+                ? `أحداث الخريطة العالمية النشطة (${activeEvents.length})`
+                : `Active Global Map Events (${activeEvents.length})`}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+            {activeEvents.map((ev) => {
+              const daysLeft = Math.max(1, ev.expiresDay - state.day);
+              const isDanger = ev.kind === 'dea_crackdown';
+              return (
+                <div
+                  key={ev.id}
+                  className={`rounded-lg border px-2.5 py-2 space-y-0.5 ${
+                    isDanger
+                      ? 'bg-rose-950/35 border-rose-500/40'
+                      : 'bg-zinc-950/90 border-zinc-800'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`font-bold truncate ${
+                        isDanger ? 'text-rose-300' : 'text-amber-300'
+                      }`}
+                    >
+                      {isAr ? ev.titleAr : ev.titleEn}
+                    </span>
+                    <span className="font-mono text-[10px] text-zinc-400 shrink-0">
+                      {daysLeft}d
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-zinc-300 leading-snug">
+                    {isAr ? ev.effectAr : ev.effectEn}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -118,7 +203,7 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel, onOpenHeat }
         </label>
       </div>
 
-      {/* Quick Region Filter Pills (1-tap jump on phones, clean bar on desktop) */}
+      {/* 6-Category Region Filter Pills */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
         <button
           type="button"
@@ -191,14 +276,26 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel, onOpenHeat }
                 const canTravel =
                   !isHere && !lockedByWealth && !noFlyBlocked && canAfford;
 
+                const cityEv = getActiveCityEvent(activeEvents, city.id);
+                const cargoPreview =
+                  !isHere && cargoUsed > 0
+                    ? estimateCargoPayoutInCity(state, city.id, totalFare)
+                    : null;
+
+                const specEntries = Object.entries(city.specialties).slice(0, 4);
+
                 return (
                   <div
                     key={city.id}
-                    className={`rounded-xl border p-3.5 flex flex-col justify-between gap-3 ${
+                    className={`rounded-xl border p-3.5 flex flex-col justify-between gap-2.5 ${
                       isHere
                         ? 'bg-emerald-950/20 border-emerald-500/50'
                         : lockedByWealth
                         ? 'bg-zinc-950/60 border-zinc-800/70 opacity-65'
+                        : cityEv
+                        ? cityEv.kind === 'dea_crackdown'
+                          ? 'bg-rose-950/15 border-rose-500/45'
+                          : 'bg-zinc-900/90 border-amber-500/45'
                         : 'bg-zinc-900/80 border-zinc-800'
                     }`}
                   >
@@ -217,12 +314,124 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel, onOpenHeat }
                         </span>
                       </div>
 
+                      {/* Trait Badge + Active Global Event Pill */}
+                      {(city.traits || cityEv) && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {city.traits && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-sky-950/60 border border-sky-500/40 text-sky-200 px-2 py-0.5 rounded-md">
+                              {isAr ? city.traits.badgeAr : city.traits.badgeEn}
+                            </span>
+                          )}
+                          {cityEv && (
+                            <span
+                              className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                                cityEv.kind === 'dea_crackdown'
+                                  ? 'bg-rose-950/70 border-rose-500/50 text-rose-200'
+                                  : 'bg-amber-950/70 border-amber-500/50 text-amber-200'
+                              }`}
+                            >
+                              <Sparkles className="w-3 h-3 shrink-0" />
+                              {isAr ? cityEv.titleAr : cityEv.titleEn} (
+                              {Math.max(1, cityEv.expiresDay - state.day)}d)
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Signature Specialty Commodities Chips */}
+                      {specEntries.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1 pt-0.5 font-mono text-[10px]">
+                          {specEntries.map(([cid, mult]) => {
+                            const com = COMMODITY_MAP[cid];
+                            if (!com) return null;
+                            const isCheap = mult <= 0.75;
+                            const isHigh = mult >= 1.35;
+                            return (
+                              <span
+                                key={cid}
+                                className={`px-1.5 py-0.5 rounded border ${
+                                  isHigh
+                                    ? 'bg-emerald-950/50 border-emerald-500/35 text-emerald-300'
+                                    : isCheap
+                                    ? 'bg-sky-950/50 border-sky-500/35 text-sky-300'
+                                    : 'bg-zinc-950 border-zinc-800 text-zinc-300'
+                                }`}
+                              >
+                                {isAr ? com.nameAr : com.nameEn} {mult.toFixed(2)}×
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+
                       <div className="text-[11px] text-emerald-400 leading-snug">
                         + {isAr ? city.prosAr : city.prosEn}
                       </div>
                       <div className="text-[11px] text-rose-400 leading-snug">
                         - {isAr ? city.consAr : city.consEn}
                       </div>
+
+                      {/* Honest Demand-Capped Cargo Payout Preview */}
+                      {cargoPreview?.hasCargo && !lockedByWealth && (
+                        <div className="bg-zinc-950/90 border border-zinc-800 rounded-lg px-2.5 py-1.5 space-y-1 font-mono text-[11px]">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="inline-flex items-center gap-1 text-zinc-400 font-sans">
+                              <TrendingUp className="w-3 h-3 text-emerald-400 shrink-0" />
+                              {cargoPreview.isDemandCapped
+                                ? isAr
+                                  ? `بيع يوم 1 (~${cargoPreview.day1SellablePct}%):`
+                                  : `Day-1 Sale (~${cargoPreview.day1SellablePct}%):`
+                                : isAr
+                                ? 'تقدير بيع حمولتك:'
+                                : 'Est. Cargo Sale:'}{' '}
+                              <strong className="font-mono text-zinc-100">
+                                ${(
+                                  cargoPreview.isDemandCapped
+                                    ? cargoPreview.estDay1Revenue
+                                    : cargoPreview.estRevenue
+                                ).toLocaleString()}
+                              </strong>
+                            </span>
+                            <span
+                              className={`font-bold ${
+                                (cargoPreview.isDemandCapped
+                                  ? cargoPreview.estDay1NetProfit
+                                  : cargoPreview.estNetProfit) >= 0
+                                  ? 'text-emerald-400'
+                                  : 'text-rose-400'
+                              }`}
+                            >
+                              {isAr ? 'صافي:' : 'Net:'}{' '}
+                              {(cargoPreview.isDemandCapped
+                                ? cargoPreview.estDay1NetProfit
+                                : cargoPreview.estNetProfit) >= 0
+                                ? '+'
+                                : ''}
+                              $
+                              {(cargoPreview.isDemandCapped
+                                ? cargoPreview.estDay1NetProfit
+                                : cargoPreview.estNetProfit
+                              ).toLocaleString()}
+                            </span>
+                          </div>
+                          {cargoPreview.isDemandCapped && (
+                            <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-amber-300/90 border-t border-zinc-800/80 pt-1">
+                              <span className="inline-flex items-center gap-1 font-sans">
+                                <AlertTriangle className="w-3 h-3 shrink-0" />
+                                {isAr
+                                  ? `الطلب محدود: تصريف كامل الشحنة يحتاج ~${cargoPreview.estDaysToClear} أيام`
+                                  : `Demand capped: full unload takes ~${cargoPreview.estDaysToClear}d`}
+                              </span>
+                              <span>
+                                {isAr ? 'الإجمالي:' : 'Full:'} $
+                                {cargoPreview.estRevenue.toLocaleString()} (
+                                {cargoPreview.estNetProfit >= 0 ? '+' : ''}$
+                                {cargoPreview.estNetProfit.toLocaleString()})
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 pt-2.5 border-t border-zinc-800/80">

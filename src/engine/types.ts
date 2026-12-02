@@ -25,7 +25,51 @@ export interface Commodity {
   descEn: string;
 }
 
-export type CityType = 'local' | 'source' | 'luxury' | 'hub';
+export type CityType =
+  | 'local'
+  | 'source'
+  | 'luxury'
+  | 'hub'
+  | 'haven'
+  | 'underworld';
+
+export interface CityTraits {
+  badgeAr: string;
+  badgeEn: string;
+  offshoreFeeDelta?: number;      // e.g. -0.02 in Dubai / Zurich / Cayman (min 2% wire fee)
+  offshoreWithdrawDelta?: number; // e.g. -0.02 in Cayman (0% offshore repatriation!)
+  launderCapMult?: number;        // e.g. 1.40 in Zurich, 1.25 in Cayman
+  launderSuspMult?: number;       // e.g. 1.20 in London (+20% launder suspicion pressure)
+  suspicionDecayMult?: number;    // e.g. 2.0 in Zurich (2x daily suspicion cooling)
+  auditFineMult?: number;         // e.g. 1.35 in Zurich (harsher audit fine if caught)
+  weaponBuyDiscount?: number;     // e.g. 0.15 in Marseille & Juarez (-15% weapons & ammo)
+  weaponSellRate?: number;        // e.g. 0.65 in Marseille, 0.60 in Juarez (vs 55%)
+  weaponRepairDiscount?: number;  // e.g. 0.25 in Juarez (-25% gun maintenance cost)
+  bribeCostMult?: number;         // e.g. 0.80 in Istanbul (-20% customs bribe cost)
+  routeHeatGainMult?: number;     // e.g. 1.35 in Istanbul (+35% route heat build)
+  heatDecayBonus?: number;        // e.g. 1.5 in Marseille, 1.0 in Juarez
+  volatilityMult?: number;        // e.g. 1.35 in Las Vegas (wilder daily swings)
+  heavyAirportPenalty?: boolean;  // true for Schiphol & Hong Kong (>120w +16% customs)
+}
+
+export type MapEventKind =
+  | 'festival_boom'
+  | 'customs_strike'
+  | 'dea_crackdown'
+  | 'port_surplus'
+  | 'shadow_amnesty';
+
+export interface GlobalMapEvent {
+  id: string;
+  cityId: string;
+  kind: MapEventKind;
+  commodities?: string[];
+  titleAr: string;
+  titleEn: string;
+  effectAr: string;
+  effectEn: string;
+  expiresDay: number;
+}
 
 export interface City {
   id: string;
@@ -47,6 +91,7 @@ export interface City {
   consAr: string;
   consEn: string;
   unlockMinNetWorth: number;
+  traits?: CityTraits;
 }
 
 export interface InventoryItem {
@@ -459,6 +504,7 @@ export interface GameState {
   loanShark?: LoanSharkState;
   ledger?: LedgerState;
   heatOps?: HeatOpsState;
+  mapEvents?: GlobalMapEvent[];
 
   activeRaid: RaidEncounter | null;
   activeTrial: LegalCase | null;
