@@ -1141,12 +1141,20 @@ export const SandboxPanel: React.FC<Props> = ({
                             xray.netDailyCashflow >= 0 ? 'text-emerald-400' : 'text-rose-400'
                           }`}
                         >
-                          {xray.netDailyCashflow >= 0 ? '+' : ''}$
-                          {xray.netDailyCashflow.toLocaleString()}/d
+                          {xray.netDailyCashflow === 0
+                            ? '$0/d'
+                            : xray.netDailyCashflow > 0
+                            ? `+$${xray.netDailyCashflow.toLocaleString()}/d`
+                            : `-$${Math.abs(xray.netDailyCashflow).toLocaleString()}/d`}
                         </div>
                         <div className="text-[10px] text-zinc-500">
-                          +${xray.dailyFrontIncome.toLocaleString()} / -$
-                          {xray.dailyUpkeepTotal.toLocaleString()}
+                          {xray.dailyFrontIncome > 0
+                            ? `+$${xray.dailyFrontIncome.toLocaleString()}`
+                            : '$0'}{' '}
+                          /{' '}
+                          {xray.dailyUpkeepTotal > 0
+                            ? `-$${xray.dailyUpkeepTotal.toLocaleString()}`
+                            : '$0'}
                         </div>
                       </div>
 

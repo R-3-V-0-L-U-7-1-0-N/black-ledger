@@ -1082,7 +1082,7 @@ export const TopBar: React.FC<Props> = ({
                   {isAr ? 'فائدة يومية موفَّرة:' : 'Daily Interest Saved:'}
                 </span>
                 <span className="font-bold text-emerald-400">
-                  +${dailyInterestSaved.toLocaleString()}/d
+                  {dailyInterestSaved > 0 ? `+$${dailyInterestSaved.toLocaleString()}/d` : '$0/d'}
                 </span>
               </div>
             </div>

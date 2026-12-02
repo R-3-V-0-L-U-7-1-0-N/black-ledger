@@ -691,14 +691,14 @@ export const CODEX_PAGES: CodexPage[] = [
         bodyEn:
           'Federal arrest seizes pocket cargo and 100% of Dirty Cash and builds a Prosecution Case (12–95) driven by Heat, Suspicion, and seized value vs. your Front level and Lawyer:',
         bulletsAr: [
-          'الدفاع القانوني الكامل (Full Legal Defense): فرصته = 100 − CaseStrength (+12 مع المحامي، محصور 10%–86%). الفوز = براءة كاملة مقابل أتعاب المحاماة وحساباتك سليمة. الخسارة = تجميد ومصادرة الكاش والجاري والشهادات والسندات المحلية بالكامل (الأوفشور وحده هو المحصّن 100% — تنجو بعد 10 أيام سجن فقط إذا كان لديك $10,000+ في الأوفشور، وإلا Game Over!).',
-          'صفقة الإقرار بالذنب (Plea Deal): نجاة مضمونة 100%! تدفع غرامة فيدرالية (حتى حدود رصيدك المتاح) وتقضي 5 أيام سجن وتخرج بحساب الأوفشور سليمًا بالكامل.',
-          'صفقة الوشاية (Flip / Informant): تختار منافسًا من مجلس العرّاب لتسليمه للـ FBI! تخرج خلال يومين بربع الغرامة فقط وتخسّر المنافس 28% من ثروته، لكن علاقتك به تصبح −100 وتغضب باقي المجلس (−20) وينهار ولاء عصابتك (−35).',
+          'الدفاع القانوني الكامل (Full Legal Defense): فرصته = 100 − CaseStrength (+12 مع المحامي، محصور 10%–86%). الفوز = براءة كاملة مقابل أتعاب المحاماة (وأي عجز عن دفعها يُرحّل عليك كدين) وحساباتك سليمة. الخسارة = تجميد ومصادرة الكاش والجاري والشهادات والسندات المحلية بالكامل (الأوفشور وحده هو المحصّن 100% — تنجو بعد 10 أيام سجن فقط إذا كان لديك $10,000+ في الأوفشور، وإلا Game Over!).',
+          'صفقة الإقرار بالذنب (Plea Deal): نجاة مضمونة 100% بشرط امتلاك كامل الغرامة الفيدرالية في الكاش/الجاري (تُقفل إذا عجز رصيدك عن دفعها)، وتقضي 5 أيام سجن وتخرج بحساب الأوفشور سليمًا بالكامل.',
+          'صفقة الوشاية (Flip / Informant): متاحة دائمًا حتى لو كان رصيدك $0! تختار منافسًا من مجلس العرّاب لتسليمه للـ FBI؛ تخرج خلال يومين بربع الغرامة فقط (وأي عجز يُرحّل للدين) وتخسّر المنافس 28% من ثروته، لكن علاقتك به تصبح −100 وتغضب باقي المجلس (−20) وينهار ولاء عصابتك (−35) وتُوسم كوشّاي 15 يومًا.',
         ],
         bulletsEn: [
-          'Full Legal Defense: Odds = 100 − CaseStrength (+12 with Lawyer, clamped 10%–86%). Win = full acquittal for legal fee with all bank accounts intact. Loss = total domestic freeze seizing Cash, Checking, CDs & Bonds (ONLY Offshore is FBI-proof — survive after 10 days ONLY if Offshore ≥ $10,000; otherwise Game Over!).',
-          'Plea Deal: 100% guaranteed survival! Pay a federal fine (capped at available domestic funds) and serve 5 days, keeping Offshore completely safe.',
-          'Flip / Informant Deal: Hand a Council Rival to the FBI! Out in 2 days at 25% of the plea fine, slashing the target rival’s Net Worth by 28%, but setting their relation to −100, angering all rivals (−20), and tanking Gang Loyalty (−35).',
+          'Full Legal Defense: Odds = 100 − CaseStrength (+12 with Lawyer, clamped 10%–86%). Win = full acquittal for legal fee (any unpaid shortfall is added to Debt) with all bank accounts intact. Loss = total domestic freeze seizing Cash, Checking, CDs & Bonds (ONLY Offshore is FBI-proof — survive after 10 days ONLY if Offshore ≥ $10,000; otherwise Game Over!).',
+          'Plea Deal: 100% guaranteed survival when you can cover the full federal settlement fine in Cash/Checking (locked if funds are short), serving 5 days while keeping Offshore completely safe.',
+          'Flip / Informant Deal: Always available even at $0 cash! Hand a Council Rival to the FBI — out in 2 days at 25% of the plea fine (unpaid shortfall added to Debt), slashing the target rival’s Net Worth by 28%, setting their relation to −100, angering all rivals (−20), tanking Gang Loyalty (−35), and marking you Snitch for 15 days.',
         ],
       },
     ],

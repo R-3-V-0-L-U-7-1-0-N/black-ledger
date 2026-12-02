@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
+  ChevronUp,
   Crown,
   DollarSign,
   FileText,
+  MapPin,
   ScrollText,
   Search,
   ShoppingBag,
@@ -11,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { CITY_MAP } from '../data/cities';
+import { COMMODITY_MAP } from '../data/commodities';
 import { normalizeLedgerState } from '../engine/ledger';
 import { GameState, Lang, LedgerCategory, LedgerEntry } from '../engine/types';
 
@@ -26,10 +29,20 @@ type FilterTab = 'all' | LedgerCategory;
 const PAGE_SIZE = 40;
 
 function formatSignedMoney(val: number): string {
-  const abs = Math.abs(Math.round(val)).toLocaleString();
-  if (val > 0) return `+$${abs}`;
-  if (val < 0) return `-$${abs}`;
-  return '$0';
+  const rounded = Math.round(val);
+  if (rounded === 0) return '$0';
+  const abs = Math.abs(rounded).toLocaleString();
+  return rounded > 0 ? `+$${abs}` : `-$${abs}`;
+}
+
+function formatOutflow(val: number): string {
+  const rounded = Math.max(0, Math.round(val));
+  return rounded === 0 ? '$0' : `-$${rounded.toLocaleString()}`;
+}
+
+function formatInflow(val: number): string {
+  const rounded = Math.max(0, Math.round(val));
+  return rounded === 0 ? '$0' : `+$${rounded.toLocaleString()}`;
 }
 
 export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => {
@@ -37,6 +50,7 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
   const [search, setSearch] = useState('');
   const [dayFilter, setDayFilter] = useState('');
   const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -254,16 +268,15 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
                 {isAr ? 'المصاريف والفوائد والعمولات' : 'Upkeep, Interest & Fees'}
               </div>
               <div className="text-sm font-black text-rose-400">
-                -$
-                {(
+                {formatOutflow(
                   st.totalUpkeepPaid +
-                  st.totalInterestAccrued +
-                  st.totalLaunderFees
-                ).toLocaleString()}
+                    st.totalInterestAccrued +
+                    st.totalLaunderFees
+                )}
               </div>
               <div className="text-[10px] text-zinc-500 truncate">
-                {isAr ? 'دخل/بنك:' : 'Pass/Bnk:'} +$
-                {(st.totalPassiveIncome + st.totalBankYield).toLocaleString()}
+                {isAr ? 'دخل/بنك:' : 'Pass/Bnk:'}{' '}
+                {formatInflow(st.totalPassiveIncome + st.totalBankYield)}
               </div>
             </div>
 
@@ -272,7 +285,7 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
                 {isAr ? 'الرشاوى والغرامات والديون' : 'Fines, Bribes & Debt'}
               </div>
               <div className="text-sm font-black text-amber-300">
-                -${st.totalFinesAndBribes.toLocaleString()}
+                {formatOutflow(st.totalFinesAndBribes)}
               </div>
               <div className="text-[10px] text-zinc-500 truncate">
                 {isAr ? 'سُدّد دين:' : 'Debt Paid:'} ${st.totalDebtPaid.toLocaleString()}
@@ -331,58 +344,174 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
                         ? 'border-emerald-500/30 bg-zinc-900/75'
                         : 'border-zinc-800/90 bg-zinc-900/60';
 
+                    const isExpanded = expandedId === ev.id;
+                    const cityObj = ev.cityId ? CITY_MAP[ev.cityId] : null;
+                    const itemObj = ev.itemId ? COMMODITY_MAP[ev.itemId] : null;
+
                     return (
                       <div
                         key={ev.id}
-                        className={`rounded-xl border px-3 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 ${borderAccent}`}
+                        className={`rounded-xl border transition ${borderAccent} ${
+                          isExpanded ? 'ring-1 ring-emerald-500/40' : ''
+                        }`}
                       >
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span
-                              className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded border shrink-0 ${catBadge}`}
-                            >
-                              {ev.category}
-                            </span>
-                            <span className="font-bold text-zinc-100">
-                              {isAr ? ev.titleAr : ev.titleEn}
+                        <button
+                          type="button"
+                          onClick={() => setExpandedId(isExpanded ? null : ev.id)}
+                          aria-expanded={isExpanded}
+                          className="w-full text-start px-3 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 cursor-pointer hover:bg-white/[0.02] rounded-xl"
+                        >
+                          <div className="min-w-0 space-y-0.5 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded border shrink-0 ${catBadge}`}
+                              >
+                                {ev.category}
+                              </span>
+                              <span className="font-bold text-zinc-100">
+                                {isAr ? ev.titleAr : ev.titleEn}
+                              </span>
+                            </div>
+                            {(ev.detailAr || ev.detailEn) && (
+                              <div className="text-[11px] text-zinc-400 leading-relaxed">
+                                {isAr ? ev.detailAr : ev.detailEn}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex items-center justify-end gap-2 shrink-0">
+                            <div className="flex sm:flex-col items-end justify-end gap-1.5 sm:gap-0.5 font-mono">
+                              {typeof ev.cashDelta === 'number' && ev.cashDelta !== 0 && (
+                                <span
+                                  className={`font-black text-xs ${
+                                    ev.cashDelta > 0 ? 'text-emerald-400' : 'text-rose-400'
+                                  }`}
+                                >
+                                  {formatSignedMoney(ev.cashDelta)}
+                                </span>
+                              )}
+                              {typeof ev.debtDelta === 'number' && ev.debtDelta !== 0 && (
+                                <span
+                                  className={`text-[10px] font-bold ${
+                                    ev.debtDelta < 0 ? 'text-emerald-300' : 'text-amber-300'
+                                  }`}
+                                >
+                                  {isAr ? 'دين:' : 'Debt:'} {formatSignedMoney(ev.debtDelta)}
+                                </span>
+                              )}
+                              {typeof ev.profit === 'number' && ev.profit !== 0 && (
+                                <span
+                                  className={`text-[10px] font-bold ${
+                                    ev.profit > 0 ? 'text-emerald-300' : 'text-rose-300'
+                                  }`}
+                                >
+                                  P&L {formatSignedMoney(ev.profit)}
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-zinc-500">
+                              {isExpanded ? (
+                                <ChevronUp className="w-4 h-4" />
+                              ) : (
+                                <ChevronDown className="w-4 h-4" />
+                              )}
                             </span>
                           </div>
-                          {(ev.detailAr || ev.detailEn) && (
-                            <div className="text-[11px] text-zinc-400 leading-relaxed">
-                              {isAr ? ev.detailAr : ev.detailEn}
-                            </div>
-                          )}
-                        </div>
+                        </button>
 
-                        <div className="flex sm:flex-col items-end justify-end gap-1.5 sm:gap-0.5 font-mono shrink-0">
-                          {typeof ev.cashDelta === 'number' && ev.cashDelta !== 0 && (
-                            <span
-                              className={`font-black text-xs ${
-                                ev.cashDelta > 0 ? 'text-emerald-400' : 'text-rose-400'
-                              }`}
-                            >
-                              {formatSignedMoney(ev.cashDelta)}
-                            </span>
-                          )}
-                          {typeof ev.debtDelta === 'number' && ev.debtDelta !== 0 && (
-                            <span
-                              className={`text-[10px] font-bold ${
-                                ev.debtDelta < 0 ? 'text-emerald-300' : 'text-amber-300'
-                              }`}
-                            >
-                              {isAr ? 'دين:' : 'Debt:'} {formatSignedMoney(ev.debtDelta)}
-                            </span>
-                          )}
-                          {typeof ev.profit === 'number' && ev.profit !== 0 && (
-                            <span
-                              className={`text-[10px] font-bold ${
-                                ev.profit > 0 ? 'text-emerald-300' : 'text-rose-300'
-                              }`}
-                            >
-                              P&L {formatSignedMoney(ev.profit)}
-                            </span>
-                          )}
-                        </div>
+                        {isExpanded && (
+                          <div className="px-3 pb-3 pt-2 border-t border-zinc-800/80 space-y-2 text-[11px] bg-zinc-950/60 rounded-b-xl">
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono">
+                              <div className="bg-zinc-900/90 border border-zinc-800 rounded-lg px-2 py-1.5">
+                                <div className="text-[9px] text-zinc-500 font-sans">
+                                  {isAr ? 'اليوم والموقع' : 'Day & Location'}
+                                </div>
+                                <div className="text-zinc-200 font-bold flex items-center gap-1 truncate">
+                                  <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
+                                  <span className="truncate">
+                                    D{ev.day} • {cityObj ? (isAr ? cityObj.nameAr : cityObj.nameEn) : '—'}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="bg-zinc-900/90 border border-zinc-800 rounded-lg px-2 py-1.5">
+                                <div className="text-[9px] text-zinc-500 font-sans">
+                                  {isAr ? 'الأثر النقدي' : 'Cash Impact'}
+                                </div>
+                                <div
+                                  className={`font-bold ${
+                                    (ev.cashDelta ?? 0) > 0
+                                      ? 'text-emerald-400'
+                                      : (ev.cashDelta ?? 0) < 0
+                                      ? 'text-rose-400'
+                                      : 'text-zinc-300'
+                                  }`}
+                                >
+                                  {formatSignedMoney(ev.cashDelta ?? 0)}
+                                </div>
+                              </div>
+
+                              <div className="bg-zinc-900/90 border border-zinc-800 rounded-lg px-2 py-1.5">
+                                <div className="text-[9px] text-zinc-500 font-sans">
+                                  {isAr ? 'أثر الدين' : 'Debt Impact'}
+                                </div>
+                                <div
+                                  className={`font-bold ${
+                                    (ev.debtDelta ?? 0) < 0
+                                      ? 'text-emerald-400'
+                                      : (ev.debtDelta ?? 0) > 0
+                                      ? 'text-amber-300'
+                                      : 'text-zinc-300'
+                                  }`}
+                                >
+                                  {formatSignedMoney(ev.debtDelta ?? 0)}
+                                </div>
+                              </div>
+
+                              <div className="bg-zinc-900/90 border border-zinc-800 rounded-lg px-2 py-1.5">
+                                <div className="text-[9px] text-zinc-500 font-sans">
+                                  {isAr ? 'كود العملية' : 'Audit Code'}
+                                </div>
+                                <div className="text-zinc-300 font-bold truncate">{ev.kind}</div>
+                              </div>
+                            </div>
+
+                            {(itemObj || typeof ev.qty === 'number' || typeof ev.profit === 'number') && (
+                              <div className="flex flex-wrap gap-2 font-mono text-[10px]">
+                                {itemObj && (
+                                  <span className="bg-zinc-900 border border-zinc-800 rounded px-2 py-0.5 text-sky-300">
+                                    {isAr ? 'السلعة:' : 'Item:'} {isAr ? itemObj.nameAr : itemObj.nameEn}
+                                  </span>
+                                )}
+                                {typeof ev.qty === 'number' && ev.qty > 0 && (
+                                  <span className="bg-zinc-900 border border-zinc-800 rounded px-2 py-0.5 text-zinc-200">
+                                    {isAr ? 'الكمية:' : 'Qty:'} {ev.qty.toLocaleString()}
+                                  </span>
+                                )}
+                                {typeof ev.unitPrice === 'number' && ev.unitPrice > 0 && (
+                                  <span className="bg-zinc-900 border border-zinc-800 rounded px-2 py-0.5 text-amber-300">
+                                    {isAr ? 'سعر الوحدة:' : 'Unit:'} ${ev.unitPrice.toLocaleString()}
+                                  </span>
+                                )}
+                                {typeof ev.profit === 'number' && (
+                                  <span
+                                    className={`bg-zinc-900 border border-zinc-800 rounded px-2 py-0.5 font-bold ${
+                                      ev.profit >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                                    }`}
+                                  >
+                                    {isAr ? 'صافي الربح:' : 'Realized P&L:'} {formatSignedMoney(ev.profit)}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
+                            {(ev.detailAr || ev.detailEn) && (
+                              <div className="text-zinc-300 bg-zinc-900/70 border border-zinc-800/80 rounded-lg px-2.5 py-2 leading-relaxed">
+                                {isAr ? ev.detailAr : ev.detailEn}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}

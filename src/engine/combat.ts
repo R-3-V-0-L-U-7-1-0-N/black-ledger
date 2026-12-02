@@ -1178,8 +1178,8 @@ function initiateLegalCase(
     reasonEn,
   };
 
-  return {
-    nextState: {
+  const arrestedState = recordLedger(
+    {
       ...state,
       prngState: rng,
       dirtyCash: Math.max(0, state.dirtyCash - seizedDirtyCash),
@@ -1188,13 +1188,28 @@ function initiateLegalCase(
       activeRaid: null,
       activeTrial: legalCase,
     },
+    {
+      category: 'gang',
+      kind: 'arrest_seizure',
+      cityId: state.cityId,
+      cashDelta: seizedDirtyCash > 0 ? -seizedDirtyCash : undefined,
+      titleAr: isFBI ? 'القبض عليك وإحالتك لمحكمة الـ FBI' : 'القبض عليك واحتجازك في قسم الشرطة',
+      titleEn: isFBI ? 'Arrested & Indicted for FBI Federal Trial' : 'Arrested & Held in Police Custody',
+      detailAr: `${reasonAr} • المصادرة: كاش قذر $${seizedDirtyCash.toLocaleString()} وبضاعة $${seizedCargoValue.toLocaleString()} • قوة الملف: ${caseStrength}%`,
+      detailEn: `${reasonEn} • Seized: $${seizedDirtyCash.toLocaleString()} dirty cash & $${seizedCargoValue.toLocaleString()} cargo • Case: ${caseStrength}%`,
+      severity: 'danger',
+    }
+  );
+
+  return {
+    nextState: arrestedState,
     logType: 'danger',
     ar: isFBI
-      ? `تم القبض عليك من الـ FBI وإحالتك لمحاكمة فيدرالية! (صودرت البضاعة و$${seizedDirtyCash.toLocaleString()} كاش قذر).`
-      : `تم احتجازك في قسم الشرطة! (صودرت البضاعة و$${seizedDirtyCash.toLocaleString()} كاش قذر). اختر مسارك القانوني.`,
+      ? `تم القبض عليك من الـ FBI وإحالتك لمحاكمة فيدرالية! (صودرت البضاعة بقيمة $${seizedCargoValue.toLocaleString()} و$${seizedDirtyCash.toLocaleString()} كاش قذر).`
+      : `تم احتجازك في قسم الشرطة! (صودرت البضاعة بقيمة $${seizedCargoValue.toLocaleString()} و$${seizedDirtyCash.toLocaleString()} كاش قذر). اختر مسارك القانوني.`,
     en: isFBI
-      ? `Arrested by the FBI and indicted for Federal Trial! (Cargo & $${seizedDirtyCash.toLocaleString()} dirty cash seized).`
-      : `Detained at the Police Precinct! (Cargo & $${seizedDirtyCash.toLocaleString()} dirty cash seized). Choose your legal move.`,
+      ? `Arrested by the FBI and indicted for Federal Trial! (Seized $${seizedCargoValue.toLocaleString()} cargo & $${seizedDirtyCash.toLocaleString()} dirty cash).`
+      : `Detained at the Police Precinct! (Seized $${seizedCargoValue.toLocaleString()} cargo & $${seizedDirtyCash.toLocaleString()} dirty cash). Choose your legal move.`,
   };
 }
 
@@ -1265,14 +1280,27 @@ export function resolveTrialChoice(
 
     if (choice === 'acquittal') {
       if (roll <= trial.acquittalChance) {
-        return {
-          nextState: {
+        const acqPol = recordLedger(
+          {
             ...state,
             prngState: rng,
             heat: Math.max(10, state.heat - 35),
             suspicion: Math.max(0, state.suspicion - 10),
             activeTrial: null,
           },
+          {
+            category: 'finance',
+            kind: 'trial_police_acquittal',
+            cityId: state.cityId,
+            titleAr: 'براءة في قسم الشرطة (عدم كفاية الأدلة)',
+            titleEn: 'Police Custody Acquittal (Dismissed)',
+            detailAr: 'إخلاء سبيل فوري بدون غرامة أو حبس • تبريد -35% Heat',
+            detailEn: 'Immediate free release with $0 fine & 0d jail • -35% Heat',
+            severity: 'positive',
+          }
+        );
+        return {
+          nextState: acqPol,
           logType: 'success',
           ar: 'حكم القاضي بالبراءة لعدم كفاية الأدلة! خرجت فورًا بدون غرامة أو حبس.',
           en: 'Case dismissed for insufficient evidence! Acquitted with zero fine or jail time.',
@@ -1281,8 +1309,10 @@ export function resolveTrialChoice(
       const fine = Math.min(state.cleanCash + state.bank.checking, 2500);
       const paid = spendCashOrChecking(state, fine);
       const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 3);
-      return {
-        nextState: {
+      const spanAr = deferTimeAdvance ? '3 أيام احتجاز' : `3 أيام احتجاز (يوم ${state.day} ← ${relocated.day})`;
+      const spanEn = deferTimeAdvance ? '3d detention' : `3d detention (Day ${state.day} → ${relocated.day})`;
+      const deniedPol = recordLedger(
+        {
           ...state,
           ...relocated,
           dirtyCash: paid ? paid.dirtyCash : state.dirtyCash,
@@ -1291,6 +1321,21 @@ export function resolveTrialChoice(
           heat: 20,
           activeTrial: null,
         },
+        {
+          category: 'finance',
+          kind: 'trial_police_detention',
+          cityId: 'bronx',
+          cashDelta: fine > 0 ? -fine : undefined,
+          titleAr: 'رفض الطعن واحتجاز قسم الشرطة',
+          titleEn: 'Motion Denied — Police Detention',
+          detailAr: `${spanAr} • ${fine > 0 ? `غرامة $${fine.toLocaleString()}` : 'بدون غرامة ($0)'}`,
+          detailEn: `${spanEn} • ${fine > 0 ? `Fine $${fine.toLocaleString()}` : 'No fine ($0)'}`,
+          severity: 'warn',
+        },
+        fine > 0 ? { totalFinesAndBribes: fine } : undefined
+      );
+      return {
+        nextState: deniedPol,
         logType: 'warn',
         ar: `رُفض الطعن! قضيت 3 أيام حبسًا في القسم مع غرامة $${fine.toLocaleString()} ثم خرجت لتكمل طريقك.`,
         en: `Dismissal motion denied! Served 3 days detention and fined $${fine.toLocaleString()}, now back on the streets.`,
@@ -1299,13 +1344,28 @@ export function resolveTrialChoice(
     }
 
     const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 3);
-    return {
-      nextState: {
+    const detSpanAr = deferTimeAdvance ? '3 أيام احتجاز' : `3 أيام احتجاز (يوم ${state.day} ← ${relocated.day})`;
+    const detSpanEn = deferTimeAdvance ? '3d custody' : `3d custody (Day ${state.day} → ${relocated.day})`;
+    const detPol = recordLedger(
+      {
         ...state,
         ...relocated,
         heat: 18,
         activeTrial: null,
       },
+      {
+        category: 'gang',
+        kind: 'trial_police_detention',
+        cityId: 'bronx',
+        titleAr: 'احتجاز قصير في قسم الشرطة',
+        titleEn: 'Police Precinct Short Detention',
+        detailAr: `${detSpanAr} • البنك والأوفشور سليمان • الـ Heat هبط إلى 18%`,
+        detailEn: `${detSpanEn} • Bank & Offshore untouched • Heat cooled to 18%`,
+        severity: 'warn',
+      }
+    );
+    return {
+      nextState: detPol,
       logType: 'warn',
       ar: 'قضيت 3 أيام احتجاز لدى الشرطة وخرجت بحساباتك البنكية والأوفشور سليمة.',
       en: 'Served 3 days in police custody; Bank & Offshore accounts remained untouched.',
@@ -1315,18 +1375,27 @@ export function resolveTrialChoice(
 
   // === FBI FEDERAL TRIAL OPTIONS ===
   if (choice === 'plea') {
-    const available = state.dirtyCash + state.cleanCash + state.bank.checking;
-    const actualFine = Math.min(available, trial.pleaFine);
-    const paid = spendCashOrChecking(state, actualFine);
+    const paid = spendCashOrChecking(state, trial.pleaFine);
+    if (!paid) {
+      return {
+        nextState: state,
+        logType: 'warn',
+        ar: `لا تملك رصيدًا كافيًا ($${trial.pleaFine.toLocaleString()} في الكاش أو الجاري) لإبرام صفقة الإقرار بالذنب! اختر المرافعة أو الوشاية بمنافس.`,
+        en: `Insufficient Cash/Checking ($${trial.pleaFine.toLocaleString()} required) for the Federal Plea Deal! Fight the charges or flip on a rival.`,
+      };
+    }
+
     const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 5);
+    const spanAr = deferTimeAdvance ? '5 أيام سجن' : `5 أيام سجن (يوم ${state.day} ← ${relocated.day})`;
+    const spanEn = deferTimeAdvance ? '5d prison' : `5d prison (Day ${state.day} → ${relocated.day})`;
 
     const pleaState = recordLedger(
       {
         ...state,
         ...relocated,
-        dirtyCash: paid ? paid.dirtyCash : 0,
-        cleanCash: paid ? paid.cleanCash : 0,
-        bank: { ...state.bank, checking: paid ? paid.checking : 0 },
+        dirtyCash: paid.dirtyCash,
+        cleanCash: paid.cleanCash,
+        bank: { ...state.bank, checking: paid.checking },
         heat: 20,
         suspicion: 15,
         activeTrial: null,
@@ -1335,20 +1404,20 @@ export function resolveTrialChoice(
         category: 'finance',
         kind: 'trial_plea',
         cityId: 'bronx',
-        cashDelta: -actualFine,
+        cashDelta: -trial.pleaFine,
         titleAr: 'صفقة إقرار بالذنب (محكمة فيدرالية)',
         titleEn: 'Federal Trial Plea Deal',
-        detailAr: `غرامة -$${actualFine.toLocaleString()} + 5 أيام سجن (الأوفشور سليم)`,
-        detailEn: `Fine -$${actualFine.toLocaleString()} + 5d prison (Offshore safe)`,
+        detailAr: `غرامة $${trial.pleaFine.toLocaleString()} • ${spanAr} • حساب الأوفشور سليم`,
+        detailEn: `Settlement fine $${trial.pleaFine.toLocaleString()} • ${spanEn} • Offshore safe`,
         severity: 'danger',
       },
-      { totalFinesAndBribes: actualFine }
+      { totalFinesAndBribes: trial.pleaFine }
     );
     return {
       nextState: pleaState,
       logType: 'warn',
-      ar: `وقّعت صفقة إقرار بالذنب! دفعت غرامة فيدرالية $${actualFine.toLocaleString()} وقضيت 5 أيام سجنًا، لكنك نجوت وحميت حساب الأوفشور.`,
-      en: `Accepted Federal Plea Deal! Paid $${actualFine.toLocaleString()} fine and served 5 days, surviving with Offshore intact.`,
+      ar: `وقّعت صفقة إقرار بالذنب! دفعت غرامة فيدرالية $${trial.pleaFine.toLocaleString()} وقضيت 5 أيام سجنًا، لكنك نجوت وحميت حساب الأوفشور.`,
+      en: `Accepted Federal Plea Deal! Paid $${trial.pleaFine.toLocaleString()} fine and served 5 days, surviving with Offshore intact.`,
       deferredDays: deferTimeAdvance ? 5 : 0,
     };
   }
@@ -1366,8 +1435,9 @@ export function resolveTrialChoice(
 
     const reducedFine = Math.round(trial.pleaFine * 0.25);
     const available = state.dirtyCash + state.cleanCash + state.bank.checking;
-    const actualFine = Math.min(available, reducedFine);
-    const paid = spendCashOrChecking(state, actualFine);
+    const paidCash = Math.min(available, reducedFine);
+    const unpaidDebt = Math.max(0, reducedFine - paidCash);
+    const paid = paidCash > 0 ? spendCashOrChecking(state, paidCash) : null;
     const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 2);
 
     const nextRivals = state.rivals.map((rv) => {
@@ -1393,6 +1463,7 @@ export function resolveTrialChoice(
         ...relocated,
         dirtyCash: paid ? paid.dirtyCash : state.dirtyCash,
         cleanCash: paid ? paid.cleanCash : state.cleanCash,
+        debt: state.debt + unpaidDebt,
         bank: { ...state.bank, checking: paid ? paid.checking : state.bank.checking },
         heat: 15,
         suspicion: 10,
@@ -1412,42 +1483,59 @@ export function resolveTrialChoice(
         actorId,
       }
     );
+
+    const spanAr = deferTimeAdvance ? 'يومان سجن' : `يومان سجن (يوم ${state.day} ← ${relocated.day})`;
+    const spanEn = deferTimeAdvance ? '2d custody' : `2d custody (Day ${state.day} → ${relocated.day})`;
+    const fineDescAr =
+      paidCash > 0 && unpaidDebt > 0
+        ? `دُفع $${paidCash.toLocaleString()} + رُحّل $${unpaidDebt.toLocaleString()} للدين`
+        : unpaidDebt > 0
+        ? `رُحّلت الغرامة ($${unpaidDebt.toLocaleString()}) للدين`
+        : `غرامة مخففة $${paidCash.toLocaleString()}`;
+    const fineDescEn =
+      paidCash > 0 && unpaidDebt > 0
+        ? `Paid $${paidCash.toLocaleString()} + $${unpaidDebt.toLocaleString()} added to Debt`
+        : unpaidDebt > 0
+        ? `$${unpaidDebt.toLocaleString()} fine added to Debt`
+        : `Reduced fine $${paidCash.toLocaleString()}`;
+
     const flipLogged = recordLedger(
       flippedState,
       {
         category: 'empire',
         kind: 'trial_flip',
         cityId: 'bronx',
-        cashDelta: -actualFine,
+        cashDelta: paidCash > 0 ? -paidCash : undefined,
+        debtDelta: unpaidDebt > 0 ? unpaidDebt : undefined,
         titleAr: `وشاية فيدرالية ضد ${target.nameAr}`,
         titleEn: `Flipped on ${target.nameEn} (FBI Informant)`,
-        detailAr: `غرامة مخففة -$${actualFine.toLocaleString()} • وسم وشّاي 15 يومًا • -35 ولاء`,
-        detailEn: `Reduced fine -$${actualFine.toLocaleString()} • Snitch 15d • -35 Loyalty`,
+        detailAr: `${fineDescAr} • ${spanAr} • وسم وشّاي 15 يومًا • -35 ولاء`,
+        detailEn: `${fineDescEn} • ${spanEn} • Snitch 15d • -35 Loyalty`,
         severity: 'danger',
       },
-      { totalFinesAndBribes: actualFine }
+      paidCash > 0 ? { totalFinesAndBribes: paidCash } : undefined
     );
     return {
       nextState: flipLogged,
       logType: 'warn',
-      ar: `سلّمت ملف ${target.nameAr} للـ FBI! خرجت بعد يومين بغرامة مخففة ($${actualFine.toLocaleString()})، لكن سمعتك تضررت وانهار ولاء العصابة (-35).`,
-      en: `Flipped on ${target.nameEn} to the FBI! Out in 2 days with a light fine ($${actualFine.toLocaleString()}), but Council hates you and Gang Loyalty plunged (-35).`,
+      ar: `سلّمت ملف ${target.nameAr} للـ FBI! خرجت بعد يومين (${fineDescAr})، لكن سمعتك تضررت وانهار ولاء العصابة (-35).`,
+      en: `Flipped on ${target.nameEn} to the FBI! Out in 2 days (${fineDescEn}), but Council hates you and Gang Loyalty plunged (-35).`,
       deferredDays: deferTimeAdvance ? 2 : 0,
     };
   }
 
   if (roll <= trial.defenseWinChance) {
-    const fee = Math.min(
-      state.dirtyCash + state.cleanCash + state.bank.checking,
-      trial.defenseLegalFee
-    );
-    const paid = spendCashOrChecking(state, fee);
+    const available = state.dirtyCash + state.cleanCash + state.bank.checking;
+    const paidFee = Math.min(available, trial.defenseLegalFee);
+    const unpaidDebt = Math.max(0, trial.defenseLegalFee - paidFee);
+    const paid = paidFee > 0 ? spendCashOrChecking(state, paidFee) : null;
     const acquittedState = awardReputation(
       {
         ...state,
         prngState: rng,
         dirtyCash: paid ? paid.dirtyCash : state.dirtyCash,
         cleanCash: paid ? paid.cleanCash : state.cleanCash,
+        debt: state.debt + unpaidDebt,
         bank: { ...state.bank, checking: paid ? paid.checking : state.bank.checking },
         heat: 22,
         suspicion: 10,
@@ -1458,32 +1546,55 @@ export function resolveTrialChoice(
       'Federal Trial Acquittal against FBI',
       { actorId }
     );
+    const feeDescAr =
+      paidFee > 0 && unpaidDebt > 0
+        ? `دُفع $${paidFee.toLocaleString()} أتعاب + رُحّل $${unpaidDebt.toLocaleString()} للدين`
+        : unpaidDebt > 0
+        ? `رُحّلت أتعاب المحاماة ($${unpaidDebt.toLocaleString()}) للدين`
+        : `أتعاب الدفاع القانوني: $${paidFee.toLocaleString()}`;
+    const feeDescEn =
+      paidFee > 0 && unpaidDebt > 0
+        ? `Paid $${paidFee.toLocaleString()} legal fee + $${unpaidDebt.toLocaleString()} added to Debt`
+        : unpaidDebt > 0
+        ? `$${unpaidDebt.toLocaleString()} legal fee added to Debt`
+        : `Legal defense fees: $${paidFee.toLocaleString()}`;
+
     const acqLogged = recordLedger(
       acquittedState,
       {
         category: 'finance',
         kind: 'trial_acquittal',
         cityId: state.cityId,
-        cashDelta: -fee,
+        cashDelta: paidFee > 0 ? -paidFee : undefined,
+        debtDelta: unpaidDebt > 0 ? unpaidDebt : undefined,
         titleAr: 'براءة فيدرالية أمام محكمة الـ FBI',
         titleEn: 'Federal Trial Acquittal',
-        detailAr: `أتعاب الدفاع القانوني: -$${fee.toLocaleString()}`,
-        detailEn: `Legal defense fees: -$${fee.toLocaleString()}`,
+        detailAr: feeDescAr,
+        detailEn: feeDescEn,
         severity: 'positive',
       },
-      { totalFinesAndBribes: fee }
+      paidFee > 0 ? { totalFinesAndBribes: paidFee } : undefined
     );
     return {
       nextState: acqLogged,
       logType: 'success',
-      ar: `براءة فيدرالية! نجح دفاعك القانوني في إسقاط التهم مقابل أتعاب $${fee.toLocaleString()} وحساباتك البنكية سليمة بالكامل.`,
-      en: `FEDERAL ACQUITTAL! Your defense beat the charges for $${fee.toLocaleString()} in legal fees. All bank accounts remain intact!`,
+      ar: `براءة فيدرالية! نجح دفاعك القانوني في إسقاط التهم (${feeDescAr}) وحساباتك البنكية سليمة بالكامل.`,
+      en: `FEDERAL ACQUITTAL! Your defense beat the charges (${feeDescEn}). All bank accounts remain intact!`,
     };
   }
 
   if (state.bank.offshore >= 10000) {
+    const frozenDomestic =
+      state.dirtyCash +
+      state.cleanCash +
+      state.bank.checking +
+      state.bank.cds.reduce((s, c) => s + c.principal, 0) +
+      state.bank.bonds.reduce((s, b) => s + b.principal, 0);
     const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 10);
-    const prisonState = penalizeReputation(
+    const spanAr = deferTimeAdvance ? '10 أيام سجن' : `10 أيام سجن (يوم ${state.day} ← ${relocated.day})`;
+    const spanEn = deferTimeAdvance ? '10d prison' : `10d prison (Day ${state.day} → ${relocated.day})`;
+
+    let prisonState = penalizeReputation(
       {
         ...state,
         ...relocated,
@@ -1509,6 +1620,21 @@ export function resolveTrialChoice(
         actorId,
       }
     );
+    prisonState = recordLedger(
+      prisonState,
+      {
+        category: 'finance',
+        kind: 'trial_conviction_prison',
+        cityId: 'bronx',
+        cashDelta: frozenDomestic > 0 ? -frozenDomestic : undefined,
+        titleAr: 'إدانة فيدرالية وتجميد الأصول المحلية',
+        titleEn: 'Federal Conviction — Domestic Asset Freeze',
+        detailAr: `${spanAr} • تجميد $${frozenDomestic.toLocaleString()} (كاش/جاري/شهادات/سندات) • نجاة عبر الأوفشور ($${state.bank.offshore.toLocaleString()})`,
+        detailEn: `${spanEn} • Froze $${frozenDomestic.toLocaleString()} (Cash/Checking/CDs/Bonds) • Rescued by Offshore ($${state.bank.offshore.toLocaleString()})`,
+        severity: 'danger',
+      },
+      frozenDomestic > 0 ? { totalFinesAndBribes: frozenDomestic } : undefined
+    );
     return {
       nextState: prisonState,
       logType: 'danger',
@@ -1518,8 +1644,8 @@ export function resolveTrialChoice(
     };
   }
 
-  return {
-    nextState: {
+  const gameOverState = recordLedger(
+    {
       ...state,
       prngState: rng,
       activeTrial: null,
@@ -1530,6 +1656,19 @@ export function resolveTrialChoice(
       endReasonEn:
         'Convicted in Federal Trial with all domestic assets seized and no Offshore safety net ($10K+).',
     },
+    {
+      category: 'finance',
+      kind: 'trial_conviction_gameover',
+      cityId: state.cityId,
+      titleAr: 'إدانة فيدرالية نهائية (Game Over)',
+      titleEn: 'Federal Conviction — Empire Collapsed',
+      detailAr: 'مصادرة كامل الأصول المحلية بدون شبكة أمان أوفشور ($10,000+)',
+      detailEn: 'All domestic assets seized without $10,000+ Offshore safety net',
+      severity: 'danger',
+    }
+  );
+  return {
+    nextState: gameOverState,
     logType: 'danger',
     ar: 'انتهت الإمبراطورية! خسرت المحاكمة الفيدرالية بدون شبكة أمان أوفشور.',
     en: 'Game Over! Lost Federal Trial with no Offshore backup.',
