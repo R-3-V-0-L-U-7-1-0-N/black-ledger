@@ -8,7 +8,9 @@ function getCtx(): AudioContext | null {
       (window as unknown as { webkitAudioContext?: typeof AudioContext })
         .webkitAudioContext;
     if (!AudioContextCtor) return null;
-    if (!audioCtx) audioCtx = new AudioContextCtor();
+    if (!audioCtx || audioCtx.state === 'closed') {
+      audioCtx = new AudioContextCtor();
+    }
     if (audioCtx.state === 'suspended') {
       audioCtx.resume().catch(() => {});
     }

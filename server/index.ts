@@ -89,9 +89,15 @@ import { resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
 import {
   doesCustomsBribeApply,
   getCustomsBribeCost,
+  getHeatEffects,
   getNetWorth,
+  isCrossBorderRoute,
 } from '../src/engine/market';
-import { awardReputation, getReputationEffects } from '../src/engine/reputation';
+import {
+  awardReputation,
+  computeTradeProfitRp,
+  getReputationEffects,
+} from '../src/engine/reputation';
 import { recordLedger } from '../src/engine/ledger';
 import {
   activateGoDark,
@@ -118,14 +124,14 @@ function isOriginAllowed(origin: string | undefined): boolean {
   if (ALLOWED_ORIGINS.length > 0) {
     return ALLOWED_ORIGINS.includes(cleanOrigin);
   }
-  // Safe default before ALLOWED_ORIGINS is configured on Render:
-  // allow local dev & Vercel deployments, reject arbitrary third-party origins.
-  try {
-    const url = new URL(cleanOrigin);
-    if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') return true;
-    if (url.hostname.endsWith('.vercel.app')) return true;
-  } catch {
-    return false;
+  // Fail-closed in production when ALLOWED_ORIGINS is unset; allow localhost only in non-production dev.
+  if (process.env.NODE_ENV !== 'production') {
+    try {
+      const url = new URL(cleanOrigin);
+      if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') return true;
+    } catch {
+      return false;
+    }
   }
   return false;
 }
@@ -166,22 +172,35 @@ const io = new Server(server, {
   maxHttpBufferSize: 1e6,
 });
 
-// === Security: Per-Socket Sliding Window Rate Limiter ===
+// === Security: Per-IP Sliding Window Rate Limiter ===
 interface RateBucket {
   timestamps: number[];
+  lastHit: number;
 }
 const rateBuckets = new Map<string, RateBucket>();
+const AUTH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function getClientIp(socket: {
+  handshake: { headers: Record<string, unknown>; address?: string };
+}): string {
+  const xff = socket.handshake.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim()) {
+    return xff.split(',')[0].trim().slice(0, 64);
+  }
+  return (socket.handshake.address || 'unknown').slice(0, 64);
+}
 
 function allowRate(
-  socketId: string,
+  clientKey: string,
   actionKey: string,
   maxHits: number,
   windowMs: number
 ): boolean {
-  const key = `${socketId}:${actionKey}`;
+  const key = `${clientKey}:${actionKey}`;
   const now = Date.now();
-  const bucket = rateBuckets.get(key) || { timestamps: [] };
+  const bucket = rateBuckets.get(key) || { timestamps: [], lastHit: now };
   bucket.timestamps = bucket.timestamps.filter((t) => now - t < windowMs);
+  bucket.lastHit = now;
   if (bucket.timestamps.length >= maxHits) {
     rateBuckets.set(key, bucket);
     return false;
@@ -191,16 +210,26 @@ function allowRate(
   return true;
 }
 
-function clearSocketRates(socketId: string): void {
-  const prefix = `${socketId}:`;
-  for (const key of rateBuckets.keys()) {
-    if (key.startsWith(prefix)) rateBuckets.delete(key);
+function pruneStaleRateBuckets(): void {
+  const cutoff = Date.now() - 120_000;
+  for (const [key, bucket] of rateBuckets.entries()) {
+    if (bucket.lastHit < cutoff) rateBuckets.delete(key);
   }
+}
+
+function asRecord(val: unknown): Record<string, any> {
+  return val && typeof val === 'object' && !Array.isArray(val)
+    ? (val as Record<string, any>)
+    : {};
 }
 
 // === Security: Token & Input Validation Helpers ===
 function generateAuthToken(): string {
   return crypto.randomBytes(24).toString('hex');
+}
+
+function hashAuthToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
 }
 
 function tokensMatch(expected: string, provided?: string): boolean {
@@ -210,6 +239,12 @@ function tokensMatch(expected: string, provided?: string): boolean {
   } catch {
     return false;
   }
+}
+
+function verifySlotToken(slot: PlayerSlot, provided?: string): boolean {
+  if (typeof provided !== 'string' || !provided) return false;
+  if (slot.authTokenExpiresAt && Date.now() > slot.authTokenExpiresAt) return false;
+  return tokensMatch(slot.authTokenHash, hashAuthToken(provided));
 }
 
 function posInt(val: unknown, max: number = 1_000_000_000_000): number | null {
@@ -243,7 +278,8 @@ interface ChatMessage {
 
 interface PlayerSlot {
   playerId: string;
-  authToken: string;
+  authTokenHash: string;
+  authTokenExpiresAt: number;
   socketId: string;
   connected: boolean;
   disconnectedAt: number | null;
@@ -337,7 +373,7 @@ function generateRoomCode(): string {
   for (let attempt = 0; attempt < 20; attempt++) {
     let code = 'BL-';
     for (let i = 0; i < 4; i++) {
-      code += chars[Math.floor(Math.random() * chars.length)];
+      code += chars[crypto.randomInt(0, chars.length)];
     }
     if (!rooms[code]) return code;
   }
@@ -357,24 +393,20 @@ function authenticatePlayerSlot(
   playerId?: string,
   authToken?: string
 ): PlayerSlot | null {
-  if (playerId && room.players[playerId]) {
-    const slot = room.players[playerId];
-    if (!tokensMatch(slot.authToken, authToken)) {
-      return null;
-    }
-    if (slot.socketId !== socketId || !slot.connected) {
-      slot.socketId = socketId;
-      slot.connected = true;
-      slot.disconnectedAt = null;
-    }
-    return slot;
+  const cleanPid = cleanStr(playerId, 48);
+  const slot =
+    (cleanPid ? room.players[cleanPid] : undefined) ||
+    Object.values(room.players).find((p) => p.socketId === socketId);
+  if (!slot) return null;
+  if (!verifySlotToken(slot, authToken)) {
+    return null;
   }
-
-  const bySocket = Object.values(room.players).find((p) => p.socketId === socketId);
-  if (bySocket && (!authToken || tokensMatch(bySocket.authToken, authToken))) {
-    return bySocket;
+  if (slot.socketId !== socketId || !slot.connected) {
+    slot.socketId = socketId;
+    slot.connected = true;
+    slot.disconnectedAt = null;
   }
-  return null;
+  return slot;
 }
 
 function canUseSandbox(room: Room, slot: PlayerSlot): boolean {
@@ -431,7 +463,8 @@ function armElectionDeadlineTimer(room: Room, delayMs: number) {
         room.electionVotes[p.playerId] = pickAutoVoteTarget(
           ids,
           p.playerId,
-          p.autoVoteMode === 'random' ? 'random' : 'self'
+          p.autoVoteMode === 'random' ? 'random' : 'self',
+          room.prngState ^ room.day
         );
       }
     }
@@ -462,7 +495,8 @@ function startSharedElection(room: Room) {
       room.electionVotes[p.playerId] = pickAutoVoteTarget(
         allCandidateIds,
         p.playerId,
-        p.autoVoteMode
+        p.autoVoteMode,
+        room.prngState ^ room.day
       );
     }
   }
@@ -518,7 +552,7 @@ function broadcastRoom(room: Room) {
   const allPlayers = Object.values(room.players);
   const activePlayers = allPlayers.filter((p) => !p.state.gameOver);
 
-  const leaderboard = allPlayers.map((p) => {
+  const baseLeaderboard = allPlayers.map((p) => {
     const repFx = getReputationEffects(p.state, p.playerId);
     return {
       socketId: p.playerId,
@@ -554,6 +588,10 @@ function broadcastRoom(room: Room) {
 
   for (const p of allPlayers) {
     if (!p.connected) continue;
+    // SRV-07: Redact rivals' queued pendingCity so secret travel destinations are never leaked pre-turn
+    const playerLeaderboard = baseLeaderboard.map((entry) =>
+      entry.socketId === p.playerId ? entry : { ...entry, pendingCity: null }
+    );
     io.to(p.socketId).emit('room_update', {
       code: room.code,
       hostPlayerId: room.hostPlayerId,
@@ -563,10 +601,12 @@ function broadcastRoom(room: Room) {
       day: room.day,
       myPlayerId: p.playerId,
       myName: p.name,
-      leaderboard,
+      leaderboard: playerLeaderboard,
       chatMessages: room.chatMessages,
       myState: p.state,
       myReady: p.ready,
+      myInTransitOrCustody:
+        Boolean(p.inTransit) || (p.inCustodyDaysLeft ?? 0) > 0,
       myPendingTravel: p.inTransit
         ? { cityId: p.inTransit.cityId, withBribe: p.inTransit.withBribe }
         : p.pendingTravel,
@@ -800,6 +840,7 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
 }
 
 setInterval(() => {
+  pruneStaleRateBuckets();
   const now = Date.now();
   for (const [code, room] of Object.entries(rooms)) {
     let changed = false;
@@ -837,26 +878,19 @@ setInterval(() => {
 }, 30_000);
 
 io.on('connection', (socket) => {
+  const clientIp = getClientIp(socket);
   console.log(`[+] Connected: ${socket.id}`);
 
-  socket.on(
-    'create_room',
-    ({
-      playerName,
-      durationMode,
-      difficulty,
-      sandbox,
-      sandboxPolicy,
-      playerId,
-    }: {
-      playerName: string;
-      durationMode: DurationMode;
-      difficulty?: DifficultyLevel;
-      sandbox?: boolean;
-      sandboxPolicy?: SandboxPolicy;
-      playerId?: string;
-    }) => {
-      if (!allowRate(socket.id, 'create_room', 5, 60_000)) {
+  socket.on('create_room', (raw: unknown) => {
+      const {
+        playerName,
+        durationMode,
+        difficulty,
+        sandbox,
+        sandboxPolicy,
+        playerId,
+      } = asRecord(raw);
+      if (!allowRate(clientIp, 'create_room', 5, 60_000)) {
         socket.emit('room_error', 'طلبات كثيرة جدًا، حاول بعد لحظة / Too many requests');
         return;
       }
@@ -901,7 +935,8 @@ io.on('connection', (socket) => {
         players: {
           [pid]: {
             playerId: pid,
-            authToken,
+            authTokenHash: hashAuthToken(authToken),
+            authTokenExpiresAt: Date.now() + AUTH_TOKEN_TTL_MS,
             socketId: socket.id,
             connected: true,
             disconnectedAt: null,
@@ -924,20 +959,9 @@ io.on('connection', (socket) => {
     }
   );
 
-  socket.on(
-    'join_room',
-    ({
-      code,
-      playerName,
-      playerId,
-      authToken,
-    }: {
-      code: string;
-      playerName: string;
-      playerId?: string;
-      authToken?: string;
-    }) => {
-      if (!allowRate(socket.id, 'join_room', 10, 60_000)) {
+  socket.on('join_room', (raw: unknown) => {
+      const { code, playerName, playerId, authToken } = asRecord(raw);
+      if (!allowRate(clientIp, 'join_room', 10, 60_000)) {
         socket.emit('room_error', 'طلبات كثيرة جدًا / Too many join attempts');
         return;
       }
@@ -959,13 +983,16 @@ io.on('connection', (socket) => {
 
       if (room.players[pid]) {
         const existing = room.players[pid];
-        if (tokensMatch(existing.authToken, authToken)) {
+        if (verifySlotToken(existing, typeof authToken === 'string' ? authToken : undefined)) {
+          const rotatedToken = generateAuthToken();
+          existing.authTokenHash = hashAuthToken(rotatedToken);
+          existing.authTokenExpiresAt = Date.now() + AUTH_TOKEN_TTL_MS;
           existing.socketId = socket.id;
           existing.connected = true;
           existing.disconnectedAt = null;
           existing.name = cleanName;
           socket.join(cleanCode);
-          socket.emit('session_auth', { code: cleanCode, playerId: pid, authToken: existing.authToken });
+          socket.emit('session_auth', { code: cleanCode, playerId: pid, authToken: rotatedToken });
           syncRoomCouncilToPlayers(room);
           persistRoom(room);
           broadcastRoom(room);
@@ -994,7 +1021,8 @@ io.on('connection', (socket) => {
       const newAuthToken = generateAuthToken();
       room.players[pid] = {
         playerId: pid,
-        authToken: newAuthToken,
+        authTokenHash: hashAuthToken(newAuthToken),
+        authTokenExpiresAt: Date.now() + AUTH_TOKEN_TTL_MS,
         socketId: socket.id,
         connected: true,
         disconnectedAt: null,
@@ -1019,48 +1047,34 @@ io.on('connection', (socket) => {
     }
   );
 
-  socket.on(
-    'rejoin_room',
-    ({
-      code,
-      playerId,
-      authToken,
-    }: {
-      code: string;
-      playerId: string;
-      authToken?: string;
-    }) => {
-      if (!allowRate(socket.id, 'rejoin_room', 12, 60_000)) return;
+  socket.on('rejoin_room', (raw: unknown) => {
+      const { code, playerId, authToken } = asRecord(raw);
+      if (!allowRate(clientIp, 'rejoin_room', 12, 60_000)) return;
       const cleanCode = cleanStr(code, 12).toUpperCase();
       const room = rooms[cleanCode];
       const slot = room?.players[cleanStr(playerId, 48)];
-      if (!room || !slot || !tokensMatch(slot.authToken, authToken)) {
+      if (!room || !slot || !verifySlotToken(slot, typeof authToken === 'string' ? authToken : undefined)) {
         socket.emit('room_error', 'انتهت صلاحية الجلسة أو الغرفة / Session or room expired');
         return;
       }
 
+      const rotatedToken = generateAuthToken();
+      slot.authTokenHash = hashAuthToken(rotatedToken);
+      slot.authTokenExpiresAt = Date.now() + AUTH_TOKEN_TTL_MS;
       slot.socketId = socket.id;
       slot.connected = true;
       slot.disconnectedAt = null;
       socket.join(cleanCode);
-      socket.emit('session_auth', { code: cleanCode, playerId: slot.playerId, authToken: slot.authToken });
+      socket.emit('session_auth', { code: cleanCode, playerId: slot.playerId, authToken: rotatedToken });
       syncRoomCouncilToPlayers(room);
       persistRoom(room);
       broadcastRoom(room);
     }
   );
 
-  socket.on(
-    'leave_room',
-    ({
-      code,
-      playerId,
-      authToken,
-    }: {
-      code: string;
-      playerId?: string;
-      authToken?: string;
-    }) => {
+  socket.on('leave_room', (raw: unknown) => {
+      const { code, playerId, authToken } = asRecord(raw);
+      if (!allowRate(clientIp, 'leave_room', 10, 60_000)) return;
       const cleanCode = cleanStr(code, 12).toUpperCase();
       const room = rooms[cleanCode];
       if (!room) return;
@@ -1070,6 +1084,9 @@ io.on('connection', (socket) => {
 
       delete room.players[slot.playerId];
       delete room.electionVotes[slot.playerId];
+      room.sharedWholesaleListings = room.sharedWholesaleListings.filter(
+        (l) => !(l.isHuman && l.sellerId === slot.playerId)
+      );
       socket.leave(cleanCode);
 
       const remainingIds = Object.keys(room.players);
@@ -1077,6 +1094,7 @@ io.on('connection', (socket) => {
         removeRoom(cleanCode);
         return;
       }
+      syncSharedEconomyToPlayers(room);
 
       if (room.hostPlayerId === slot.playerId) {
         room.hostPlayerId = remainingIds[0];
@@ -1093,20 +1111,9 @@ io.on('connection', (socket) => {
     }
   );
 
-  socket.on(
-    'send_chat',
-    ({
-      code,
-      text,
-      playerId,
-      authToken,
-    }: {
-      code: string;
-      text: string;
-      playerId?: string;
-      authToken?: string;
-    }) => {
-      if (!allowRate(socket.id, 'send_chat', 10, 10_000)) return;
+  socket.on('send_chat', (raw: unknown) => {
+      const { code, text, playerId, authToken } = asRecord(raw);
+      if (!allowRate(clientIp, 'send_chat', 10, 10_000)) return;
       const room = rooms[cleanStr(code, 12).toUpperCase()];
       if (!room) return;
       const slot = authenticatePlayerSlot(room, socket.id, playerId, authToken);
@@ -1134,22 +1141,10 @@ io.on('connection', (socket) => {
     }
   );
 
-  socket.on(
-    'player_action',
-    ({
-      code,
-      type,
-      payload,
-      playerId,
-      authToken,
-    }: {
-      code: string;
-      type: string;
-      payload?: any;
-      playerId?: string;
-      authToken?: string;
-    }) => {
-      if (!allowRate(socket.id, 'player_action', 45, 10_000)) return;
+  socket.on('player_action', (raw: unknown) => {
+      const { code, type, payload, playerId, authToken } = asRecord(raw);
+      if (!allowRate(clientIp, 'player_action', 45, 10_000)) return;
+      if (typeof type !== 'string' || !type) return;
       const room = rooms[cleanStr(code, 12).toUpperCase()];
       if (!room) return;
       const slot = authenticatePlayerSlot(room, socket.id, playerId, authToken);
@@ -1313,8 +1308,9 @@ io.on('connection', (socket) => {
           if (boughtQty > 0 && listing.isHuman && room.players[listing.sellerId]) {
             const sellerSlot = room.players[listing.sellerId];
             const rev = boughtQty * listing.unitPrice;
+            const p2pProfit = (listing.unitPrice - (listing.origAvgCost ?? listing.unitPrice)) * boughtQty;
             const item = COMMODITY_MAP[listing.commodityId];
-            sellerSlot.state = recordLedger(
+            let nextSeller = recordLedger(
               appendLog(
                 {
                   ...sellerSlot.state,
@@ -1342,8 +1338,21 @@ io.on('connection', (socket) => {
                 detailEn: `Buyer: ${slot.name} • +$${rev.toLocaleString()}`,
                 severity: 'positive',
               },
-              { totalTradeRevenue: rev }
+              { totalTradeRevenue: rev, totalRealizedProfit: p2pProfit }
             );
+            if (p2pProfit > 0) {
+              const rpGain = computeTradeProfitRp(p2pProfit, listing.purity);
+              if (rpGain > 0) {
+                nextSeller = awardReputation(
+                  nextSeller,
+                  rpGain,
+                  `ربح صفقة جملة P2P (${item?.nameAr || ''})`,
+                  `P2P wholesale profit (${item?.nameEn || ''})`,
+                  { isTradeProfit: true, actorId: listing.sellerId }
+                );
+              }
+            }
+            sellerSlot.state = nextSeller;
           }
           syncSharedEconomyToPlayers(room);
           break;
@@ -1391,7 +1400,8 @@ io.on('connection', (socket) => {
             room.electionVotes[slot.playerId] = pickAutoVoteTarget(
               ids,
               slot.playerId,
-              mode
+              mode,
+              room.prngState ^ room.day
             );
             checkAndFinalizeSharedElection(room, false);
           }
@@ -1552,9 +1562,10 @@ io.on('connection', (socket) => {
             slot.playerId
           );
           if (slot.state.council.decreeCooldownUntil !== prevCooldown) {
+            const cdDays = Math.max(3, slot.state.council.decreeCooldownUntil - slot.state.day);
             room.council = {
               ...room.council,
-              decreeCooldownUntil: room.day + 3,
+              decreeCooldownUntil: room.day + cdDays,
               marketTaxActiveUntil:
                 p.decree === 'market_tax'
                   ? room.day + 5
@@ -1588,7 +1599,15 @@ io.on('connection', (socket) => {
           break;
         }
         case 'force_tally_election': {
-          if (room.council.electionPending) {
+          const isHostCaller = room.hostPlayerId === slot.playerId;
+          const deadlinePassed =
+            !room.council.electionDeadlineTs ||
+            Date.now() >= room.council.electionDeadlineTs;
+          if (
+            room.council.electionPending &&
+            !slot.state.gameOver &&
+            (isHostCaller || deadlinePassed)
+          ) {
             checkAndFinalizeSharedElection(room, true);
           }
           break;
@@ -1714,6 +1733,7 @@ io.on('connection', (socket) => {
           const cityId = cleanStr(p.cityId, 32);
           const targetCity = cityId ? CITY_MAP[cityId] : undefined;
           const nw = getNetWorth(slot.state, slot.playerId);
+          const wantBribe = Boolean(p.withBribe);
           if (
             targetCity &&
             cityId !== slot.state.cityId &&
@@ -1725,11 +1745,31 @@ io.on('connection', (socket) => {
             !slot.state.activeTrial &&
             !slot.state.gameOver
           ) {
-            slot.pendingTravel = {
-              cityId,
-              withBribe: Boolean(p.withBribe),
-            };
-            slot.ready = true;
+            const crossBorder = isCrossBorderRoute(slot.state.cityId, cityId);
+            const bribeApplies =
+              wantBribe && doesCustomsBribeApply(slot.state, cityId);
+            const heatFx = getHeatEffects(slot.state.heat);
+            const blockedByNoFly =
+              crossBorder &&
+              heatFx.internationalBlocked &&
+              !slot.state.gang.hasFakePassport &&
+              !bribeApplies;
+            const bribeCost = bribeApplies
+              ? getCustomsBribeCost(slot.state, cityId)
+              : 0;
+            const totalTripCost = targetCity.travelCost + bribeCost;
+            const availFunds =
+              slot.state.dirtyCash +
+              slot.state.cleanCash +
+              slot.state.bank.checking;
+
+            if (!blockedByNoFly && availFunds >= totalTripCost) {
+              slot.pendingTravel = {
+                cityId,
+                withBribe: wantBribe,
+              };
+              slot.ready = true;
+            }
           }
           break;
         }
@@ -1766,7 +1806,6 @@ io.on('connection', (socket) => {
   );
 
   socket.on('disconnect', () => {
-    clearSocketRates(socket.id);
     for (const room of Object.values(rooms)) {
       const slot = Object.values(room.players).find((p) => p.socketId === socket.id);
       if (slot) {
@@ -1788,10 +1827,16 @@ async function bootstrap() {
   for (const [code, data] of Object.entries(saved)) {
     if (!data || !data.players || Object.keys(data.players).length === 0) continue;
     const restoredPlayers: Record<string, PlayerSlot> = {};
-    for (const [pid, slot] of Object.entries(data.players)) {
+    for (const [pid, rawSlot] of Object.entries(data.players)) {
+      const legacy = rawSlot as PlayerSlot & { authToken?: string };
+      const { authToken: legacyPlain, ...cleanSlot } = legacy;
+      const authTokenHash =
+        cleanSlot.authTokenHash ||
+        hashAuthToken(legacyPlain || generateAuthToken());
       restoredPlayers[pid] = {
-        ...slot,
-        authToken: slot.authToken || generateAuthToken(),
+        ...cleanSlot,
+        authTokenHash,
+        authTokenExpiresAt: cleanSlot.authTokenExpiresAt || now + AUTH_TOKEN_TTL_MS,
         connected: false,
         disconnectedAt: now,
       };
@@ -1821,7 +1866,9 @@ async function bootstrap() {
     console.log(`Black Ledger Multiplayer Server running on http://localhost:${PORT}`);
     if (ALLOWED_ORIGINS.length === 0) {
       console.warn(
-        '[Security] ALLOWED_ORIGINS env var not set; allowing localhost & *.vercel.app.'
+        process.env.NODE_ENV === 'production'
+          ? '[Security] ALLOWED_ORIGINS env var is NOT set in production — all cross-origin browser requests will be blocked!'
+          : '[Security] ALLOWED_ORIGINS env var not set; allowing localhost dev origins only.'
       );
     }
   });

@@ -198,6 +198,7 @@ export const CargoModal: React.FC<Props> = ({
           </div>
           <button
             type="button"
+            aria-label={isAr ? 'إغلاق' : 'Close'}
             onClick={onClose}
             className="w-9 h-9 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
           >

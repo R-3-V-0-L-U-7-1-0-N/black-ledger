@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { formatSignedMoney } from '../utils/format';
 import {
   Flame,
   Lock,
@@ -322,13 +323,13 @@ export const MarketMatrixView: React.FC<Props> = ({
     maxHoard,
   } = activeRow;
 
-  const handleTileSelect = (id: string) => {
+  const handleTileSelect = useCallback((id: string) => {
     setSelectedId(id);
     // On phones (< 768px), tapping any tile opens the thumb Trade Ticket sheet immediately
     if (typeof window !== 'undefined' && window.innerWidth < 768) {
       setMobileSheetOpen(true);
     }
-  };
+  }, []);
 
   const showHoard = Boolean(hasLocalStash && onHoardStash);
 
@@ -422,7 +423,7 @@ export const MarketMatrixView: React.FC<Props> = ({
                     <strong
                       className={unitProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}
                     >
-                      {unitProfit >= 0 ? '+' : ''}${unitProfit.toLocaleString()}/u
+                      {formatSignedMoney(unitProfit)}/{isAr ? 'وحدة' : 'u'}
                     </strong>
                     )
                   </span>
@@ -674,7 +675,7 @@ export const MarketMatrixView: React.FC<Props> = ({
                     <strong
                       className={unitProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}
                     >
-                      {unitProfit >= 0 ? '+' : ''}${unitProfit.toLocaleString()}/u
+                      {formatSignedMoney(unitProfit)}/{isAr ? 'وحدة' : 'u'}
                     </strong>
                   </span>
                 )}

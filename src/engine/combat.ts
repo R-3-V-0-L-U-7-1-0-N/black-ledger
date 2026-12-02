@@ -115,6 +115,19 @@ export function computeCombatDeployment(state: GameState): CombatDeployment {
     }
   }
 
+  // ENG-40: Fighters stationed at production assets in OTHER cities cannot teleport into local street firefights
+  let remoteGarrison = (state.assets || []).reduce(
+    (sum, a) => (a.cityId !== state.cityId ? sum + Math.max(0, a.garrison || 0) : sum),
+    0
+  );
+  const availableCombat: Record<CombatRankId, number> = { ...norm.combatUnits };
+  for (const rId of ['soldiers', 'sicarios', 'militia', 'specops'] as CombatRankId[]) {
+    if (remoteGarrison <= 0) break;
+    const take = Math.min(remoteGarrison, availableCombat[rId] || 0);
+    availableCombat[rId] = Math.max(0, (availableCombat[rId] || 0) - take);
+    remoteGarrison -= take;
+  }
+
   // Assign from HIGHEST combat rank down to LOWEST combat rank
   const ranksDesc = [...COMBAT_RANKS].sort((a, b) => b.rankLevel - a.rankLevel);
   const assignments: WeaponAssignment[] = [];
@@ -123,7 +136,7 @@ export function computeCombatDeployment(state: GameState): CombatDeployment {
   let armedFighters = 0;
 
   for (const rank of ranksDesc) {
-    let fightersLeft = norm.combatUnits[rank.id] || 0;
+    let fightersLeft = availableCombat[rank.id] || 0;
     totalFighters += fightersLeft;
     if (fightersLeft <= 0) continue;
 
@@ -375,17 +388,32 @@ export function evaluateFallGuy(
   };
 }
 
+function clampAssetGarrisons(
+  assets: GameState['assets'],
+  totalEnforcers: number
+): GameState['assets'] {
+  if (!assets || assets.length === 0) return assets;
+  let pool = Math.max(0, totalEnforcers);
+  return assets.map((a) => {
+    const clamped = Math.min(Math.max(0, a.garrison || 0), pool);
+    pool = Math.max(0, pool - clamped);
+    return clamped === a.garrison ? a : { ...a, garrison: clamped };
+  });
+}
+
 function applyRelocationAndTime(
   state: GameState,
   rng: number,
   targetCityId: string,
-  daysElapsed: number
+  daysElapsed: number,
+  isConviction: boolean = false
 ): Pick<
   GameState,
   | 'day'
   | 'cityId'
   | 'saturation'
   | 'routeHeat'
+  | 'mapEvents'
   | 'prices'
   | 'prngState'
   | 'launderedToday'
@@ -403,6 +431,10 @@ function applyRelocationAndTime(
     daysElapsed > 0 ? decayAllSaturation(state.saturation, daysElapsed) : state.saturation;
   const nextRouteHeat =
     daysElapsed > 0 ? decayRouteHeat(state.routeHeat, daysElapsed) : state.routeHeat;
+  const nextMapEvents =
+    daysElapsed > 0
+      ? (state.mapEvents || []).filter((ev) => ev.expiresDay > nextDay)
+      : state.mapEvents || [];
 
   const pRes = generateCityPrices(
     targetCityId,
@@ -412,7 +444,7 @@ function applyRelocationAndTime(
     state.difficulty || 'medium',
     false,
     state.thirst,
-    state.mapEvents
+    nextMapEvents
   );
 
   return {
@@ -420,17 +452,22 @@ function applyRelocationAndTime(
     cityId: targetCityId,
     saturation: nextSat,
     routeHeat: nextRouteHeat,
+    mapEvents: nextMapEvents,
     prices: pRes.prices,
     prngState: pRes.nextPrng,
     launderedToday: daysElapsed > 0 ? 0 : state.launderedToday,
     hustledToday: daysElapsed > 0 ? false : state.hustledToday,
     gameOver: reachedMax ? true : state.gameOver,
-    victory: reachedMax ? true : state.victory,
+    victory: reachedMax ? !isConviction : state.victory,
     endReasonAr: reachedMax
-      ? `أنهيت مدة الجولة (${state.maxDays} يوم) بنجاح!`
+      ? isConviction
+        ? `انتهت مدة الجولة (${state.maxDays} يوم) أثناء قضائك عقوبة السجن الفيدرالي.`
+        : `أنهيت مدة الجولة (${state.maxDays} يوم) بنجاح!`
       : state.endReasonAr,
     endReasonEn: reachedMax
-      ? `You completed the ${state.maxDays}-day run!`
+      ? isConviction
+        ? `The ${state.maxDays}-day run expired while you were serving a federal prison sentence.`
+        : `You completed the ${state.maxDays}-day run!`
       : state.endReasonEn,
   };
 }
@@ -531,22 +568,21 @@ export function createRaidEncounter(
       lawyerDiscount *
       fbiProfileMult
   );
-  const bailCost = Math.round(
-    (isFBI
-      ? 28000 + severity * 9000 + Math.min(280000, netWorth * 0.025)
-      : 5000 + severity * 2000 + Math.min(45000, netWorth * 0.008)) * lawyerDiscount
-  );
+  const rawBail = isFBI
+    ? 28000 + severity * 9000 + Math.min(280000, netWorth * 0.025)
+    : 5000 + severity * 2000 + Math.min(45000, netWorth * 0.008);
+  const bailCost = Math.round(rawBail * lawyerDiscount);
   const bribeChance = isFBI ? 60 : 88;
 
   const fallGuyCost = Math.round(
     (isFBI
       ? Math.min(
           Math.max(420000, netWorth * 0.14),
-          Math.max(35000, bailCost * 0.65 + netWorth * 0.035)
+          Math.max(35000, rawBail * 0.65 + netWorth * 0.035)
         )
       : Math.min(
           Math.max(120000, netWorth * 0.06),
-          Math.max(5000, bailCost + netWorth * 0.015)
+          Math.max(5000, rawBail + netWorth * 0.015)
         )) *
       lawyerDiscount *
       fbiProfileMult
@@ -820,7 +856,7 @@ export function resolveRaidChoice(
           category: 'gang',
           kind: 'raid_escape',
           cityId: state.cityId,
-          cashDelta: -dirtyLost,
+          cashDelta: dirtyLost > 0 ? -dirtyLost : undefined,
           titleAr: `هروب تكتيكي ناجح من ${raid.agency === 'fbi' ? 'الـ FBI' : 'الشرطة'}`,
           titleEn: `Tactical Escape from ${raid.agency === 'fbi' ? 'FBI' : 'Police'}`,
           detailAr: `خسرت بضاعة جيبك و$${dirtyLost.toLocaleString()} (${Math.round(cashLossRate * 100)}% كاش قذر)${moveNoteAr}`,
@@ -866,6 +902,7 @@ export function resolveRaidChoice(
         prngState: attr.nextPrng,
         heat: nextWinHeat,
         gang: attr.nextGang,
+        assets: clampAssetGarrisons(state.assets, attr.nextGang.enforcers),
         activeRaid: null,
       };
       winState = awardReputation(
@@ -913,6 +950,7 @@ export function resolveRaidChoice(
       {
         ...state,
         gang: attr.nextGang,
+        assets: clampAssetGarrisons(state.assets, attr.nextGang.enforcers),
       },
       {
         category: 'gang',
@@ -992,6 +1030,7 @@ export function resolveRaidChoice(
         ? ` ($${paid.usedFromChecking.toLocaleString()} drawn from Checking)`
         : '';
 
+    const heatFloorFg = getPlayerHeatFloor(state, actorId);
     const fgState = penalizeReputation(
       {
         ...state,
@@ -999,8 +1038,9 @@ export function resolveRaidChoice(
         dirtyCash: paid.dirtyCash,
         cleanCash: paid.cleanCash,
         bank: { ...state.bank, checking: paid.checking },
-        heat: Math.max(15, state.heat - 35),
+        heat: Math.max(heatFloorFg, Math.max(15, state.heat - 35)),
         gang: syncedGang,
+        assets: clampAssetGarrisons(state.assets, syncedGang.enforcers),
         activeRaid: null,
       },
       {
@@ -1054,6 +1094,7 @@ export function resolveRaidChoice(
       : '';
 
   if (roll <= raid.bribeChance) {
+    const heatFloorBribe = getPlayerHeatFloor(state, actorId);
     const bribedState = recordLedger(
       {
         ...state,
@@ -1061,7 +1102,7 @@ export function resolveRaidChoice(
         dirtyCash: paid.dirtyCash,
         cleanCash: paid.cleanCash,
         bank: { ...state.bank, checking: paid.checking },
-        heat: Math.max(10, state.heat - 40),
+        heat: Math.max(heatFloorBribe, Math.max(10, state.heat - 40)),
         activeRaid: null,
       },
       {
@@ -1085,13 +1126,29 @@ export function resolveRaidChoice(
     };
   }
 
-  return initiateLegalCase(
+  // ENG-41: Log rejected Emergency Bribe cash loss to Ledger before arrest
+  const afterBribeLoss = recordLedger(
     {
       ...state,
       dirtyCash: paid.dirtyCash,
       cleanCash: paid.cleanCash,
       bank: { ...state.bank, checking: paid.checking },
     },
+    {
+      category: 'finance',
+      kind: 'raid_bribe_rejected',
+      cityId: state.cityId,
+      cashDelta: -raid.bribeCost,
+      titleAr: `رفض الرشوة الطارئة (${raid.agency === 'fbi' ? 'FBI' : 'شرطة'})`,
+      titleEn: `Emergency Bribe Rejected (${raid.agency === 'fbi' ? 'FBI' : 'Police'})`,
+      detailAr: `صودرت الرشوة ($${raid.bribeCost.toLocaleString()}) وتم القبض عليك`,
+      detailEn: `Bribe ($${raid.bribeCost.toLocaleString()}) confiscated — arrested`,
+      severity: 'danger',
+    },
+    { totalFinesAndBribes: raid.bribeCost }
+  );
+  return initiateLegalCase(
+    afterBribeLoss,
     rng,
     raid.agency,
     'تم رفض الرشوة والقبض عليك متلبسًا!',
@@ -1231,12 +1288,16 @@ export function resolveTrialChoice(
     return { nextState: state, logType: 'warn', ar: '', en: '' };
   }
 
+  const heatFloor = getPlayerHeatFloor(state, actorId);
   const r = nextRand(state.prngState);
   const rng = r.nextState;
   const roll = r.value * 100;
 
   // === POLICE CUSTODY OPTIONS ===
   if (trial.agency === 'police') {
+    if (choice !== 'bail' && choice !== 'acquittal' && choice !== 'detention') {
+      return { nextState: state, logType: 'warn', ar: '', en: '' };
+    }
     if (choice === 'bail') {
       const paid = spendCashOrChecking(state, trial.bailCost);
       if (!paid) {
@@ -1254,7 +1315,7 @@ export function resolveTrialChoice(
           dirtyCash: paid.dirtyCash,
           cleanCash: paid.cleanCash,
           bank: { ...state.bank, checking: paid.checking },
-          heat: Math.max(15, state.heat - 30),
+          heat: Math.max(heatFloor, Math.max(15, state.heat - 30)),
           activeTrial: null,
         },
         {
@@ -1284,7 +1345,7 @@ export function resolveTrialChoice(
           {
             ...state,
             prngState: rng,
-            heat: Math.max(10, state.heat - 35),
+            heat: Math.max(heatFloor, Math.max(10, state.heat - 35)),
             suspicion: Math.max(0, state.suspicion - 10),
             activeTrial: null,
           },
@@ -1318,7 +1379,7 @@ export function resolveTrialChoice(
           dirtyCash: paid ? paid.dirtyCash : state.dirtyCash,
           cleanCash: paid ? paid.cleanCash : state.cleanCash,
           bank: { ...state.bank, checking: paid ? paid.checking : state.bank.checking },
-          heat: 20,
+          heat: Math.max(heatFloor, 20),
           activeTrial: null,
         },
         {
@@ -1350,7 +1411,7 @@ export function resolveTrialChoice(
       {
         ...state,
         ...relocated,
-        heat: 18,
+        heat: Math.max(heatFloor, 18),
         activeTrial: null,
       },
       {
@@ -1374,6 +1435,9 @@ export function resolveTrialChoice(
   }
 
   // === FBI FEDERAL TRIAL OPTIONS ===
+  if (choice !== 'plea' && choice !== 'flip' && choice !== 'defense') {
+    return { nextState: state, logType: 'warn', ar: '', en: '' };
+  }
   if (choice === 'plea') {
     const paid = spendCashOrChecking(state, trial.pleaFine);
     if (!paid) {
@@ -1385,7 +1449,7 @@ export function resolveTrialChoice(
       };
     }
 
-    const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 5);
+    const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 5, true);
     const spanAr = deferTimeAdvance ? '5 أيام سجن' : `5 أيام سجن (يوم ${state.day} ← ${relocated.day})`;
     const spanEn = deferTimeAdvance ? '5d prison' : `5d prison (Day ${state.day} → ${relocated.day})`;
 
@@ -1396,7 +1460,7 @@ export function resolveTrialChoice(
         dirtyCash: paid.dirtyCash,
         cleanCash: paid.cleanCash,
         bank: { ...state.bank, checking: paid.checking },
-        heat: 20,
+        heat: Math.max(heatFloor, 20),
         suspicion: 15,
         activeTrial: null,
       },
@@ -1422,8 +1486,8 @@ export function resolveTrialChoice(
     };
   }
 
-  if (choice === 'flip' && targetRivalId) {
-    const target = state.rivals.find((rv) => rv.id === targetRivalId);
+  if (choice === 'flip') {
+    const target = targetRivalId ? state.rivals.find((rv) => rv.id === targetRivalId) : undefined;
     if (!target) {
       return {
         nextState: state,
@@ -1447,6 +1511,7 @@ export function resolveTrialChoice(
           netWorth: Math.max(5000, Math.round(rv.netWorth * 0.72)),
           relation: -100,
           bribedForElection: false,
+          disruptedDaysLeft: Math.max(rv.disruptedDaysLeft ?? 0, 5),
           lastActionAr: 'تعرّض لملاحقة فيدرالية بسبب وشايتك ضده!',
           lastActionEn: 'Hit by a federal indictment after you flipped on them!',
         };
@@ -1456,6 +1521,10 @@ export function resolveTrialChoice(
         relation: Math.max(-100, rv.relation - 20),
       };
     });
+    const nextListings = (state.wholesaleListings || []).filter(
+      (l) => l.sellerId !== targetRivalId
+    );
+    const normGang = normalizeGangState(state.gang);
 
     const flippedState = penalizeReputation(
       {
@@ -1465,13 +1534,14 @@ export function resolveTrialChoice(
         cleanCash: paid ? paid.cleanCash : state.cleanCash,
         debt: state.debt + unpaidDebt,
         bank: { ...state.bank, checking: paid ? paid.checking : state.bank.checking },
-        heat: 15,
+        heat: Math.max(heatFloor, 15),
         suspicion: 10,
         rivals: nextRivals,
-        gang: {
-          ...state.gang,
-          loyalty: Math.max(5, state.gang.loyalty - 35),
-        },
+        wholesaleListings: nextListings,
+        gang: normalizeGangState({
+          ...normGang,
+          loyalty: Math.max(5, normGang.loyalty - 35),
+        }),
         activeTrial: null,
       },
       {
@@ -1537,7 +1607,7 @@ export function resolveTrialChoice(
         cleanCash: paid ? paid.cleanCash : state.cleanCash,
         debt: state.debt + unpaidDebt,
         bank: { ...state.bank, checking: paid ? paid.checking : state.bank.checking },
-        heat: 22,
+        heat: Math.max(heatFloor, 22),
         suspicion: 10,
         activeTrial: null,
       },
@@ -1590,7 +1660,7 @@ export function resolveTrialChoice(
       state.bank.checking +
       state.bank.cds.reduce((s, c) => s + c.principal, 0) +
       state.bank.bonds.reduce((s, b) => s + b.principal, 0);
-    const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 10);
+    const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 10, true);
     const spanAr = deferTimeAdvance ? '10 أيام سجن' : `10 أيام سجن (يوم ${state.day} ← ${relocated.day})`;
     const spanEn = deferTimeAdvance ? '10d prison' : `10d prison (Day ${state.day} → ${relocated.day})`;
 
@@ -1601,7 +1671,7 @@ export function resolveTrialChoice(
         dirtyCash: 0,
         cleanCash: 0,
         inventory: {},
-        heat: 20,
+        heat: Math.max(heatFloor, 20),
         suspicion: 10,
         bank: {
           ...state.bank,

@@ -19,8 +19,10 @@ import {
   getReputationEffects,
 } from './reputation';
 import { recordLedger } from './ledger';
+import { getPlayerHeatFloor } from './heatOps';
 
 export const ELECTION_CYCLE_DAYS = 30;
+const MAX_RIVAL_NET_WORTH = 100_000_000_000;
 export const ELECTION_WINDOW_SECONDS = 10;
 
 export function createInitialRivals(
@@ -195,10 +197,16 @@ export function setAutoVoteMode(state: GameState, mode: AutoVoteMode): GameState
 export function pickAutoVoteTarget(
   candidateIds: string[],
   myActorId: string,
-  mode: AutoVoteMode
+  mode: AutoVoteMode,
+  prngState?: number
 ): string {
   if (mode === 'random' && candidateIds.length > 0) {
-    return candidateIds[Math.floor(Math.random() * candidateIds.length)];
+    let seed = typeof prngState === 'number' && Number.isFinite(prngState) ? prngState : 0x9e3779b9;
+    for (let i = 0; i < myActorId.length; i++) {
+      seed = (Math.imul(seed, 31) + myActorId.charCodeAt(i)) | 0;
+    }
+    const r = nextRand(seed);
+    return candidateIds[Math.floor(r.value * candidateIds.length)];
   }
   return myActorId;
 }
@@ -250,7 +258,7 @@ export function processRivalsAndCouncilTurn(state: GameState): {
 
     if (r1.value > 0.44) {
       const passive = Math.round((rival.netWorth * 0.006 + 200) * Math.min(1.4, mm));
-      return { ...rival, netWorth: rival.netWorth + passive };
+      return { ...rival, netWorth: Math.min(MAX_RIVAL_NET_WORTH, rival.netWorth + passive) };
     }
 
     const unlocked = CITIES.filter(
@@ -324,7 +332,7 @@ export function processRivalsAndCouncilTurn(state: GameState): {
     return {
       ...rival,
       cityId: targetCity.id,
-      netWorth: rival.netWorth + profit,
+      netWorth: Math.min(MAX_RIVAL_NET_WORTH, rival.netWorth + profit),
       lastActionAr,
       lastActionEn,
     };
@@ -607,7 +615,8 @@ export function lobbyRival(
     rival.bribedForElection ||
     state.gameOver ||
     state.activeRaid ||
-    state.activeTrial
+    state.activeTrial ||
+    state.council?.electionPending
   ) {
     return state;
   }
@@ -660,7 +669,8 @@ export function issueGodfatherDecree(
     state.day < state.council.decreeCooldownUntil ||
     state.gameOver ||
     state.activeRaid ||
-    state.activeTrial
+    state.activeTrial ||
+    state.council?.electionPending
   ) {
     return state;
   }
@@ -672,25 +682,27 @@ export function issueGodfatherDecree(
       ...r,
       relation: Math.max(-100, r.relation - 15),
     }));
-    return awardReputation(
-      appendLog(
-        {
-          ...state,
-          rivals: nextRivals,
-          council: {
-            ...state.council,
-            decreeCooldownUntil: nextCooldown,
-            marketTaxActiveUntil: state.day + 5,
-          },
+    const taxedState = appendLog(
+      {
+        ...state,
+        rivals: nextRivals,
+        council: {
+          ...state.council,
+          decreeCooldownUntil: nextCooldown,
+          marketTaxActiveUntil: state.day + 5,
         },
-        'success',
-        'قرار العرّاب: فرضت إتاوة على السوق لمدة 5 أيام (دخل يومي من المنافسين، لكن غضبهم زاد).',
-        'Godfather Decree: Imposed Market Tax for 5 days (daily tribute from rivals, lowered relations).'
-      ),
+      },
+      'success',
+      'قرار العرّاب: فرضت إتاوة على السوق لمدة 5 أيام (دخل يومي من المنافسين، لكن غضبهم زاد).',
+      'Godfather Decree: Imposed Market Tax for 5 days (daily tribute from rivals, lowered relations).'
+    );
+    // ENG-20: Award Market Tax RP once per election term (blocks infinite free RP farming)
+    return awardReputation(
+      taxedState,
       20,
       'إصدار مرسوم إتاوة السوق كعرّاب',
       'Issued Market Tax Godfather Decree',
-      { actorId: myActorId }
+      { actorId: myActorId, milestoneKey: `market_tax_term_${state.council.nextElectionDay}` }
     );
   }
 
@@ -698,10 +710,11 @@ export function issueGodfatherDecree(
     const cost = 8000;
     const paid = spendCash(state, cost);
     if (!paid) return state;
+    const heatFloor = getPlayerHeatFloor(paid, myActorId);
     const nextState = appendLog(
       {
         ...paid,
-        heat: Math.max(0, Math.round((paid.heat - 25) * 10) / 10),
+        heat: Math.max(heatFloor, Math.round((paid.heat - 25) * 10) / 10),
         council: { ...paid.council, decreeCooldownUntil: nextCooldown },
       },
       'success',
@@ -730,6 +743,8 @@ export function issueGodfatherDecree(
       ...r,
       relation: Math.max(-100, r.relation - 25),
     }));
+    // ENG-18: 7-day decree cooldown strictly exceeds the +5d election delay (prevents infinite dictatorship)
+    const martialCooldown = state.day + 7;
     return appendLog(
       {
         ...state,
@@ -737,7 +752,7 @@ export function issueGodfatherDecree(
         rivals: nextRivals,
         council: {
           ...state.council,
-          decreeCooldownUntil: nextCooldown,
+          decreeCooldownUntil: martialCooldown,
           nextElectionDay: state.council.nextElectionDay + 5,
         },
       },

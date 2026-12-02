@@ -928,7 +928,7 @@ export function getTotalArsenalAmmo(arsenal: Record<WeaponId, WeaponStock>): num
  */
 export function deductCombatUnits(gang: GangState, lostCount: number): Required<GangState> {
   const norm = normalizeGangState(gang);
-  if (lostCount <= 0) return norm;
+  if (!Number.isFinite(lostCount) || lostCount <= 0) return norm;
 
   const nextCombat = { ...norm.combatUnits };
   let rem = Math.floor(lostCount);
@@ -949,6 +949,11 @@ export function deductCombatUnits(gang: GangState, lostCount: number): Required<
  * Guarantees backward compatibility for older saves & keeps legacy counters synced.
  * When combatUnits is present, combatUnits is the authoritative source of truth.
  */
+function safeGangInt(val: unknown, fallback: number = 0): number {
+  const n = Number(val);
+  return Number.isFinite(n) ? Math.floor(n) : fallback;
+}
+
 export function normalizeGangState(gang: GangState): Required<GangState> {
   const baseCombat: Record<CombatRankId, number> = gang.combatUnits
     ? {
@@ -984,39 +989,39 @@ export function normalizeGangState(gang: GangState): Required<GangState> {
   const arsenal: Record<WeaponId, WeaponStock> = gang.arsenal
     ? {
         pistol_9mm: {
-          qty: Math.max(0, Math.floor(gang.arsenal.pistol_9mm?.qty || 0)),
-          ammo: Math.max(0, Math.floor(gang.arsenal.pistol_9mm?.ammo || 0)),
-          condition: Math.max(0, Math.min(100, Math.round(gang.arsenal.pistol_9mm?.condition ?? 100))),
+          qty: Math.max(0, safeGangInt(gang.arsenal.pistol_9mm?.qty, 0)),
+          ammo: Math.max(0, safeGangInt(gang.arsenal.pistol_9mm?.ammo, 0)),
+          condition: Math.max(0, Math.min(100, safeGangInt(Math.round(Number(gang.arsenal.pistol_9mm?.condition)), 100))),
         },
         shotgun_tac: {
-          qty: Math.max(0, Math.floor(gang.arsenal.shotgun_tac?.qty || 0)),
-          ammo: Math.max(0, Math.floor(gang.arsenal.shotgun_tac?.ammo || 0)),
-          condition: Math.max(0, Math.min(100, Math.round(gang.arsenal.shotgun_tac?.condition ?? 100))),
+          qty: Math.max(0, safeGangInt(gang.arsenal.shotgun_tac?.qty, 0)),
+          ammo: Math.max(0, safeGangInt(gang.arsenal.shotgun_tac?.ammo, 0)),
+          condition: Math.max(0, Math.min(100, safeGangInt(Math.round(Number(gang.arsenal.shotgun_tac?.condition)), 100))),
         },
         smg_mp5: {
-          qty: Math.max(0, Math.floor(gang.arsenal.smg_mp5?.qty || 0)),
-          ammo: Math.max(0, Math.floor(gang.arsenal.smg_mp5?.ammo || 0)),
-          condition: Math.max(0, Math.min(100, Math.round(gang.arsenal.smg_mp5?.condition ?? 100))),
+          qty: Math.max(0, safeGangInt(gang.arsenal.smg_mp5?.qty, 0)),
+          ammo: Math.max(0, safeGangInt(gang.arsenal.smg_mp5?.ammo, 0)),
+          condition: Math.max(0, Math.min(100, safeGangInt(Math.round(Number(gang.arsenal.smg_mp5?.condition)), 100))),
         },
         rifle_ak: {
-          qty: Math.max(0, Math.floor(gang.arsenal.rifle_ak?.qty || 0)),
-          ammo: Math.max(0, Math.floor(gang.arsenal.rifle_ak?.ammo || 0)),
-          condition: Math.max(0, Math.min(100, Math.round(gang.arsenal.rifle_ak?.condition ?? 100))),
+          qty: Math.max(0, safeGangInt(gang.arsenal.rifle_ak?.qty, 0)),
+          ammo: Math.max(0, safeGangInt(gang.arsenal.rifle_ak?.ammo, 0)),
+          condition: Math.max(0, Math.min(100, safeGangInt(Math.round(Number(gang.arsenal.rifle_ak?.condition)), 100))),
         },
         sniper_50: {
-          qty: Math.max(0, Math.floor(gang.arsenal.sniper_50?.qty || 0)),
-          ammo: Math.max(0, Math.floor(gang.arsenal.sniper_50?.ammo || 0)),
-          condition: Math.max(0, Math.min(100, Math.round(gang.arsenal.sniper_50?.condition ?? 100))),
+          qty: Math.max(0, safeGangInt(gang.arsenal.sniper_50?.qty, 0)),
+          ammo: Math.max(0, safeGangInt(gang.arsenal.sniper_50?.ammo, 0)),
+          condition: Math.max(0, Math.min(100, safeGangInt(Math.round(Number(gang.arsenal.sniper_50?.condition)), 100))),
         },
         hmg_m2: {
-          qty: Math.max(0, Math.floor(gang.arsenal.hmg_m2?.qty || 0)),
-          ammo: Math.max(0, Math.floor(gang.arsenal.hmg_m2?.ammo || 0)),
-          condition: Math.max(0, Math.min(100, Math.round(gang.arsenal.hmg_m2?.condition ?? 100))),
+          qty: Math.max(0, safeGangInt(gang.arsenal.hmg_m2?.qty, 0)),
+          ammo: Math.max(0, safeGangInt(gang.arsenal.hmg_m2?.ammo, 0)),
+          condition: Math.max(0, Math.min(100, safeGangInt(Math.round(Number(gang.arsenal.hmg_m2?.condition)), 100))),
         },
         rpg_7: {
-          qty: Math.max(0, Math.floor(gang.arsenal.rpg_7?.qty || 0)),
-          ammo: Math.max(0, Math.floor(gang.arsenal.rpg_7?.ammo || 0)),
-          condition: Math.max(0, Math.min(100, Math.round(gang.arsenal.rpg_7?.condition ?? 100))),
+          qty: Math.max(0, safeGangInt(gang.arsenal.rpg_7?.qty, 0)),
+          ammo: Math.max(0, safeGangInt(gang.arsenal.rpg_7?.ammo, 0)),
+          condition: Math.max(0, Math.min(100, safeGangInt(Math.round(Number(gang.arsenal.rpg_7?.condition)), 100))),
         },
       }
     : {
@@ -1045,20 +1050,20 @@ export function normalizeGangState(gang: GangState): Required<GangState> {
 
   const armoryLevel = Math.max(
     0,
-    Math.min(ARMORY_UPGRADES.length - 1, Math.floor(gang.armoryLevel ?? 0))
+    Math.min(ARMORY_UPGRADES.length - 1, safeGangInt(gang.armoryLevel, 0))
   );
   const ammoDepotLevel = Math.max(
     0,
-    Math.min(AMMO_DEPOT_UPGRADES.length - 1, Math.floor(gang.ammoDepotLevel ?? 0))
+    Math.min(AMMO_DEPOT_UPGRADES.length - 1, safeGangInt(gang.ammoDepotLevel, 0))
   );
 
   return {
     ...gang,
     runners: runnerSum,
     enforcers: combatSum,
-    runnerTier: Math.max(1, Math.min(4, gang.runnerTier || 1)),
-    enforcerTier: Math.max(1, Math.min(4, gang.enforcerTier || 1)),
-    loyalty: Math.max(0, Math.min(100, Math.round(gang.loyalty ?? 80))),
+    runnerTier: Math.max(1, Math.min(4, safeGangInt(gang.runnerTier, 1))),
+    enforcerTier: Math.max(1, Math.min(4, safeGangInt(gang.enforcerTier, 1))),
+    loyalty: Math.max(0, Math.min(100, safeGangInt(Math.round(Number(gang.loyalty)), 80))),
     lightWeapons,
     mediumWeapons,
     heavyWeapons,

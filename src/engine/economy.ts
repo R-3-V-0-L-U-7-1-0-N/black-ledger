@@ -1,5 +1,8 @@
 import { CITIES, CITY_MAP } from '../data/cities';
 import { COMMODITIES, COMMODITY_MAP } from '../data/commodities';
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
+import { getDistributionStealthReduction } from '../data/upgrades';
+import { getCityCustomsEventModifiers } from './worldEvents';
 import {
   AssetTypeId,
   CartelPricingPolicy,
@@ -17,6 +20,7 @@ import {
   getCargoCapacity,
   getCargoUsed,
   getHeatEffects,
+  getThirstPriceMultiplier,
 } from './market';
 import { nextRand } from './prng';
 import {
@@ -394,12 +398,37 @@ export function downgradeOrCloseStashHouse(state: GameState): GameState {
  * Hoards stock directly from the local city market into the local Stash House,
  * bypassing pocket cargo limits and spiking city Thirst.
  */
+function safePosInt(val: number): number {
+  return Number.isFinite(val) && val > 0 ? Math.floor(val) : 0;
+}
+
+function capWholesaleListings(
+  listings: WholesaleListing[],
+  maxTotal: number
+): WholesaleListing[] {
+  if (listings.length <= maxTotal) return listings;
+  const humans = listings.filter((l) => l.isHuman);
+  const bots = listings.filter((l) => !l.isHuman);
+  const botSlots = Math.max(0, maxTotal - humans.length);
+  return [...humans, ...bots.slice(0, botSlots)];
+}
+
 export function hoardMarketToStash(
   state: GameState,
   commodityId: string,
   qty: number
 ): GameState {
-  if (qty <= 0 || state.gameOver || state.activeRaid || state.activeTrial || isLayingLow(state)) return state;
+  const safeQty = safePosInt(qty);
+  if (
+    safeQty <= 0 ||
+    state.gameOver ||
+    state.activeRaid ||
+    state.activeTrial ||
+    state.council?.electionPending ||
+    isLayingLow(state)
+  ) {
+    return state;
+  }
   const house = state.stashHouses?.[state.cityId];
   const item = COMMODITY_MAP[commodityId];
   const entry = state.prices[commodityId];
@@ -407,7 +436,7 @@ export function hoardMarketToStash(
 
   const freeW = Math.max(0, house.capacity - getStashUsedWeight(house));
   const maxFit = Math.floor(freeW / item.weight);
-  const actualQty = Math.min(qty, entry.stock ?? 0, maxFit);
+  const actualQty = Math.min(safeQty, entry.stock ?? 0, maxFit);
   if (actualQty <= 0) return state;
 
   const heatFx = getHeatEffects(state.heat);
@@ -429,9 +458,23 @@ export function hoardMarketToStash(
   );
 
   const city = CITY_MAP[state.cityId];
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+  const stealthMult = 1 - getDistributionStealthReduction(state.gang);
+  const evPolMult = getCityCustomsEventModifiers(state.mapEvents, state.cityId).policeMult;
   const thirstGain = Math.min(35, (actualQty / Math.max(15, city.marketCapacity * 0.42)) * 34);
   const nextThirst = adjustCityThirst(state.thirst, state.cityId, commodityId, thirstGain);
   const nextSat = applyTradeSaturation(state.saturation, state.cityId, commodityId, -actualQty);
+
+  // ENG-31: Hoarding scales Heat proportionally with commodity heatFactor, city policeMult & difficulty
+  const volumeHeat = actualQty * item.weight * 0.065;
+  const valueHeat = Math.pow(cost / 14000, 0.78) * 2.8;
+  const hoardHeatGain =
+    (volumeHeat + valueHeat) *
+    item.heatFactor *
+    city.policeMult *
+    evPolMult *
+    diff.heatGainMult *
+    stealthMult;
 
   const nextHouse: CityStashHouse = {
     ...house,
@@ -451,7 +494,7 @@ export function hoardMarketToStash(
       ...state,
       dirtyCash: paid.dirtyCash,
       cleanCash: paid.cleanCash,
-      heat: Math.min(100, Math.round((state.heat + Math.min(5, thirstGain * 0.12)) * 10) / 10),
+      heat: Math.min(100, Math.round((state.heat + hoardHeatGain) * 10) / 10),
       stashHouses: { ...(state.stashHouses || {}), [state.cityId]: nextHouse },
       thirst: nextThirst,
       saturation: nextSat,
@@ -487,7 +530,8 @@ export function depositCargoToStash(
   commodityId: string,
   qty: number
 ): GameState {
-  if (qty <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const safeQty = safePosInt(qty);
+  if (safeQty <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
   const house = state.stashHouses?.[state.cityId];
   const item = COMMODITY_MAP[commodityId];
   const owned = state.inventory[commodityId];
@@ -495,7 +539,7 @@ export function depositCargoToStash(
 
   const freeW = Math.max(0, house.capacity - getStashUsedWeight(house));
   const maxFit = Math.floor(freeW / item.weight);
-  const moveQty = Math.min(qty, owned.qty, maxFit);
+  const moveQty = Math.min(safeQty, owned.qty, maxFit);
   if (moveQty <= 0) return state;
 
   const prev = house.items[commodityId] || {
@@ -540,7 +584,8 @@ export function withdrawStashToCargo(
   commodityId: string,
   qty: number
 ): GameState {
-  if (qty <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const safeQty = safePosInt(qty);
+  if (safeQty <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
   const house = state.stashHouses?.[state.cityId];
   const item = COMMODITY_MAP[commodityId];
   const stashed = house?.items?.[commodityId];
@@ -548,7 +593,7 @@ export function withdrawStashToCargo(
 
   const freeCargo = Math.max(0, getCargoCapacity(state) - getCargoUsed(state.inventory));
   const maxFit = Math.floor(freeCargo / item.weight);
-  const moveQty = Math.min(qty, stashed.qty, maxFit);
+  const moveQty = Math.min(safeQty, stashed.qty, maxFit);
   if (moveQty <= 0) return state;
 
   const prev = state.inventory[commodityId] || { qty: 0, avgCost: 0, purity: 1 };
@@ -609,23 +654,33 @@ export function setCartelPolicy(
  * at live drought price, then crashes Thirst and spikes Saturation.
  */
 export function peakDumpStash(state: GameState, commodityId: string, actorId: string = 'player'): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || isLayingLow(state)) return state;
+  if (
+    state.gameOver ||
+    state.activeRaid ||
+    state.activeTrial ||
+    state.council?.electionPending ||
+    isLayingLow(state)
+  ) {
+    return state;
+  }
   const house = state.stashHouses?.[state.cityId];
   const stashed = house?.items?.[commodityId];
   const entry = state.prices[commodityId];
   const item = COMMODITY_MAP[commodityId];
   if (!house || !stashed || stashed.qty <= 0 || !entry || !item) return state;
 
-  // Anti-infinite same-day dump guard (P0.2): blocked once local demand is exhausted!
+  // ENG-30: Strictly respect remaining daily street demand (prevents 174% sell+dump bypass)
   if ((entry.demand ?? 0) <= 0) return state;
-  const sellQty = Math.min(stashed.qty, Math.max(entry.demand, Math.round(entry.maxDemand * 0.75)));
+  const sellQty = Math.min(stashed.qty, entry.demand);
   if (sellQty <= 0) return state;
 
+  const thirstBefore = state.thirst?.[state.cityId]?.[commodityId] ?? entry.thirst ?? 0;
   const heatFx = getHeatEffects(state.heat);
   const policyCfg = CARTEL_POLICY_CONFIG[state.cartelPolicy || 'balanced'];
+  const policyMult = thirstBefore >= 40 ? policyCfg.priceMult : 1.0;
   const unitPrice = Math.max(
     1,
-    Math.round(entry.price * stashed.purity * policyCfg.priceMult * (1 - heatFx.brokerTax))
+    Math.round(entry.price * stashed.purity * policyMult * (1 - heatFx.brokerTax))
   );
   const revenue = unitPrice * sellQty;
 
@@ -636,8 +691,6 @@ export function peakDumpStash(state: GameState, commodityId: string, actorId: st
   const nextThirst = adjustCityThirst(state.thirst, state.cityId, commodityId, -45);
   const nextSat = applyTradeSaturation(state.saturation, state.cityId, commodityId, sellQty * 1.15);
   const heatGain = Math.min(18, Math.round((sellQty * item.weight * 0.14 + 3) * item.heatFactor));
-
-  const thirstBefore = state.thirst?.[state.cityId]?.[commodityId] ?? entry.thirst ?? 0;
   const thirstAfter = nextThirst[state.cityId]?.[commodityId] ?? 0;
   const satAfter = nextSat[state.cityId]?.[commodityId] ?? entry.saturation;
   const crashFactor = Math.max(
@@ -708,8 +761,8 @@ export function peakDumpStash(state: GameState, commodityId: string, actorId: st
       profit,
       titleAr: `تفريغ ذروة: ${sellQty} ${item.nameAr}`,
       titleEn: `Peak Dump: ${sellQty}x ${item.nameEn}`,
-      detailAr: `$${unitPrice.toLocaleString()}/وحدة (نقاء ${stashed.purity.toFixed(2)}x) • صافي الربح: ${profit >= 0 ? '+' : ''}$${profit.toLocaleString()}`,
-      detailEn: `$${unitPrice.toLocaleString()}/u (${stashed.purity.toFixed(2)}x) • Realized P&L: ${profit >= 0 ? '+' : ''}$${profit.toLocaleString()}`,
+      detailAr: `$${unitPrice.toLocaleString()}/وحدة (نقاء ${stashed.purity.toFixed(2)}x) • صافي الربح: ${profit === 0 ? '$0' : profit > 0 ? `+$${profit.toLocaleString()}` : `-$${Math.abs(profit).toLocaleString()}`}`,
+      detailEn: `$${unitPrice.toLocaleString()}/u (${stashed.purity.toFixed(2)}x) • Realized P&L: ${profit === 0 ? '$0' : profit > 0 ? `+$${profit.toLocaleString()}` : `-$${Math.abs(profit).toLocaleString()}`}`,
       severity: profit >= 0 ? 'positive' : 'warn',
     },
     {
@@ -722,12 +775,13 @@ export function peakDumpStash(state: GameState, commodityId: string, actorId: st
 // === 2. Chemical Precursors ===
 
 export function buyPrecursors(state: GameState, drums: number): GameState {
-  if (drums <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const safeDrums = safePosInt(drums);
+  if (safeDrums <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
   const unitPrice = getPrecursorCityPrice(state.cityId);
   if (!unitPrice) return state;
 
   const current = state.precursors || 0;
-  const actualDrums = Math.min(drums, Math.max(0, 500 - current));
+  const actualDrums = Math.min(safeDrums, Math.max(0, 500 - current));
   if (actualDrums <= 0) return state;
 
   const cost = actualDrums * unitPrice;
@@ -763,12 +817,13 @@ export function buyPrecursors(state: GameState, drums: number): GameState {
 
 
 export function sellPrecursors(state: GameState, drums: number): GameState {
-  if (drums <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
+  const safeDrums = safePosInt(drums);
+  if (safeDrums <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
   const unitBuy = getPrecursorCityPrice(state.cityId);
   if (!unitBuy) return state;
 
   const current = state.precursors || 0;
-  const actualDrums = Math.min(Math.floor(drums), current);
+  const actualDrums = Math.min(safeDrums, current);
   if (actualDrums <= 0) return state;
 
   // 55% of local port buy price (max $264 < min global buy $360 -> 0% arbitrage exploit!)
@@ -812,7 +867,8 @@ export function postWholesaleListing(
   sellerNameAr: string = 'أنت (كارتيل)',
   sellerNameEn: string = 'You (Cartel)'
 ): GameState {
-  if (qty <= 0 || state.gameOver || state.activeRaid || state.activeTrial || isLayingLow(state)) return state;
+  const safeQty = safePosInt(qty);
+  if (safeQty <= 0 || state.gameOver || state.activeRaid || state.activeTrial || isLayingLow(state)) return state;
   if (!WHOLESALE_TIER_MULT[priceTier]) return state;
   const entry = state.prices[commodityId];
   const item = COMMODITY_MAP[commodityId];
@@ -828,7 +884,7 @@ export function postWholesaleListing(
     const house = nextStashHouses[state.cityId];
     const stashed = house?.items?.[commodityId];
     if (!house || !stashed || stashed.qty <= 0) return state;
-    actualQty = Math.min(qty, stashed.qty);
+    actualQty = Math.min(safeQty, stashed.qty);
     purity = stashed.purity || 1;
     origAvgCost = stashed.avgCost || entry.price;
     const nextItems = { ...house.items };
@@ -838,7 +894,7 @@ export function postWholesaleListing(
   } else {
     const owned = state.inventory[commodityId];
     if (!owned || owned.qty <= 0) return state;
-    actualQty = Math.min(qty, owned.qty);
+    actualQty = Math.min(safeQty, owned.qty);
     purity = owned.purity ?? 1;
     origAvgCost = owned.avgCost || entry.price;
     nextInventory = { ...state.inventory };
@@ -874,7 +930,7 @@ export function postWholesaleListing(
       logSeq: nextSeq,
       inventory: nextInventory,
       stashHouses: nextStashHouses,
-      wholesaleListings: [listing, ...(state.wholesaleListings || [])].slice(0, 50),
+      wholesaleListings: capWholesaleListings([listing, ...(state.wholesaleListings || [])], 50),
     },
     'info',
     `طرحت شحنة جملة: ${actualQty} ${item.nameAr} (${purity.toFixed(2)}x) بسعر $${unitPrice.toLocaleString()}/وحدة.`,
@@ -901,7 +957,8 @@ export function buyWholesaleListing(
   const maxFit = Math.floor(freeCargo / item.weight);
   const availCash = state.dirtyCash + state.cleanCash;
   const maxAfford = Math.floor(availCash / Math.max(1, listing.unitPrice));
-  const requested = qty && qty > 0 ? qty : listing.qty;
+  const requested = qty !== undefined ? safePosInt(qty) : listing.qty;
+  if (requested <= 0) return state;
   const buyQty = Math.min(requested, listing.qty, maxFit, maxAfford);
   if (buyQty <= 0) return state;
 
@@ -1106,8 +1163,19 @@ export function cancelWholesaleListing(
 
 // === 4. Supply Chokepoint Sabotage (Create Organic Droughts!) ===
 
-export function sabotageRivalSupply(state: GameState, rivalId: string): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+export function sabotageRivalSupply(
+  state: GameState,
+  rivalId: string,
+  actorId: string = 'player'
+): GameState {
+  if (
+    state.gameOver ||
+    state.activeRaid ||
+    state.activeTrial ||
+    state.council?.electionPending
+  ) {
+    return state;
+  }
   const rival = state.rivals.find((r) => r.id === rivalId);
   if (!rival || (rival.disruptedDaysLeft ?? 0) > 0) return state;
 
@@ -1157,7 +1225,8 @@ export function sabotageRivalSupply(state: GameState, rivalId: string): GameStat
     nextState,
     30,
     `تخريب قوافل ${rival.nameAr}`,
-    `Sabotaged ${rival.nameEn}'s supply line`
+    `Sabotaged ${rival.nameEn}'s supply line`,
+    { actorId, milestoneKey: `sabotage_${rivalId}_m${Math.floor(state.day / 30)}` }
   );
   return recordLedger(withRep, {
     category: 'empire',
@@ -1224,7 +1293,8 @@ export function createInitialMarketMakerListings(
 export function processLivingEconomyTick(
   state: GameState,
   actorId: string = 'player',
-  generateMarketMakers: boolean = true
+  generateMarketMakers: boolean = true,
+  pausePlayerSales: boolean = false
 ): {
   stashHouses: Record<string, CityStashHouse>;
   wholesaleListings: WholesaleListing[];
@@ -1287,8 +1357,8 @@ export function processLivingEconomyTick(
         stashed.purity = Math.max(0.85, Number((stashed.purity - 0.01).toFixed(3)));
       }
 
-      // Controlled Drip automated daily release
-      if (stashed.dripEnabled) {
+      // ENG-46: Controlled Drip automated daily release pauses while Laying Low (Go Dark)
+      if (stashed.dripEnabled && !pausePlayerSales) {
         const estDemand = Math.max(
           4,
           Math.round(
@@ -1300,15 +1370,18 @@ export function processLivingEconomyTick(
         const cityMult = city.specialties[itemId] ?? city.basePriceMult;
         const tVal = nextThirst[cid]?.[itemId] ?? 0;
         const satVal = nextSaturation[cid]?.[itemId] ?? 0;
+        const dripPolicyMult = tVal >= 40 ? policyCfg.priceMult : 1.0;
+        const dripBrokerTax = getHeatEffects(state.heat).brokerTax;
         const estUnit = Math.max(
           5,
           Math.round(
             item.basePrice *
               cityMult *
               Math.max(0.35, 1 - satVal) *
-              (1 + (tVal >= 25 ? (tVal / 100) * 1.15 : 0)) *
+              getThirstPriceMultiplier(tVal) *
               stashed.purity *
-              policyCfg.priceMult
+              dripPolicyMult *
+              (1 - dripBrokerTax)
           )
         );
         const rev = dripQty * estUnit;
@@ -1353,60 +1426,79 @@ export function processLivingEconomyTick(
     let l = { ...rawL };
 
     if (l.isHuman && l.sellerId === actorId) {
-      // Street brokers & AI buyers match against this player's wholesale listing
-      const rBuy = nextRand(rng);
-      rng = rBuy.nextState;
-      const buyChance =
-        l.priceTier === 'undercut' ? 0.85 : l.priceTier === 'market' ? 0.58 : 0.34;
-      const purityBonus = l.purity > 1.05 ? 0.14 : 0;
-      const effectiveBuyChance = Math.max(
-        0.15,
-        Math.min(0.95, buyChance + purityBonus + repFx.wholesaleSaleBonus)
-      );
-
-      if (rBuy.value < effectiveBuyChance) {
-        const sellQty = Math.min(
-          l.qty,
-          Math.max(1, Math.round(l.qty * (0.35 + rBuy.value * 0.5)))
+      // Street brokers & AI buyers match against this player's wholesale listing (paused while Laying Low)
+      if (!pausePlayerSales) {
+        const rBuy = nextRand(rng);
+        rng = rBuy.nextState;
+        const buyChance =
+          l.priceTier === 'undercut' ? 0.85 : l.priceTier === 'market' ? 0.58 : 0.34;
+        const purityBonus = l.purity > 1.05 ? 0.14 : 0;
+        const effectiveBuyChance = Math.max(
+          0.15,
+          Math.min(0.95, buyChance + purityBonus + repFx.wholesaleSaleBonus)
         );
-        const rev = sellQty * l.unitPrice;
-        dirtyCashDelta += rev;
-        wholesaleRevenueTotal += rev;
-        tradeRpEarned += computeTradeProfitRp(Math.round(rev * 0.25), l.purity);
-        l.qty -= sellQty;
-        const item = COMMODITY_MAP[l.commodityId];
-        const city = CITY_MAP[l.cityId];
-        logs.push({
-          type: 'success',
-          ar: `بورصة الجملة (${city?.nameAr}): اشترى سماسرة ${sellQty} ${item?.nameAr} من عرضك بمبلغ $${rev.toLocaleString()}!`,
-          en: `Wholesale Board (${city?.nameEn}): Buyers took ${sellQty}x ${item?.nameEn} from your lot for $${rev.toLocaleString()}!`,
-        });
+
+        if (rBuy.value < effectiveBuyChance) {
+          const sellQty = Math.min(
+            l.qty,
+            Math.max(1, Math.round(l.qty * (0.35 + rBuy.value * 0.5)))
+          );
+          // ENG-32: Apply brokerTax, real realized profit for RP (0 RP on loss!), and minor wholesale Heat
+          const wlBrokerTax = getHeatEffects(state.heat).brokerTax;
+          const netUnit = Math.max(1, Math.round(l.unitPrice * (1 - wlBrokerTax)));
+          const rev = sellQty * netUnit;
+          const realizedWlProfit = (netUnit - (l.origAvgCost ?? l.unitPrice)) * sellQty;
+          dirtyCashDelta += rev;
+          wholesaleRevenueTotal += rev;
+          if (realizedWlProfit > 0) {
+            tradeRpEarned += computeTradeProfitRp(realizedWlProfit, l.purity);
+          }
+          const item = COMMODITY_MAP[l.commodityId];
+          const city = CITY_MAP[l.cityId];
+          heatDelta += Math.min(4, Number((sellQty * (item?.weight ?? 1) * 0.045 * (item?.heatFactor ?? 1)).toFixed(2)));
+          l.qty -= sellQty;
+          logs.push({
+            type: 'success',
+            ar: `بورصة الجملة (${city?.nameAr}): اشترى سماسرة ${sellQty} ${item?.nameAr} من عرضك بمبلغ $${rev.toLocaleString()}!`,
+            en: `Wholesale Board (${city?.nameEn}): Buyers took ${sellQty}x ${item?.nameEn} from your lot for $${rev.toLocaleString()}!`,
+          });
+        }
       }
 
       if (l.qty > 0 && state.day >= l.expiresDay) {
-        // Return expired unsold units to local Stash House (preserving weighted purity) or liquidate at 65%
+        // ENG-32: Respect Stash House weight capacity on expiry; overflow liquidates at 65%
         const house = nextHouses[l.cityId];
-        if (house) {
-          const expCost = l.origAvgCost ?? l.unitPrice;
-          const prev = house.items[l.commodityId] || {
-            qty: 0,
-            avgCost: expCost,
-            purity: l.purity,
-            dripEnabled: false,
-          };
-          const nextQty = prev.qty + l.qty;
-          const nextAvg = Math.round(
-            (prev.qty * prev.avgCost + l.qty * expCost) / nextQty
-          );
-          const nextPurity = Number(
-            ((prev.qty * (prev.purity || 1) + l.qty * l.purity) / nextQty).toFixed(3)
-          );
-          house.items[l.commodityId] = {
-            ...prev,
-            qty: nextQty,
-            avgCost: nextAvg,
-            purity: nextPurity,
-          };
+        const item = COMMODITY_MAP[l.commodityId];
+        if (house && item) {
+          const freeW = Math.max(0, house.capacity - getStashUsedWeight(house));
+          const maxFit = Math.floor(freeW / item.weight);
+          const storeQty = Math.min(l.qty, maxFit);
+          const overflowQty = l.qty - storeQty;
+          if (storeQty > 0) {
+            const expCost = l.origAvgCost ?? l.unitPrice;
+            const prev = house.items[l.commodityId] || {
+              qty: 0,
+              avgCost: expCost,
+              purity: l.purity,
+              dripEnabled: false,
+            };
+            const nextQty = prev.qty + storeQty;
+            const nextAvg = Math.round(
+              (prev.qty * prev.avgCost + storeQty * expCost) / nextQty
+            );
+            const nextPurity = Number(
+              ((prev.qty * (prev.purity || 1) + storeQty * l.purity) / nextQty).toFixed(3)
+            );
+            house.items[l.commodityId] = {
+              ...prev,
+              qty: nextQty,
+              avgCost: nextAvg,
+              purity: nextPurity,
+            };
+          }
+          if (overflowQty > 0) {
+            dirtyCashDelta += Math.round(overflowQty * l.unitPrice * 0.65);
+          }
         } else {
           dirtyCashDelta += Math.round(l.qty * l.unitPrice * 0.65);
         }
@@ -1524,7 +1616,7 @@ export function processLivingEconomyTick(
 
   return {
     stashHouses: nextHouses,
-    wholesaleListings: survivingListings.slice(0, 48),
+    wholesaleListings: capWholesaleListings(survivingListings, 48),
     thirst: decayedThirst,
     saturation: nextSaturation,
     dirtyCashDelta,

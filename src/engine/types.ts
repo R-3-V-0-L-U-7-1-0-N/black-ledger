@@ -243,7 +243,7 @@ export interface StashItem {
 export interface CityStashHouse {
   cityId: string;
   level: number; // 1 to 3
-  capacity: number; // weight units (350 -> 700 -> 1200)
+  capacity: number; // weight units (350 -> 750 -> 1400)
   dailyUpkeep: number;
   items: Record<string, StashItem>;
 }

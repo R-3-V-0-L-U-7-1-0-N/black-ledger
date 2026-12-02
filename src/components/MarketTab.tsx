@@ -38,6 +38,7 @@ import {
 } from '../engine/economy';
 import { MarketMatrixView, MarketRowData } from './MarketMatrixView';
 import { isLayingLow } from '../engine/heatOps';
+import { formatSignedMoney } from '../utils/format';
 
 interface Props {
   state: GameState;
@@ -144,10 +145,24 @@ export const MarketTab: React.FC<Props> = ({
   const freeCargo = Math.max(0, getCargoCapacity(state) - getCargoUsed(state.inventory));
   const heatFx = getHeatEffects(state.heat);
   const layingLow = isLayingLow(state);
+  const isCrisis = Boolean(
+    state.gameOver ||
+      state.activeRaid ||
+      state.activeTrial ||
+      state.council?.electionPending
+  );
 
   const city = CITY_MAP[state.cityId];
   const localStash = state.stashHouses?.[state.cityId];
   const stashUsed = getStashUsedWeight(localStash);
+  const stashFreeW = localStash ? Math.max(0, localStash.capacity - stashUsed) : 0;
+
+  // UI-42: Reset wholesale source back to pocket cargo when moving to a city without a Stash House
+  useEffect(() => {
+    if (!localStash && postFromStash) {
+      setPostFromStash(false);
+    }
+  }, [localStash, postFromStash]);
   const stashUpgradeCost = getStashOpenOrUpgradeCost(
     state.cityId,
     localStash?.level ?? 0
@@ -312,14 +327,24 @@ export const MarketTab: React.FC<Props> = ({
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
-                disabled={totalWithChecking < precursorPrice * 5}
+                type="button"
+                disabled={
+                  isCrisis ||
+                  (state.precursors ?? 0) >= 500 ||
+                  totalWithChecking < precursorPrice * Math.min(5, 500 - (state.precursors ?? 0))
+                }
                 onClick={() => onBuyPrecursors(5)}
                 className="min-h-[32px] md:min-h-0 px-2.5 md:px-2 py-0.5 rounded bg-purple-600 hover:bg-purple-500 disabled:opacity-30 text-white font-bold cursor-pointer"
               >
                 +5
               </button>
               <button
-                disabled={totalWithChecking < precursorPrice * 20}
+                type="button"
+                disabled={
+                  isCrisis ||
+                  (state.precursors ?? 0) >= 500 ||
+                  totalWithChecking < precursorPrice * Math.min(20, 500 - (state.precursors ?? 0))
+                }
                 onClick={() => onBuyPrecursors(20)}
                 className="min-h-[32px] md:min-h-0 px-2.5 md:px-2 py-0.5 rounded bg-purple-600/80 hover:bg-purple-500 disabled:opacity-30 text-white font-bold cursor-pointer"
               >
@@ -673,7 +698,7 @@ export const MarketTab: React.FC<Props> = ({
                               unitProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
                             }`}
                           >
-                            {unitProfit >= 0 ? '+' : ''}${unitProfit.toLocaleString()}/u
+                            {formatSignedMoney(unitProfit)}/{isAr ? 'وحدة' : 'u'}
                           </span>
                         )}
                       </div>
@@ -912,7 +937,7 @@ export const MarketTab: React.FC<Props> = ({
                                 unitProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
                               }`}
                             >
-                              {unitProfit >= 0 ? '+' : ''}${unitProfit.toLocaleString()}/u
+                              {formatSignedMoney(unitProfit)}/{isAr ? 'وحدة' : 'u'}
                             </span>
                           </div>
                         ) : (
@@ -1127,8 +1152,10 @@ export const MarketTab: React.FC<Props> = ({
                   return (
                     <button
                       key={cid}
+                      type="button"
+                      disabled={isCrisis || stashFreeW < item.weight}
                       onClick={() => onDepositStash(cid, inv.qty)}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl sm:rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 cursor-pointer font-mono"
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl sm:rounded-lg bg-zinc-950 hover:bg-zinc-800 disabled:opacity-35 border border-zinc-700 text-zinc-200 cursor-pointer font-mono"
                     >
                       + {inv.qty} {isAr ? item.nameAr : item.nameEn}
                     </button>
@@ -1238,8 +1265,10 @@ export const MarketTab: React.FC<Props> = ({
 
                           {onWithdrawStash && (
                             <button
+                              type="button"
+                              disabled={isCrisis || freeCargo < item.weight}
                               onClick={() => onWithdrawStash(cid, st.qty)}
-                              className="min-h-[38px] sm:min-h-0 px-2 sm:px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold cursor-pointer text-[11px] sm:text-xs truncate"
+                              className="min-h-[38px] sm:min-h-0 px-2 sm:px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 text-zinc-200 font-semibold cursor-pointer text-[11px] sm:text-xs truncate"
                             >
                               {isAr ? 'سحب للشنطة' : 'To Cargo'}
                             </button>
@@ -1461,14 +1490,37 @@ export const MarketTab: React.FC<Props> = ({
                         {isAr ? c?.nameAr : c?.nameEn}: {l.qty}x{' '}
                         {isAr ? item?.nameAr : item?.nameEn} @ ${l.unitPrice.toLocaleString()}
                       </span>
-                      {onCancelWholesale && (
-                        <button
-                          onClick={() => onCancelWholesale(l.id)}
-                          className="text-rose-400 hover:text-rose-300 font-semibold cursor-pointer shrink-0 py-1 px-2"
-                        >
-                          {isAr ? 'إلغاء' : 'Cancel'}
-                        </button>
-                      )}
+                      {onCancelWholesale && (() => {
+                        const hasRemoteStash = Boolean(state.stashHouses?.[l.cityId]);
+                        const ck = `cancel_wl_${l.id}`;
+                        return (
+                          <button
+                            type="button"
+                            disabled={isCrisis}
+                            onClick={() => {
+                              if (hasRemoteStash || confirmKey === ck) {
+                                setConfirmKey(null);
+                                onCancelWholesale(l.id);
+                              } else {
+                                setConfirmKey(ck);
+                              }
+                            }}
+                            className={`font-semibold cursor-pointer shrink-0 py-1 px-2 rounded transition disabled:opacity-35 ${
+                              confirmKey === ck
+                                ? 'bg-rose-600 text-white'
+                                : 'text-rose-400 hover:text-rose-300'
+                            }`}
+                          >
+                            {confirmKey === ck
+                              ? isAr
+                                ? 'تأكيد (تصفية 65% فقط)؟'
+                                : 'Confirm (65% Liquidation)?'
+                              : isAr
+                              ? 'إلغاء'
+                              : 'Cancel'}
+                          </button>
+                        );
+                      })()}
                     </div>
                   );
                 })}

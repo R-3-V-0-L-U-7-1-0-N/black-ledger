@@ -20,6 +20,7 @@ export interface MpRoomState {
   myAuthToken: string;
   myName: string;
   myReady: boolean;
+  myInTransitOrCustody: boolean;
   myPendingCity: string | null;
   myVoteSubmitted: boolean;
   electionStatus: ElectionStatus | null;
@@ -28,17 +29,28 @@ export interface MpRoomState {
   state: GameState;
 }
 
+function createSecurePlayerId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `pl-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+  }
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buf = new Uint8Array(8);
+    crypto.getRandomValues(buf);
+    const hex = Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `pl-${hex}`;
+  }
+  return `pl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function getOrCreatePlayerId(): string {
   try {
     const existing = sessionStorage.getItem(PLAYER_ID_KEY);
     if (existing) return existing;
-    const generated = `pl-${Date.now().toString(36)}-${Math.random()
-      .toString(36)
-      .slice(2, 8)}`;
+    const generated = createSecurePlayerId();
     sessionStorage.setItem(PLAYER_ID_KEY, generated);
     return generated;
   } catch {
-    return `pl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    return createSecurePlayerId();
   }
 }
 
@@ -188,9 +200,23 @@ export function useMultiplayer({
       }
     );
 
-    socket.on('room_update', (data) => {
+    socket.on('connect_error', () => {
+      setMpError('تعذّر الاتصال بالسيرفر — جاري إعادة المحاولة / Server connection failed — retrying...');
+    });
+
+    socket.on('disconnect', (reason: string) => {
+      if (reason !== 'io client disconnect' && activeRoomCodeRef.current) {
+        setMpError('انقطع الاتصال بالسيرفر مؤقتًا — جاري إعادة الاتصال / Connection lost — reconnecting...');
+      }
+    });
+
+    socket.on('room_update', (data: any) => {
+      if (!data || typeof data !== 'object' || !data.code || !data.myState) return;
+      const wasInRoom = activeRoomCodeRef.current === data.code;
       setMpError('');
-      setMpModalOpen(false);
+      if (!wasInRoom) {
+        setMpModalOpen(false);
+      }
 
       if (pendingSandboxCreateRef.current && data.sandbox === undefined) {
         setSandboxMismatchWarn(true);
@@ -239,7 +265,13 @@ export function useMultiplayer({
       }
       lastMpDayRef.current = newDay;
 
-      if (data.myState?.gameOver && autoEndDayRef.current) {
+      if (
+        autoEndDayRef.current &&
+        (data.myState?.gameOver ||
+          data.myState?.activeRaid ||
+          data.myState?.activeTrial ||
+          data.myState?.council?.electionPending)
+      ) {
         onStopAutoEndDay();
       }
 
@@ -252,7 +284,8 @@ export function useMultiplayer({
         myPlayerId: data.myPlayerId || playerIdRef.current,
         myAuthToken: token,
         myName: data.myName || 'Player',
-        myReady: data.myReady,
+        myReady: Boolean(data.myReady),
+        myInTransitOrCustody: Boolean(data.myInTransitOrCustody),
         myPendingCity: data.myPendingTravel?.cityId ?? null,
         myVoteSubmitted: Boolean(data.myVoteSubmitted),
         electionStatus: data.electionStatus || null,
@@ -263,7 +296,18 @@ export function useMultiplayer({
     });
 
     socket.on('room_error', (msg: string) => {
-      setMpError(msg);
+      const safeMsg = typeof msg === 'string' ? msg : 'Multiplayer error';
+      setMpError(safeMsg);
+      if (
+        activeRoomCodeRef.current &&
+        (safeMsg.includes('Session or room expired') ||
+          safeMsg.includes('Invalid session token') ||
+          safeMsg.includes('Room not found'))
+      ) {
+        activeRoomCodeRef.current = null;
+        activeAuthTokenRef.current = '';
+        setMpRoom(null);
+      }
     });
 
     socketRef.current = socket;
@@ -325,14 +369,19 @@ export function useMultiplayer({
   };
 
   const handleLeaveRoom = () => {
-    if (mpRoom && socketRef.current) {
-      socketRef.current.emit('leave_room', {
+    const closingSocket = socketRef.current;
+    if (mpRoom && closingSocket) {
+      closingSocket.emit('leave_room', {
         code: mpRoom.code,
         playerId: mpRoom.myPlayerId,
         authToken: mpRoom.myAuthToken,
       });
+      setTimeout(() => {
+        closingSocket.disconnect();
+      }, 150);
+    } else {
+      closingSocket?.disconnect();
     }
-    socketRef.current?.disconnect();
     socketRef.current = null;
     activeRoomCodeRef.current = null;
     activeAuthTokenRef.current = '';

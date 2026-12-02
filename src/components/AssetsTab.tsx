@@ -48,6 +48,7 @@ import { isLayingLow } from '../engine/heatOps';
 interface Props {
   state: GameState;
   lang: Lang;
+  myActorId?: string;
   onBuild: (typeId: AssetTypeId, cityId: string) => void;
   onUpgrade: (assetId: string) => void;
   onSwitchCommodity: (assetId: string, commodityId: string) => void;
@@ -63,6 +64,7 @@ interface Props {
 export const AssetsTab: React.FC<Props> = ({
   state,
   lang,
+  myActorId = 'player',
   onBuild,
   onUpgrade,
   onSwitchCommodity,
@@ -77,7 +79,7 @@ export const AssetsTab: React.FC<Props> = ({
   const isAr = lang === 'ar';
   const assets = state.assets || [];
   const maxAssets = getMaxAssets(state.frontLevel);
-  const netWorth = getNetWorth(state);
+  const netWorth = getNetWorth(state, myActorId);
   const totalFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
   const freeEnforcers = getAvailableEnforcers(state);
   const totalDailyOpEx = assets.reduce((sum, a) => sum + getAssetDailyOpEx(a), 0);
@@ -164,7 +166,7 @@ export const AssetsTab: React.FC<Props> = ({
             {isAr ? 'مصاريف التشغيل اليومية' : 'Daily Fixed OpEx'}
           </div>
           <div className="text-lg font-mono font-bold text-amber-300">
-            ${totalDailyOpEx.toLocaleString()}/d
+            ${(layingLow ? 0 : totalDailyOpEx).toLocaleString()}/d
           </div>
         </div>
 
@@ -273,7 +275,7 @@ export const AssetsTab: React.FC<Props> = ({
                     <div className="flex flex-wrap items-center gap-1.5">
                       {upgradeCost !== null && (
                         <button
-                          disabled={asset.sealedDaysLeft > 0 || totalFunds < upgradeCost}
+                          disabled={layingLow || asset.sealedDaysLeft > 0 || totalFunds < upgradeCost}
                           onClick={() => onUpgrade(asset.id)}
                           className="min-h-[38px] sm:min-h-0 flex items-center gap-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-2.5 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
                         >
@@ -389,7 +391,7 @@ export const AssetsTab: React.FC<Props> = ({
                           }`}
                         >
                           {Math.round(asset.assetHeat)}% (
-                          {netHeatDay >= 0 ? `+${netHeatDay}` : netHeatDay}/d)
+                          {netHeatDay > 0 ? `+${netHeatDay}` : netHeatDay}/d)
                         </span>
                       </div>
                       <div className="h-1.5 bg-zinc-800 rounded-full overflow-hidden">

@@ -26,13 +26,18 @@ export function createRoomStore(): RoomStore {
 
   const writeRoomNow = async (code: string, data: unknown): Promise<void> => {
     if (pool) {
-      await pool.query(
-        `INSERT INTO black_ledger_rooms (code, payload, updated_at)
+      const payloadJson = JSON.stringify(data);
+      const sql = `INSERT INTO black_ledger_rooms (code, payload, updated_at)
          VALUES ($1, $2::jsonb, NOW())
          ON CONFLICT (code)
-         DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
-        [code, JSON.stringify(data)]
-      );
+         DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`;
+      try {
+        await pool.query(sql, [code, payloadJson]);
+      } catch (firstErr) {
+        console.warn(`[Store] Transient Postgres write error for room ${code}, retrying once...`, firstErr);
+        await new Promise<void>((resolve) => setTimeout(resolve, 500));
+        await pool.query(sql, [code, payloadJson]);
+      }
       return;
     }
 
@@ -59,8 +64,14 @@ export function createRoomStore(): RoomStore {
           ssl:
             process.env.DATABASE_SSL === 'false'
               ? false
-              : { rejectUnauthorized: false },
+              : {
+                  rejectUnauthorized:
+                    process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false',
+                },
           max: 5,
+        });
+        pool.on('error', (err: Error) => {
+          console.error('[Store] PostgreSQL idle pool client error (auto-recovering):', err);
         });
         await pool.query(`
           CREATE TABLE IF NOT EXISTS black_ledger_rooms (

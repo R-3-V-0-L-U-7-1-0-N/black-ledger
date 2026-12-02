@@ -19,7 +19,7 @@
 
 ## Overview
 
-**Black Ledger** puts you in command of an underground syndicate spanning **16 global cities** and **20 dynamic commodities**. Start with street-level capital and compounding debt, then scale into a multi-city empire through legal laundering fronts, banking and offshore shields, 3-physics production facilities, a hierarchical paramilitary wing, and monthly **Godfather Council elections** — either solo against 7 AI Market Makers or in real-time synchronized **Online Multiplayer rooms**.
+**Black Ledger** puts you in command of an underground syndicate spanning **24 global cities** (across 6 strategic tiers) and **20 dynamic commodities**. Start with street-level capital and compounding debt, then scale into a multi-city empire through legal laundering fronts, banking and offshore shields, 3-physics production facilities, a hierarchical paramilitary wing, and monthly **Godfather Council elections** — either solo against 7 AI Market Makers or in real-time synchronized **Online Multiplayer rooms**.
 
 Features a **bilingual Arabic (RTL) / English (LTR)** interface with a dedicated **Phone-First App Shell** alongside a full desktop command dashboard.
 
@@ -28,13 +28,13 @@ Features a **bilingual Arabic (RTL) / English (LTR)** interface with a dedicated
 ## Core Game Systems
 
 ### 1. Living Economy & Cartel Manipulation
-* **20 Commodities & 16 Cities:** Local districts, global source regions, port/airport hubs, and luxury markets with unique price multipliers, police heat, and wealth unlock thresholds.
+* **20 Commodities & 24 Cities:** Local districts, global source regions, port/airport hubs, luxury markets, shadow finance havens (Zurich & Cayman), and underworld arms bazaars (Marseille & Ciudad Juarez) with live city traits and global map events.
 * **Saturation & Drought Thirst:** Dumping goods crashes local prices; hoarding stock off-market inside city **Stash Houses** builds **Drought Thirst** (up to **2.6×** price surges) while attracting rival smugglers via the **Arbitrage Magnet**.
 * **Controlled Drip & Wholesale Board:** Drip-sell stashed goods daily under 3 Cartel Policies (`Undercut`, `Balanced`, `Squeeze`), or trade bulk high-purity lots P2P and with AI Market Makers on the **Wholesale Consignment Board**.
 
 ### 2. Three-Physics Production Empire
 * **6 Facility Blueprints & 4 Tiers:** Establish agricultural grows (seasonal yield & freshness decay), chemical labs (requiring **Precursor Drums** bought at port hubs), and pharmaceutical diversion clinics (scaling with your Legal Front).
-* **Purity Economics:** Higher-tier facilities output up to **1.35× Purity** product that commands premium resale prices. Manage operational methods, supply contracts, mothballing, site heat, and Enforcer garrisons.
+* **Purity Economics:** Higher-tier facilities output up to **1.38× Purity** product that commands premium resale prices. Manage operational methods, supply contracts, mothballing, site heat, and Enforcer garrisons.
 
 ### 3. Hierarchical Gang, Armory & Tactical Combat
 * **Two 4-Rank Wings:** Recruit across **4 Paramilitary Ranks** (`Soldiers → Sicarios → Militia → SpecOps`) and **4 Distribution Ranks** (`Mules → Couriers → Lieutenants → Capos`), amplified by 4-tier Division Doctrines.
@@ -48,9 +48,9 @@ Features a **bilingual Arabic (RTL) / English (LTR)** interface with a dedicated
 
 ### 5. Godfather Council, Multiplayer & Sandbox Lab
 * **Monthly Council Elections:** Compete every 30 days against **7 AI Syndicates** (and human rivals online) with a 10-second live voting window and AFK-safe Auto-Vote modes (`Manual`, `Auto: Self`, `Auto: Random`). Issue Godfather Decrees (`Market Tax`, `Bribe Precinct`, `Martial Law`, `FBI Tip-Off`).
-* **Hardened Online Multiplayer:** Server-authoritative Socket.IO backend backed by **Neon PostgreSQL** room persistence, per-player `authToken` verification (`timingSafeEqual`), origin-locked CORS, sliding-window rate limiting, Render wake-up status, and live room chat.
+* **Hardened Online Multiplayer:** Server-authoritative Socket.IO backend backed by **Neon PostgreSQL** room persistence (verified SSL + pool error recovery), SHA-256 hashed rotating per-player `authToken` (`timingSafeEqual`), fail-closed CORS, per-IP sliding-window rate limiting, Render wake-up status, and live room chat.
 * **Sandbox Simulation Lab:** Built-in testing console (Solo, `Open Lab`, or `Host GM` online) with stat sliders, teleportation, crisis director, live Math X-Ray, presets, and JSON state snapshots.
-* **Interactive 13-Chapter Codex:** Full searchable in-game encyclopedia with live engine tables and an integrated **FAQs** chapter.
+* **Interactive 15-Chapter Codex:** Full searchable in-game encyclopedia with live engine tables, Counter-Surveillance & Operating Budget guides, and an integrated **FAQs** chapter.
 
 ---
 
@@ -67,7 +67,7 @@ black-ledger/
 │   ├── data/             # Static game tables (cities, commodities, assets, upgrades, difficulties, codex)
 │   ├── hooks/            # useMultiplayer.ts (Socket lifecycle, authToken storage, reconnects)
 │   ├── components/       # Responsive Desktop + Phone-First App Shell UI & Modals
-│   └── utils/            # Web Audio procedural SFX
+│   └── utils/            # Save Manager (.blsave), Currency Formatters & Web Audio SFX
 └── index.html
 ```
 
@@ -95,9 +95,8 @@ npm run server
 
 ### 3. Run Tests & Production Build
 ```bash
-npm test                               # Run full Vitest engine test suite
-npx tsc -p tsconfig.json --noEmit      # Strict TypeScript check
-npm run build                          # Production Vite bundle
+npm test                               # Run full Vitest regression test suite
+npm run build                          # Strict tsc -b (client + server) + Vite bundle
 ```
 
 ---

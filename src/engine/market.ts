@@ -169,7 +169,8 @@ export function getNetWorth(state: GameState, actorId: string = 'player'): numbe
     }
   }
 
-  const precursorValue = (state.precursors || 0) * 420;
+  // ENG-05: Conservative liquidation valuation ($260 < $310 Mumbai min buy) prevents phantom Net Worth inflation
+  const precursorValue = (state.precursors || 0) * 260;
   const cdTotal = state.bank.cds.reduce((sum, cd) => sum + cd.principal, 0);
   const bondTotal = state.bank.bonds.reduce((sum, b) => sum + b.principal, 0);
 
@@ -199,7 +200,7 @@ export function generateCityPrices(
   thirstMap?: Record<string, Record<string, number>>,
   mapEvents?: GlobalMapEvent[]
 ): { prices: Record<string, MarketPriceEntry>; nextPrng: number } {
-  const city = CITY_MAP[cityId];
+  const city = CITY_MAP[cityId] || CITY_MAP.bronx;
   const diff = DIFFICULTY_CONFIGS[difficulty] || DIFFICULTY_CONFIGS.medium;
   const citySat = saturationMap[cityId] || {};
   const cityThirst = thirstMap?.[cityId] || {};
@@ -347,6 +348,7 @@ export function applyTradeSaturation(
   deltaQty: number
 ): GameState['saturation'] {
   const city = CITY_MAP[cityId];
+  if (!city) return saturationMap;
   const item = COMMODITY_MAP[commodityId];
   const citySat = { ...(saturationMap[cityId] || {}) };
   const current = citySat[commodityId] ?? 0;

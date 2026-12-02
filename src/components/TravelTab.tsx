@@ -29,10 +29,12 @@ import {
   getActiveCityEvent,
   normalizeMapEvents,
 } from '../engine/worldEvents';
+import { formatSignedMoney } from '../utils/format';
 
 interface Props {
   state: GameState;
   lang: Lang;
+  myActorId?: string;
   onTravel: (cityId: string, withBribe: boolean) => void;
   onOpenHeat?: () => void;
 }
@@ -88,12 +90,18 @@ const GROUPS: {
   },
 ];
 
-export const TravelTab: React.FC<Props> = ({ state, lang, onTravel, onOpenHeat }) => {
+export const TravelTab: React.FC<Props> = ({
+  state,
+  lang,
+  myActorId = 'player',
+  onTravel,
+  onOpenHeat,
+}) => {
   const isAr = lang === 'ar';
   const [withBribe, setWithBribe] = useState(false);
   const [groupFilter, setGroupFilter] = useState<'all' | CityType>('all');
 
-  const netWorth = getNetWorth(state);
+  const netWorth = getNetWorth(state, myActorId);
   const totalFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
   const heatFx = getHeatEffects(state.heat);
   const currentCity = CITY_MAP[state.cityId];
@@ -402,16 +410,11 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel, onOpenHeat }
                               }`}
                             >
                               {isAr ? 'صافي:' : 'Net:'}{' '}
-                              {(cargoPreview.isDemandCapped
-                                ? cargoPreview.estDay1NetProfit
-                                : cargoPreview.estNetProfit) >= 0
-                                ? '+'
-                                : ''}
-                              $
-                              {(cargoPreview.isDemandCapped
-                                ? cargoPreview.estDay1NetProfit
-                                : cargoPreview.estNetProfit
-                              ).toLocaleString()}
+                              {formatSignedMoney(
+                                cargoPreview.isDemandCapped
+                                  ? cargoPreview.estDay1NetProfit
+                                  : cargoPreview.estNetProfit
+                              )}
                             </span>
                           </div>
                           {cargoPreview.isDemandCapped && (
@@ -425,8 +428,7 @@ export const TravelTab: React.FC<Props> = ({ state, lang, onTravel, onOpenHeat }
                               <span>
                                 {isAr ? 'الإجمالي:' : 'Full:'} $
                                 {cargoPreview.estRevenue.toLocaleString()} (
-                                {cargoPreview.estNetProfit >= 0 ? '+' : ''}$
-                                {cargoPreview.estNetProfit.toLocaleString()})
+                                {formatSignedMoney(cargoPreview.estNetProfit)})
                               </span>
                             </div>
                           )}

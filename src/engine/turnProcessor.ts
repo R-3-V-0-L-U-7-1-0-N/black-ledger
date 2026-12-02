@@ -256,8 +256,25 @@ export function isBankrupt(
     return false;
   }
 
-  // 4. Stash houses (stock or liquidatable empty stash houses)
-  if (Object.keys(state.stashHouses || {}).length > 0) return false;
+  // 4. Stash houses: only recoverable if in current city, has Auto-Drip active, or reachable with current liquid funds
+  const liquidPreCheck =
+    state.dirtyCash +
+    state.cleanCash +
+    (state.bank.checking || 0) +
+    (state.bank.offshore || 0);
+  for (const [shCityId, sh] of Object.entries(state.stashHouses || {})) {
+    if (!sh) continue;
+    const hasActiveDrip = Object.values(sh.items || {}).some(
+      (it) => it && it.qty > 0 && it.dripEnabled
+    );
+    const shCity = CITY_MAP[shCityId];
+    const isLocalSameRegion = !shCity?.isInternational && !CITY_MAP[state.cityId]?.isInternational;
+    const reachable =
+      shCityId === state.cityId ||
+      isLocalSameRegion ||
+      (shCity ? liquidPreCheck >= shCity.travelCost : false);
+    if (hasActiveDrip || reachable) return false;
+  }
 
   // 4a. Recoverable Chemical Precursors (sellable in port hubs, or free $0 travel to local_docks from local districts)
   if (
@@ -314,16 +331,13 @@ export function isBankrupt(
   }
 
   // 7. Liquid cash across Dirty Cash, Clean Cash, Checking, and Offshore
-  const totalLiquid =
-    state.dirtyCash +
-    state.cleanCash +
-    (state.bank.checking || 0) +
-    (state.bank.offshore || 0);
+  const pocketCash = state.dirtyCash + state.cleanCash;
+  const bankReserve = (state.bank.checking || 0) + (state.bank.offshore || 0);
+  const totalLiquid = pocketCash + bankReserve;
 
   if (totalLiquid <= 0) return true;
 
-  // Also detect hopeless dust cash: cannot buy a single in-stock unit today
-  // AND advancing 1 day drains remaining cash to $0 (or cash is below $5 market floor)
+  // ENG-48: Daily upkeep only drains pocketCash (never bank Checking/Offshore).
   const heatFx = getHeatEffects(state.heat);
   let cheapestBuyPrice = Infinity;
   for (const entry of Object.values(state.prices || {})) {
@@ -336,7 +350,7 @@ export function isBankrupt(
   if (
     cheapestBuyPrice !== Infinity &&
     totalLiquid < cheapestBuyPrice &&
-    (netDailyDrain >= totalLiquid || totalLiquid < 5)
+    (totalLiquid < 5 || (bankReserve === 0 && netDailyDrain >= pocketCash))
   ) {
     return true;
   }
@@ -394,13 +408,14 @@ export function buyCommodity(
   commodityId: string,
   qty: number
 ): GameState {
-  if (qty <= 0 || state.activeRaid || state.activeTrial || state.gameOver || isLayingLow(state)) return state;
+  const safeQty = Number.isFinite(qty) ? Math.floor(qty) : 0;
+  if (safeQty <= 0 || state.activeRaid || state.activeTrial || state.gameOver || state.council?.electionPending || isLayingLow(state)) return state;
   const item = COMMODITY_MAP[commodityId];
   const entry = state.prices[commodityId];
   if (!item || !entry) return state;
 
   const availableStock = entry.stock ?? 9999;
-  const actualQty = Math.min(qty, availableStock);
+  const actualQty = Math.min(safeQty, availableStock);
   if (actualQty <= 0) return state;
 
   const heatFx = getHeatEffects(state.heat);
@@ -503,14 +518,15 @@ export function sellCommodity(
   qty: number,
   actorId: string = 'player'
 ): GameState {
-  if (qty <= 0 || state.activeRaid || state.activeTrial || state.gameOver || isLayingLow(state)) return state;
+  const safeQty = Number.isFinite(qty) ? Math.floor(qty) : 0;
+  if (safeQty <= 0 || state.activeRaid || state.activeTrial || state.gameOver || state.council?.electionPending || isLayingLow(state)) return state;
   const item = COMMODITY_MAP[commodityId];
   const owned = state.inventory[commodityId];
   const entry = state.prices[commodityId];
   if (!item || !owned || !entry) return state;
 
   const availableDemand = entry.demand ?? 9999;
-  const actualQty = Math.min(qty, owned.qty, availableDemand);
+  const actualQty = Math.min(safeQty, owned.qty, availableDemand);
   if (actualQty <= 0) return state;
 
   const heatFx = getHeatEffects(state.heat);
@@ -619,8 +635,8 @@ export function sellCommodity(
       profit: realizedProfit,
       titleAr: `بيع ${actualQty} ${item.nameAr}`,
       titleEn: `Sold ${actualQty}x ${item.nameEn}`,
-      detailAr: `${city.nameAr} • $${effectiveUnitPrice.toLocaleString()}/وحدة (متوسط $${owned.avgCost.toLocaleString()}) • صافي: ${realizedProfit >= 0 ? '+' : ''}$${realizedProfit.toLocaleString()}`,
-      detailEn: `${city.nameEn} • $${effectiveUnitPrice.toLocaleString()}/u (avg $${owned.avgCost.toLocaleString()}) • P&L: ${realizedProfit >= 0 ? '+' : ''}$${realizedProfit.toLocaleString()}`,
+      detailAr: `${city.nameAr} • $${effectiveUnitPrice.toLocaleString()}/وحدة (متوسط $${owned.avgCost.toLocaleString()}) • صافي: ${realizedProfit === 0 ? '$0' : realizedProfit > 0 ? `+$${realizedProfit.toLocaleString()}` : `-$${Math.abs(realizedProfit).toLocaleString()}`}`,
+      detailEn: `${city.nameEn} • $${effectiveUnitPrice.toLocaleString()}/u (avg $${owned.avgCost.toLocaleString()}) • P&L: ${realizedProfit === 0 ? '$0' : realizedProfit > 0 ? `+$${realizedProfit.toLocaleString()}` : `-$${Math.abs(realizedProfit).toLocaleString()}`}`,
       severity: realizedProfit >= 0 ? 'positive' : 'warn',
     },
     {
@@ -642,7 +658,7 @@ export function dumpCargo(
   qty: number,
   actorId: string = 'player'
 ): GameState {
-  if (qty <= 0 || state.gameOver || state.activeRaid || state.activeTrial) {
+  if (!Number.isFinite(qty) || qty <= 0 || state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) {
     return state;
   }
   const item = COMMODITY_MAP[commodityId];
@@ -679,11 +695,11 @@ export function dumpCargo(
       itemId: commodityId,
       qty: dumpQty,
       unitPrice: owned.avgCost,
-      profit: -bookLoss,
+      profit: bookLoss > 0 ? -bookLoss : undefined,
       titleAr: `التخلص من بضاعة: ${dumpQty} ${item.nameAr}`,
       titleEn: `Dumped Cargo: ${dumpQty}x ${item.nameEn}`,
-      detailAr: `تحرير ${weightFreed}w • خسارة دفترية -$${bookLoss.toLocaleString()} (بدون خفض Heat)`,
-      detailEn: `Freed ${weightFreed}w • Book loss -$${bookLoss.toLocaleString()} (Heat unchanged)`,
+      detailAr: `تحرير ${weightFreed}w • خسارة دفترية ${bookLoss > 0 ? `-$${bookLoss.toLocaleString()}` : '$0'} (بدون خفض Heat)`,
+      detailEn: `Freed ${weightFreed}w • Book loss ${bookLoss > 0 ? `-$${bookLoss.toLocaleString()}` : '$0'} (Heat unchanged)`,
       severity: 'warn',
     },
     {
@@ -699,7 +715,7 @@ export function payDebt(
   amount: number,
   actorId: string = 'player'
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || !Number.isFinite(amount) || amount <= 0) return state;
   const totalCash = state.dirtyCash + state.cleanCash;
   const amt = Math.floor(Math.min(amount, state.debt, totalCash));
   if (amt <= 0) return state;
@@ -814,13 +830,21 @@ export function doStreetHustle(state: GameState): GameState {
     state.hustledToday ||
     state.gameOver ||
     state.activeRaid ||
-    state.activeTrial
+    state.activeTrial ||
+    state.council?.electionPending ||
+    isLayingLow(state)
   ) {
     return state;
   }
-  const totalCash = state.dirtyCash + state.cleanCash;
-  const invCount = Object.keys(state.inventory).length;
-  if (totalCash >= 500 || invCount > 0) return state;
+  const totalLiquidFunds =
+    state.dirtyCash + state.cleanCash + (state.bank.checking || 0) + (state.bank.offshore || 0);
+  const invCount = Object.values(state.inventory || {}).filter((x) => x && x.qty > 0).length;
+  const hasAssetsOrStash =
+    (state.assets?.length ?? 0) > 0 ||
+    Object.values(state.stashHouses || {}).some((h) =>
+      Object.values(h?.items || {}).some((it) => it && it.qty > 0)
+    );
+  if (totalLiquidFunds >= 500 || invCount > 0 || hasAssetsOrStash) return state;
 
   const payout = 1000;
   const hustled = appendLog(
@@ -848,7 +872,7 @@ export function doStreetHustle(state: GameState): GameState {
 }
 
 export function launderMoney(state: GameState, amount: number): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || !Number.isFinite(amount) || amount <= 0) return state;
   const amt = Math.floor(Math.min(amount, state.dirtyCash));
   if (amt <= 0) return state;
 
@@ -887,11 +911,11 @@ export function launderMoney(state: GameState, amount: number): GameState {
       category: 'finance',
       kind: 'launder',
       cityId: state.cityId,
-      cashDelta: -launderFee,
+      cashDelta: launderFee > 0 ? -launderFee : undefined,
       titleAr: `غسيل أموال ($${amt.toLocaleString()} ← $${netClean.toLocaleString()} نضيف)`,
       titleEn: `Laundered $${amt.toLocaleString()} → $${netClean.toLocaleString()} Clean`,
-      detailAr: `عمولة الواجهة (${Math.round(front.feeRate * 100)}%): -$${launderFee.toLocaleString()}${suspicionGain > 0 ? ` • +${suspicionGain}% شك` : ''}`,
-      detailEn: `Front fee (${Math.round(front.feeRate * 100)}%): -$${launderFee.toLocaleString()}${suspicionGain > 0 ? ` • +${suspicionGain}% Suspicion` : ''}`,
+      detailAr: `عمولة الواجهة (${Math.round(front.feeRate * 100)}%): ${launderFee > 0 ? `-$${launderFee.toLocaleString()}` : '$0'}${suspicionGain > 0 ? ` • +${suspicionGain}% شك` : ''}`,
+      detailEn: `Front fee (${Math.round(front.feeRate * 100)}%): ${launderFee > 0 ? `-$${launderFee.toLocaleString()}` : '$0'}${suspicionGain > 0 ? ` • +${suspicionGain}% Suspicion` : ''}`,
       severity: suspicionGain > 0 ? 'warn' : 'neutral',
     },
     { totalLaunderFees: launderFee }
@@ -899,7 +923,7 @@ export function launderMoney(state: GameState, amount: number): GameState {
 }
 
 export function upgradeFront(state: GameState): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const nextLvl = state.frontLevel + 1;
   const target = FRONT_UPGRADES[nextLvl];
   if (!target) return state;
@@ -927,7 +951,7 @@ export function upgradeFront(state: GameState): GameState {
 }
 
 export function upgradeCargo(state: GameState): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const nextLvl = state.cargoLevel + 1;
   const target = CARGO_UPGRADES[nextLvl];
   if (!target) return state;
@@ -1244,11 +1268,13 @@ export function spendCash(
   cost: number,
   allowChecking: boolean = false
 ): GameState | null {
+  if (!Number.isFinite(cost) || cost < 0) return null;
+  const cleanCost = Math.round(cost);
   const available =
     state.dirtyCash + state.cleanCash + (allowChecking ? state.bank.checking : 0);
-  if (available < cost) return null;
+  if (available < cleanCost) return null;
 
-  let rem = cost;
+  let rem = cleanCost;
   let dirtyCash = state.dirtyCash;
   let cleanCash = state.cleanCash;
   let checking = state.bank.checking;
@@ -1489,7 +1515,17 @@ export function gangAction(state: GameState, action: GangActionType, actorId: st
 }
 
 function executeGangAction(state: GameState, action: GangActionType, actorId: string = 'player'): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
+  if (
+    isLayingLow(state) &&
+    (action.startsWith('buy_') ||
+      action.startsWith('hire_') ||
+      action.startsWith('restock_') ||
+      action.startsWith('sell_weapon:') ||
+      action.startsWith('sell_ammo:'))
+  ) {
+    return state;
+  }
 
   const norm = normalizeGangState(state.gang);
   const maxRunners = getMaxRunners(state.cargoLevel);
@@ -2141,6 +2177,7 @@ export function advanceDays(
     const target = CITY_MAP[targetCityId];
     if (!target) return state;
     if (
+      !skipTravelCost &&
       target.unlockMinNetWorth > 0 &&
       calculateNetWorth(current, actorId) < target.unlockMinNetWorth
     ) {
@@ -2157,6 +2194,7 @@ export function advanceDays(
       withCustomsBribe && doesCustomsBribeApply(current, targetCityId);
 
     if (
+      !skipTravelCost &&
       crossBorder &&
       heatFx.internationalBlocked &&
       !current.gang.hasFakePassport &&
@@ -2360,8 +2398,8 @@ export function advanceDays(
       }
     }
 
-    // Living Economy daily tick (Stash Houses, Drip, Wholesale Board, Magnet & Thirst)
-    const ecoRes = processLivingEconomyTick(current, actorId, generateMarketMakers);
+    // Living Economy daily tick (Stash Houses, Drip, Wholesale Board, Magnet & Thirst; Drip/WL paused during Go Dark)
+    const ecoRes = processLivingEconomyTick(current, actorId, generateMarketMakers, layingLowToday);
     current.stashHouses = ecoRes.stashHouses;
     current.wholesaleListings = ecoRes.wholesaleListings;
     current.thirst = ecoRes.thirst;
@@ -2410,6 +2448,19 @@ export function advanceDays(
     current.prngState = bankTick.nextPrng;
     for (const l of bankTick.logs) {
       current = appendLog(current, l.type, l.ar, l.en);
+    }
+    if (bankTick.bondDefaultLoss > 0) {
+      current = recordLedger(current, {
+        category: 'finance',
+        kind: 'bond_default',
+        cityId: current.cityId,
+        profit: -bankTick.bondDefaultLoss,
+        titleAr: `تعثر سند شركات (-$${bankTick.bondDefaultLoss.toLocaleString()})`,
+        titleEn: `Corporate Bond Default (-$${bankTick.bondDefaultLoss.toLocaleString()})`,
+        detailAr: 'تم استرداد 35% فقط إلى الحساب الجاري وشطب 65% من أصل السند',
+        detailEn: '35% principal recovered to Checking; 65% principal written off',
+        severity: 'danger',
+      });
     }
 
     // Debt Collector enforcement (only triggers if Loan Shark overdue)
@@ -2629,6 +2680,19 @@ export function advanceDays(
       break;
     }
 
+    if (layingLowToday) {
+      const remLayLow = Math.max(0, heatOpsNorm.layingLowDaysLeft - 1);
+      current.heatOps = { ...heatOpsNorm, layingLowDaysLeft: remLayLow };
+      if (remLayLow === 0) {
+        current = appendLog(
+          current,
+          'success',
+          `انتهت فترة الاختفاء في المخبأ السري! عدت للشارع بحرارة ${Math.round(current.heat)}%.`,
+          `Safe House Lay-Low completed! Back on the streets at ${Math.round(current.heat)}% Heat.`
+        );
+      }
+    }
+
     if (pendingArrival !== null) {
       continue;
     }
@@ -2700,19 +2764,6 @@ export function advanceDays(
             : 'Police raid! Choose your move.'
         );
         break;
-      }
-    }
-
-    if (layingLowToday) {
-      const remLayLow = Math.max(0, heatOpsNorm.layingLowDaysLeft - 1);
-      current.heatOps = { ...heatOpsNorm, layingLowDaysLeft: remLayLow };
-      if (remLayLow === 0) {
-        current = appendLog(
-          current,
-          'success',
-          `انتهت فترة الاختفاء في المخبأ السري! عدت للشارع بحرارة ${Math.round(current.heat)}%.`,
-          `Safe House Lay-Low completed! Back on the streets at ${Math.round(current.heat)}% Heat.`
-        );
       }
     }
 

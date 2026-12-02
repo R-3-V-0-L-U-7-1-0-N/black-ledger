@@ -67,7 +67,7 @@ export const BankTransferModal: React.FC<Props> = ({
     return state.bank.offshore;
   };
 
-  // Sync source/destination & smart default amount every time the modal opens
+  // UI-26: Reset direction & amount ONLY when modal opens or initialFrom changes (not on background MP balance ticks!)
   useEffect(() => {
     if (!open) return;
     const dest = getDefaultDestination(initialFrom, state.bank.offshoreUnlocked);
@@ -80,7 +80,8 @@ export const BankTransferModal: React.FC<Props> = ({
         ? state.bank.checking
         : state.bank.offshore;
     setAmountInput(bal > 0 ? String(bal) : '');
-  }, [open, initialFrom, state.bank.offshoreUnlocked, state.cleanCash, state.bank.checking, state.bank.offshore]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialFrom]);
 
   // Close on Escape or if a crisis interrupts
   useEffect(() => {
@@ -307,6 +308,7 @@ export const BankTransferModal: React.FC<Props> = ({
 
           <button
             type="button"
+            aria-label={isAr ? 'إغلاق' : 'Close'}
             onClick={onClose}
             className="w-9 h-9 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
           >
@@ -518,7 +520,7 @@ export const BankTransferModal: React.FC<Props> = ({
                 {isAr ? `يصل إلى ${toMeta.nameAr}:` : `Credited to ${toMeta.nameEn}:`}
               </span>
               <span className="text-emerald-400 font-black text-sm">
-                +${netAmt.toLocaleString()}
+                {netAmt > 0 ? `+$${netAmt.toLocaleString()}` : '$0'}
               </span>
             </div>
           </div>

@@ -96,9 +96,9 @@ export const CODEX_PAGES: CodexPage[] = [
           titleAr: 'معادلة صافي الثروة الفعلية',
           titleEn: 'Exact Net Worth Formula',
           textAr:
-            'Net Worth = Dirty + Clean + Checking + Offshore + أصول الودائع + أصول السندات + (قيمة بضاعة الجيب × النقاء) + (55% من رأس مال المصانع + قيمة مخزون المصانع × النقاء) − الدين.',
+            'Net Worth = Dirty + Clean + Checking + Offshore + أصول الودائع + أصول السندات + (بضاعة الجيب × النقاء) + (55% رأس مال المصانع + مخزون المصانع × النقاء) + مخزون المخازن السرية + عروض الجملة النشطة + (السلائف × $260) − الدين.',
           textEn:
-            'Net Worth = Dirty + Clean + Checking + Offshore + CD Principals + Bond Principals + (Pocket Cargo × Price × Purity) + (55% Invested Asset CapEx + Stored Asset Goods × Base Price × Purity) − Debt.',
+            'Net Worth = Dirty + Clean + Checking + Offshore + CD Principals + Bond Principals + (Pocket Cargo × Price × Purity) + (55% Invested Asset CapEx + Stored Asset Goods × Base Price × Purity) + Stash Stock + Active Wholesale Lots + (Precursors × $260) − Debt.',
         },
       },
       {
@@ -466,9 +466,9 @@ export const CODEX_PAGES: CodexPage[] = [
         headingAr: '1. التمويل من (Clean + Checking) والحدود الدنيا',
         headingEn: '1. Investable Pool & Exact Minimums',
         bodyAr:
-          'جميع الاستثمارات البنكية (الودائع، السندات، فتح وإيداع الأوفشور) تسحب تلقائيًا من الكاش النظيف أولاً ثم تكمل من الحساب الجاري، وجميع العوائد وأصول الاستحقاق تُودع بأمان مباشرةً في الحساب الجاري (Checking).',
+          'الاستثمارات البنكية (الودائع، السندات، ورسوم فتح الأوفشور) تسحب تلقائيًا من الكاش النظيف أولاً ثم تكمل من الحساب الجاري، بينما تحويلات الإيداع للأوفشور تتم من الحساب الجاري فقط. جميع العوائد وأصول الاستحقاق تُودع مباشرةً في الحساب الجاري (Checking).',
         bodyEn:
-          'All bank investments (CDs, Bonds, Offshore unlock/deposits) draw from Clean Cash first and seamlessly top up from Checking. All matured payouts and monthly coupons deposit directly into Checking.',
+          'Bank investments (CDs, Bonds, and Offshore unlock) draw from Clean Cash first and top up from Checking, while Offshore deposit wires originate strictly from Checking. All matured payouts and monthly coupons deposit directly into Checking.',
         bulletsAr: [
           'الودائع لأجل (Term CDs): الحد الأدنى $1,000. عائد مضمون 3% إلى 18% حسب المدة (30 / 90 / 180 / 365 يومًا). الكسر المبكر يلغي الفائدة ويخصم 10% من أصل المبلغ.',
           'السندات (Bonds — مدة 180 يومًا): الحد الأدنى $2,500. تصرف كوبونًا شهريًا كل 30 يومًا ثم ترد الأصل عند الاستحقاق. السندات الحكومية آمنة (1.2% شهريًا)، وسندات الشركات أعلى (2.8% شهريًا) لكنها تحمل خطر تعثر 4% شهريًا (في حال التعثر تسترد 35% فقط من الأصل). البيع المبكر يخصم 12% من الأصل.',
@@ -573,9 +573,9 @@ export const CODEX_PAGES: CodexPage[] = [
         headingAr: '1. الجناحان الهرميان (4 رتب قتالية + 4 رتب توزيع)',
         headingEn: '1. Dual 4-Rank Syndicate Structure',
         bodyAr:
-          'تنقسم عصابتك إلى جناحين احترافيين بـ 4 رتب تصاعدية لكل جناح، مع سقف إجمالي يتوسع بترقية الواجهة الشرعية (للقتال: 4 + Front×6) وأسطول الشحن (للتوزيع: 4 + Cargo×6):',
+          'تنقسم عصابتك إلى جناحين احترافيين بـ 4 رتب تصاعدية لكل جناح، مع سقف إجمالي يتوسع بترقية الواجهة الشرعية (للقتال: من 4 عند Lv.1 حتى 34 عند Lv.6، بزيادة +6 لكل مستوى) وأسطول الشحن (للتوزيع: من 4 حتى 34 بنفس المعدل):',
         bodyEn:
-          'Your syndicate is organized into two 4-rank divisions. Total capacity scales with your Legal Front (Paramilitary cap: 4 + Front×6) and Logistics Fleet (Distribution cap: 4 + Cargo×6):',
+          'Your syndicate is organized into two 4-rank divisions. Total capacity scales with your Legal Front (Paramilitary cap: 4 at Lv.1 up to 34 at Lv.6, +6 per upgrade) and Logistics Fleet (Distribution cap: 4 up to 34 at the same rate):',
         bulletsAr: [
           'الجناح القتالي (Paramilitary Wing): يبدأ بجنود الشوارع (Soldiers) ثم القتلة المحترفين (Sicarios) ثم الميليشيا المسلحة (Militia) وحتى القوات الخاصة الفاسدة (SpecOps). الرتب الأعلى تملك قوة أساسية أعلى ومضاعف فعالية سلاح يصل إلى 1.95×، كما تمتص الرتب الأدنى الخسائر أولاً في الاشتباكات.',
           'شبكة التوزيع (Distribution Network): تبدأ بـ Street Mules ثم Couriers ثم Lieutenants وحتى Plaza Capos. كل رتبة أعلى تضاعف سعة الشحن وتخفض حرارة الصفقات وخطر الجمارك.',
@@ -767,13 +767,13 @@ export const CODEX_PAGES: CodexPage[] = [
           'إتاوة السوق (Market Tax — مجاني): تفرض إتاوة لمدة 5 أيام تدرّ عليك كاش قذر يومي (0.8% من مجموع ثروات المنافسين بحد أقصى $25,000/يوم)، وتغضب كل المنافسين −15.',
           'رشوة قسم الشرطة (Bribe Precinct — $8,000): تخفض حرارتك فورًا بمقدار −25%.',
           'بلاغ FBI ضد منافس (FBI Tip-Off — $10,000): تضرب منافسًا محددًا وتخسّره 18% من ثروته وتلغي رشاواه (علاقته تصبح −100).',
-          'الأحكام العرفية (Martial Law — مجاني): تؤجّل الانتخابات القادمة +5 أيام إضافية، مقابل +20% Heat وغضب كل المنافسين −25.',
+          'الأحكام العرفية (Martial Law — مجاني • Cooldown 7 أيام): تؤجّل الانتخابات القادمة +5 أيام إضافية، مقابل +20% Heat وغضب كل المنافسين −25.',
         ],
         bulletsEn: [
           'Market Tax (Free): Collects 5 days of daily Dirty Cash tribute (0.8% of combined rival wealth, max $25,000/day), lowering all rival relations by −15.',
           'Bribe Precinct ($8,000): Drops your Heat by −25% immediately.',
           'FBI Tip-Off ($10,000): Strikes a chosen rival, wiping 18% of their Net Worth and dropping their relation to −100.',
-          'Martial Law (Free): Delays the next election by +5 days at the cost of +20% Heat and −25 relation with all rivals.',
+          'Martial Law (Free • 7d Cooldown): Delays the next election by +5 days at the cost of +20% Heat and −25 relation with all rivals.',
         ],
       },
     ],
@@ -817,12 +817,12 @@ export const CODEX_PAGES: CodexPage[] = [
           'The optimal progression blueprint to compound Net Worth safely even on Hard and Legendary:',
         bulletsAr: [
           'المرحلة الأولى (أيام 1–10 — التأسيس): اشترِ من البرونكس وبِع في مانهاتن والميناء المحلي، سدد الدين مبكرًا، ولا تسافر دوليًا إلا ومعك تذكرة الذهاب + رأس مال بضاعة + هامش طوارئ. استغل الشفشاون (Hashish/Weed) ثم ميديلين (Cocaine) وميامي.',
-          'المرحلة الثانية (أيام 10–30 — التوسّع والحماية): رقِّ Cargo إلى Lv.1–2 وFront إلى Lv.1–2، وظّف سائق الهروب والمحامي الفاسد أولاً، وافتح أول مصنع (Cannabis Estate في الشفشاون أو Pharma في مانهاتن) لتبدأ جني هوامش الإنتاج.',
+          'المرحلة الثانية (أيام 10–30 — التوسّع والحماية): رقِّ Cargo إلى Lv.2–3 وFront إلى Lv.2–3، وظّف سائق الهروب والمحامي الفاسد أولاً، وافتح أول مصنع (Cannabis Estate في الشفشاون أو Pharma في مانهاتن) لتبدأ جني هوامش الإنتاج.',
           'المرحلة الثالثة (أيام 30+ — الإمبراطورية): افتح الأوفشور ($50K) وأودع فيه $15K+ فورًا كشبكة أمان ضد المحكمة الفيدرالية، ثم استهدف Front Lv.4 (لتخفيض الجمارك 25% وتفعيل تغطية المصانع) وCargo Lv.4+ (لحمل الأسلحة الثقيلة دوليًا)، وادخل خطوط طوكيو وهونج كونج بمصانع Tier 3–4 بنقاء 1.25×–1.38×!',
         ],
         bulletsEn: [
           'Phase 1 (Days 1–10 — Foundation): Arbitrage Bronx → Manhattan/Local Docks, clear Debt fast, and only fly abroad when you can afford ticket + stock + buffer. Exploit Chefchaouen (Hashish/Weed), then Medellin (Cocaine) → Miami.',
-          'Phase 2 (Days 10–30 — Scaling & Defense): Upgrade Cargo & Front to Lv.1–2, hire Getaway Driver + Corrupt Lawyer early, and launch your first production site (Cannabis Estate in Chefchaouen or Pharma in Manhattan).',
+          'Phase 2 (Days 10–30 — Scaling & Defense): Upgrade Cargo & Front to Lv.2–3, hire Getaway Driver + Corrupt Lawyer early, and launch your first production site (Cannabis Estate in Chefchaouen or Pharma in Manhattan).',
           'Phase 3 (Days 30+ — Syndicate Endgame): Unlock Offshore ($50K) and park $15K+ immediately as your Federal Trial shield. Hit Front Lv.4 (−25% customs + Shell Corp Cover) and Cargo Lv.4+ (international Heavy Weapons), then dominate Tokyo & Hong Kong with Tier 3–4 pure batches (1.25×–1.38×)!',
         ],
         callout: {
@@ -1024,14 +1024,14 @@ export const CODEX_PAGES: CodexPage[] = [
           'س: لماذا لا تظهر أسلحتي الثقيلة أو لا تدخل في القوة النارية أثناء السفر؟ — ج: لثلاثة أسباب محتملة: (1) أنت في مدينة دولية ولم ترقِّ الشحن إلى Cargo Lv.4+ (فالأسلحة غير المحمولة تبقى في HQ)، أو (2) نفدت ذخيرة السلاح، أو (3) حالة السلاح وصلت ≤ 10% (معطّل ويحتاج صيانة).',
           'س: هل أحتاج لتخصيص كل سلاح لكل جندي يدويًا؟ — ج: لا! المحرك يسلّح تلقائيًا من الأعلى للأسفل (Top-Down): أقوى سلاح جاهز بالذخيرة يُعطى أولاً لـ SpecOps ثم Militia ثم Sicarios ثم Soldiers لتحقيق أعلى قوة نارية ممكنة.',
           'س: لماذا لا أستطيع استخدام كبش فداء (Fall Guy) من الرتبة الأولى ضد مداهمة FBI؟ — ج: نظام كبش الفداء متناسب مع خطورة الجهة: الشرطة المحلية تقبل موزع شارع أو جنديًا بسيطًا، أما مداهمات الـ FBI الفيدرالية فتتطلب التضحية برتبة قيادية أعلى (Sicarios/Couriers فأعلى) مع تسوية مالية مناسبة.',
-          'س: ما فائدة السلائف الكيميائية (Precursors)؟ — ج: تُشترى من الموانئ والمحاور الصناعية (مثل روتردام، أنتويرب، هونج كونج، والميناء المحلي) وتُخفض تكلفة تشغيل دفعات المصانع الكيميائية (Meth/LSD/Fentanyl) بنسبة 25% وتمنع تعطل الإنتاج.',
+          'س: ما فائدة السلائف الكيميائية (Precursors)؟ — ج: تُشترى من الموانئ والمحاور الصناعية (أرخصها مومباي $310، ثم تيجوانا، روتردام، أنتويرب، إسطنبول، الميناء المحلي، سخيبول، هونج كونج، براغ، مرسيليا، وخواريز) وتُخفض تكلفة تشغيل دفعات المصانع الكيميائية (Meth/LSD/Fentanyl) بنسبة 25% وتمنع غرامة النقص (+35% تكلفة و+6 حرارة).',
           'س: كيف أحمي نفسي من الخسارة الفورية (Game Over) في محكمة الـ FBI؟ — ج: طريقتان مضمونتان: (1) أودِع $10,000 على الأقل في حساب الأوفشور (يحول خسارة المحاكمة إلى 10 أيام سجن بدل Game Over)، أو (2) اختر صفقة الإقرار بالذنب (Plea Deal) أو الوشاية (Flip) داخل المحكمة.',
         ],
         bulletsEn: [
           'Q: Why are my heavy weapons not counting toward Active Firepower? — A: Three possible reasons: (1) You are abroad without Cargo Lv.4+ (non-portable guns stay at domestic HQ), (2) the weapon lacks enough ammo for a firefight, or (3) its Condition dropped to ≤10% (jammed — needs Maintain).',
           'Q: Do I manually assign guns to each soldier? — A: No. The engine runs automatic Top-Down Assignment: your strongest loaded, non-jammed weapons go to SpecOps first, then Militia, Sicarios, and Street Soldiers to maximize weapon synergy.',
           'Q: Why is Fall Guy locked during an FBI raid even though I have Street Mules? — A: Fall Guy is proportional to agency severity: local Police accept low-tier crew, whereas FBI federal raids require higher syndicate ranks (Sicarios/Couriers or higher) plus a scaled settlement.',
-          'Q: Where do I buy Precursor Drums and why do they matter? — A: Buy Precursors in port/industrial hubs (Local Docks, Rotterdam, Antwerp, Schiphol, Hong Kong, Prague, Tijuana). Chemical labs consume them per batch for a −25% batch input cost discount.',
+          'Q: Where do I buy Precursor Drums and why do they matter? — A: Buy Precursors in port/industrial hubs (cheapest in Mumbai $310, plus Tijuana, Rotterdam, Antwerp, Istanbul, Local Docks, Schiphol, Hong Kong, Prague, Marseille, and Juarez). Chemical labs consume them per batch for a −25% batch input cost discount and avoid the +35% cost / +6 Heat shortage penalty.',
           'Q: How do I prevent instant Game Over in an FBI Federal Trial? — A: Keep at least $10,000 inside your Offshore Account (converts a Legal Defense loss into 10 days prison instead of Game Over), or take a Plea Deal / Flip on a rival for guaranteed survival.',
         ],
       },

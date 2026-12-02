@@ -6,7 +6,9 @@ import {
   AMMO_DEPOT_UPGRADES,
   ARMORY_UPGRADES,
   CARGO_UPGRADES,
+  COMBAT_RANK_MAP,
   FRONT_UPGRADES,
+  RUNNER_RANK_MAP,
   createDefaultGangState,
   getGangDailyWages,
   getMaxEnforcers,
@@ -32,6 +34,7 @@ import {
 } from './combat';
 import { getAssetDailyOpEx, getAssetMaxStorage } from './assets';
 import { ELECTION_WINDOW_SECONDS } from './council';
+import { HEAT_OPS_CONFIG, isLayingLow } from './heatOps';
 import {
   awardReputation,
   normalizeReputationState,
@@ -133,17 +136,23 @@ export function computeMathXRay(state: GameState, actorId: string = 'player'): M
   const cargo = CARGO_UPGRADES[state.cargoLevel];
   const gangWages = getGangDailyWages(state.gang);
 
-  const assetOpEx = (state.assets || []).reduce(
-    (sum, a) => sum + getAssetDailyOpEx(a),
-    0
-  );
+  const layingLow = isLayingLow(state);
+  const assetOpEx = layingLow
+    ? 0
+    : (state.assets || []).reduce((sum, a) => sum + getAssetDailyOpEx(a), 0);
   const stashUpkeep = Object.values(state.stashHouses || {}).reduce(
     (sum, h) => sum + (h.dailyUpkeep || 0),
     0
   );
+  const hideoutUpkeep = layingLow ? HEAT_OPS_CONFIG.goDarkDailyUpkeep : 0;
 
   const dailyUpkeepTotal =
-    front.dailyUpkeep + cargo.dailyUpkeep + gangWages + assetOpEx + stashUpkeep;
+    front.dailyUpkeep +
+    cargo.dailyUpkeep +
+    gangWages +
+    hideoutUpkeep +
+    assetOpEx +
+    stashUpkeep;
   const dailyFrontIncome = front.passiveIncome;
   const netDailyCashflow = dailyFrontIncome - dailyUpkeepTotal;
 
@@ -156,12 +165,14 @@ export function computeMathXRay(state: GameState, actorId: string = 'player'): M
       : 0;
 
   const cityHeatBonus = CITY_MAP[state.cityId]?.traits?.heatDecayBonus ?? 0;
+  const goDarkCool = layingLow ? HEAT_OPS_CONFIG.goDarkDailyCool : 0;
   const dailyHeatDecay = Number(
     (
       2.0 +
       front.heatDecayBonus +
       (state.gang.hasLawyer ? 1.5 : 0) +
       (state.council.godfatherId === actorId ? 1.2 : 0) +
+      goDarkCool +
       cityHeatBonus
     ).toFixed(1)
   );
@@ -169,7 +180,9 @@ export function computeMathXRay(state: GameState, actorId: string = 'player'): M
   let tonightRaidProbPct = 0;
   if (state.heat >= 55) {
     const baseProb = state.heat >= 85 ? 0.36 : state.heat >= 70 ? 0.22 : 0.13;
-    tonightRaidProbPct = Math.round(Math.min(0.65, baseProb * diff.raidProbMult) * 100);
+    const rawProb = Math.min(0.65, baseProb * diff.raidProbMult);
+    const effProb = layingLow ? rawProb * HEAT_OPS_CONFIG.goDarkRaidMult : rawProb;
+    tonightRaidProbPct = Math.round(effProb * 100);
   }
 
   const topRoutes = Object.entries(state.routeHeat || {})
@@ -267,29 +280,45 @@ export function applySandboxAction(
     }
 
     case 'set_stats': {
+      const numOr = (v: unknown, fb: number) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? n : fb;
+      };
       return {
         ...state,
         heat:
           action.heat !== undefined
-            ? Math.max(0, Math.min(100, Number(action.heat)))
+            ? Math.max(0, Math.min(100, numOr(action.heat, state.heat)))
             : state.heat,
         suspicion:
           action.suspicion !== undefined
-            ? Math.max(0, Math.min(100, Number(action.suspicion)))
+            ? Math.max(0, Math.min(100, numOr(action.suspicion, state.suspicion)))
             : state.suspicion,
         frontLevel:
           action.frontLevel !== undefined
-            ? Math.max(0, Math.min(FRONT_UPGRADES.length - 1, Math.round(action.frontLevel)))
+            ? Math.max(
+                0,
+                Math.min(
+                  FRONT_UPGRADES.length - 1,
+                  Math.round(numOr(action.frontLevel, state.frontLevel))
+                )
+              )
             : state.frontLevel,
         cargoLevel:
           action.cargoLevel !== undefined
-            ? Math.max(0, Math.min(CARGO_UPGRADES.length - 1, Math.round(action.cargoLevel)))
+            ? Math.max(
+                0,
+                Math.min(
+                  CARGO_UPGRADES.length - 1,
+                  Math.round(numOr(action.cargoLevel, state.cargoLevel))
+                )
+              )
             : state.cargoLevel,
         gang: normalizeGangState({
           ...state.gang,
           loyalty:
             action.loyalty !== undefined
-              ? Math.max(0, Math.min(100, Math.round(action.loyalty)))
+              ? Math.max(0, Math.min(100, Math.round(numOr(action.loyalty, state.gang.loyalty))))
               : state.gang.loyalty,
         }),
       };
@@ -323,16 +352,18 @@ export function applySandboxAction(
 
     case 'spawn_cargo': {
       const item = COMMODITY_MAP[action.commodityId];
-      if (!item || action.qty <= 0) return state;
-      const purity = Math.max(0.5, Math.min(1.5, Number(action.purity) || 1));
+      const addQty = Number.isFinite(action.qty) ? Math.min(100_000, Math.floor(action.qty)) : 0;
+      if (!item || addQty <= 0) return state;
+      const rawPurity = Number(action.purity);
+      const purity = Math.max(0.5, Math.min(1.5, Number.isFinite(rawPurity) ? rawPurity : 1));
       const prev = state.inventory[action.commodityId] || {
         qty: 0,
         avgCost: item.basePrice,
         purity: 1,
       };
-      const nextQty = prev.qty + Math.round(action.qty);
+      const nextQty = prev.qty + addQty;
       const nextPurity = Number(
-        ((prev.qty * (prev.purity ?? 1) + action.qty * purity) / nextQty).toFixed(3)
+        ((prev.qty * (prev.purity ?? 1) + addQty * purity) / nextQty).toFixed(3)
       );
       return {
         ...state,
@@ -575,31 +606,35 @@ export function applySandboxAction(
       const norm = normalizeGangState(state.gang);
       const nextCombat = { ...norm.combatUnits };
       const nextRunners = { ...norm.runnerUnits };
+      const safeDelta = (v: unknown) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.round(n) : 0;
+      };
 
-      if (action.combatRank) {
+      if (action.combatRank && action.combatRank.id in COMBAT_RANK_MAP) {
         const cur = nextCombat[action.combatRank.id] || 0;
-        nextCombat[action.combatRank.id] = Math.max(0, Math.min(50, cur + Math.round(action.combatRank.delta)));
+        nextCombat[action.combatRank.id] = Math.max(0, Math.min(50, cur + safeDelta(action.combatRank.delta)));
       }
-      if (action.runnerRank) {
+      if (action.runnerRank && action.runnerRank.id in RUNNER_RANK_MAP) {
         const cur = nextRunners[action.runnerRank.id] || 0;
-        nextRunners[action.runnerRank.id] = Math.max(0, Math.min(50, cur + Math.round(action.runnerRank.delta)));
+        nextRunners[action.runnerRank.id] = Math.max(0, Math.min(50, cur + safeDelta(action.runnerRank.delta)));
       }
 
       const nextArmory = Math.max(
         0,
-        Math.min(ARMORY_UPGRADES.length - 1, norm.armoryLevel + Math.round(action.armoryDelta ?? 0))
+        Math.min(ARMORY_UPGRADES.length - 1, norm.armoryLevel + safeDelta(action.armoryDelta))
       );
       const nextDepot = Math.max(
         0,
-        Math.min(AMMO_DEPOT_UPGRADES.length - 1, norm.ammoDepotLevel + Math.round(action.ammoDepotDelta ?? 0))
+        Math.min(AMMO_DEPOT_UPGRADES.length - 1, norm.ammoDepotLevel + safeDelta(action.ammoDepotDelta))
       );
       const nextEnfTier = Math.max(
         1,
-        Math.min(4, norm.enforcerTier + Math.round(action.enforcerTierDelta ?? 0))
+        Math.min(4, norm.enforcerTier + safeDelta(action.enforcerTierDelta))
       );
       const nextRunTier = Math.max(
         1,
-        Math.min(4, norm.runnerTier + Math.round(action.runnerTierDelta ?? 0))
+        Math.min(4, norm.runnerTier + safeDelta(action.runnerTierDelta))
       );
 
       return {

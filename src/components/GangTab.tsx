@@ -53,12 +53,18 @@ import { getEffectiveGangBonusCost } from '../engine/reputation';
 interface Props {
   state: GameState;
   lang: Lang;
+  myActorId?: string;
   onAction: (action: GangActionType) => void;
 }
 
 type GangSubTab = 'crew' | 'arsenal' | 'specialists';
 
-export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
+export const GangTab: React.FC<Props> = ({
+  state,
+  lang,
+  myActorId = 'player',
+  onAction,
+}) => {
   const isAr = lang === 'ar';
   const [subTab, setSubTab] = useState<GangSubTab>('crew');
   const [confirmKey, setConfirmKey] = useState<string | null>(null);
@@ -79,7 +85,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
   };
 
   const norm = normalizeGangState(state.gang);
-  const netWorth = getNetWorth(state);
+  const netWorth = getNetWorth(state, myActorId);
   const totalFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
   const deployment = computeCombatDeployment(state);
   const escapeOdds = getEscapeChance(state, true);
@@ -103,13 +109,17 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
   const freeAmmoSpace = Math.max(0, ammoDepot.ammoCapacity - usedAmmo);
 
   const dailyPayroll = getGangDailyWages(norm);
-  const bonusCost = getEffectiveGangBonusCost(norm, netWorth, state);
+  const bonusCost = getEffectiveGangBonusCost(norm, netWorth, state, myActorId);
   const freeEnforcers = getAvailableEnforcers(state);
   const usedCargo = getCargoUsed(state.inventory);
   const armoryDown = getArmoryDowngradeStatus(state);
   const depotDown = getAmmoDepotDowngradeStatus(state);
   const layingLow = isLayingLow(state);
-  const isCrisis = state.gameOver || Boolean(state.activeRaid) || Boolean(state.activeTrial);
+  const isCrisis =
+    state.gameOver ||
+    Boolean(state.activeRaid) ||
+    Boolean(state.activeTrial) ||
+    Boolean(state.council?.electionPending);
   const isMaxLoyalty = norm.loyalty >= 100;
 
   // Bulk repair & restock cost previews
@@ -242,7 +252,8 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
 
         {/* Wealth-Scaled Loyalty Bonus — Disabled cleanly at 100% */}
         <button
-          disabled={isMaxLoyalty || totalFunds < bonusCost}
+          type="button"
+          disabled={isCrisis || isMaxLoyalty || totalFunds < bonusCost}
           onClick={() => onAction('pay_bonus')}
           title={
             isMaxLoyalty
@@ -672,8 +683,10 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                     {isAr ? 'سعة الأسلحة:' : 'Weapon Slots:'} {usedWeapons} / {armory.weaponCapacity}
                   </span>
                   <span className="text-zinc-400">
-                    ${armory.dailyUpkeep.toLocaleString()}/d • -{Math.round(armory.repairDiscount * 100)}%{' '}
-                    {isAr ? 'صيانة' : 'Repair'}
+                    ${armory.dailyUpkeep.toLocaleString()}/d
+                    {armory.repairDiscount > 0
+                      ? ` • -${Math.round(armory.repairDiscount * 100)}% ${isAr ? 'صيانة' : 'Repair'}`
+                      : ''}
                   </span>
                 </div>
                 <div className="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
@@ -744,8 +757,10 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                     {isAr ? 'سعة الذخيرة:' : 'Ammo Capacity:'} {usedAmmo} / {ammoDepot.ammoCapacity}
                   </span>
                   <span className="text-zinc-400">
-                    ${ammoDepot.dailyUpkeep.toLocaleString()}/d • -{Math.round(ammoDepot.ammoDiscount * 100)}%{' '}
-                    {isAr ? 'ذخيرة' : 'Ammo'}
+                    ${ammoDepot.dailyUpkeep.toLocaleString()}/d
+                    {ammoDepot.ammoDiscount > 0
+                      ? ` • -${Math.round(ammoDepot.ammoDiscount * 100)}% ${isAr ? 'ذخيرة' : 'Ammo'}`
+                      : ''}
                   </span>
                 </div>
                 <div className="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
@@ -770,7 +785,8 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
-                  disabled={estRestockAllRounds <= 0 || totalFunds < estRestockAllCost}
+                  type="button"
+                  disabled={isCrisis || layingLow || estRestockAllRounds <= 0 || totalFunds < estRestockAllCost}
                   onClick={() => onAction('restock_all_ammo')}
                   className="bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 px-3 py-1 rounded-lg font-bold font-mono cursor-pointer"
                 >
@@ -779,7 +795,8 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                     : `Restock All ($${estRestockAllCost.toLocaleString()})`}
                 </button>
                 <button
-                  disabled={totalMaintainAllCost <= 0 || totalFunds < totalMaintainAllCost}
+                  type="button"
+                  disabled={isCrisis || totalMaintainAllCost <= 0 || totalFunds < totalMaintainAllCost}
                   onClick={() => onAction('maintain_all_weapons')}
                   className="flex items-center gap-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3 py-1 rounded-lg font-bold font-mono cursor-pointer"
                 >
@@ -953,15 +970,23 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                             : `${isAr ? 'شراء' : 'Buy'} $${weaponBuyCost.toLocaleString()}`}
                         </button>
 
-                        <button
-                          type="button"
-                          disabled={isCrisis || freeAmmoSpace <= 0 || totalFunds < restockCost}
-                          onClick={() => onAction(`restock_ammo:${w.id}`)}
-                          className="min-h-[40px] sm:min-h-0 bg-amber-600/25 hover:bg-amber-600/40 disabled:opacity-30 text-amber-200 border border-amber-500/40 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
-                        >
-                          +{Math.min(w.ammoPackSize, freeAmmoSpace || w.ammoPackSize)} ($
-                          {restockCost.toLocaleString()})
-                        </button>
+                        {(() => {
+                          const addRounds = Math.min(w.ammoPackSize, freeAmmoSpace);
+                          const proratedCost =
+                            addRounds > 0
+                              ? Math.max(25, Math.round((restockCost * addRounds) / w.ammoPackSize))
+                              : restockCost;
+                          return (
+                            <button
+                              type="button"
+                              disabled={isCrisis || layingLow || addRounds <= 0 || totalFunds < proratedCost}
+                              onClick={() => onAction(`restock_ammo:${w.id}`)}
+                              className="min-h-[40px] sm:min-h-0 bg-amber-600/25 hover:bg-amber-600/40 disabled:opacity-30 text-amber-200 border border-amber-500/40 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
+                            >
+                              +{addRounds || w.ammoPackSize} (${proratedCost.toLocaleString()})
+                            </button>
+                          );
+                        })()}
 
                         <button
                           type="button"
@@ -1011,7 +1036,7 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                             >
                               {confirmKey === `sell_a_${w.id}`
                                 ? isAr ? `تأكيد (+$${ammoSell.toLocaleString()})؟` : `Confirm (+$${ammoSell.toLocaleString()})?`
-                                : isAr ? `بيع -${ammoSellQty} ذخيرة (+$${ammoSell})` : `Sell -${ammoSellQty} Ammo (+$${ammoSell})`}
+                                : isAr ? `بيع -${ammoSellQty} ذخيرة (+$${ammoSell.toLocaleString()})` : `Sell -${ammoSellQty} Ammo (+$${ammoSell.toLocaleString()})`}
                             </button>
                           </div>
                         );
@@ -1039,7 +1064,9 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                   {isAr ? 'سائق هروب محترف' : 'Getaway Driver'}
                 </div>
                 <div className="text-zinc-500">
-                  +22% Escape • ${GANG_PRICES.driverDailyWage}/d
+                  {isAr
+                    ? `+22% هروب تكتيكي • $${GANG_PRICES.driverDailyWage}/يوم`
+                    : `+22% Escape • $${GANG_PRICES.driverDailyWage}/d`}
                 </div>
               </div>
               {norm.hasDriver ? (
@@ -1078,7 +1105,9 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                   {isAr ? 'محامي فاسد (Fixer)' : 'Corrupt Lawyer'}
                 </div>
                 <div className="text-zinc-500">
-                  -35% Fines & Strong Trial Defense • ${GANG_PRICES.lawyerDailyWage}/d
+                  {isAr
+                    ? `-35% غرامات وكفالات ودفاع محكمة • $${GANG_PRICES.lawyerDailyWage}/يوم`
+                    : `-35% Fines & Strong Trial Defense • $${GANG_PRICES.lawyerDailyWage}/d`}
                 </div>
               </div>
               {norm.hasLawyer ? (
@@ -1121,7 +1150,9 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                 <div>
                   <ShieldAlert className="w-5 h-5 mx-auto mb-1 text-emerald-400" />
                   <div className="font-bold">{isAr ? 'مخبأ سري' : 'Safe House'}</div>
-                  <div className="text-[10px] text-zinc-400 mt-0.5">+15% & Go Dark</div>
+                  <div className="text-[10px] text-zinc-400 mt-0.5">
+                    {isAr ? '+15% واختفاء Go Dark' : '+15% & Go Dark'}
+                  </div>
                 </div>
                 {norm.hasSafeHouse ? (
                   <button
@@ -1155,7 +1186,9 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                 <div>
                   <ShieldAlert className="w-5 h-5 mx-auto mb-1 text-sky-400" />
                   <div className="font-bold">{isAr ? 'جواز مزور' : 'Fake Passport'}</div>
-                  <div className="text-[10px] text-zinc-400 mt-0.5">+13% & Flights</div>
+                  <div className="text-[10px] text-zinc-400 mt-0.5">
+                    {isAr ? '+13% وكسر الحظر' : '+13% & Flights'}
+                  </div>
                 </div>
                 {norm.hasFakePassport ? (
                   <span className="text-[10px] font-bold text-sky-400 py-1">
@@ -1177,7 +1210,9 @@ export const GangTab: React.FC<Props> = ({ state, lang, onAction }) => {
                 <div>
                   <ShieldAlert className="w-5 h-5 mx-auto mb-1 text-amber-400" />
                   <div className="font-bold">{isAr ? 'مركبة هروب' : 'Escape Rig'}</div>
-                  <div className="text-[10px] text-zinc-400 mt-0.5">+13% Escape</div>
+                  <div className="text-[10px] text-zinc-400 mt-0.5">
+                    {isAr ? '+13% هروب تكتيكي' : '+13% Escape'}
+                  </div>
                 </div>
                 {norm.hasEscapeVehicle ? (
                   <button

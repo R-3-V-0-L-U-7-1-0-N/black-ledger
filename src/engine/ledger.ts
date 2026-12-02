@@ -38,6 +38,11 @@ export function createInitialLedger(): LedgerState {
   };
 }
 
+function finiteNum(val: unknown): number {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : 0;
+}
+
 export function normalizeLedgerState(ledger?: LedgerState | null): LedgerState {
   const baseStats = createInitialLifetimeStats();
   if (!ledger || typeof ledger !== 'object') {
@@ -45,28 +50,28 @@ export function normalizeLedgerState(ledger?: LedgerState | null): LedgerState {
   }
   const rawStats = (ledger.stats || {}) as Partial<LedgerLifetimeStats>;
   const mergedStats: LedgerLifetimeStats = {
-    totalTradeRevenue: Number(rawStats.totalTradeRevenue) || 0,
-    totalTradeCost: Number(rawStats.totalTradeCost) || 0,
-    totalRealizedProfit: Number(rawStats.totalRealizedProfit) || 0,
-    totalUpkeepPaid: Number(rawStats.totalUpkeepPaid) || 0,
-    totalPassiveIncome: Number(rawStats.totalPassiveIncome) || 0,
-    totalInterestAccrued: Number(rawStats.totalInterestAccrued) || 0,
-    totalBankYield: Number(rawStats.totalBankYield) || 0,
-    totalLaunderFees: Number(rawStats.totalLaunderFees) || 0,
-    totalFinesAndBribes: Number(rawStats.totalFinesAndBribes) || 0,
-    totalLoansBorrowed: Number(rawStats.totalLoansBorrowed) || 0,
-    totalDebtPaid: Number(rawStats.totalDebtPaid) || 0,
-    totalCargoDumpedUnits: Number(rawStats.totalCargoDumpedUnits) || 0,
-    totalGangSpend: Number(rawStats.totalGangSpend) || 0,
-    totalFightersLost: Number(rawStats.totalFightersLost) || 0,
-    totalWeaponsLost: Number(rawStats.totalWeaponsLost) || 0,
-    totalAmmoSpent: Number(rawStats.totalAmmoSpent) || 0,
-    firefightsWon: Number(rawStats.firefightsWon) || 0,
-    firefightsLost: Number(rawStats.firefightsLost) || 0,
+    totalTradeRevenue: finiteNum(rawStats.totalTradeRevenue),
+    totalTradeCost: finiteNum(rawStats.totalTradeCost),
+    totalRealizedProfit: finiteNum(rawStats.totalRealizedProfit),
+    totalUpkeepPaid: finiteNum(rawStats.totalUpkeepPaid),
+    totalPassiveIncome: finiteNum(rawStats.totalPassiveIncome),
+    totalInterestAccrued: finiteNum(rawStats.totalInterestAccrued),
+    totalBankYield: finiteNum(rawStats.totalBankYield),
+    totalLaunderFees: finiteNum(rawStats.totalLaunderFees),
+    totalFinesAndBribes: finiteNum(rawStats.totalFinesAndBribes),
+    totalLoansBorrowed: finiteNum(rawStats.totalLoansBorrowed),
+    totalDebtPaid: finiteNum(rawStats.totalDebtPaid),
+    totalCargoDumpedUnits: finiteNum(rawStats.totalCargoDumpedUnits),
+    totalGangSpend: finiteNum(rawStats.totalGangSpend),
+    totalFightersLost: finiteNum(rawStats.totalFightersLost),
+    totalWeaponsLost: finiteNum(rawStats.totalWeaponsLost),
+    totalAmmoSpent: finiteNum(rawStats.totalAmmoSpent),
+    firefightsWon: finiteNum(rawStats.firefightsWon),
+    firefightsLost: finiteNum(rawStats.firefightsLost),
   };
 
   return {
-    seq: Math.max(0, Math.floor(Number(ledger.seq) || 0)),
+    seq: Math.max(0, Math.floor(finiteNum(ledger.seq))),
     entries: Array.isArray(ledger.entries)
       ? ledger.entries.slice(0, LEDGER_MAX_ENTRIES)
       : [],

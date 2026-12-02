@@ -15,6 +15,7 @@ import {
   normalizeReputationState,
 } from '../engine/reputation';
 import { GameState, Lang } from '../engine/types';
+import { formatMoney } from '../utils/format';
 import { RankEmblem } from './RankEmblem';
 
 interface Props {
@@ -27,7 +28,7 @@ interface Props {
 
 function fmtGateVal(key: string, val: number): string {
   if (key === 'netWorth' || key === 'offshore') {
-    return `$${val.toLocaleString()}`;
+    return formatMoney(val);
   }
   if (key === 'frontLevel') return `Lv.${val}`;
   return val.toLocaleString();
@@ -375,7 +376,7 @@ export const ReputationModal: React.FC<Props> = ({
                         ev.delta >= 0 ? 'text-emerald-400' : 'text-rose-400'
                       }`}
                     >
-                      {ev.delta >= 0 ? `+${ev.delta}` : ev.delta} RP
+                      {ev.delta > 0 ? `+${ev.delta}` : ev.delta === 0 ? '0' : ev.delta} RP
                     </span>
                   </div>
                 ))

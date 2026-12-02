@@ -137,10 +137,13 @@ export const BankFrontTab: React.FC<Props> = ({
 
   const loanStatus = getLoanSharkStatus(state);
   const canStreetHustle =
+    !isCrisis &&
+    !state.council?.electionPending &&
     diff.allowStreetHustle &&
     !state.hustledToday &&
-    state.dirtyCash + state.cleanCash < 500 &&
-    Object.keys(state.inventory).length === 0;
+    state.dirtyCash + state.cleanCash + (state.bank.checking || 0) + (state.bank.offshore || 0) < 500 &&
+    Object.keys(state.inventory).length === 0 &&
+    (state.assets?.length ?? 0) === 0;
 
   return (
     <div className="space-y-4 text-xs">
@@ -228,6 +231,7 @@ export const BankFrontTab: React.FC<Props> = ({
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="number"
+              aria-label={isAr ? 'مبلغ الغسيل' : 'Laundering amount'}
               inputMode="numeric"
               min={0}
               value={launderInput}
@@ -727,10 +731,29 @@ export const BankFrontTab: React.FC<Props> = ({
                     </span>
                     <button
                       type="button"
-                      onClick={() => onBreakCD(cd.id)}
-                      className="text-rose-400 hover:text-rose-300 font-semibold cursor-pointer"
+                      disabled={isCrisis}
+                      onClick={() => {
+                        const key = `cd_${cd.id}`;
+                        if (confirmKey === key) {
+                          setConfirmKey(null);
+                          onBreakCD(cd.id);
+                        } else {
+                          setConfirmKey(key);
+                        }
+                      }}
+                      className={`font-semibold cursor-pointer disabled:opacity-35 px-2 py-0.5 rounded transition ${
+                        confirmKey === `cd_${cd.id}`
+                          ? 'bg-rose-600 text-white'
+                          : 'text-rose-400 hover:text-rose-300'
+                      }`}
                     >
-                      {isAr ? 'كسر (-10%)' : 'Break (-10%)'}
+                      {confirmKey === `cd_${cd.id}`
+                        ? isAr
+                          ? 'تأكيد الكسر؟'
+                          : 'Confirm Break?'
+                        : isAr
+                        ? 'كسر (-10%)'
+                        : 'Break (-10%)'}
                     </button>
                   </div>
                 ))}
@@ -801,10 +824,29 @@ export const BankFrontTab: React.FC<Props> = ({
                     </span>
                     <button
                       type="button"
-                      onClick={() => onSellBond(b.id)}
-                      className="text-rose-400 hover:text-rose-300 font-semibold cursor-pointer"
+                      disabled={isCrisis}
+                      onClick={() => {
+                        const key = `bond_${b.id}`;
+                        if (confirmKey === key) {
+                          setConfirmKey(null);
+                          onSellBond(b.id);
+                        } else {
+                          setConfirmKey(key);
+                        }
+                      }}
+                      className={`font-semibold cursor-pointer disabled:opacity-35 px-2 py-0.5 rounded transition ${
+                        confirmKey === `bond_${b.id}`
+                          ? 'bg-rose-600 text-white'
+                          : 'text-rose-400 hover:text-rose-300'
+                      }`}
                     >
-                      {isAr ? 'بيع (-12%)' : 'Sell (-12%)'}
+                      {confirmKey === `bond_${b.id}`
+                        ? isAr
+                          ? 'تأكيد البيع؟'
+                          : 'Confirm Sell?'
+                        : isAr
+                        ? 'بيع (-12%)'
+                        : 'Sell (-12%)'}
                     </button>
                   </div>
                 ))}

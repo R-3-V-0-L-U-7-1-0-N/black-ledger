@@ -158,7 +158,7 @@ const CalloutBox: React.FC<{
         {styles.icon}
         <span>{title}</span>
       </div>
-      <p className="text-xs text-zinc-200 leading-relaxed mt-1.5 font-mono/90">
+      <p className="text-xs text-zinc-200 leading-relaxed mt-1.5 font-mono opacity-90">
         {text}
       </p>
     </div>
@@ -1329,6 +1329,16 @@ export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
   const activeMasterIdx = activePage
     ? CODEX_PAGES.findIndex((p) => p.id === activePage.id)
     : -1;
+  const navPages = query ? filteredPages : CODEX_PAGES;
+  const activeNavIdx = activePage
+    ? navPages.findIndex((p) => p.id === activePage.id)
+    : -1;
+  const goToNavIdx = (targetNavIdx: number) => {
+    const targetPage = navPages[targetNavIdx];
+    if (!targetPage) return;
+    const masterIdx = CODEX_PAGES.findIndex((p) => p.id === targetPage.id);
+    if (masterIdx >= 0) setPageIdx(masterIdx);
+  };
 
   return (
     <div
@@ -1361,6 +1371,7 @@ export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
               <Search className="w-3.5 h-3.5 text-zinc-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
               <input
                 type="text"
+                aria-label={isAr ? 'بحث في الموسوعة' : 'Search codex'}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={
@@ -1370,6 +1381,8 @@ export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
               />
               {search && (
                 <button
+                  type="button"
+                  aria-label={isAr ? 'مسح البحث' : 'Clear search'}
                   onClick={() => setSearch('')}
                   className="absolute top-1/2 -translate-y-1/2 end-2 text-zinc-400 hover:text-white cursor-pointer"
                 >
@@ -1540,8 +1553,9 @@ export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
         {/* Footer Pagination */}
         <div className="flex items-center justify-between px-5 py-3 border-t border-zinc-800 bg-zinc-900/90 text-xs">
           <button
-            disabled={activeMasterIdx <= 0}
-            onClick={() => setPageIdx(Math.max(0, activeMasterIdx - 1))}
+            type="button"
+            disabled={activeNavIdx <= 0}
+            onClick={() => goToNavIdx(activeNavIdx - 1)}
             className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 cursor-pointer"
           >
             <ChevronRight className="w-4 h-4 rtl:rotate-0 ltr:rotate-180" />
@@ -1549,14 +1563,15 @@ export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
           </button>
 
           <span className="font-mono text-zinc-400">
-            {activeMasterIdx >= 0 ? activeMasterIdx + 1 : 0} / {CODEX_PAGES.length}
+            {query
+              ? `${activeNavIdx >= 0 ? activeNavIdx + 1 : 0} / ${navPages.length}`
+              : `${activeMasterIdx >= 0 ? activeMasterIdx + 1 : 0} / ${CODEX_PAGES.length}`}
           </span>
 
           <button
-            disabled={activeMasterIdx < 0 || activeMasterIdx >= CODEX_PAGES.length - 1}
-            onClick={() =>
-              setPageIdx(Math.min(CODEX_PAGES.length - 1, activeMasterIdx + 1))
-            }
+            type="button"
+            disabled={activeNavIdx < 0 || activeNavIdx >= navPages.length - 1}
+            onClick={() => goToNavIdx(activeNavIdx + 1)}
             className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white font-semibold cursor-pointer"
           >
             {isAr ? 'الفصل التالي' : 'Next'}

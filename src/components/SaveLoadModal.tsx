@@ -32,6 +32,7 @@ import {
 } from '../utils/saveManager';
 import { GameState, Lang } from '../engine/types';
 import { RankEmblem } from './RankEmblem';
+import { formatMoney } from '../utils/format';
 
 interface Props {
   open: boolean;
@@ -200,6 +201,15 @@ export const SaveLoadModal: React.FC<Props> = ({
   };
 
   const handleExportCurrent = () => {
+    if (crisisLocked) {
+      setFeedback({
+        type: 'err',
+        text: isAr
+          ? 'التصدير مغلق أثناء المداهمات والمحاكمات والانتخابات.'
+          : 'Export is locked during active Raids, Trials, or Elections.',
+      });
+      return;
+    }
     const env = buildSaveEnvelope(state, 'export', customLabel, sandboxUsed);
     triggerDownload(env);
     setFeedback({
@@ -214,7 +224,31 @@ export const SaveLoadModal: React.FC<Props> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (crisisLocked) {
+      setFeedback({
+        type: 'err',
+        text: isAr
+          ? 'الاستيراد مغلق أثناء المداهمات والمحاكمات والانتخابات.'
+          : 'Import is locked during active Raids, Trials, or Elections.',
+      });
+      return;
+    }
+    if (file.size > 2_000_000) {
+      setFeedback({
+        type: 'err',
+        text: isAr
+          ? 'حجم الملف يتجاوز الحد المسموح (2MB).'
+          : 'File exceeds the 2MB save size limit.',
+      });
+      return;
+    }
     const reader = new FileReader();
+    reader.onerror = () => {
+      setFeedback({
+        type: 'err',
+        text: isAr ? 'تعذّر قراءة الملف من جهازك.' : 'Failed to read file from disk.',
+      });
+    };
     reader.onload = () => {
       const text = typeof reader.result === 'string' ? reader.result : '';
       const res = parseAndValidateSaveFile(text);
@@ -332,8 +366,9 @@ export const SaveLoadModal: React.FC<Props> = ({
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
+                    disabled={crisisLocked}
                     onClick={handleExportCurrent}
-                    className="min-h-[38px] flex items-center justify-center gap-1.5 bg-zinc-950 hover:bg-zinc-800 text-sky-300 border border-zinc-700 rounded-lg font-semibold cursor-pointer"
+                    className="min-h-[38px] flex items-center justify-center gap-1.5 bg-zinc-950 hover:bg-zinc-800 disabled:opacity-35 disabled:cursor-not-allowed text-sky-300 border border-zinc-700 rounded-lg font-semibold cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
                     {isAr ? 'تصدير الجولة (.blsave)' : 'Export Current (.blsave)'}
@@ -341,8 +376,9 @@ export const SaveLoadModal: React.FC<Props> = ({
 
                   <button
                     type="button"
+                    disabled={crisisLocked}
                     onClick={() => fileInputRef.current?.click()}
-                    className="min-h-[38px] flex items-center justify-center gap-1.5 bg-zinc-950 hover:bg-zinc-800 text-amber-300 border border-zinc-700 rounded-lg font-semibold cursor-pointer"
+                    className="min-h-[38px] flex items-center justify-center gap-1.5 bg-zinc-950 hover:bg-zinc-800 disabled:opacity-35 disabled:cursor-not-allowed text-amber-300 border border-zinc-700 rounded-lg font-semibold cursor-pointer"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     {isAr ? 'استيراد ملف (.blsave)' : 'Import File (.blsave)'}
@@ -404,7 +440,7 @@ export const SaveLoadModal: React.FC<Props> = ({
                           : autoSave.meta.cityId}{' '}
                         •{' '}
                         <span className="text-sky-300 font-bold">
-                          ${autoSave.meta.netWorth.toLocaleString()}
+                          {formatMoney(autoSave.meta.netWorth)}
                         </span>
                       </div>
                     </div>
@@ -487,7 +523,7 @@ export const SaveLoadModal: React.FC<Props> = ({
                               <span>• {city ? (isAr ? city.nameAr : city.nameEn) : m.cityId}</span>
                               <span>• {diff ? (isAr ? diff.nameAr : diff.nameEn) : m.difficulty}</span>
                               <span className="text-sky-300 font-bold">
-                                • ${m.netWorth.toLocaleString()}
+                                • {formatMoney(m.netWorth)}
                               </span>
                             </div>
                           </div>

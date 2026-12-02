@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { AutoVoteMode, GameState, Lang } from '../engine/types';
 import { ELECTION_WINDOW_SECONDS, pickAutoVoteTarget } from '../engine/council';
+import { formatMoney } from '../utils/format';
 
 export interface ElectionStatus {
   pending: boolean;
@@ -63,6 +64,12 @@ export const ElectionModal: React.FC<Props> = ({
   const [secondsLeft, setSecondsLeft] = useState<number>(ELECTION_WINDOW_SECONDS);
   const autoFiredRef = useRef<boolean>(false);
 
+  // UI-12: Keep latest onVote in a ref so parent re-renders NEVER cancel Auto-Vote or lock out deadline vote
+  const onVoteRef = useRef(onVote);
+  useEffect(() => {
+    onVoteRef.current = onVote;
+  }, [onVote]);
+
   // Reset guard whenever a new election opens
   useEffect(() => {
     if (!isPending) {
@@ -78,9 +85,18 @@ export const ElectionModal: React.FC<Props> = ({
 
     // Immediate auto-vote if player pre-selected Auto: Self or Auto: Random
     if (!myVoteSubmitted && !autoFiredRef.current && autoMode !== 'manual') {
-      autoFiredRef.current = true;
-      const target = pickAutoVoteTarget(allCandidateIds, myActorId, autoMode);
-      const t = setTimeout(() => onVote(target), 350);
+      const target = pickAutoVoteTarget(
+        allCandidateIds,
+        myActorId,
+        autoMode,
+        state.prngState ^ state.day
+      );
+      const t = setTimeout(() => {
+        if (!autoFiredRef.current) {
+          autoFiredRef.current = true;
+          onVoteRef.current(target);
+        }
+      }, 350);
       return () => clearTimeout(t);
     }
 
@@ -94,9 +110,10 @@ export const ElectionModal: React.FC<Props> = ({
         const target = pickAutoVoteTarget(
           allCandidateIds,
           myActorId,
-          autoMode === 'random' ? 'random' : 'self'
+          autoMode === 'random' ? 'random' : 'self',
+          state.prngState ^ state.day
         );
-        onVote(target);
+        onVoteRef.current(target);
       }
     };
 
@@ -109,9 +126,10 @@ export const ElectionModal: React.FC<Props> = ({
     autoMode,
     allCandidateIds,
     myActorId,
+    state.prngState,
+    state.day,
     electionStatus?.deadlineTs,
     state.council?.electionDeadlineTs,
-    onVote,
   ]);
 
   if (!isPending) return null;
@@ -294,7 +312,7 @@ export const ElectionModal: React.FC<Props> = ({
                           )}
                         </div>
                         <div className="text-[11px] text-zinc-400 font-mono">
-                          ${h.netWorth.toLocaleString()}
+                          {formatMoney(h.netWorth)}
                         </div>
                       </div>
                       <span
@@ -333,7 +351,11 @@ export const ElectionModal: React.FC<Props> = ({
 
             {/* Vote for any of the 7 Syndicate Bots */}
             <div className="text-[11px] text-zinc-500 pt-1">
-              {isAr
+              {isSharedMp
+                ? isAr
+                  ? 'أو صوّت لأحد زعماء المجلس السبعة:'
+                  : 'Or vote for one of the 7 Council Rivals:'
+                : isAr
                 ? 'أو صوّت لأحد زعماء المجلس السبعة (يرفع علاقتك به +25):'
                 : 'Or vote for one of the 7 Council Rivals (+25 relation):'}
             </div>

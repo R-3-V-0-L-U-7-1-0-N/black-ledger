@@ -12,6 +12,12 @@ import { GameState, PagerMessage, ReputationEvent, ReputationState } from './typ
 import { getNetWorth } from './market';
 import { recordLedger } from './ledger';
 
+let rpEventSeq = 0;
+
+function finiteOr(val: unknown, fallback: number): number {
+  return typeof val === 'number' && Number.isFinite(val) ? val : fallback;
+}
+
 export function createInitialReputation(): ReputationState {
   return {
     rp: 0,
@@ -30,18 +36,18 @@ export function normalizeReputationState(
 ): ReputationState {
   if (!rep) return createInitialReputation();
   // Backward-compatible with any v5 save where initial rank was 0 -> clamp safely to 1..10
-  const rawRank = typeof rep.rank === 'number' ? Math.floor(rep.rank) : MIN_RANK;
+  const rawRank = Math.floor(finiteOr(rep.rank, MIN_RANK));
   const rank = Math.max(MIN_RANK, Math.min(MAX_RANK, rawRank < MIN_RANK ? MIN_RANK : rawRank));
-  const rawPeak = typeof rep.peakRank === 'number' ? Math.floor(rep.peakRank) : rank;
+  const rawPeak = Math.floor(finiteOr(rep.peakRank, rank));
   const peakRank = Math.max(rank, Math.min(MAX_RANK, rawPeak < MIN_RANK ? MIN_RANK : rawPeak));
   return {
-    rp: Math.max(0, Math.round(rep.rp || 0)),
+    rp: Math.max(0, Math.round(finiteOr(rep.rp, 0))),
     rank,
     peakRank,
-    tradeRpDay: rep.tradeRpDay || 1,
-    tradeRpToday: Math.max(0, Math.round(rep.tradeRpToday || 0)),
+    tradeRpDay: Math.max(1, Math.floor(finiteOr(rep.tradeRpDay, 1))),
+    tradeRpToday: Math.max(0, Math.round(finiteOr(rep.tradeRpToday, 0))),
     milestones: Array.isArray(rep.milestones) ? rep.milestones : [],
-    snitchUntilDay: Math.max(0, Math.floor(rep.snitchUntilDay || 0)),
+    snitchUntilDay: Math.max(0, Math.floor(finiteOr(rep.snitchUntilDay, 0))),
     history: Array.isArray(rep.history) ? rep.history.slice(0, 20) : [],
   };
 }
@@ -409,8 +415,9 @@ export function awardReputation(
     ? [...rep.milestones, opts.milestoneKey]
     : rep.milestones;
 
+  rpEventSeq += 1;
   const ev: ReputationEvent = {
-    id: `rp-${state.day}-${state.logSeq}-${rep.history.length + 1}`,
+    id: `rp-${state.day}-${state.logSeq}-${rpEventSeq}`,
     day: state.day,
     delta: gain,
     reasonAr,
@@ -454,8 +461,9 @@ export function penalizeReputation(
     ? Math.max(rep.snitchUntilDay, state.day + REPUTATION_CONSTANTS.snitchDurationDays)
     : rep.snitchUntilDay;
 
+  rpEventSeq += 1;
   const ev: ReputationEvent = {
-    id: `rp-${state.day}-${state.logSeq}-${rep.history.length + 1}`,
+    id: `rp-${state.day}-${state.logSeq}-${rpEventSeq}`,
     day: state.day,
     delta: -actualLoss,
     reasonAr: opts.reasonAr,

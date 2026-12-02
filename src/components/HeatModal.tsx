@@ -118,6 +118,7 @@ export const HeatModal: React.FC<Props> = ({
 
           <button
             type="button"
+            aria-label={isAr ? 'إغلاق' : 'Close'}
             onClick={onClose}
             className="w-9 h-9 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
           >
@@ -179,8 +180,8 @@ export const HeatModal: React.FC<Props> = ({
                     </div>
                     <p className="text-[11px] text-zinc-300 mt-0.5 leading-relaxed">
                       {isAr
-                        ? 'أنت مختبئ يومًا بيوم: السوق والسفر والمصانع مجمدة، بينما تستفيد من -10%/يوم تبريد إضافي و-65% خطر مداهمة، وتقدر تدير البنك والديون والدفتر بحرية.'
-                        : 'Running day-by-day: Market, Travel & Assets are paused while you earn -10%/d extra cooling & -65% raid risk. Bank, Debt, Stash Drip & Council remain open.'}
+                        ? 'أنت مختبئ يومًا بيوم: السوق والسفر والمصانع والتقطير مجمدة، بينما تستفيد من -10%/يوم تبريد إضافي و-65% خطر مداهمة، وتقدر تدير البنك والديون والدفتر بحرية.'
+                        : 'Running day-by-day: Market, Travel, Assets & Drip are paused while you earn -10%/d extra cooling & -65% raid risk. Bank, Debt, Council & Ledger remain open.'}
                     </p>
                   </div>
                 </div>
@@ -188,10 +189,18 @@ export const HeatModal: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={onBreakCover}
-                className="w-full min-h-[40px] flex items-center justify-center gap-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl font-bold cursor-pointer"
+                className={`w-full min-h-[40px] flex items-center justify-center gap-1.5 text-white rounded-xl font-bold cursor-pointer ${
+                  ops.layingLowDaysLeft >= HEAT_OPS_CONFIG.goDarkDays
+                    ? 'bg-amber-600 hover:bg-amber-500'
+                    : 'bg-sky-600 hover:bg-sky-500'
+                }`}
               >
                 <LogOut className="w-3.5 h-3.5" />
-                {isAr
+                {ops.layingLowDaysLeft >= HEAT_OPS_CONFIG.goDarkDays
+                  ? isAr
+                    ? `إلغاء الاختفاء اليوم (يتراجع عن تبريد -${HEAT_OPS_CONFIG.goDarkImmediateCool}%)`
+                    : `Abort Lay-Low Same Day (Reverts -${HEAT_OPS_CONFIG.goDarkImmediateCool}% Cool)`
+                  : isAr
                   ? 'كسر الاختفاء والعودة للشارع الآن (الاحتفاظ بالتبريد)'
                   : 'Break Cover Early & Return to Streets (Keep Cooling)'}
               </button>

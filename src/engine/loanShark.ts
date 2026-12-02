@@ -145,9 +145,14 @@ export function getLoanSharkStatus(state: GameState): LoanSharkStatus {
   if (!allowed) {
     lockReasonAr = 'المرابي ممنوع تمامًا في مستوى Legendary.';
     lockReasonEn = 'Loan Shark is disabled on Legendary difficulty.';
-  } else if (state.gameOver || state.activeRaid || state.activeTrial) {
-    lockReasonAr = 'غير متاح أثناء المداهمات أو المحاكمات.';
-    lockReasonEn = 'Unavailable during active raids or trials.';
+  } else if (
+    state.gameOver ||
+    state.activeRaid ||
+    state.activeTrial ||
+    state.council?.electionPending
+  ) {
+    lockReasonAr = 'غير متاح أثناء المداهمات أو المحاكمات أو الانتخابات.';
+    lockReasonEn = 'Unavailable during active raids, trials, or elections.';
   } else if (state.debt >= rules.maxDebt) {
     lockReasonAr = `وصلت للسقف الائتماني للمرابي ($${rules.maxDebt.toLocaleString()}). سدد جزءًا من دينك أولاً.`;
     lockReasonEn = `Reached Loan Shark credit cap ($${rules.maxDebt.toLocaleString()}). Repay some debt first.`;
@@ -232,22 +237,41 @@ export function processDebtCollectorTick(state: GameState): {
   }
 
   let dirtyCash = state.dirtyCash;
+  let cleanCash = state.cleanCash;
+  let checking = state.bank.checking;
   let inventory = { ...state.inventory };
   let gang = normalizeGangState(state.gang);
 
   let seizedCash = 0;
   let seizedUnits = 0;
+  let seizedCargoVal = 0;
   let enforcerLost = 0;
 
-  if (dirtyCash >= 200) {
-    seizedCash = Math.min(dirtyCash, Math.max(200, Math.round(dirtyCash * rules.cashSeizeRatio)));
-    dirtyCash -= seizedCash;
+  // ENG-02: Collectors track liquid cash across Dirty, Clean, and Checking so laundering cannot dodge collection
+  const accessibleLiquid = dirtyCash + cleanCash + checking;
+  if (accessibleLiquid >= 200) {
+    const targetSeize = Math.min(
+      accessibleLiquid,
+      Math.max(200, Math.round(accessibleLiquid * rules.cashSeizeRatio))
+    );
+    let rem = targetSeize;
+    const takeDirty = Math.min(dirtyCash, rem);
+    dirtyCash -= takeDirty;
+    rem -= takeDirty;
+    const takeClean = Math.min(cleanCash, rem);
+    cleanCash -= takeClean;
+    rem -= takeClean;
+    const takeChecking = Math.min(checking, rem);
+    checking -= takeChecking;
+    rem -= takeChecking;
+    seizedCash = takeDirty + takeClean + takeChecking;
   } else {
-    // Seize share of pocket cargo if player is hiding without dirty cash
+    // Seize share of pocket cargo if player has no liquid funds
     const entries = Object.entries(inventory).filter(([, it]) => it.qty > 0);
     for (const [cid, item] of entries) {
       const take = Math.max(1, Math.floor(item.qty * rules.cargoSeizeRatio));
       seizedUnits += take;
+      seizedCargoVal += Math.round(take * (COMMODITY_MAP[cid]?.basePrice ?? item.avgCost));
       const rem = item.qty - take;
       if (rem <= 0) delete inventory[cid];
       else inventory[cid] = { ...item, qty: rem };
@@ -258,8 +282,11 @@ export function processDebtCollectorTick(state: GameState): {
     }
   }
 
-  // Apply 50% of seized cash toward reducing debt principal (the rest is collector vigorish)
-  const debtReduction = Math.min(state.debt, Math.round(seizedCash * 0.5));
+  // ENG-03: Apply 50% of seized cash OR seized cargo value toward reducing debt principal
+  const debtReduction = Math.min(
+    state.debt,
+    Math.round((seizedCash + seizedCargoVal) * 0.5)
+  );
   const nextDebt = Math.max(0, state.debt - debtReduction);
   const nextHeat = Math.min(100, Math.round((state.heat + rules.heatPenalty) * 10) / 10);
   const nextLoyalty = Math.max(5, gang.loyalty - rules.loyaltyPenalty);
@@ -276,12 +303,16 @@ export function processDebtCollectorTick(state: GameState): {
   const partsAr: string[] = [];
   const partsEn: string[] = [];
   if (seizedCash > 0) {
-    partsAr.push(`صادروا $${seizedCash.toLocaleString()} كاش قذر (خُصم $${debtReduction.toLocaleString()} من الدين)`);
-    partsEn.push(`seized $${seizedCash.toLocaleString()} dirty cash ($${debtReduction.toLocaleString()} applied to debt)`);
+    partsAr.push(`صادروا $${seizedCash.toLocaleString()} (خُصم $${debtReduction.toLocaleString()} من الدين)`);
+    partsEn.push(`seized $${seizedCash.toLocaleString()} ($${debtReduction.toLocaleString()} applied to debt)`);
   }
   if (seizedUnits > 0) {
-    partsAr.push(`صادروا ${seizedUnits} وحدة بضاعة من جيبك`);
-    partsEn.push(`confiscated ${seizedUnits} cargo unit(s)`);
+    partsAr.push(
+      `صادروا ${seizedUnits} وحدة بضاعة (~$${seizedCargoVal.toLocaleString()} • خُصم $${debtReduction.toLocaleString()} من الدين)`
+    );
+    partsEn.push(
+      `confiscated ${seizedUnits} cargo unit(s) (~$${seizedCargoVal.toLocaleString()} • $${debtReduction.toLocaleString()} applied to debt)`
+    );
   }
   if (enforcerLost > 0) {
     partsAr.push(`أصابوا وأخرجوا مقاتلاً واحدًا من عصابتك`);
@@ -295,21 +326,11 @@ export function processDebtCollectorTick(state: GameState): {
   const logAr = `محصّلو المرابي داهموك لتأخرك عن السداد! ${partsAr.join(' و')} (-${rules.loyaltyPenalty} ولاء، +${rules.heatPenalty}% Heat).`;
   const logEn = `Loan Shark Debt Collectors hit you for overdue debt! They ${partsEn.join(' and ')} (-${rules.loyaltyPenalty} Loyalty, +${rules.heatPenalty}% Heat).`;
 
-  // Approximate seized cargo value for ledger visibility
-  let seizedCargoVal = 0;
-  if (seizedUnits > 0) {
-    for (const [cid, orig] of Object.entries(state.inventory)) {
-      const remQty = inventory[cid]?.qty ?? 0;
-      const diffQty = Math.max(0, orig.qty - remQty);
-      if (diffQty > 0) {
-        seizedCargoVal += diffQty * (COMMODITY_MAP[cid]?.basePrice ?? orig.avgCost);
-      }
-    }
-  }
-
   let nextState: GameState = {
     ...state,
     dirtyCash,
+    cleanCash,
+    bank: { ...state.bank, checking },
     debt: nextDebt,
     inventory,
     gang,
@@ -325,14 +346,14 @@ export function processDebtCollectorTick(state: GameState): {
       cityId: state.cityId,
       titleAr: 'مداهمة محصّلي المرابي (تأخر السداد)',
       titleEn: 'Loan Shark Debt Collector Strike',
-      detailAr: `${partsAr.join(' • ')}${seizedCargoVal > 0 ? ` (~$${seizedCargoVal.toLocaleString()})` : ''} • -${rules.loyaltyPenalty} ولاء • +${rules.heatPenalty}% Heat`,
-      detailEn: `${partsEn.join(' • ')}${seizedCargoVal > 0 ? ` (~$${seizedCargoVal.toLocaleString()})` : ''} • -${rules.loyaltyPenalty} Loyalty • +${rules.heatPenalty}% Heat`,
+      detailAr: `${partsAr.join(' • ')} • -${rules.loyaltyPenalty} ولاء • +${rules.heatPenalty}% Heat`,
+      detailEn: `${partsEn.join(' • ')} • -${rules.loyaltyPenalty} Loyalty • +${rules.heatPenalty}% Heat`,
       cashDelta: seizedCash > 0 ? -seizedCash : undefined,
       debtDelta: debtReduction > 0 ? -debtReduction : undefined,
       severity: 'danger',
     },
     {
-      totalFinesAndBribes: seizedCash - debtReduction,
+      totalFinesAndBribes: Math.max(0, seizedCash - debtReduction),
       totalDebtPaid: debtReduction,
       totalFightersLost: enforcerLost,
     }

@@ -107,6 +107,9 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
           city?.nameEn || '',
           `day ${e.day}`,
           `d${e.day}`,
+          `يوم ${e.day}`,
+          `اليوم ${e.day}`,
+          `ي${e.day}`,
         ]
           .join(' ')
           .toLowerCase();
@@ -170,6 +173,7 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
 
           <button
             type="button"
+            aria-label={isAr ? 'إغلاق السجل' : 'Close Ledger'}
             onClick={onClose}
             className="w-9 h-9 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
           >
@@ -217,6 +221,7 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
               <Search className="w-3.5 h-3.5 text-zinc-500 absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" />
               <input
                 type="text"
+                aria-label={isAr ? 'بحث في السجل' : 'Search ledger'}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={
@@ -230,6 +235,7 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
 
             <input
               type="number"
+              aria-label={isAr ? 'تصفية حسب رقم اليوم' : 'Filter by day number'}
               inputMode="numeric"
               min={1}
               value={dayFilter}
@@ -297,7 +303,9 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
                 {isAr ? 'السجل القتالي والعصابة' : 'Combat & Crew Record'}
               </div>
               <div className="text-sm font-black text-sky-300">
-                {st.firefightsWon}W / {st.firefightsLost}L • {st.totalFightersLost} KIA
+                {isAr
+                  ? `${st.firefightsWon} فوز / ${st.firefightsLost} خسارة • ${st.totalFightersLost} قتيل`
+                  : `${st.firefightsWon}W / ${st.firefightsLost}L • ${st.totalFightersLost} KIA`}
               </div>
               <div className="text-[10px] text-zinc-500 truncate">
                 {isAr ? 'إنفاق:' : 'Spend:'} ${st.totalGangSpend.toLocaleString()} •{' '}
@@ -366,7 +374,15 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
                               <span
                                 className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded border shrink-0 ${catBadge}`}
                               >
-                                {ev.category}
+                                {isAr
+                                  ? ev.category === 'finance'
+                                    ? 'المال'
+                                    : ev.category === 'trade'
+                                    ? 'تجارة'
+                                    : ev.category === 'gang'
+                                    ? 'العصابة'
+                                    : 'الإمبراطورية'
+                                  : ev.category}
                               </span>
                               <span className="font-bold text-zinc-100">
                                 {isAr ? ev.titleAr : ev.titleEn}
@@ -405,7 +421,7 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
                                     ev.profit > 0 ? 'text-emerald-300' : 'text-rose-300'
                                   }`}
                                 >
-                                  P&L {formatSignedMoney(ev.profit)}
+                                  {isAr ? 'صافي' : 'P&L'} {formatSignedMoney(ev.profit)}
                                 </span>
                               )}
                             </div>
@@ -429,7 +445,8 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
                                 <div className="text-zinc-200 font-bold flex items-center gap-1 truncate">
                                   <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
                                   <span className="truncate">
-                                    D{ev.day} • {cityObj ? (isAr ? cityObj.nameAr : cityObj.nameEn) : '—'}
+                                    {isAr ? `ي${ev.day}` : `D${ev.day}`} •{' '}
+                                    {cityObj ? (isAr ? cityObj.nameAr : cityObj.nameEn) : '—'}
                                   </span>
                                 </div>
                               </div>

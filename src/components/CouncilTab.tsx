@@ -19,6 +19,7 @@ interface Props {
   state: GameState;
   lang: Lang;
   myActorId?: string;
+  isOnline?: boolean;
   onLobby: (rivalId: string) => void;
   onDecree: (decree: GodfatherDecree, targetRivalId?: string) => void;
   onSabotage?: (rivalId: string) => void;
@@ -29,6 +30,7 @@ export const CouncilTab: React.FC<Props> = ({
   state,
   lang,
   myActorId = 'player',
+  isOnline = false,
   onLobby,
   onDecree,
   onSabotage,
@@ -46,7 +48,8 @@ export const CouncilTab: React.FC<Props> = ({
 
   const totalSeats = state.council.candidates?.length || 1 + state.rivals.length;
   const expectedVotes =
-    1 + state.rivals.filter((r) => r.bribedForElection || r.relation >= 45).length;
+    1 +
+    state.rivals.filter((r) => r.bribedForElection || (!isOnline && r.relation >= 45)).length;
 
   return (
     <div className="space-y-4 text-xs">
@@ -138,7 +141,7 @@ export const CouncilTab: React.FC<Props> = ({
           <span className="font-mono text-[11px] text-zinc-400">
             {!isGodfather
               ? isAr
-                ? 'مغلقة — افُز بالانتخابات أولاً'
+                ? 'مغلقة — فُز بالانتخابات أولاً'
                 : 'Locked — Win elections first'
               : cooldownLeft > 0
               ? isAr
@@ -202,6 +205,7 @@ export const CouncilTab: React.FC<Props> = ({
             </div>
             <div className="flex gap-2">
               <select
+                aria-label={isAr ? 'اختر المنافس المستهدف بمداهمة FBI' : 'Select rival for FBI raid'}
                 value={targetId}
                 onChange={(e) => setTargetId(e.target.value)}
                 className="flex-1 min-h-[42px] md:min-h-0 bg-zinc-900 border border-zinc-700 rounded-lg md:rounded px-2.5 py-1.5 md:py-1 text-sm md:text-xs text-zinc-200"
@@ -241,7 +245,7 @@ export const CouncilTab: React.FC<Props> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {state.rivals.map((r) => {
-            const lobbyCost = getEffectiveLobbyCost(r.netWorth, state);
+            const lobbyCost = getEffectiveLobbyCost(r.netWorth, state, myActorId);
             const sabotageCost = Math.max(
               6000,
               Math.min(25000, Math.round(r.netWorth * 0.08))

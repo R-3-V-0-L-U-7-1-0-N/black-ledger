@@ -107,7 +107,7 @@ export const SandboxPanel: React.FC<Props> = ({
     readSnapshots()
   );
   const [jsonBox, setJsonBox] = useState('');
-  const [jsonMsg, setJsonMsg] = useState('');
+  const [jsonMsg, setJsonMsg] = useState<{ text: string; isError: boolean } | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -156,20 +156,40 @@ export const SandboxPanel: React.FC<Props> = ({
     const str = JSON.stringify(state);
     setJsonBox(str);
     navigator.clipboard?.writeText(str).catch(() => {});
-    setJsonMsg(isAr ? 'تم نسخ الحالة كـ JSON!' : 'State JSON copied!');
+    setJsonMsg({ text: isAr ? 'تم نسخ الحالة كـ JSON!' : 'State JSON copied!', isError: false });
   };
 
   const handleImportJson = () => {
     try {
       const parsed = JSON.parse(jsonBox) as GameState;
-      if (typeof parsed.day !== 'number' || !parsed.cityId) {
-        setJsonMsg(isAr ? 'ملف JSON غير صالح.' : 'Invalid GameState JSON.');
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        typeof parsed.day !== 'number' ||
+        !Number.isFinite(parsed.day) ||
+        parsed.day < 1 ||
+        typeof parsed.cityId !== 'string' ||
+        !CITY_MAP[parsed.cityId] ||
+        !parsed.bank ||
+        typeof parsed.bank !== 'object' ||
+        !parsed.gang ||
+        typeof parsed.gang !== 'object'
+      ) {
+        setJsonMsg({
+          text: isAr
+            ? 'ملف JSON غير صالح (ينقصه day أو cityId أو bank أو gang).'
+            : 'Invalid GameState JSON (missing valid day, cityId, bank, or gang).',
+          isError: true,
+        });
         return;
       }
       onAction({ kind: 'load_snapshot', snapshot: parsed });
-      setJsonMsg(isAr ? 'تم استيراد الحالة بنجاح!' : 'Snapshot imported!');
+      setJsonMsg({
+        text: isAr ? 'تم استيراد الحالة بنجاح!' : 'Snapshot imported!',
+        isError: false,
+      });
     } catch {
-      setJsonMsg(isAr ? 'خطأ في صيغة JSON.' : 'Malformed JSON.');
+      setJsonMsg({ text: isAr ? 'خطأ في صيغة JSON.' : 'Malformed JSON.', isError: true });
     }
   };
 
@@ -214,6 +234,8 @@ export const SandboxPanel: React.FC<Props> = ({
                 </div>
               </div>
               <button
+                type="button"
+                aria-label={isAr ? 'إغلاق المختبر' : 'Close Sandbox Lab'}
                 onClick={() => setIsOpen(false)}
                 className="w-9 h-9 sm:w-auto sm:h-auto flex items-center justify-center p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer shrink-0"
               >
@@ -1288,8 +1310,12 @@ export const SandboxPanel: React.FC<Props> = ({
                           className="w-full bg-zinc-950 border border-zinc-700 rounded-lg p-2 font-mono text-[10px] text-zinc-300"
                         />
                         {jsonMsg && (
-                          <div className="text-[11px] text-emerald-400 font-semibold">
-                            {jsonMsg}
+                          <div
+                            className={`text-[11px] font-semibold ${
+                              jsonMsg.isError ? 'text-rose-400' : 'text-emerald-400'
+                            }`}
+                          >
+                            {jsonMsg.text}
                           </div>
                         )}
                       </div>

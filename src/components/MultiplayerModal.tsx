@@ -143,10 +143,27 @@ export const MultiplayerModal: React.FC<Props> = ({
     return cancelPendingPing;
   }, [cancelPendingPing]);
 
+  const [submitting, setSubmitting] = useState(false);
+
   useEffect(() => {
-    if (!open) return;
-    return pingServer();
-  }, [open, pingServer]);
+    if (!open) {
+      setSubmitting(false);
+      return;
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    const cleanupPing = pingServer();
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      cleanupPing();
+    };
+  }, [open, pingServer, onClose]);
+
+  useEffect(() => {
+    if (error) setSubmitting(false);
+  }, [error]);
 
   if (!open) return null;
 
@@ -167,7 +184,10 @@ export const MultiplayerModal: React.FC<Props> = ({
       setLocalError(isAr ? 'أدخل كود الغرفة أولاً.' : 'Please enter a room code.');
       return;
     }
+    if (submitting) return;
     setLocalError('');
+    setSubmitting(true);
+    setTimeout(() => setSubmitting(false), 3000);
     if (mode === 'create') {
       onCreateRoom(trimmedName, durationMode, difficulty, sandbox, sandboxPolicy);
     } else {
@@ -178,7 +198,12 @@ export const MultiplayerModal: React.FC<Props> = ({
   const displayError = localError || error;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="bg-zinc-950 border-t sm:border border-zinc-800 rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 pb-safe-modal space-y-4 text-xs max-h-[92dvh] overflow-y-auto overscroll-contain">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-black text-sky-400 flex items-center gap-2">
@@ -186,6 +211,8 @@ export const MultiplayerModal: React.FC<Props> = ({
             {isAr ? 'غرف اللعب الجماعي (Online)' : 'Online Multiplayer Rooms'}
           </h2>
           <button
+            type="button"
+            aria-label={isAr ? 'إغلاق' : 'Close'}
             onClick={onClose}
             className="w-9 h-9 sm:w-auto sm:h-auto flex items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 sm:hover:bg-transparent p-1 cursor-pointer"
           >
@@ -418,7 +445,7 @@ export const MultiplayerModal: React.FC<Props> = ({
 
           <button
             type="submit"
-            disabled={!trimmedName || (mode === 'join' && !trimmedCode)}
+            disabled={submitting || !trimmedName || (mode === 'join' && !trimmedCode)}
             className="w-full min-h-[46px] sm:min-h-0 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white py-2.5 rounded-xl font-bold cursor-pointer"
           >
             {mode === 'create'

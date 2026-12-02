@@ -484,14 +484,15 @@ export function assignAssetGarrison(
   assetId: string,
   delta: number
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || delta === 0) {
+  const safeDelta = Number.isFinite(delta) ? Math.trunc(delta) : 0;
+  if (state.gameOver || state.activeRaid || state.activeTrial || safeDelta === 0) {
     return state;
   }
   const asset = (state.assets || []).find((a) => a.id === assetId);
   if (!asset) return state;
 
-  if (delta > 0 && getAvailableEnforcers(state) < delta) return state;
-  const nextGarrison = Math.max(0, asset.garrison + delta);
+  if (safeDelta > 0 && getAvailableEnforcers(state) < safeDelta) return state;
+  const nextGarrison = Math.max(0, asset.garrison + safeDelta);
 
   return {
     ...state,
@@ -766,17 +767,19 @@ export function processDailyAssetsTick(state: GameState): {
           let physicsTagAr = '';
           let physicsTagEn = '';
 
-          // Chemical Physics: Precursor Drums supply chain
+          // ENG-19: Preview Chemical precursor cost & heat penalty BEFORE committing; only consume if cash covers batch!
+          let drumsToConsume = 0;
+          let missingPrecursorsHeat = 0;
           if (physics === 'chemical') {
             const reqDrums = getPrecursorsPerBatch(asset.typeId, asset.tier);
             if (precursors >= reqDrums) {
-              precursors -= reqDrums;
+              drumsToConsume = reqDrums;
               inputCost = Math.round(inputCost * 0.75);
               physicsTagAr = ` • استخدم ${reqDrums} سلائف (-25% تكلفة)`;
               physicsTagEn = ` • Used ${reqDrums} Precursors (-25% cost)`;
             } else {
               inputCost = Math.round(inputCost * 1.35);
-              asset.assetHeat = Math.min(100, asset.assetHeat + 6);
+              missingPrecursorsHeat = 6;
               physicsTagAr = ' • نقص سلائف (+35% تكلفة و+6 حرارة)';
               physicsTagEn = ' • No Precursors (+35% cost, +6 Heat)';
             }
@@ -804,6 +807,10 @@ export function processDailyAssetsTick(state: GameState): {
 
           const avail = dirtyCash + cleanCash + checking;
           if (avail >= inputCost) {
+            if (drumsToConsume > 0) precursors -= drumsToConsume;
+            if (missingPrecursorsHeat > 0) {
+              asset.assetHeat = Math.min(100, asset.assetHeat + missingPrecursorsHeat);
+            }
             let rem = inputCost;
             if (dirtyCash >= rem) {
               dirtyCash -= rem;

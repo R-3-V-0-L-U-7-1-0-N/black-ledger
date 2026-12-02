@@ -46,6 +46,7 @@ function spendCleanOrChecking(
 
 export function depositChecking(state: GameState, amount: number): GameState {
   if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (!Number.isFinite(amount) || amount <= 0) return state;
   const amt = Math.floor(Math.min(amount, state.cleanCash));
   if (amt <= 0) return state;
   const ctrBump =
@@ -80,6 +81,7 @@ export function depositChecking(state: GameState, amount: number): GameState {
 
 export function withdrawChecking(state: GameState, amount: number): GameState {
   if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (!Number.isFinite(amount) || amount <= 0) return state;
   const amt = Math.floor(Math.min(amount, state.bank.checking));
   if (amt <= 0) return state;
   // High Heat large bank withdrawals raise minor suspicion
@@ -111,6 +113,7 @@ export function openCD(
   termDays: number
 ): GameState {
   if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (!Number.isFinite(amount) || amount <= 0) return state;
   const opt = CD_OPTIONS.find((o) => o.termDays === termDays);
   const available = state.cleanCash + state.bank.checking;
   const amt = Math.floor(Math.min(amount, available));
@@ -191,6 +194,7 @@ export function buyBond(
   amount: number
 ): GameState {
   if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (!Number.isFinite(amount) || amount <= 0) return state;
   const available = state.cleanCash + state.bank.checking;
   const amt = Math.floor(Math.min(amount, available));
   if (amt < 2500) return state;
@@ -299,7 +303,7 @@ export function unlockOffshore(state: GameState): GameState {
 
 export function depositOffshore(state: GameState, amount: number): GameState {
   if (state.gameOver || state.activeRaid || state.activeTrial) return state;
-  if (!state.bank.offshoreUnlocked) return state;
+  if (!state.bank.offshoreUnlocked || !Number.isFinite(amount) || amount <= 0) return state;
   // Realistic banking pipeline: Offshore wires MUST originate from Bank Checking
   const amt = Math.floor(Math.min(amount, state.bank.checking));
   if (amt < 1000) return state;
@@ -335,7 +339,7 @@ export function depositOffshore(state: GameState, amount: number): GameState {
 
 export function withdrawOffshore(state: GameState, amount: number): GameState {
   if (state.gameOver || state.activeRaid || state.activeTrial) return state;
-  if (!state.bank.offshoreUnlocked) return state;
+  if (!state.bank.offshoreUnlocked || !Number.isFinite(amount) || amount <= 0) return state;
   const amt = Math.floor(Math.min(amount, state.bank.offshore));
   if (amt <= 0) return state;
 
@@ -359,12 +363,18 @@ export function withdrawOffshore(state: GameState, amount: number): GameState {
       cityId: state.cityId,
       titleAr: `إعادة توطين من الأوفشور (+$${net.toLocaleString()} للجاري)`,
       titleEn: `Offshore Repatriation (+$${net.toLocaleString()} to Checking)`,
-      detailAr: `إجمالي مسحوب $${amt.toLocaleString()} • رسوم إعادة توطين ${feePct}%: -$${fee.toLocaleString()}`,
-      detailEn: `Gross $${amt.toLocaleString()} • ${feePct}% repatriation fee: -$${fee.toLocaleString()}`,
-      cashDelta: -fee,
+      detailAr:
+        fee > 0
+          ? `إجمالي مسحوب $${amt.toLocaleString()} • رسوم إعادة توطين ${feePct}%: -$${fee.toLocaleString()}`
+          : `إجمالي مسحوب $${amt.toLocaleString()} • رسوم إعادة توطين 0% ($0)`,
+      detailEn:
+        fee > 0
+          ? `Gross $${amt.toLocaleString()} • ${feePct}% repatriation fee: -$${fee.toLocaleString()}`
+          : `Gross $${amt.toLocaleString()} • 0% repatriation fee ($0)`,
+      cashDelta: fee > 0 ? -fee : undefined,
       severity: 'neutral',
     },
-    { totalLaunderFees: fee }
+    fee > 0 ? { totalLaunderFees: fee } : undefined
   );
 }
 

@@ -108,6 +108,7 @@ import {
 } from './utils/saveManager';
 import { CITY_MAP } from './data/cities';
 import { SFX } from './utils/sound';
+import { formatMoney } from './utils/format';
 import { useMultiplayer } from './hooks/useMultiplayer';
 import { TopBar } from './components/TopBar';
 import { MarketTab } from './components/MarketTab';
@@ -265,28 +266,31 @@ export default function App() {
     }
   };
 
-  // Auto End Day — Solo Mode
+  // Auto End Day — Solo Mode (stops cleanly upon any crisis/election instead of auto-resuming)
   useEffect(() => {
+    if (!autoEndDay || mpRoom) return;
     if (
-      !autoEndDay ||
-      mpRoom ||
       localState.gameOver ||
       localState.activeRaid ||
       localState.activeTrial ||
       localState.council?.electionPending
     ) {
+      stopAutoEndDay();
       return;
     }
     const timer = setInterval(() => {
-      setLocalState((s) => advanceDays(s, 1));
-      if (autoDaysRemainingRef.current !== null) {
-        const nextLeft = autoDaysRemainingRef.current - 1;
-        if (nextLeft <= 0) {
-          stopAutoEndDay();
-        } else {
-          updateAutoDaysRemaining(nextLeft);
+      setLocalState((s) => {
+        const next = advanceDays(s, 1);
+        if (next.day > s.day && autoDaysRemainingRef.current !== null) {
+          const nextLeft = autoDaysRemainingRef.current - 1;
+          if (nextLeft <= 0) {
+            queueMicrotask(() => stopAutoEndDay());
+          } else {
+            queueMicrotask(() => updateAutoDaysRemaining(nextLeft));
+          }
         }
-      }
+        return next;
+      });
     }, 1500);
     return () => clearInterval(timer);
   }, [
@@ -484,7 +488,12 @@ export default function App() {
 
   const handleChangeDifficulty = (newDiff: DifficultyLevel) => {
     if (mpRoom) return;
-    setLocalState((s) => ({ ...s, difficulty: newDiff }));
+    if (newDiff === (localState.difficulty || 'medium')) return;
+    if (localState.day > 1 && !localState.gameOver) {
+      setPendingNewGame({ mode: localState.durationMode, diff: newDiff });
+      return;
+    }
+    startFreshRun(localState.durationMode, newDiff);
   };
 
   const handleTravel = (cityId: string, withBribe: boolean) => {
@@ -560,6 +569,7 @@ export default function App() {
         difficulty: mpRoom.difficulty,
         mySocketId: mpRoom.myPlayerId,
         myReady: mpRoom.myReady,
+        myLockedTurn: mpRoom.myInTransitOrCustody,
         myPendingCity: mpRoom.myPendingCity,
         leaderboard: mpRoom.leaderboard,
         chatMessages: mpRoom.chatMessages,
@@ -592,13 +602,12 @@ export default function App() {
         sandboxPolicy={mpRoom?.sandboxPolicy ?? 'open'}
         isOnline={Boolean(mpRoom)}
         roomCode={mpRoom?.code}
-        onToggleSandbox={() =>
-          setLocalSandbox((v) => {
-            if (v) setSandboxPanelOpen(false);
-            else setSandboxEverUsed(true);
-            return !v;
-          })
-        }
+        onToggleSandbox={() => {
+          const next = !localSandbox;
+          setLocalSandbox(next);
+          if (!next) setSandboxPanelOpen(false);
+          else setSandboxEverUsed(true);
+        }}
         onOpenSandbox={() => setSandboxPanelOpen(true)}
         onOpenMultiplayer={() => setMpModalOpen(true)}
         onChangeDifficulty={handleChangeDifficulty}
@@ -627,6 +636,8 @@ export default function App() {
                 : 'Warning: Connected backend server is running an older build without Online Sandbox support. Push & redeploy Render (or restart your local server).'}
             </span>
             <button
+              type="button"
+              aria-label={isAr ? 'إغلاق التنبيه' : 'Dismiss warning'}
               onClick={() => setSandboxMismatchWarn(false)}
               className="text-amber-300 hover:text-white font-bold px-2 cursor-pointer"
             >
@@ -800,6 +811,7 @@ export default function App() {
             <TravelTab
               state={state}
               lang={lang}
+              myActorId={myActorId}
               onTravel={handleTravel}
               onOpenHeat={() => setHeatModalOpen(true)}
             />
@@ -809,6 +821,7 @@ export default function App() {
             <AssetsTab
               state={state}
               lang={lang}
+              myActorId={myActorId}
               onBuild={(typeId: AssetTypeId, cityId: string) => {
                 SFX.cash();
                 if (mpRoom) emitMp('asset_build', { typeId, cityId });
@@ -865,7 +878,7 @@ export default function App() {
               onLaunder={(amt) => {
                 SFX.cash();
                 if (mpRoom) emitMp('launder', { amount: amt });
-                else setLocalState((s) => launderMoney(s, amt));
+                else applyLocalWithBankruptcy((s) => launderMoney(s, amt));
               }}
               onUpgradeFront={() => {
                 SFX.cash();
@@ -920,7 +933,7 @@ export default function App() {
               onUnlockOffshore={() =>
                 mpRoom
                   ? emitMp('bank_unlock_offshore')
-                  : setLocalState((s) => unlockOffshore(s))
+                  : applyLocalWithBankruptcy((s) => unlockOffshore(s))
               }
               onDepositOffshore={(amt) =>
                 mpRoom
@@ -949,6 +962,7 @@ export default function App() {
             <GangTab
               state={state}
               lang={lang}
+              myActorId={myActorId}
               onAction={(act) => {
                 SFX.cash();
                 if (mpRoom) emitMp('gang', { action: act });
@@ -962,6 +976,7 @@ export default function App() {
               state={state}
               lang={lang}
               myActorId={myActorId}
+              isOnline={Boolean(mpRoom)}
               onLobby={(rivalId) => {
                 SFX.cash();
                 if (mpRoom) emitMp('council_lobby', { rivalId });
@@ -970,7 +985,7 @@ export default function App() {
               onDecree={(decree, targetRivalId) => {
                 SFX.pager();
                 if (mpRoom) emitMp('council_decree', { decree, targetRivalId });
-                else setLocalState((s) => issueGodfatherDecree(s, decree, targetRivalId));
+                else applyLocalWithBankruptcy((s) => issueGodfatherDecree(s, decree, targetRivalId));
               }}
               onSabotage={(rivalId) => {
                 SFX.danger();
@@ -1020,6 +1035,7 @@ export default function App() {
             <button
               key={t.id}
               type="button"
+              tabIndex={showFloatingDock && !isTurnBlocked ? 0 : -1}
               onClick={() => handleSelectTab(t.id, true)}
               title={`${isAr ? t.ar : t.en} [${idx + 1}]`}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition ${
@@ -1047,6 +1063,7 @@ export default function App() {
 
         <button
           type="button"
+          tabIndex={showFloatingDock && !isTurnBlocked ? 0 : -1}
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           title={isAr ? 'العودة لأعلى الصفحة' : 'Back to Top'}
           aria-label={isAr ? 'العودة لأعلى الصفحة' : 'Back to Top'}
@@ -1117,12 +1134,12 @@ export default function App() {
           {mpRoom ? (
             <button
               type="button"
-              disabled={isTurnBlocked}
+              disabled={isTurnBlocked || mpRoom.myInTransitOrCustody}
               onClick={() => {
                 SFX.pager();
                 emitMp('toggle_ready');
               }}
-              className={`flex-[1.35] min-h-[40px] px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition disabled:opacity-35 ${
+              className={`flex-[1.35] min-h-[40px] px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition disabled:opacity-45 disabled:cursor-not-allowed ${
                 mpRoom.myReady
                   ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50'
                   : 'bg-emerald-600 active:bg-emerald-500 text-white shadow'
@@ -1134,7 +1151,11 @@ export default function App() {
                 <SkipForward className="w-3.5 h-3.5 shrink-0" />
               )}
               <span className="truncate">
-                {mpRoom.myReady
+                {mpRoom.myInTransitOrCustody
+                  ? isAr
+                    ? 'في الطريق / الحجز...'
+                    : 'In Transit / Custody'
+                  : mpRoom.myReady
                   ? isAr
                     ? 'جاهز ✓ (إلغاء)'
                     : 'Ready ✓ (Undo)'
@@ -1215,6 +1236,7 @@ export default function App() {
               </div>
               <button
                 type="button"
+                aria-label={isAr ? 'إغلاق' : 'Close'}
                 onClick={() => setMobilePagerOpen(false)}
                 className="w-9 h-9 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 flex items-center justify-center cursor-pointer"
               >
@@ -1247,7 +1269,15 @@ export default function App() {
         </div>
       )}
 
-      <Suspense fallback={null}>
+      <Suspense
+        fallback={
+          sandboxPanelOpen ? (
+            <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center text-xs font-mono text-fuchsia-300">
+              {isAr ? 'جاري تحميل المختبر...' : 'Loading Sandbox Lab...'}
+            </div>
+          ) : null
+        }
+      >
         {sandboxEnabled && (
           <SandboxPanel
             state={state}
@@ -1274,7 +1304,7 @@ export default function App() {
         )}
       </Suspense>
 
-      <RaidModal state={state} lang={lang} onChoice={handleRaidChoice} />
+      <RaidModal state={state} lang={lang} myActorId={myActorId} onChoice={handleRaidChoice} />
       <TrialModal state={state} lang={lang} onChoice={handleTrialChoice} />
       <ElectionModal
         state={state}
@@ -1298,7 +1328,15 @@ export default function App() {
         }
       />
 
-      <Suspense fallback={null}>
+      <Suspense
+        fallback={
+          codexOpen ? (
+            <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center text-xs font-mono text-emerald-300">
+              {isAr ? 'جاري تحميل الموسوعة...' : 'Loading Codex...'}
+            </div>
+          ) : null
+        }
+      >
         {codexOpen && (
           <CodexModal open={codexOpen} lang={lang} onClose={() => setCodexOpen(false)} />
         )}
@@ -1392,8 +1430,8 @@ export default function App() {
             </h2>
             <p className="text-zinc-300 leading-relaxed">
               {isAr
-                ? `جولتك الحالية وصلت إلى اليوم ${localState.day} بصافي ثروة $${getNetWorth(localState, 'player').toLocaleString()}. بدء جولة جديدة سيستبدل الحفظ التلقائي الحالي.`
-                : `Your current run is on Day ${localState.day} with $${getNetWorth(localState, 'player').toLocaleString()} Net Worth. Starting a new run will overwrite your current Auto-Save.`}
+                ? `جولتك الحالية وصلت إلى اليوم ${localState.day} بصافي ثروة ${formatMoney(getNetWorth(localState, 'player'))}. بدء جولة جديدة سيستبدل الحفظ التلقائي الحالي.`
+                : `Your current run is on Day ${localState.day} with ${formatMoney(getNetWorth(localState, 'player'))} Net Worth. Starting a new run will overwrite your current Auto-Save.`}
             </p>
             <div className="flex flex-col gap-2">
               <button
@@ -1457,8 +1495,8 @@ export default function App() {
             </p>
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-1">
               <div className="font-mono text-lg text-sky-300 font-bold">
-                {isAr ? 'صافي الثروة النهائي:' : 'Final Net Worth:'} $
-                {getNetWorth(state, myActorId).toLocaleString()}
+                {isAr ? 'صافي الثروة النهائي:' : 'Final Net Worth:'}{' '}
+                {formatMoney(getNetWorth(state, myActorId))}
               </div>
               <div className="text-xs font-mono text-amber-300 flex items-center justify-center gap-1.5">
                 {(() => {
@@ -1477,13 +1515,20 @@ export default function App() {
               </div>
             </div>
             <button
-              onClick={() => handleNewGame(state.durationMode)}
+              type="button"
+              onClick={() => {
+                if (mpRoom) {
+                  handleLeaveRoom();
+                } else {
+                  handleNewGame(state.durationMode);
+                }
+              }}
               className="w-full min-h-[46px] bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-xl font-bold cursor-pointer"
             >
               {mpRoom
                 ? isAr
-                  ? 'مغادرة الغرفة وبدء جولة جديدة'
-                  : 'Leave Room & Start New Run'
+                  ? 'مغادرة الغرفة والعودة للعب الفردي'
+                  : 'Leave Room & Return to Solo'
                 : isAr
                 ? 'ابدأ جولة جديدة'
                 : 'Start New Run'}

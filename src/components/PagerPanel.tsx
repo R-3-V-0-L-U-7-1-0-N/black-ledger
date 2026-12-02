@@ -16,6 +16,7 @@ import { getRankConfig } from '../data/reputation';
 import { RankEmblem } from './RankEmblem';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { DifficultyLevel, GameState, Lang } from '../engine/types';
+import { formatMoney } from '../utils/format';
 
 export interface ChatMessage {
   id: string;
@@ -42,6 +43,7 @@ interface MpProps {
   difficulty: DifficultyLevel;
   mySocketId: string;
   myReady: boolean;
+  myLockedTurn?: boolean;
   myPendingCity: string | null;
   leaderboard: LeaderboardEntry[];
   chatMessages: ChatMessage[];
@@ -178,16 +180,21 @@ export const PagerPanel: React.FC<Props> = ({
 
             {/* Online Ready / End Day Button */}
             <button
-              disabled={isBlocked}
+              type="button"
+              disabled={isBlocked || Boolean(mp.myLockedTurn)}
               onClick={mp.onToggleReady}
-              className={`w-full min-h-[42px] py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition disabled:opacity-35 ${
+              className={`w-full min-h-[42px] py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition disabled:opacity-45 disabled:cursor-not-allowed ${
                 mp.myReady
                   ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/50'
                   : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow'
               }`}
             >
               <SkipForward className="w-4 h-4" />
-              {mp.myReady
+              {mp.myLockedTurn
+                ? isAr
+                  ? 'في الطريق / الحجز (جاهز تلقائيًا)'
+                  : 'In Transit / Custody (Auto-Ready)'
+                : mp.myReady
                 ? isAr
                   ? 'جاهز — بانتظار البقية (إلغاء)'
                   : 'Ready — Waiting (Cancel)'
@@ -357,7 +364,7 @@ export const PagerPanel: React.FC<Props> = ({
                     </div>
                     <div className="text-end font-mono shrink-0">
                       <div className="font-bold text-sky-300">
-                        ${p.netWorth.toLocaleString()}
+                        {formatMoney(p.netWorth)}
                       </div>
                       <div
                         className={`text-[10px] ${
@@ -436,6 +443,7 @@ export const PagerPanel: React.FC<Props> = ({
             />
             <button
               type="submit"
+              aria-label={isAr ? 'إرسال الرسالة' : 'Send message'}
               disabled={!chatText.trim()}
               className="min-w-[44px] min-h-[42px] flex items-center justify-center px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white cursor-pointer shrink-0"
             >

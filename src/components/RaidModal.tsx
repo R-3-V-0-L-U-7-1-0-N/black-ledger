@@ -5,23 +5,30 @@ import { computeCombatDeployment, evaluateFallGuy } from '../engine/combat';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { getTotalArsenalWeapons, normalizeGangState } from '../data/upgrades';
 import { getNetWorth } from '../engine/market';
+import { formatMoney } from '../utils/format';
 
 interface Props {
   state: GameState;
   lang: Lang;
+  myActorId?: string;
   onChoice: (choice: 'escape' | 'firefight' | 'fallguy' | 'bribe') => void;
 }
 
-export const RaidModal: React.FC<Props> = ({ state, lang, onChoice }) => {
+export const RaidModal: React.FC<Props> = ({
+  state,
+  lang,
+  myActorId = 'player',
+  onChoice,
+}) => {
   const raid = state.activeRaid;
-  if (!raid) return null;
+  if (!raid || state.gameOver) return null;
 
   const isAr = lang === 'ar';
   const totalFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
   const deployment = computeCombatDeployment(state);
-  const fallGuy = evaluateFallGuy(state, raid);
+  const fallGuy = evaluateFallGuy(state, raid, myActorId);
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
-  const netWorth = getNetWorth(state);
+  const netWorth = getNetWorth(state, myActorId);
   const totalWeapons = getTotalArsenalWeapons(normalizeGangState(state.gang).arsenal);
   const spareWeapons = Math.max(
     0,
@@ -90,8 +97,8 @@ export const RaidModal: React.FC<Props> = ({ state, lang, onChoice }) => {
             </span>
             <span>
               {isAr
-                ? `حجم الفرقة حسب ثروة $${netWorth.toLocaleString()} (${diff.nameAr} ${diff.raidPowerMult}×)`
-                : `Squad scaled to $${netWorth.toLocaleString()} NW (${diff.nameEn} ${diff.raidPowerMult}×)`}
+                ? `حجم الفرقة حسب ثروة ${formatMoney(netWorth)} (${diff.nameAr} ${diff.raidPowerMult}×)`
+                : `Squad scaled to ${formatMoney(netWorth)} NW (${diff.nameEn} ${diff.raidPowerMult}×)`}
             </span>
           </div>
         </div>

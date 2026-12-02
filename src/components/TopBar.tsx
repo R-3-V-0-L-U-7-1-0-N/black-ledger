@@ -27,6 +27,7 @@ import { getCargoCapacity, getCargoUsed, getNetWorth } from '../engine/market';
 import { isBankrupt } from '../engine/turnProcessor';
 import { getReputationEffects } from '../engine/reputation';
 import { RankEmblem } from './RankEmblem';
+import { formatMoney } from '../utils/format';
 
 interface Props {
   state: GameState;
@@ -85,8 +86,14 @@ export const TopBar: React.FC<Props> = ({
   onSurrender,
 }) => {
   const isAr = lang === 'ar';
-  const city = CITY_MAP[state.cityId];
+  const city = CITY_MAP[state.cityId] || CITY_MAP.bronx;
   const netWorth = getNetWorth(state, myActorId);
+  const isCrisis = Boolean(
+    state.gameOver ||
+      state.activeRaid ||
+      state.activeTrial ||
+      state.council?.electionPending
+  );
   const cargoUsed = getCargoUsed(state.inventory);
   const cargoCap = getCargoCapacity(state);
   const repFx = getReputationEffects(state, myActorId);
@@ -146,7 +153,7 @@ export const TopBar: React.FC<Props> = ({
 
   const handleConfirmPayDebt = (e: React.FormEvent) => {
     e.preventDefault();
-    if (parsedAmount <= 0) return;
+    if (isCrisis || parsedAmount <= 0) return;
     onPayDebt(parsedAmount);
     if (parsedAmount >= state.debt) {
       setDebtModalOpen(false);
@@ -499,28 +506,35 @@ export const TopBar: React.FC<Props> = ({
                 {isAr ? 'EN' : 'عربي'}
               </button>
 
-              <select
-                value={state.durationMode}
-                onChange={(e) => onNewGame(e.target.value as DurationMode)}
-                title={isAr ? 'بدء جولة جديدة بمدة محددة' : 'Start new run with duration'}
-                className="bg-zinc-900 text-zinc-200 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs cursor-pointer"
-              >
-                {(Object.keys(DURATION_CONFIGS) as DurationMode[]).map((m) => (
-                  <option key={m} value={m}>
-                    {isAr
-                      ? `جولة: ${DURATION_CONFIGS[m].labelAr}`
-                      : `Run: ${DURATION_CONFIGS[m].labelEn}`}
-                  </option>
-                ))}
-              </select>
+              {!isOnline && (
+                <>
+                  <select
+                    aria-label={isAr ? 'مدة الجولة' : 'Run duration'}
+                    value={state.durationMode}
+                    onChange={(e) => onNewGame(e.target.value as DurationMode)}
+                    title={isAr ? 'بدء جولة جديدة بمدة محددة' : 'Start new run with duration'}
+                    className="bg-zinc-900 text-zinc-200 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs cursor-pointer"
+                  >
+                    {(Object.keys(DURATION_CONFIGS) as DurationMode[]).map((m) => (
+                      <option key={m} value={m}>
+                        {isAr
+                          ? `جولة: ${DURATION_CONFIGS[m].labelAr}`
+                          : `Run: ${DURATION_CONFIGS[m].labelEn}`}
+                      </option>
+                    ))}
+                  </select>
 
-              <button
-                onClick={() => onNewGame(state.durationMode)}
-                title={isAr ? 'إعادة الجولة' : 'Restart Run'}
-                className="p-1.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-700 rounded-lg cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-              </button>
+                  <button
+                    type="button"
+                    aria-label={isAr ? 'إعادة الجولة' : 'Restart Run'}
+                    onClick={() => onNewGame(state.durationMode)}
+                    title={isAr ? 'إعادة الجولة' : 'Restart Run'}
+                    className="p-1.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-700 rounded-lg cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
 
               {!state.gameOver && (
                 <button
@@ -567,8 +581,10 @@ export const TopBar: React.FC<Props> = ({
                   </span>
                   {state.debt > 0 && maxPayable > 0 && (
                     <button
+                      type="button"
+                      disabled={isCrisis}
                       onClick={openDebtModal}
-                      className="text-[10px] font-bold bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 px-2 py-0.5 rounded border border-rose-500/40 cursor-pointer transition"
+                      className="text-[10px] font-bold bg-rose-500/20 hover:bg-rose-500/35 disabled:opacity-35 text-rose-300 px-2 py-0.5 rounded border border-rose-500/40 cursor-pointer transition"
                     >
                       {isAr ? 'سداد' : 'Pay'}
                     </button>
@@ -580,7 +596,7 @@ export const TopBar: React.FC<Props> = ({
                     {isAr ? 'الثروة:' : 'Net Worth:'}
                   </span>
                   <span className="font-mono font-bold text-sky-300">
-                    ${netWorth.toLocaleString()}
+                    {formatMoney(netWorth)}
                   </span>
                 </div>
               </div>
@@ -715,7 +731,7 @@ export const TopBar: React.FC<Props> = ({
                     {isAr ? 'صافي الثروة' : 'Net Worth'}
                   </div>
                   <div className="text-sm font-bold text-sky-300">
-                    ${netWorth.toLocaleString()}
+                    {formatMoney(netWorth)}
                   </div>
                 </div>
                 <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5">
@@ -746,8 +762,9 @@ export const TopBar: React.FC<Props> = ({
                   {state.debt > 0 && maxPayable > 0 && (
                     <button
                       type="button"
+                      disabled={isCrisis}
                       onClick={openDebtModal}
-                      className="px-2 py-1 rounded-lg bg-rose-500/25 text-rose-200 border border-rose-500/40 font-sans font-bold text-[11px] shrink-0 cursor-pointer"
+                      className="px-2 py-1 rounded-lg bg-rose-500/25 disabled:opacity-35 text-rose-200 border border-rose-500/40 font-sans font-bold text-[11px] shrink-0 cursor-pointer"
                     >
                       {isAr ? 'سداد' : 'Pay'}
                     </button>
@@ -1140,13 +1157,14 @@ export const TopBar: React.FC<Props> = ({
                   </h2>
                   <p className="text-[11px] text-zinc-400">
                     {isAr
-                      ? `اليوم ${state.day} • صافي الثروة $${netWorth.toLocaleString()}`
-                      : `Day ${state.day} • Net Worth $${netWorth.toLocaleString()}`}
+                      ? `اليوم ${state.day} • صافي الثروة ${formatMoney(netWorth)}`
+                      : `Day ${state.day} • Net Worth ${formatMoney(netWorth)}`}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
+                aria-label={isAr ? 'إغلاق' : 'Close'}
                 onClick={() => setSurrenderModalOpen(false)}
                 className="w-9 h-9 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
               >
