@@ -19,6 +19,8 @@ import {
 import { CITIES, CITY_MAP } from '../data/cities';
 import { COMMODITIES, COMMODITY_MAP } from '../data/commodities';
 import { ASSET_BLUEPRINTS } from '../data/assets';
+import { normalizeGangState } from '../data/upgrades';
+import { normalizeReputationState } from '../engine/reputation';
 import { AssetTypeId, GameState, Lang, MarketItemStatus } from '../engine/types';
 import {
   SandboxAction,
@@ -261,93 +263,158 @@ export const SandboxPanel: React.FC<Props> = ({
               {/* === TAB 1: PLAYER, WALLETS, SLIDERS & TELEPORT === */}
               {tab === 'player' && (
                 <div className="space-y-4">
-                  {/* Quick Wallets */}
-                  <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-2.5">
-                    <div className="font-bold text-emerald-300">
-                      {isAr ? 'حقن المحافظ والديون الفوري' : 'Instant Wallet & Debt Injection'}
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono">
+                  {/* Bidirectional Wallets, Debt, Precursors & RP (- / +) */}
+                  <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="font-bold text-emerald-300">
+                        {isAr ? 'التحكم بالمحافظ والديون والسمعة (- / +)' : 'Wallets, Debt, Precursors & RP (- / +)'}
+                      </div>
                       <button
-                        disabled={!canControl}
-                        onClick={() => onAction({ kind: 'add_cash', dirty: 50000 })}
-                        className="bg-amber-600/20 hover:bg-amber-600/35 disabled:opacity-30 text-amber-300 border border-amber-500/30 py-1.5 rounded-lg font-bold cursor-pointer"
-                      >
-                        +$50K Dirty
-                      </button>
-                      <button
-                        disabled={!canControl}
-                        onClick={() => onAction({ kind: 'add_cash', clean: 250000 })}
-                        className="bg-emerald-600/20 hover:bg-emerald-600/35 disabled:opacity-30 text-emerald-300 border border-emerald-500/30 py-1.5 rounded-lg font-bold cursor-pointer"
-                      >
-                        +$250K Clean
-                      </button>
-                      <button
-                        disabled={!canControl}
-                        onClick={() => onAction({ kind: 'add_cash', checking: 500000 })}
-                        className="bg-sky-600/20 hover:bg-sky-600/35 disabled:opacity-30 text-sky-300 border border-sky-500/30 py-1.5 rounded-lg font-bold cursor-pointer"
-                      >
-                        +$500K Bank
-                      </button>
-                      <button
-                        disabled={!canControl}
-                        onClick={() => onAction({ kind: 'add_cash', offshore: 100000 })}
-                        className="bg-teal-600/20 hover:bg-teal-600/35 disabled:opacity-30 text-teal-300 border border-teal-500/30 py-1.5 rounded-lg font-bold cursor-pointer"
-                      >
-                        +$100K Offshore
-                      </button>
-                      <button
-                        disabled={!canControl}
-                        onClick={() => onAction({ kind: 'set_wallets', debt: 0 })}
-                        className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-100 py-1.5 rounded-lg font-bold cursor-pointer"
-                      >
-                        {isAr ? 'تصفير الدين' : 'Zero Debt'}
-                      </button>
-                      <button
-                        disabled={!canControl}
-                        onClick={() =>
-                          onAction({
-                            kind: 'set_wallets',
-                            precursors: (state.precursors ?? 0) + 100,
-                          })
-                        }
-                        className="bg-purple-600/20 hover:bg-purple-600/35 disabled:opacity-30 text-purple-300 border border-purple-500/30 py-1.5 rounded-lg font-bold cursor-pointer"
-                      >
-                        +100 {isAr ? 'سلائف' : 'Precursors'}
-                      </button>
-                      <button
-                        disabled={!canControl}
-                        onClick={() => onAction({ kind: 'add_rp', amount: 500 })}
-                        className="bg-indigo-600/20 hover:bg-indigo-600/35 disabled:opacity-30 text-indigo-300 border border-indigo-500/30 py-1.5 rounded-lg font-bold cursor-pointer"
-                      >
-                        +500 RP
-                      </button>
-                      <button
-                        disabled={!canControl}
-                        onClick={() => onAction({ kind: 'add_rp', amount: 2500 })}
-                        className="bg-amber-600/20 hover:bg-amber-600/35 disabled:opacity-30 text-amber-200 border border-amber-500/35 py-1.5 rounded-lg font-bold cursor-pointer"
-                      >
-                        +2.5K RP
-                      </button>
-                      <button
+                        type="button"
                         disabled={!canControl}
                         onClick={() => onAction({ kind: 'clear_snitch' })}
-                        className="bg-rose-600/20 hover:bg-rose-600/35 disabled:opacity-30 text-rose-300 border border-rose-500/30 py-1.5 rounded-lg font-bold cursor-pointer"
+                        className="px-2 py-0.5 rounded bg-rose-600/20 hover:bg-rose-600/35 disabled:opacity-30 text-rose-300 border border-rose-500/30 text-[10px] font-bold cursor-pointer"
                       >
                         {isAr ? 'إزالة الوشّاي' : 'Clear Snitch'}
                       </button>
                     </div>
+
+                    <div className="space-y-1.5 font-mono text-[11px]">
+                      {[
+                        {
+                          label: isAr ? 'قذر (Dirty)' : 'Dirty Cash',
+                          val: `$${state.dirtyCash.toLocaleString()}`,
+                          color: 'text-amber-300',
+                          step: '$50K',
+                          onMinus: () => onAction({ kind: 'add_cash', dirty: -50000 }),
+                          onPlus: () => onAction({ kind: 'add_cash', dirty: 50000 }),
+                          onZero: () => onAction({ kind: 'set_wallets', dirtyCash: 0 }),
+                        },
+                        {
+                          label: isAr ? 'نظيف (Clean)' : 'Clean Cash',
+                          val: `$${state.cleanCash.toLocaleString()}`,
+                          color: 'text-emerald-300',
+                          step: '$100K',
+                          onMinus: () => onAction({ kind: 'add_cash', clean: -100000 }),
+                          onPlus: () => onAction({ kind: 'add_cash', clean: 100000 }),
+                          onZero: () => onAction({ kind: 'set_wallets', cleanCash: 0 }),
+                        },
+                        {
+                          label: isAr ? 'جاري (Bank)' : 'Checking',
+                          val: `$${state.bank.checking.toLocaleString()}`,
+                          color: 'text-sky-300',
+                          step: '$250K',
+                          onMinus: () => onAction({ kind: 'add_cash', checking: -250000 }),
+                          onPlus: () => onAction({ kind: 'add_cash', checking: 250000 }),
+                          onZero: () => onAction({ kind: 'set_wallets', checking: 0 }),
+                        },
+                        {
+                          label: isAr ? 'أوفشور' : 'Offshore',
+                          val: `$${state.bank.offshore.toLocaleString()}`,
+                          color: 'text-teal-300',
+                          step: '$100K',
+                          onMinus: () => onAction({ kind: 'add_cash', offshore: -100000 }),
+                          onPlus: () => onAction({ kind: 'add_cash', offshore: 100000 }),
+                          onZero: () => onAction({ kind: 'set_wallets', offshore: 0 }),
+                        },
+                        {
+                          label: isAr ? 'الدين (Debt)' : 'Debt',
+                          val: `$${state.debt.toLocaleString()}`,
+                          color: 'text-rose-300',
+                          step: '$10K',
+                          onMinus: () => onAction({ kind: 'add_cash', debt: -10000 }),
+                          onPlus: () => onAction({ kind: 'add_cash', debt: 10000 }),
+                          onZero: () => onAction({ kind: 'set_wallets', debt: 0 }),
+                        },
+                        {
+                          label: isAr ? 'سلائف' : 'Precursors',
+                          val: `${state.precursors ?? 0}`,
+                          color: 'text-purple-300',
+                          step: '50',
+                          onMinus: () => onAction({ kind: 'add_cash', precursors: -50 }),
+                          onPlus: () => onAction({ kind: 'add_cash', precursors: 50 }),
+                          onZero: () => onAction({ kind: 'set_wallets', precursors: 0 }),
+                        },
+                        {
+                          label: isAr ? 'سمعة (RP)' : 'Rep (RP)',
+                          val: `${normalizeReputationState(state.reputation).rp.toLocaleString()}`,
+                          color: 'text-indigo-300',
+                          step: '500',
+                          onMinus: () => onAction({ kind: 'add_rp', amount: -500 }),
+                          onPlus: () => onAction({ kind: 'add_rp', amount: 500 }),
+                          onZero: () => onAction({ kind: 'add_rp', amount: -999999 }),
+                        },
+                      ].map((row) => (
+                        <div
+                          key={row.label}
+                          className="flex items-center justify-between gap-1.5 bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5"
+                        >
+                          <div className="min-w-0">
+                            <span className="text-zinc-400 font-sans text-[10px] block leading-none">
+                              {row.label}
+                            </span>
+                            <span className={`font-bold ${row.color}`}>{row.val}</span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={!canControl}
+                              onClick={row.onZero}
+                              title="Set to 0"
+                              className="px-1.5 py-1 rounded bg-zinc-900 hover:bg-zinc-800 disabled:opacity-30 text-zinc-400 border border-zinc-700 font-bold cursor-pointer text-[10px]"
+                            >
+                              0
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!canControl}
+                              onClick={row.onMinus}
+                              className="px-2 py-1 rounded bg-rose-600/20 hover:bg-rose-600/35 disabled:opacity-30 text-rose-300 border border-rose-500/35 font-bold cursor-pointer"
+                            >
+                              -{row.step}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!canControl}
+                              onClick={row.onPlus}
+                              className="px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/35 disabled:opacity-30 text-emerald-300 border border-emerald-500/35 font-bold cursor-pointer"
+                            >
+                              +{row.step}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
 
-                  {/* Sliders */}
+                  {/* Sliders + Precision (- / +) Steppers */}
                   <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-3">
                     <div className="font-bold text-amber-300">
-                      {isAr ? 'أشرطة التحكم اللحظي (Sliders)' : 'Live Stat Sliders'}
+                      {isAr ? 'التحكم اللحظي بالخصائص (- / + و Sliders)' : 'Live Stat Steppers (- / +) & Sliders'}
                     </div>
 
-                    <label className="block space-y-1">
-                      <div className="flex justify-between font-mono">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between font-mono">
                         <span>Heat</span>
-                        <span className="text-rose-400">{Math.round(state.heat)}%</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={!canControl}
+                            onClick={() => onAction({ kind: 'set_stats', heat: Math.max(0, Math.round(state.heat) - 10) })}
+                            className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-rose-300 font-bold cursor-pointer"
+                          >
+                            -10
+                          </button>
+                          <span className="text-rose-400 w-10 text-center">{Math.round(state.heat)}%</span>
+                          <button
+                            type="button"
+                            disabled={!canControl}
+                            onClick={() => onAction({ kind: 'set_stats', heat: Math.min(100, Math.round(state.heat) + 10) })}
+                            className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-emerald-300 font-bold cursor-pointer"
+                          >
+                            +10
+                          </button>
+                        </div>
                       </div>
                       <input
                         disabled={!canControl}
@@ -360,12 +427,30 @@ export const SandboxPanel: React.FC<Props> = ({
                         }
                         className="w-full accent-rose-500"
                       />
-                    </label>
+                    </div>
 
-                    <label className="block space-y-1">
-                      <div className="flex justify-between font-mono">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between font-mono">
                         <span>{isAr ? 'الشك المالي (Suspicion)' : 'Audit Suspicion'}</span>
-                        <span className="text-purple-400">{Math.round(state.suspicion)}%</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={!canControl}
+                            onClick={() => onAction({ kind: 'set_stats', suspicion: Math.max(0, Math.round(state.suspicion) - 10) })}
+                            className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-rose-300 font-bold cursor-pointer"
+                          >
+                            -10
+                          </button>
+                          <span className="text-purple-400 w-10 text-center">{Math.round(state.suspicion)}%</span>
+                          <button
+                            type="button"
+                            disabled={!canControl}
+                            onClick={() => onAction({ kind: 'set_stats', suspicion: Math.min(100, Math.round(state.suspicion) + 10) })}
+                            className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-emerald-300 font-bold cursor-pointer"
+                          >
+                            +10
+                          </button>
+                        </div>
                       </div>
                       <input
                         disabled={!canControl}
@@ -378,12 +463,30 @@ export const SandboxPanel: React.FC<Props> = ({
                         }
                         className="w-full accent-purple-500"
                       />
-                    </label>
+                    </div>
 
-                    <label className="block space-y-1">
-                      <div className="flex justify-between font-mono">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between font-mono">
                         <span>{isAr ? 'ولاء العصابة (Loyalty)' : 'Gang Loyalty'}</span>
-                        <span className="text-sky-400">{state.gang.loyalty}%</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={!canControl}
+                            onClick={() => onAction({ kind: 'set_stats', loyalty: Math.max(0, state.gang.loyalty - 10) })}
+                            className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-rose-300 font-bold cursor-pointer"
+                          >
+                            -10
+                          </button>
+                          <span className="text-sky-400 w-10 text-center">{state.gang.loyalty}%</span>
+                          <button
+                            type="button"
+                            disabled={!canControl}
+                            onClick={() => onAction({ kind: 'set_stats', loyalty: Math.min(100, state.gang.loyalty + 10) })}
+                            className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-emerald-300 font-bold cursor-pointer"
+                          >
+                            +10
+                          </button>
+                        </div>
                       </div>
                       <input
                         disabled={!canControl}
@@ -396,13 +499,31 @@ export const SandboxPanel: React.FC<Props> = ({
                         }
                         className="w-full accent-sky-500"
                       />
-                    </label>
+                    </div>
 
                     <div className="grid grid-cols-2 gap-3 pt-1">
-                      <label className="block space-y-1">
-                        <div className="flex justify-between font-mono">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between font-mono">
                           <span>Front Lv</span>
-                          <span className="text-emerald-400">{state.frontLevel}/5</span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={!canControl || state.frontLevel <= 0}
+                              onClick={() => onAction({ kind: 'set_stats', frontLevel: state.frontLevel - 1 })}
+                              className="w-5 h-5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-rose-300 font-bold cursor-pointer"
+                            >
+                              -
+                            </button>
+                            <span className="text-emerald-400">{state.frontLevel + 1}/6</span>
+                            <button
+                              type="button"
+                              disabled={!canControl || state.frontLevel >= 5}
+                              onClick={() => onAction({ kind: 'set_stats', frontLevel: state.frontLevel + 1 })}
+                              className="w-5 h-5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-emerald-300 font-bold cursor-pointer"
+                            >
+                              +
+                            </button>
+                          </div>
                         </div>
                         <input
                           disabled={!canControl}
@@ -415,12 +536,30 @@ export const SandboxPanel: React.FC<Props> = ({
                           }
                           className="w-full accent-emerald-500"
                         />
-                      </label>
+                      </div>
 
-                      <label className="block space-y-1">
-                        <div className="flex justify-between font-mono">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between font-mono">
                           <span>Cargo Lv</span>
-                          <span className="text-amber-400">{state.cargoLevel}/5</span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={!canControl || state.cargoLevel <= 0}
+                              onClick={() => onAction({ kind: 'set_stats', cargoLevel: state.cargoLevel - 1 })}
+                              className="w-5 h-5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-rose-300 font-bold cursor-pointer"
+                            >
+                              -
+                            </button>
+                            <span className="text-amber-400">{state.cargoLevel + 1}/6</span>
+                            <button
+                              type="button"
+                              disabled={!canControl || state.cargoLevel >= 5}
+                              onClick={() => onAction({ kind: 'set_stats', cargoLevel: state.cargoLevel + 1 })}
+                              className="w-5 h-5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-emerald-300 font-bold cursor-pointer"
+                            >
+                              +
+                            </button>
+                          </div>
                         </div>
                         <input
                           disabled={!canControl}
@@ -433,7 +572,7 @@ export const SandboxPanel: React.FC<Props> = ({
                           }
                           className="w-full accent-amber-500"
                         />
-                      </label>
+                      </div>
                     </div>
                   </div>
 
@@ -504,6 +643,7 @@ export const SandboxPanel: React.FC<Props> = ({
                     </div>
                     <div className="flex gap-2">
                       <button
+                        type="button"
                         disabled={!canControl}
                         onClick={() =>
                           onAction({
@@ -515,9 +655,24 @@ export const SandboxPanel: React.FC<Props> = ({
                         }
                         className="flex-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white py-1.5 rounded-lg font-bold cursor-pointer"
                       >
-                        {isAr ? 'إضافة للشنطة' : 'Spawn to Cargo'}
+                        {isAr ? `+ إضافة (${spawnQty})` : `+ Add (${spawnQty})`}
                       </button>
                       <button
+                        type="button"
+                        disabled={!canControl || !(state.inventory[spawnItem]?.qty > 0)}
+                        onClick={() =>
+                          onAction({
+                            kind: 'remove_cargo',
+                            commodityId: spawnItem,
+                            qty: spawnQty,
+                          })
+                        }
+                        className="flex-1 bg-rose-600/25 hover:bg-rose-600/40 disabled:opacity-30 text-rose-200 border border-rose-500/40 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? `- سحب (${spawnQty})` : `- Remove (${spawnQty})`}
+                      </button>
+                      <button
+                        type="button"
                         disabled={!canControl}
                         onClick={() => onAction({ kind: 'clear_cargo' })}
                         className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-rose-300 px-3 py-1.5 rounded-lg font-bold cursor-pointer"
@@ -754,45 +909,165 @@ export const SandboxPanel: React.FC<Props> = ({
                       </select>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       <button
+                        type="button"
                         disabled={!canControl}
                         onClick={() =>
                           onAction({ kind: 'spawn_asset', typeId: assetType, tier: assetTier })
                         }
                         className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white py-1.5 rounded-lg font-bold cursor-pointer"
                       >
-                        {isAr ? 'بناء فوري' : 'Spawn Asset'}
+                        {isAr ? '+ بناء فوري' : '+ Spawn Asset'}
                       </button>
                       <button
-                        disabled={!canControl}
+                        type="button"
+                        disabled={!canControl || (state.assets?.length ?? 0) === 0}
+                        onClick={() => onAction({ kind: 'remove_last_asset' })}
+                        className="bg-rose-600/25 hover:bg-rose-600/40 disabled:opacity-30 text-rose-200 border border-rose-500/40 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? '- حذف آخر مصنع' : '- Remove Last'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl || (state.assets?.length ?? 0) === 0}
                         onClick={() => onAction({ kind: 'fill_assets_storage' })}
                         className="bg-sky-600/25 hover:bg-sky-600/40 disabled:opacity-30 text-sky-200 border border-sky-500/40 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
-                        {isAr ? 'ملء كل المخازن' : 'Fill All Storage'}
+                        {isAr ? 'ملء المخازن' : 'Fill Storage'}
                       </button>
                       <button
-                        disabled={!canControl}
-                        onClick={() => onAction({ kind: 'heat_assets', assetHeat: 75 })}
-                        className="bg-rose-600/25 hover:bg-rose-600/40 disabled:opacity-30 text-rose-200 border border-rose-500/40 py-1.5 rounded-lg font-bold cursor-pointer"
+                        type="button"
+                        disabled={!canControl || (state.assets?.length ?? 0) === 0}
+                        onClick={() => onAction({ kind: 'adjust_assets_heat', delta: -25 })}
+                        className="bg-emerald-600/20 hover:bg-emerald-600/35 disabled:opacity-30 text-emerald-300 border border-emerald-500/35 py-1.5 rounded-lg font-bold cursor-pointer font-mono"
                       >
-                        {isAr ? 'تسخين لـ 75%' : 'Heat Assets 75%'}
+                        {isAr ? '-25% حرارة' : '-25% Heat'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl || (state.assets?.length ?? 0) === 0}
+                        onClick={() => onAction({ kind: 'adjust_assets_heat', delta: 25 })}
+                        className="bg-rose-600/25 hover:bg-rose-600/40 disabled:opacity-30 text-rose-200 border border-rose-500/40 py-1.5 rounded-lg font-bold cursor-pointer font-mono"
+                      >
+                        {isAr ? '+25% حرارة' : '+25% Heat'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl || (state.assets?.length ?? 0) === 0}
+                        onClick={() => onAction({ kind: 'clear_assets' })}
+                        className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-rose-300 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'حذف الكل' : 'Clear Assets'}
                       </button>
                     </div>
                   </div>
 
-                  <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-2">
+                  <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-2.5">
                     <div className="font-bold text-amber-300 flex items-center gap-1.5">
                       <Crown className="w-4 h-4" />
-                      {isAr ? 'العصابة ومجلس العرّاب' : 'Gang & Godfather Council'}
+                      {isAr ? 'العصابة ومجلس العرّاب (- / +)' : 'Gang & Godfather Council (- / +)'}
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {(() => {
+                      const ng = normalizeGangState(state.gang);
+                      return (
+                        <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
+                          {[
+                            {
+                              label: isAr ? 'مخزن سلاح' : 'Armory',
+                              val: `Lv.${ng.armoryLevel + 1}`,
+                              onMinus: () => onAction({ kind: 'adjust_gang', armoryDelta: -1 }),
+                              onPlus: () => onAction({ kind: 'adjust_gang', armoryDelta: 1 }),
+                            },
+                            {
+                              label: isAr ? 'مخزن ذخيرة' : 'Ammo Depot',
+                              val: `Lv.${ng.ammoDepotLevel + 1}`,
+                              onMinus: () => onAction({ kind: 'adjust_gang', ammoDepotDelta: -1 }),
+                              onPlus: () => onAction({ kind: 'adjust_gang', ammoDepotDelta: 1 }),
+                            },
+                            {
+                              label: isAr ? 'عقيدة قتال' : 'Combat Doc',
+                              val: `T${ng.enforcerTier}/4`,
+                              onMinus: () => onAction({ kind: 'adjust_gang', enforcerTierDelta: -1 }),
+                              onPlus: () => onAction({ kind: 'adjust_gang', enforcerTierDelta: 1 }),
+                            },
+                            {
+                              label: isAr ? 'عقيدة توزيع' : 'Runner Doc',
+                              val: `T${ng.runnerTier}/4`,
+                              onMinus: () => onAction({ kind: 'adjust_gang', runnerTierDelta: -1 }),
+                              onPlus: () => onAction({ kind: 'adjust_gang', runnerTierDelta: 1 }),
+                            },
+                            {
+                              label: isAr ? 'مقاتلون R1' : 'Soldiers',
+                              val: `×${ng.combatUnits.soldiers}`,
+                              onMinus: () => onAction({ kind: 'adjust_gang', combatRank: { id: 'soldiers', delta: -2 } }),
+                              onPlus: () => onAction({ kind: 'adjust_gang', combatRank: { id: 'soldiers', delta: 2 } }),
+                            },
+                            {
+                              label: isAr ? 'قوات خاصة R4' : 'SpecOps',
+                              val: `×${ng.combatUnits.specops}`,
+                              onMinus: () => onAction({ kind: 'adjust_gang', combatRank: { id: 'specops', delta: -1 } }),
+                              onPlus: () => onAction({ kind: 'adjust_gang', combatRank: { id: 'specops', delta: 1 } }),
+                            },
+                            {
+                              label: isAr ? 'موزّعون R1' : 'Mules',
+                              val: `×${ng.runnerUnits.mules}`,
+                              onMinus: () => onAction({ kind: 'adjust_gang', runnerRank: { id: 'mules', delta: -2 } }),
+                              onPlus: () => onAction({ kind: 'adjust_gang', runnerRank: { id: 'mules', delta: 2 } }),
+                            },
+                            {
+                              label: isAr ? 'كابو R4' : 'Capos',
+                              val: `×${ng.runnerUnits.capos}`,
+                              onMinus: () => onAction({ kind: 'adjust_gang', runnerRank: { id: 'capos', delta: -1 } }),
+                              onPlus: () => onAction({ kind: 'adjust_gang', runnerRank: { id: 'capos', delta: 1 } }),
+                            },
+                          ].map((g) => (
+                            <div
+                              key={g.label}
+                              className="flex items-center justify-between gap-1 bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1"
+                            >
+                              <span className="text-zinc-300 truncate font-sans text-[10px]">
+                                {g.label}: <strong className="font-mono text-amber-300">{g.val}</strong>
+                              </span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={!canControl}
+                                  onClick={g.onMinus}
+                                  className="w-6 h-6 rounded bg-rose-600/20 hover:bg-rose-600/35 disabled:opacity-30 text-rose-300 border border-rose-500/30 font-bold cursor-pointer"
+                                >
+                                  -
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!canControl}
+                                  onClick={g.onPlus}
+                                  className="w-6 h-6 rounded bg-emerald-600/20 hover:bg-emerald-600/35 disabled:opacity-30 text-emerald-300 border border-emerald-500/30 font-bold cursor-pointer"
+                                >
+                                  +
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                    <div className="grid grid-cols-2 gap-2">
                       <button
+                        type="button"
                         disabled={!canControl}
                         onClick={() => onAction({ kind: 'max_gang_gear' })}
                         className="bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 font-bold py-2 rounded-lg cursor-pointer"
                       >
-                        {isAr ? 'أقصى عصابة وسلاح' : 'Max Gang & Gear'}
+                        {isAr ? '+ أقصى عصابة وسلاح' : '+ Max Gang & Gear'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => onAction({ kind: 'reset_gang_gear' })}
+                        className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-rose-300 font-bold py-2 rounded-lg cursor-pointer"
+                      >
+                        {isAr ? '- تصفير العصابة' : '- Reset Gang'}
                       </button>
                       <button
                         disabled={!canControl}

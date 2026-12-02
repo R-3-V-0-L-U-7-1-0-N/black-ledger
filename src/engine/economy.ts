@@ -616,6 +616,8 @@ export function peakDumpStash(state: GameState, commodityId: string): GameState 
   const item = COMMODITY_MAP[commodityId];
   if (!house || !stashed || stashed.qty <= 0 || !entry || !item) return state;
 
+  // Anti-infinite same-day dump guard (P0.2): blocked once local demand is exhausted!
+  if ((entry.demand ?? 0) <= 0) return state;
   const sellQty = Math.min(stashed.qty, Math.max(entry.demand, Math.round(entry.maxDemand * 0.75)));
   if (sellQty <= 0) return state;
 
@@ -636,6 +638,14 @@ export function peakDumpStash(state: GameState, commodityId: string): GameState 
   const heatGain = Math.min(18, Math.round((sellQty * item.weight * 0.14 + 3) * item.heatFactor));
 
   const thirstBefore = state.thirst?.[state.cityId]?.[commodityId] ?? entry.thirst ?? 0;
+  const thirstAfter = nextThirst[state.cityId]?.[commodityId] ?? 0;
+  const satAfter = nextSat[state.cityId]?.[commodityId] ?? entry.saturation;
+  const crashFactor = Math.max(
+    0.45,
+    (Math.max(0.32, 1 - satAfter) / Math.max(0.32, 1 - (entry.saturation ?? 0))) *
+      (1 - Math.max(0, thirstBefore - thirstAfter) * 0.006)
+  );
+  const crashedPrice = Math.max(5, Math.round(entry.price * crashFactor));
   const profit = (unitPrice - stashed.avgCost) * sellQty;
   let nextState = pushEcoLog(
     {
@@ -652,8 +662,11 @@ export function peakDumpStash(state: GameState, commodityId: string): GameState 
         ...state.prices,
         [commodityId]: {
           ...entry,
+          price: crashedPrice,
+          saturation: satAfter,
+          trend: crashedPrice < entry.price ? 'down' : entry.trend,
           demand: Math.max(0, entry.demand - sellQty),
-          thirst: Math.round(nextThirst[state.cityId]?.[commodityId] ?? 0),
+          thirst: Math.round(thirstAfter),
         },
       },
     },
@@ -966,12 +979,23 @@ export function cancelWholesaleListing(
   const item = COMMODITY_MAP[listing.commodityId];
   if (!item) return state;
 
-  // Return to local Stash House if present, else pocket cargo (preserving weighted purity & cost)
+  // Anti-Teleport & Anti-Cargo-Overflow Guard (P0.1):
+  // 1) If listing's city has a Stash House with enough free capacity -> return to that city's stash.
+  // 2) Else if player is physically in listing's city AND has enough pocket cargo capacity -> return to pocket.
+  // 3) Else (remote city with no stash, or insufficient space) -> liquidate via local broker at 65% cash!
   let nextStashHouses = state.stashHouses || {};
   let nextInventory = { ...state.inventory };
   const house = nextStashHouses[listing.cityId];
+  const lotWeight = listing.qty * item.weight;
 
-  if (house) {
+  const fitsInCityStash = Boolean(
+    house && getStashUsedWeight(house) + lotWeight <= house.capacity + 0.001
+  );
+  const fitsInLocalCargo =
+    listing.cityId === state.cityId &&
+    getCargoUsed(state.inventory) + lotWeight <= getCargoCapacity(state) + 0.001;
+
+  if (fitsInCityStash && house) {
     const prev = house.items[listing.commodityId] || {
       qty: 0,
       avgCost: listing.unitPrice,
@@ -1000,7 +1024,19 @@ export function cancelWholesaleListing(
         },
       },
     };
-  } else {
+    return pushEcoLog(
+      {
+        ...state,
+        stashHouses: nextStashHouses,
+        wholesaleListings: list.filter((l) => l.id !== listingId),
+      },
+      'info',
+      `سحبت عرض الجملة (${listing.qty} ${item.nameAr}) إلى المخزن السري في ${CITY_MAP[listing.cityId]?.nameAr || listing.cityId}.`,
+      `Cancelled wholesale lot (${listing.qty}x ${item.nameEn}) back into ${CITY_MAP[listing.cityId]?.nameEn || listing.cityId} Stash.`
+    );
+  }
+
+  if (fitsInLocalCargo) {
     const prev = nextInventory[listing.commodityId] || {
       qty: 0,
       avgCost: listing.unitPrice,
@@ -1019,18 +1055,47 @@ export function cancelWholesaleListing(
       avgCost: nextAvg,
       purity: nextPurity,
     };
+    return pushEcoLog(
+      {
+        ...state,
+        inventory: nextInventory,
+        wholesaleListings: list.filter((l) => l.id !== listingId),
+      },
+      'info',
+      `سحبت عرض الجملة (${listing.qty} ${item.nameAr}) إلى شنطتك.`,
+      `Cancelled wholesale lot (${listing.qty}x ${item.nameEn}) back to pocket cargo.`
+    );
   }
 
-  return pushEcoLog(
+  // Remote or over-capacity cancellation -> broker quick-liquidation at 65% (prevents teleport & overflow exploits)
+  const proceeds = Math.round(listing.qty * listing.unitPrice * 0.65);
+  const nextState = pushEcoLog(
     {
       ...state,
-      inventory: nextInventory,
-      stashHouses: nextStashHouses,
+      dirtyCash: state.dirtyCash + proceeds,
       wholesaleListings: list.filter((l) => l.id !== listingId),
     },
-    'info',
-    `سحبت عرض الجملة (${listing.qty} ${item.nameAr}) من البورصة.`,
-    `Cancelled wholesale lot (${listing.qty}x ${item.nameEn}).`
+    'warn',
+    `تصفية عرض جملة عن بُعد/لضيق السعة (${listing.qty} ${item.nameAr}): استرددت +$${proceeds.toLocaleString()} (65%).`,
+    `Liquidated wholesale lot (${listing.qty}x ${item.nameEn}) remotely / over capacity for +$${proceeds.toLocaleString()} (65%).`
+  );
+  return recordLedger(
+    nextState,
+    {
+      category: 'trade',
+      kind: 'wholesale_cancel_liquidate',
+      cityId: listing.cityId,
+      itemId: listing.commodityId,
+      qty: listing.qty,
+      unitPrice: Math.round(listing.unitPrice * 0.65),
+      cashDelta: proceeds,
+      titleAr: `تصفية عرض جملة ملغى: ${listing.qty} ${item.nameAr}`,
+      titleEn: `Liquidated Cancelled Lot: ${listing.qty}x ${item.nameEn}`,
+      detailAr: `تصفية فورية عبر سمسار محلي (65%): +$${proceeds.toLocaleString()}`,
+      detailEn: `Local broker quick-liquidation (65%): +$${proceeds.toLocaleString()}`,
+      severity: 'warn',
+    },
+    { totalTradeRevenue: proceeds }
   );
 }
 
@@ -1399,8 +1464,8 @@ export function processLivingEconomyTick(
     });
   }
 
-  // D. Smuggler Arbitrage Magnet (AI Rivals rush to high-Thirst droughts!)
-  for (const city of CITIES) {
+  // D. Smuggler Arbitrage Magnet (runs ONCE per room turn when generateMarketMakers is true!)
+  if (generateMarketMakers) for (const city of CITIES) {
     const cThirst = nextThirst[city.id];
     if (!cThirst) continue;
     for (const [itemId, val] of Object.entries(cThirst)) {
@@ -1424,9 +1489,11 @@ export function processLivingEconomyTick(
     }
   }
 
-  // E. Natural Thirst Decay & Substitution Bleed
-  const decayedThirst: Record<string, Record<string, number>> = {};
-  for (const [cityId, items] of Object.entries(nextThirst)) {
+  // E. Natural Thirst Decay & Substitution Bleed (runs ONCE per room turn!)
+  const decayedThirst: Record<string, Record<string, number>> = generateMarketMakers
+    ? {}
+    : nextThirst;
+  if (generateMarketMakers) for (const [cityId, items] of Object.entries(nextThirst)) {
     const nextCityMap: Record<string, number> = {};
     for (const [itemId, val] of Object.entries(items)) {
       const nextVal = Math.max(0, Math.round((val - 4) * 10) / 10);

@@ -708,7 +708,7 @@ export interface WeaponConfig {
   id: WeaponId;
   tier: number; // 1..7 (Unlocked by Armory maxWeaponTier)
   category: 'light' | 'medium' | 'heavy';
-  portable: boolean; // True = usable abroad without Cargo Lv.3+ heavy transit
+  portable: boolean; // True = usable abroad without Cargo Lv.4+ heavy transit
   nameAr: string;
   nameEn: string;
   unitCost: number;
@@ -783,8 +783,8 @@ export const WEAPON_CATALOG: WeaponConfig[] = [
     ammoPackCost: 1150,
     ammoPerFight: 2,
     maintainCostPerGun: 1900,
-    descAr: 'العمود الفقري لحروب الكارتيل (تتنقل دوليًا عند Cargo Lv.3+).',
-    descEn: 'Cartel workhorse rifles (international transit at Cargo Lv.3+).',
+    descAr: 'العمود الفقري لحروب الكارتيل (تتنقل دوليًا عند Cargo Lv.4+).',
+    descEn: 'Cartel workhorse rifles (international transit at Cargo Lv.4+).',
   },
   {
     id: 'sniper_50',

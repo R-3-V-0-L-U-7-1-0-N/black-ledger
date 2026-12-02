@@ -28,8 +28,10 @@ export const RaidModal: React.FC<Props> = ({ state, lang, onChoice }) => {
     totalWeapons -
       deployment.armedFighters -
       deployment.unloadedWeapons -
-      deployment.jammedWeapons
+      deployment.jammedWeapons -
+      deployment.hqLockedWeapons
   );
+  const canFight = deployment.totalFighters > 0 && raid.firefightChance > 0;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -94,11 +96,24 @@ export const RaidModal: React.FC<Props> = ({ state, lang, onChoice }) => {
           </div>
         </div>
 
-        {(deployment.unloadedWeapons > 0 || deployment.jammedWeapons > 0) && (
-          <div className="bg-amber-950/40 border border-amber-500/40 text-amber-200 rounded-lg px-3 py-1.5 text-[11px]">
-            {isAr
-              ? `ملاحظة تكتيكية: ${deployment.unloadedWeapons} سلاح بدون ذخيرة و${deployment.jammedWeapons} سلاح متعطل لم يدخلوا حساب القوة.`
-              : `Tactical Note: ${deployment.unloadedWeapons} unloaded & ${deployment.jammedWeapons} jammed weapon(s) excluded from firepower.`}
+        {(deployment.unloadedWeapons > 0 ||
+          deployment.jammedWeapons > 0 ||
+          deployment.hqLockedWeapons > 0) && (
+          <div className="bg-amber-950/40 border border-amber-500/40 text-amber-200 rounded-lg px-3 py-1.5 text-[11px] space-y-0.5">
+            {deployment.hqLockedWeapons > 0 && (
+              <div>
+                {isAr
+                  ? `تنبيه سفر دولي: ${deployment.hqLockedWeapons} سلاح ثقيل متروك في المقر المحلي (يتطلب شحن Cargo Lv.4+ لنقله معك دوليًا).`
+                  : `International Notice: ${deployment.hqLockedWeapons} heavy weapon(s) left behind at HQ (requires Cargo Lv.4+ for international deployment).`}
+              </div>
+            )}
+            {(deployment.unloadedWeapons > 0 || deployment.jammedWeapons > 0) && (
+              <div>
+                {isAr
+                  ? `ملاحظة تكتيكية: ${deployment.unloadedWeapons} سلاح بدون ذخيرة و${deployment.jammedWeapons} سلاح متعطل لم يدخلوا حساب القوة.`
+                  : `Tactical Note: ${deployment.unloadedWeapons} unloaded & ${deployment.jammedWeapons} jammed weapon(s) excluded from firepower.`}
+              </div>
+            )}
           </div>
         )}
 
@@ -126,8 +141,9 @@ export const RaidModal: React.FC<Props> = ({ state, lang, onChoice }) => {
           </button>
 
           <button
+            disabled={!canFight}
             onClick={() => onChoice('firefight')}
-            className="min-h-[54px] flex items-center justify-between p-3 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 border border-rose-600/50 text-start cursor-pointer"
+            className="min-h-[54px] flex items-center justify-between p-3 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 disabled:opacity-35 disabled:cursor-not-allowed border border-rose-600/50 text-start cursor-pointer"
           >
             <div className="flex items-center gap-2.5">
               <Crosshair className="w-5 h-5 text-rose-400 shrink-0" />
@@ -136,9 +152,17 @@ export const RaidModal: React.FC<Props> = ({ state, lang, onChoice }) => {
                   {isAr ? '2. اشتباك مسلح (Firefight)' : '2. Armed Firefight'}
                 </div>
                 <div className="text-zinc-400 text-[11px]">
-                  {isAr
-                    ? 'تحمي كامل بضاعتك، لكن تستهلك ذخيرة، تتآكل الأسلحة وقد يسقط رجال وأسلحة (Heat 100%).'
-                    : 'Keep all cargo; consumes ammo, wears weapons, and risks casualties & dropped guns.'}
+                  {!canFight
+                    ? isAr
+                      ? 'لا يوجد مقاتلون لخوض اشتباك مسلح — جنّد مقاتلين من تبويب العصابة أولاً.'
+                      : 'No combat fighters available — recruit fighters in the Gang tab first.'
+                    : raid.agency === 'fbi'
+                    ? isAr
+                      ? 'تحمي كامل بضاعتك؛ تستهلك ذخيرة وتتآكل الأسلحة مع خطر خسائر (ترفع Heat إلى 92–100%).'
+                      : 'Keep all cargo; consumes ammo, wears guns & risks casualties (raises Heat to 92–100%).'
+                    : isAr
+                    ? 'تحمي كامل بضاعتك؛ تستهلك ذخيرة وتتآكل الأسلحة (الفوز يرفع Heat +18% بحد أقصى 82%).'
+                    : 'Keep all cargo; consumes ammo & wears weapons (Police win adds +18% Heat, max 82%).'}
                 </div>
               </div>
             </div>

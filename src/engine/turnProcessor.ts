@@ -63,6 +63,7 @@ import {
   CARTEL_POLICY_CONFIG,
   adjustCityThirst,
   createInitialMarketMakerListings,
+  getPrecursorCityPrice,
   processLivingEconomyTick,
 } from './economy';
 import { processDailyBankTick } from './bank';
@@ -257,6 +258,14 @@ export function isBankrupt(
 
   // 4. Stash houses (stock or liquidatable empty stash houses)
   if (Object.keys(state.stashHouses || {}).length > 0) return false;
+
+  // 4a. Recoverable Chemical Precursors (sellable in port hubs, or free $0 travel to local_docks from local districts)
+  if (
+    (state.precursors ?? 0) > 0 &&
+    (getPrecursorCityPrice(state.cityId) !== null || !CITY_MAP[state.cityId]?.isInternational)
+  ) {
+    return false;
+  }
 
   // 4b. Liquidatable upgrades, arsenal, or escape gear (can be sold/downgraded for cash!)
   const normBankruptGang = normalizeGangState(state.gang);
@@ -2123,6 +2132,18 @@ export function advanceDays(
       );
     }
     const target = CITY_MAP[targetCityId];
+    if (!target) return state;
+    if (
+      target.unlockMinNetWorth > 0 &&
+      calculateNetWorth(current, actorId) < target.unlockMinNetWorth
+    ) {
+      return appendLog(
+        current,
+        'warn',
+        `وجهة ${target.nameAr} مغلقة — تتطلب صافي ثروة $${target.unlockMinNetWorth.toLocaleString()} على الأقل.`,
+        `${target.nameEn} is locked — requires at least $${target.unlockMinNetWorth.toLocaleString()} Net Worth.`
+      );
+    }
     const heatFx = getHeatEffects(current.heat);
     const crossBorder = isCrossBorderRoute(current.cityId, targetCityId);
     const bribeApplicable =
@@ -2435,36 +2456,40 @@ export function advanceDays(
     );
     current.routeHeat = decayRouteHeat(current.routeHeat, 1);
 
-    // Saturation decay & 7 Rivals (Market Makers) + Godfather Council turn
-    current.saturation = decayAllSaturation(current.saturation, 1);
-    const councilRes = processRivalsAndCouncilTurn(current);
-    current.rivals = councilRes.nextRivals;
-    current.council = councilRes.nextCouncil;
-    current.saturation = councilRes.nextSaturation;
-    current.thirst = councilRes.nextThirst;
-    current.prngState = councilRes.nextPrng;
-    current.dirtyCash += councilRes.dirtyCashDelta;
-    current.heat = Math.min(100, current.heat + councilRes.heatDelta);
+    // Saturation decay & 7 Rivals (Market Makers) + Godfather Council turn (once per room turn!)
+    let councilDirtyCashDelta = 0;
+    if (generateMarketMakers) {
+      current.saturation = decayAllSaturation(current.saturation, 1);
+      const councilRes = processRivalsAndCouncilTurn(current);
+      current.rivals = councilRes.nextRivals;
+      current.council = councilRes.nextCouncil;
+      current.saturation = councilRes.nextSaturation;
+      current.thirst = councilRes.nextThirst;
+      current.prngState = councilRes.nextPrng;
+      councilDirtyCashDelta = councilRes.dirtyCashDelta;
+      current.dirtyCash += councilRes.dirtyCashDelta;
+      current.heat = Math.min(100, current.heat + councilRes.heatDelta);
 
-    const marco = current.rivals[0];
-    if (marco) {
-      current.rival = {
-        ...current.rival,
-        cityId: marco.cityId,
-        netWorth: marco.netWorth,
-        lastActionAr: marco.lastActionAr,
-        lastActionEn: marco.lastActionEn,
-      };
-    }
+      const marco = current.rivals[0];
+      if (marco) {
+        current.rival = {
+          ...current.rival,
+          cityId: marco.cityId,
+          netWorth: marco.netWorth,
+          lastActionAr: marco.lastActionAr,
+          lastActionEn: marco.lastActionEn,
+        };
+      }
 
-    for (const l of councilRes.logs) {
-      current = appendLog(current, l.type, l.ar, l.en);
+      for (const l of councilRes.logs) {
+        current = appendLog(current, l.type, l.ar, l.en);
+      }
     }
 
     // Emit single clean Daily P&L Ledger Summary (explains exactly why cash/debt changed today!)
     const dayUpkeepTotal =
       totalUpkeep + dayAssetOpEx + dayAssetInputs + ecoRes.stashUpkeepTotal;
-    const dayPassive = front.passiveIncome + Math.max(0, councilRes.dirtyCashDelta);
+    const dayPassive = front.passiveIncome + Math.max(0, councilDirtyCashDelta);
     const dayAutoSales = ecoRes.dripRevenueTotal + ecoRes.wholesaleRevenueTotal;
     const dayBankYield = bankTick.bankYieldEarned;
     const dayNetCash = dayPassive + dayAutoSales + dayBankYield - dayUpkeepTotal;
@@ -2482,9 +2507,9 @@ export function advanceDays(
         detAr.push(`دخل واجهة +$${front.passiveIncome.toLocaleString()}`);
         detEn.push(`Front +$${front.passiveIncome.toLocaleString()}`);
       }
-      if (councilRes.dirtyCashDelta > 0) {
-        detAr.push(`إتاوة عرّاب +$${councilRes.dirtyCashDelta.toLocaleString()}`);
-        detEn.push(`Tribute +$${councilRes.dirtyCashDelta.toLocaleString()}`);
+      if (councilDirtyCashDelta > 0) {
+        detAr.push(`إتاوة عرّاب +$${councilDirtyCashDelta.toLocaleString()}`);
+        detEn.push(`Tribute +$${councilDirtyCashDelta.toLocaleString()}`);
       }
       if (dayAutoSales > 0) {
         detAr.push(`تقطير/جملة +$${dayAutoSales.toLocaleString()}`);

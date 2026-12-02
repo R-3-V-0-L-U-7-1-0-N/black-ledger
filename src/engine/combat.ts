@@ -30,8 +30,10 @@ import {
   decayAllSaturation,
   decayRouteHeat,
   generateCityPrices,
+  getCargoUsed,
   getNetWorth,
 } from './market';
+import { getPlayerHeatFloor, normalizeHeatOpsState } from './heatOps';
 
 export interface WeaponAssignment {
   rankId: CombatRankId;
@@ -49,6 +51,7 @@ export interface CombatDeployment {
   unarmedFighters: number;
   unloadedWeapons: number;
   jammedWeapons: number;
+  hqLockedWeapons: number;
   canUseHeavy: boolean;
   divisionMult: number;
   assignments: WeaponAssignment[];
@@ -75,11 +78,15 @@ export function computeCombatDeployment(state: GameState): CombatDeployment {
   const readyPools: { id: WeaponId; remaining: number; condMult: number; condition: number }[] = [];
   let unloadedWeapons = 0;
   let jammedWeapons = 0;
+  let hqLockedWeapons = 0;
 
   for (const w of weaponsDesc) {
     const st = norm.arsenal[w.id];
     if (!st || st.qty <= 0) continue;
-    if (!w.portable && !canUseHeavy) continue;
+    if (!w.portable && !canUseHeavy) {
+      hqLockedWeapons += st.qty;
+      continue;
+    }
 
     if (st.condition <= 10) {
       jammedWeapons += st.qty;
@@ -159,6 +166,7 @@ export function computeCombatDeployment(state: GameState): CombatDeployment {
     unarmedFighters: Math.max(0, totalFighters - armedFighters),
     unloadedWeapons,
     jammedWeapons,
+    hqLockedWeapons,
     canUseHeavy,
     divisionMult,
     assignments,
@@ -171,14 +179,44 @@ export function getActiveFirepower(state: GameState): number {
 
 export function getEscapeChance(state: GameState, isFBI: boolean): number {
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
-  let chance = isFBI ? 20 : 38;
-  if (state.gang.hasDriver) chance += 24;
-  if (state.gang.hasSafeHouse) chance += 16;
-  if (state.gang.hasFakePassport) chance += 14;
-  if (state.gang.hasEscapeVehicle) chance += 14;
-  if (diff.id === 'legendary') chance -= 10;
-  else if (diff.id === 'hard') chance -= 5;
-  return Math.max(10, Math.min(90, chance));
+  const norm = normalizeGangState(state.gang);
+  const city = CITY_MAP[state.cityId];
+  const cargoUsed = getCargoUsed(state.inventory);
+
+  let chance = isFBI ? 22 : 40;
+
+  // Difficulty modifier (Easy now rewards players fairly vs Medium!)
+  if (diff.id === 'easy') chance += 8;
+  else if (diff.id === 'hard') chance -= 6;
+  else if (diff.id === 'legendary') chance -= 12;
+
+  // Escape gear & specialists
+  if (norm.hasDriver) chance += 22;
+  if (norm.hasSafeHouse) chance += 15;
+  if (norm.hasFakePassport) chance += 13;
+  if (norm.hasEscapeVehicle) chance += 13;
+
+  // Heat pressure (-1% per 5% Heat above 55%, up to -9%)
+  const heatPenalty = Math.min(9, Math.max(0, Math.floor((state.heat - 55) / 5)));
+  chance -= heatPenalty;
+
+  // Cargo mobility: running light (0w) helps (+8%); heavy cargo (>150w) slows you down unless Driver or Escape Vehicle covers extraction
+  if (cargoUsed <= 0) {
+    chance += 8;
+  } else if (cargoUsed > 150 && !norm.hasDriver && !norm.hasEscapeVehicle) {
+    chance -= Math.min(8, Math.floor((cargoUsed - 150) / 60));
+  }
+
+  // City police density
+  const policeMult = city?.policeMult ?? 1.0;
+  if (policeMult < 1.0) chance += 5;
+  else if (policeMult >= 1.8) chance -= 8;
+  else if (policeMult >= 1.45) chance -= 4;
+
+  // Syndicate street network (Runners know the back alleys: +1% per 2 runners, cap +8%)
+  chance += Math.min(8, Math.floor(norm.runners / 2));
+
+  return Math.max(8, Math.min(92, Math.round(chance)));
 }
 
 export interface FallGuyAssessment {
@@ -372,7 +410,8 @@ function applyRelocationAndTime(
     rng,
     state.difficulty || 'medium',
     false,
-    state.thirst
+    state.thirst,
+    state.mapEvents
   );
 
   return {
@@ -453,26 +492,32 @@ export function createRaidEncounter(
     ? Math.min(10, Math.max(5, Math.round(state.heat / 10)))
     : Math.min(6, Math.max(2, Math.round(state.heat / 16)));
 
-  // Fair Combat ROI scaling: investing in elite troops & top weapons yields up to 96% dominance!
+  // Rebalanced Combat ROI curve (v9.2): proportional scaling on Easy/Medium, still brutal on Hard/Legendary
   const wealthScale = isFBI
-    ? Math.min(2600, Math.floor(Math.sqrt(Math.max(0, netWorth) / 1000) * 14))
-    : Math.min(240, Math.floor(Math.sqrt(Math.max(0, netWorth) / 1000) * 3.5));
+    ? Math.min(2200, Math.floor(Math.sqrt(Math.max(0, netWorth) / 1000) * 10.5))
+    : Math.min(220, Math.floor(Math.sqrt(Math.max(0, netWorth) / 1000) * 2.8));
 
-  const baseReq = isFBI ? 140 + severity * 55 + wealthScale : 28 + severity * 24 + wealthScale;
+  const baseReq = isFBI ? 90 + severity * 38 + wealthScale : 20 + severity * 18 + wealthScale;
   const requiredFirepower = Math.round(baseReq * diff.raidPowerMult);
 
-  const myPower = getActiveFirepower(state);
+  const deployment = computeCombatDeployment(state);
+  const myPower = deployment.totalFirepower;
   const ratio = myPower / Math.max(1, requiredFirepower);
 
   let firefightChance: number;
-  if (ratio <= 0) {
+  if (deployment.totalFighters <= 0) {
+    // Unarmed lone player cannot win an armed firefight
+    firefightChance = 0;
+  } else if (ratio <= 0) {
     firefightChance = 8;
   } else if (ratio < 1.0) {
-    firefightChance = Math.round(10 + ratio * 60); // 10% -> 70%
+    firefightChance = Math.round(12 + ratio * 58); // 12% -> 70%
   } else {
     firefightChance = Math.round(70 + (ratio - 1) * 28); // 70% -> 96%
   }
-  firefightChance = Math.max(8, Math.min(96, firefightChance));
+  if (deployment.totalFighters > 0) {
+    firefightChance = Math.max(8, Math.min(96, firefightChance));
+  }
 
   const lawyerDiscount = state.gang.hasLawyer ? 0.65 : 1.0;
   const repFx = getReputationEffects(state);
@@ -608,18 +653,31 @@ function applyFirefightAttrition(
   let casualties = 0;
   if (deployment.totalFighters > 0) {
     const ratio = deployment.totalFirepower / Math.max(1, raid.requiredFirepower);
-    const baseLoss = won
-      ? Math.max(
+    let baseLoss: number;
+    if (won) {
+      if (
+        (ratio >= 2.0 && mitigation >= 0.3) ||
+        (ratio >= 1.8 && (raid.agency === 'police' || mitigation >= 0.15))
+      ) {
+        baseLoss = 0;
+      } else {
+        baseLoss = Math.max(
           0,
           Math.round(
-            (raid.severity * (raid.agency === 'fbi' ? 0.34 : 0.2) / Math.max(0.75, ratio)) *
+            (raid.severity * (raid.agency === 'fbi' ? 0.28 : 0.16) / Math.max(0.75, ratio)) *
               (1 - mitigation)
           )
-        )
-      : Math.max(
-          1,
-          Math.round((1 + raid.severity * (raid.agency === 'fbi' ? 0.48 : 0.32)) * (1 - mitigation * 0.5))
         );
+        if (ratio >= 1.4) {
+          baseLoss = Math.min(1, baseLoss);
+        }
+      }
+    } else {
+      baseLoss = Math.max(
+        1,
+        Math.round((1 + raid.severity * (raid.agency === 'fbi' ? 0.48 : 0.32)) * (1 - mitigation * 0.5))
+      );
+    }
 
     const targetDeaths = Math.min(deployment.totalFighters, baseLoss);
     let deathsLeft = targetDeaths;
@@ -681,6 +739,12 @@ function applyFirefightAttrition(
   };
 }
 
+function clearLayingLowState(state: GameState): GameState['heatOps'] {
+  const normOps = normalizeHeatOpsState(state.heatOps);
+  if (normOps.layingLowDaysLeft <= 0) return state.heatOps;
+  return { ...normOps, layingLowDaysLeft: 0 };
+}
+
 export function resolveRaidChoice(
   state: GameState,
   choice: 'escape' | 'firefight' | 'fallguy' | 'bribe'
@@ -699,18 +763,51 @@ export function resolveRaidChoice(
   const rng = r.nextState;
   const roll = r.value * 100;
 
-  // 1. Tactical Escape
+  // 1. Tactical Escape (Rebalanced v9.2: organized cash retention, heatFloor respect & no free intl teleport!)
   if (choice === 'escape') {
     if (roll <= raid.escapeChance) {
-      const dirtyLost = Math.round(state.dirtyCash * 0.45);
-      const relocated = applyRelocationAndTime(state, rng, 'bronx', 0);
+      const normGang = normalizeGangState(state.gang);
+      const cashLossRate =
+        normGang.hasDriver && normGang.hasEscapeVehicle
+          ? 0.25
+          : normGang.hasDriver || normGang.hasEscapeVehicle
+          ? 0.35
+          : 0.45;
+      const dirtyLost = Math.round(state.dirtyCash * cashLossRate);
+      const curCity = CITY_MAP[state.cityId];
+      const isIntl = Boolean(curCity?.isInternational);
+
+      // Local -> slip to Bronx (0d); Abroad + Fake Passport -> 1d emergency flight to Bronx; Abroad without Passport -> hide in same city (0d)
+      const destCity = !isIntl || normGang.hasFakePassport ? 'bronx' : state.cityId;
+      const escapeDays = isIntl && normGang.hasFakePassport ? 1 : 0;
+      const relocated = applyRelocationAndTime(state, rng, destCity, escapeDays);
+      const heatFloor = getPlayerHeatFloor(state);
+      const nextHeat = Math.max(
+        heatFloor,
+        Math.round((state.heat - 30) * 10) / 10
+      );
+
+      const moveNoteAr =
+        isIntl && normGang.hasFakePassport
+          ? ' • هروب جوي طارئ للبرونكس (يوم 1 بجواز مزوّر)'
+          : isIntl
+          ? ` • تواريت داخل ${curCity?.nameAr || state.cityId}`
+          : '';
+      const moveNoteEn =
+        isIntl && normGang.hasFakePassport
+          ? ' • 1d emergency flight to Bronx via Fake Passport'
+          : isIntl
+          ? ` • slipped away inside ${curCity?.nameEn || state.cityId}`
+          : '';
+
       const escapedState = recordLedger(
         {
           ...state,
           ...relocated,
           dirtyCash: state.dirtyCash - dirtyLost,
           inventory: {},
-          heat: Math.max(25, state.heat - 25),
+          heat: nextHeat,
+          heatOps: clearLayingLowState(state),
           activeRaid: null,
         },
         {
@@ -720,8 +817,8 @@ export function resolveRaidChoice(
           cashDelta: -dirtyLost,
           titleAr: `هروب تكتيكي ناجح من ${raid.agency === 'fbi' ? 'الـ FBI' : 'الشرطة'}`,
           titleEn: `Tactical Escape from ${raid.agency === 'fbi' ? 'FBI' : 'Police'}`,
-          detailAr: `خسرت بضاعة جيبك و$${dirtyLost.toLocaleString()} كاش قذر`,
-          detailEn: `Lost pocket cargo & $${dirtyLost.toLocaleString()} dirty cash`,
+          detailAr: `خسرت بضاعة جيبك و$${dirtyLost.toLocaleString()} (${Math.round(cashLossRate * 100)}% كاش قذر)${moveNoteAr}`,
+          detailEn: `Lost pocket cargo & $${dirtyLost.toLocaleString()} (${Math.round(cashLossRate * 100)}% dirty cash)${moveNoteEn}`,
           severity: 'warn',
         },
         { totalFinesAndBribes: dirtyLost }
@@ -729,8 +826,8 @@ export function resolveRaidChoice(
       return {
         nextState: escapedState,
         logType: 'warn',
-        ar: `نجحت في الهروب التكتيكي! خسرت بضاعة جيبك و$${dirtyLost.toLocaleString()} كاش قذر، لكنك حي وأموالك البنكية والأوفشور سليمة.`,
-        en: `Tactical escape succeeded! Lost pocket cargo & $${dirtyLost.toLocaleString()} dirty cash, but Bank & Offshore are safe.`,
+        ar: `نجحت في الهروب التكتيكي! خسرت بضاعة جيبك و$${dirtyLost.toLocaleString()} (${Math.round(cashLossRate * 100)}% كاش قذر)${moveNoteAr}، والبنك والأوفشور سليمان.`,
+        en: `Tactical escape succeeded! Lost pocket cargo & $${dirtyLost.toLocaleString()} (${Math.round(cashLossRate * 100)}% dirty cash)${moveNoteEn}; Bank & Offshore are safe.`,
       };
     }
     return initiateLegalCase(state, rng, raid.agency, raid.reasonAr, raid.reasonEn);
@@ -738,14 +835,29 @@ export function resolveRaidChoice(
 
   // 2. Armed Firefight (with Ammo, Condition Wear, Deaths & Dropped Weapons!)
   if (choice === 'firefight') {
+    if (raid.firefightChance <= 0) {
+      return initiateLegalCase(
+        state,
+        rng,
+        raid.agency,
+        'لا يوجد مقاتلون لخوض اشتباك مسلح — تم القبض عليك فورًا!',
+        'No fighters available for an armed firefight — arrested immediately!'
+      );
+    }
     const won = roll <= raid.firefightChance;
     const attr = applyFirefightAttrition(state, raid, won, rng);
 
     if (won) {
+      // Break Police Win -> Heat 100% FBI death spiral: Police win adds +18% (capped 82%), FBI win spikes to 92%-100%
+      const nextWinHeat =
+        raid.agency === 'fbi'
+          ? Math.min(100, Math.max(92, Math.round((state.heat + 10) * 10) / 10))
+          : Math.min(82, Math.round((state.heat + 18) * 10) / 10);
+
       let winState: GameState = {
         ...state,
         prngState: attr.nextPrng,
-        heat: 100,
+        heat: nextWinHeat,
         gang: attr.nextGang,
         activeRaid: null,
       };
@@ -784,8 +896,8 @@ export function resolveRaidChoice(
       return {
         nextState: winState,
         logType: 'success',
-        ar: `كسرت الحصار في اشتباك مسلح! احتفظت بكامل بضاعتك — الخسائر: ${attr.casualties} قتلى، ${attr.weaponsLost} أسلحة تالفة/مفقودة، استهلاك ${attr.ammoSpent} ذخيرة. الـ Heat وصل 100%.`,
-        en: `Broke the siege in a firefight! Kept all cargo — Losses: ${attr.casualties} KIA, ${attr.weaponsLost} weapons lost/broken, ${attr.ammoSpent} ammo spent. Heat maxed at 100%.`,
+        ar: `كسرت الحصار في اشتباك مسلح! احتفظت بكامل بضاعتك — الخسائر: ${attr.casualties} قتلى، ${attr.weaponsLost} أسلحة تالفة/مفقودة، استهلاك ${attr.ammoSpent} ذخيرة. الـ Heat الآن ${Math.round(nextWinHeat)}%.`,
+        en: `Broke the siege in a firefight! Kept all cargo — Losses: ${attr.casualties} KIA, ${attr.weaponsLost} weapons lost/broken, ${attr.ammoSpent} ammo spent. Heat is now ${Math.round(nextWinHeat)}%.`,
       };
     }
 
@@ -1063,6 +1175,7 @@ function initiateLegalCase(
       prngState: rng,
       dirtyCash: Math.max(0, state.dirtyCash - seizedDirtyCash),
       inventory: {},
+      heatOps: clearLayingLowState(state),
       activeRaid: null,
       activeTrial: legalCase,
     },
@@ -1364,7 +1477,10 @@ export function resolveTrialChoice(
         bank: {
           ...state.bank,
           checking: 0,
+          cds: [],
+          bonds: [],
         },
+        heatOps: clearLayingLowState(state),
         activeTrial: null,
       },
       {
@@ -1377,8 +1493,8 @@ export function resolveTrialChoice(
     return {
       nextState: prisonState,
       logType: 'danger',
-      ar: 'خسرت المحاكمة الفيدرالية! تم تجميد حسابك الجاري ومصادرة كاشك، لكن حساب الأوفشور أنقذك بعد 10 أيام سجن للعودة من جديد.',
-      en: 'Convicted in Federal Court! Cash & Checking frozen, but your Offshore account rescued you after 10 days to rebuild.',
+      ar: 'خسرت المحاكمة الفيدرالية! تم تجميد حسابك الجاري وشهاداتك وسنداتك المحلية ومصادرة كاشك، لكن حساب الأوفشور أنقذك بعد 10 أيام سجن للعودة من جديد.',
+      en: 'Convicted in Federal Court! Cash, Checking, CDs & Bonds frozen, but your Offshore account rescued you after 10 days to rebuild.',
     };
   }
 

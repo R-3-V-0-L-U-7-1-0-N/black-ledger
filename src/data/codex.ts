@@ -238,9 +238,9 @@ export const CODEX_PAGES: CodexPage[] = [
           titleAr: 'معدل تبريد الحرارة اليومي',
           titleEn: 'Daily Heat Cooling Formula',
           textAr:
-            'التبريد اليومي = 2.0 (أساسي) + مكافأة الواجهة الشرعية (حتى +2.5) + المحامي الفاسد (+1.5) + منصب العرّاب (+1.2) = حد أقصى 7.2% يوميًا (ولا ينزل عن أرضية الحرارة للمليونيرات).',
+            'التبريد اليومي = 2.0 (أساسي) + الواجهة (حتى +2.5) + المحامي (+1.5) + العرّاب (+1.2) + مكافأة المدينة (+1.5 مرسيليا / +1.0 خواريز) + الاختفاء Go Dark (+10/يوم) — ولا ينزل عن أرضية المليونيرات.',
           textEn:
-            'Daily Cooling = 2.0 (base) + Front Bonus (up to +2.5) + Corrupt Lawyer (+1.5) + Godfather Seat (+1.2) = up to 7.2%/day (bounded by millionaire Heat floors).',
+            'Daily Cooling = 2.0 (base) + Front (up to +2.5) + Lawyer (+1.5) + Godfather (+1.2) + City Trait (+1.5 Marseille / +1.0 Juarez) + Go Dark (+10/day), bounded by millionaire Heat floors.',
         },
       },
       {
@@ -363,9 +363,9 @@ export const CODEX_PAGES: CodexPage[] = [
           titleAr: 'المعادلة الفعلية لخطر الجمارك',
           titleEn: 'Exact Customs Risk Formula',
           textAr:
-            'Risk = (BaseCity + WeightPenalty[≤32%] + HeatPenalty + RouteHeat×0.6%[≤40%] + AirportPenalty) × AvgCommodityCustoms × DiffMult × max(0.28, 1 − FrontRed − CargoRed) × (0.45 إذا رَشَوت). محصور بين 3% و95%.',
+            'Risk = (BaseCity + WeightPenalty[≤32%] + HeatPenalty + RouteHeat×0.6%[≤40%] + AirportPenalty) × AvgCommodityCustoms × DiffMult × EventMult × max(0.24, 1 − FrontRed − CargoRed − SyndicateCover) × (0.45 إذا رَشَوت). محصور بين 3% و95%.',
           textEn:
-            'Risk = (BaseCity + WeightPenalty[≤32%] + HeatPenalty + RouteHeat×0.6%[≤40%] + AirportPenalty) × AvgCommodityCustoms × DiffMult × max(0.28, 1 − FrontRed − CargoRed) × (0.45 if bribed). Clamped 3%–95%.',
+            'Risk = (BaseCity + WeightPenalty[≤32%] + HeatPenalty + RouteHeat×0.6%[≤40%] + AirportPenalty) × AvgCommodityCustoms × DiffMult × EventMult × max(0.24, 1 − FrontRed − CargoRed − SyndicateCover) × (0.45 if bribed). Clamped 3%–95%.',
         },
       },
       {
@@ -432,12 +432,12 @@ export const CODEX_PAGES: CodexPage[] = [
         bodyEn:
           'Fronts and Logistics unlock far more than laundering and bag space—they gate your entire mid- and late-game empire:',
         bulletsAr: [
-          'الواجهة الشرعية (Front Lv.0–5): تحدد الحد الأقصى لعدد المصانع (0 ← 6 مصانع)، الحد الأقصى للحراس Enforcers (2 + Level × 2)، تفتح تغطية الشركات الصورية للمصانع عند Lv.3+، وتخفض الجمارك حتى 35% وتبرّد الحرارة وتدر دخلاً نظيفًا يوميًا يصل إلى $18,000.',
-          'أسطول الشحن (Cargo Lv.0–5): يرفع السعة من 100w إلى 8,000w، يرفع الحد الأقصى للموزّعين Runners (2 + Level × 2)، يخفض الجمارك حتى 40%، وعند المستوى 3 (حاويات الشحن البحري) يفتح نقل الأسلحة المتوسطة والثقيلة دوليًا!',
+          'الواجهة الشرعية (Front Lv.1–6): تحدد الحد الأقصى للمصانع (0 ← 6 مصانع)، والحد الأقصى للمقاتلين (4 إلى 34 مقاتلًا)، وتفتح تغطية الشركات الصورية للمصانع عند Lv.4+، وتخفض الجمارك حتى 35% وتدر دخلاً نظيفًا يصل إلى $18,000/يوم.',
+          'أسطول الشحن (Cargo Lv.1–6): يرفع السعة من 100w إلى 8,000w، ويرفع الحد الأقصى للموزّعين (4 إلى 34 موزّعًا)، ويخفض الجمارك حتى 40%، وعند Cargo Lv.4+ (حاويات الشحن البحري) يفتح نقل الأسلحة الثقيلة دوليًا!',
         ],
         bulletsEn: [
-          'Legal Front (Lv.0–5): Sets your Max Production Assets (0 → 6), sets Max Enforcers (2 + Level × 2), unlocks Shell Corp Cover & Import/Export Contracts at Lv.3+, cuts customs up to 35%, cools Heat, and pays up to $18,000/day clean passive income.',
-          'Cargo Fleet (Lv.0–5): Scales base cargo from 100w to 8,000w, sets Max Runners (2 + Level × 2), cuts customs up to 40%, and at Lv.3 (Maritime Containers) unlocks international Medium & Heavy weapon deployment!',
+          'Legal Front (Lv.1–6): Sets your Max Production Assets (0 → 6), scales Max Fighters (4 → 34), unlocks Shell Corp Cover & Import/Export Contracts at Lv.4+, cuts customs up to 35%, cools Heat, and pays up to $18,000/day clean passive income.',
+          'Cargo Fleet (Lv.1–6): Scales base cargo from 100w to 8,000w, scales Max Runners (4 → 34), cuts customs up to 40%, and at Cargo Lv.4+ (Maritime Containers) unlocks international Heavy Weapon transit!',
         ],
         callout: {
           kind: 'warning',
@@ -599,12 +599,12 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsAr: [
           'التسليح التلقائي من الأعلى للأسفل (Top-Down Priority): يسلّم المحرك أقوى الأسلحة الجاهزة تلقائيًا لأعلى رتبة قتالية أولاً (SpecOps ثم Militia ثم Sicarios ثم Soldiers) لتعظيم مضاعف السلاح.',
           'الذخيرة وحالة السلاح (Ammo & Condition): أي سلاح بلا ذخيرة كافية للاشتباك أو بحالة ≤ 10% (معطّل/Jammed) يُستبعد تلقائيًا من القوة النارية الفعلية حتى تعبّئه أو تصونه.',
-          'قواعد النقل الدولي (HQ Transit): المسدسات (9mm) ورشاشات (MP5/Uzi) محمولة دوليًا دائمًا. باقي الأسلحة الثقيلة تبقى في المقر المحلي أثناء السفر الخارجي حتى تفتح Cargo Lv.3+ (حاويات الشحن البحري).',
+          'قواعد النقل الدولي (HQ Transit): المسدسات (9mm) ورشاشات (MP5/Uzi) محمولة دوليًا دائمًا. باقي الأسلحة الثقيلة تبقى في المقر المحلي أثناء السفر الخارجي حتى تفتح Cargo Lv.4+ (حاويات الشحن البحري).',
         ],
         bulletsEn: [
           'Top-Down Auto-Assignment: The engine automatically equips your strongest ready weapons to your highest combat ranks first (SpecOps → Militia → Sicarios → Soldiers) to maximize weapon synergy.',
           'Ammo & Weapon Condition: Unloaded guns or jammed weapons (Condition ≤ 10%) are excluded from Active Firepower until restocked or maintained.',
-          'International Transit Rules: 9mm Pistols and Uzi/MP5 SMGs are portable worldwide. Shotguns, Rifles, .50 BMG Snipers, M2 HMGs, and RPG-7s remain at domestic HQ during international flights until Logistics Cargo Lv.3+.',
+          'International Transit Rules: 9mm Pistols and Uzi/MP5 SMGs are portable worldwide. Shotguns, Rifles, .50 BMG Snipers, M2 HMGs, and RPG-7s remain at domestic HQ during international flights until Logistics Cargo Lv.4+.',
         ],
         callout: {
           kind: 'formula',
@@ -653,14 +653,14 @@ export const CODEX_PAGES: CodexPage[] = [
         bodyEn:
           'Every raid presents four tactical options with transparent odds and costs:',
         bulletsAr: [
-          '1) الهروب التكتيكي (Escape): احتمال أساسي 38% (شرطة) أو 20% (FBI) + سائق (+24%) + مخبأ (+16%) + جواز (+14%) + مركبة (+14%)، ناقص 5% في Hard و10% في Legendary (محصور 10%–90%). النجاح ينقلك إلى البرونكس ويحفظ البنك والأوفشور مقابل خسارة بضاعة الجيب و45% من الكاش القذر و−25% حرارة.',
-          '2) الاشتباك المسلح (Firefight): فرصته = (قوتك النارية ÷ القوة المطلوبة) × 65% (محصورة 8%–90%). الفوز يحفظ بضاعتك 100% لكنه يكلفك حراسًا (أقل عند Tier 3+)، يخصم −8 ولاء، ويرفع الحرارة إلى 100%.',
+          '1) الهروب التكتيكي الديناميكي (Escape — محصور 8%–92%): أساس 40% (شرطة) أو 22% (FBI) + سائق (+22%) + مخبأ (+15%) + جواز (+13%) + مركبة (+13%) + الموزّعون (+8%) + بونص Easy (+8%) أو خصم Hard/Legendary، ويتأثر بالحرارة ووزن الشحنة وشراسة شرطة المدينة! النجاح يحفظ البنك والأوفشور ويخفض الحرارة −30%، وتنخفض خسارة الكاش القذر من 45% إلى 25% مع السائق ومركبة الهروب (ودون تليپورت مجاني من الخارج إلا بجواز مزوّر في رحلة يوم 1).',
+          '2) الاشتباك المسلح (Firefight — 0% إذا كنت بلا مقاتلين، و8%–96% للمسلّحين): يتصاعد تدريجيًا حتى 70% عند التكافؤ و96% عند التفوق الناري! الفوز يحفظ بضاعتك 100% (وبلا خسائر أرواح عند التفوق الكاسح 2× مع عقيدة T3+)، ويرفع حرارة الشرطة +18% فقط (بحد أقصى 82%) لكسر دوامة الموت، بينما الفوز ضد الـ FBI يرفعها إلى 92–100%.',
           '3) كبش الفداء المتناسب + التسوية (Proportional Fall Guy): مضمون 100% بشرط تقديم رتبة تتناسب مع خطورة المداهمة (الشرطة تقبل فردًا من الرتب الدنيا، بينما الـ FBI يتطلب رتبة قيادية مثل Sicario/Courier أو Lieutenant/Militia أو Capo/SpecOps مع تسوية مالية متناسبة). يخفض الحرارة −35% مقابل التضحية بالكوادر والولاء.',
           '4) الرشوة الطارئة (Emergency Bribe): نسبة قبولها 88% لدى الشرطة و60% لدى الـ FBI. القبول يخفض الحرارة −40% ويغلق الملف؛ الرفض يصادر مبلغ الرشوة ويحيلك فورًا للحجز أو المحكمة!',
         ],
         bulletsEn: [
-          '1) Tactical Escape: Base 38% (Police) or 20% (FBI) + Driver (+24%) + Safe House (+16%) + Passport (+14%) + Vehicle (+14%), minus 5% on Hard / 10% on Legendary (clamped 10%–90%). Success relocates you to The Bronx, keeps Bank & Offshore safe, forfeits pocket cargo & 45% Dirty Cash, and cools −25% Heat.',
-          '2) Armed Firefight: Odds = (Active Firepower ÷ Required Power) × 65% (clamped 8%–90%). Victory keeps 100% of cargo, loses Enforcers (reduced at Tier 3+), drops Loyalty −8, and maxes Heat at 100%.',
+          '1) Dynamic Tactical Escape (8%–92%): Base 40% (Police) / 22% (FBI) + Driver (+22%) + Safe House (+15%) + Passport (+13%) + Rig (+13%) + Runners (+8%) + Easy (+8%) or Hard/Legendary penalty, modified dynamically by Heat, cargo weight, and city police density! Success cools −30% Heat and trims Dirty Cash loss from 45% down to 25% with Driver + Escape Rig (abroad escapes stay in-city unless flying 1d home via Fake Passport).',
+          '2) Armed Firefight (0% unarmed; 8%–96% with fighters): Scales smoothly to 70% at parity and up to 96% when outgunning the squad! Decisive victories minimize/eliminate casualties; Police wins add +18% Heat (capped at 82%) instead of instant 100%, while FBI wins raise Heat to 92–100%.',
           '3) Proportional Fall Guy + Settlement: 100% guaranteed when sacrificing rank(s) proportional to agency severity (Police accept frontline ranks, while FBI federal raids require higher syndicate ranks such as Sicarios/Couriers, Militia/Lieutenants, or SpecOps/Capos plus scaled settlement funds). Cuts Heat −35% at the cost of personnel and Loyalty.',
           '4) Emergency Bribe: 88% acceptance (Police) / 60% (FBI). Success cuts Heat −40%; rejection forfeits the bribe cash and sends you straight to Custody/Trial!',
         ],
@@ -691,12 +691,12 @@ export const CODEX_PAGES: CodexPage[] = [
         bodyEn:
           'Federal arrest seizes pocket cargo and 100% of Dirty Cash and builds a Prosecution Case (12–95) driven by Heat, Suspicion, and seized value vs. your Front level and Lawyer:',
         bulletsAr: [
-          'الدفاع القانوني الكامل (Full Legal Defense): فرصته = 100 − CaseStrength (+12 مع المحامي، محصور 10%–86%). الفوز = براءة كاملة مقابل أتعاب المحاماة وحساباتك سليمة. الخسارة = تجميد الكاش والجاري بالكامل (تنجو بعد 10 أيام سجن فقط إذا كان لديك $10,000+ في الأوفشور، وإلا Game Over!).',
+          'الدفاع القانوني الكامل (Full Legal Defense): فرصته = 100 − CaseStrength (+12 مع المحامي، محصور 10%–86%). الفوز = براءة كاملة مقابل أتعاب المحاماة وحساباتك سليمة. الخسارة = تجميد ومصادرة الكاش والجاري والشهادات والسندات المحلية بالكامل (الأوفشور وحده هو المحصّن 100% — تنجو بعد 10 أيام سجن فقط إذا كان لديك $10,000+ في الأوفشور، وإلا Game Over!).',
           'صفقة الإقرار بالذنب (Plea Deal): نجاة مضمونة 100%! تدفع غرامة فيدرالية (حتى حدود رصيدك المتاح) وتقضي 5 أيام سجن وتخرج بحساب الأوفشور سليمًا بالكامل.',
           'صفقة الوشاية (Flip / Informant): تختار منافسًا من مجلس العرّاب لتسليمه للـ FBI! تخرج خلال يومين بربع الغرامة فقط وتخسّر المنافس 28% من ثروته، لكن علاقتك به تصبح −100 وتغضب باقي المجلس (−20) وينهار ولاء عصابتك (−35).',
         ],
         bulletsEn: [
-          'Full Legal Defense: Odds = 100 − CaseStrength (+12 with Lawyer, clamped 10%–86%). Win = full acquittal for legal fee with all bank accounts intact. Loss = total domestic freeze (survive after 10 days ONLY if Offshore ≥ $10,000; otherwise Game Over!).',
+          'Full Legal Defense: Odds = 100 − CaseStrength (+12 with Lawyer, clamped 10%–86%). Win = full acquittal for legal fee with all bank accounts intact. Loss = total domestic freeze seizing Cash, Checking, CDs & Bonds (ONLY Offshore is FBI-proof — survive after 10 days ONLY if Offshore ≥ $10,000; otherwise Game Over!).',
           'Plea Deal: 100% guaranteed survival! Pay a federal fine (capped at available domestic funds) and serve 5 days, keeping Offshore completely safe.',
           'Flip / Informant Deal: Hand a Council Rival to the FBI! Out in 2 days at 25% of the plea fine, slashing the target rival’s Net Worth by 28%, but setting their relation to −100, angering all rivals (−20), and tanking Gang Loyalty (−35).',
         ],
@@ -818,12 +818,12 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsAr: [
           'المرحلة الأولى (أيام 1–10 — التأسيس): اشترِ من البرونكس وبِع في مانهاتن والميناء المحلي، سدد الدين مبكرًا، ولا تسافر دوليًا إلا ومعك تذكرة الذهاب + رأس مال بضاعة + هامش طوارئ. استغل الشفشاون (Hashish/Weed) ثم ميديلين (Cocaine) وميامي.',
           'المرحلة الثانية (أيام 10–30 — التوسّع والحماية): رقِّ Cargo إلى Lv.1–2 وFront إلى Lv.1–2، وظّف سائق الهروب والمحامي الفاسد أولاً، وافتح أول مصنع (Cannabis Estate في الشفشاون أو Pharma في مانهاتن) لتبدأ جني هوامش الإنتاج.',
-          'المرحلة الثالثة (أيام 30+ — الإمبراطورية): افتح الأوفشور ($50K) وأودع فيه $15K+ فورًا كشبكة أمان ضد المحكمة الفيدرالية، ثم استهدف Front Lv.3 (لتخفيض الجمارك 25% وتفعيل تغطية المصانع) وCargo Lv.3+ (لحمل الأسلحة الثقيلة دوليًا)، وادخل خطوط طوكيو وهونج كونج بمصانع Tier 3–4 بنقاء 1.25×–1.38×!',
+          'المرحلة الثالثة (أيام 30+ — الإمبراطورية): افتح الأوفشور ($50K) وأودع فيه $15K+ فورًا كشبكة أمان ضد المحكمة الفيدرالية، ثم استهدف Front Lv.3 (لتخفيض الجمارك 25% وتفعيل تغطية المصانع) وCargo Lv.4+ (لحمل الأسلحة الثقيلة دوليًا)، وادخل خطوط طوكيو وهونج كونج بمصانع Tier 3–4 بنقاء 1.25×–1.38×!',
         ],
         bulletsEn: [
           'Phase 1 (Days 1–10 — Foundation): Arbitrage Bronx → Manhattan/Local Docks, clear Debt fast, and only fly abroad when you can afford ticket + stock + buffer. Exploit Chefchaouen (Hashish/Weed), then Medellin (Cocaine) → Miami.',
           'Phase 2 (Days 10–30 — Scaling & Defense): Upgrade Cargo & Front to Lv.1–2, hire Getaway Driver + Corrupt Lawyer early, and launch your first production site (Cannabis Estate in Chefchaouen or Pharma in Manhattan).',
-          'Phase 3 (Days 30+ — Syndicate Endgame): Unlock Offshore ($50K) and park $15K+ immediately as your Federal Trial shield. Hit Front Lv.3 (−25% customs + Shell Corp Cover) and Cargo Lv.3+ (international Heavy Weapons), then dominate Tokyo & Hong Kong with Tier 3–4 pure batches (1.25×–1.38×)!',
+          'Phase 3 (Days 30+ — Syndicate Endgame): Unlock Offshore ($50K) and park $15K+ immediately as your Federal Trial shield. Hit Front Lv.3 (−25% customs + Shell Corp Cover) and Cargo Lv.4+ (international Heavy Weapons), then dominate Tokyo & Hong Kong with Tier 3–4 pure batches (1.25×–1.38×)!',
         ],
         callout: {
           kind: 'tip',
@@ -1021,14 +1021,14 @@ export const CODEX_PAGES: CodexPage[] = [
         bodyAr: 'توضيحات سريعة حول المصانع والأسلحة والمداهمات:',
         bodyEn: 'Quick clarifications on production facilities, weapons, and combat:',
         bulletsAr: [
-          'س: لماذا لا تظهر أسلحتي الثقيلة أو لا تدخل في القوة النارية أثناء السفر؟ — ج: لثلاثة أسباب محتملة: (1) أنت في مدينة دولية ولم ترقِّ الشحن إلى Cargo Lv.3+ (فالأسلحة غير المحمولة تبقى في HQ)، أو (2) نفدت ذخيرة السلاح، أو (3) حالة السلاح وصلت ≤ 10% (معطّل ويحتاج صيانة).',
+          'س: لماذا لا تظهر أسلحتي الثقيلة أو لا تدخل في القوة النارية أثناء السفر؟ — ج: لثلاثة أسباب محتملة: (1) أنت في مدينة دولية ولم ترقِّ الشحن إلى Cargo Lv.4+ (فالأسلحة غير المحمولة تبقى في HQ)، أو (2) نفدت ذخيرة السلاح، أو (3) حالة السلاح وصلت ≤ 10% (معطّل ويحتاج صيانة).',
           'س: هل أحتاج لتخصيص كل سلاح لكل جندي يدويًا؟ — ج: لا! المحرك يسلّح تلقائيًا من الأعلى للأسفل (Top-Down): أقوى سلاح جاهز بالذخيرة يُعطى أولاً لـ SpecOps ثم Militia ثم Sicarios ثم Soldiers لتحقيق أعلى قوة نارية ممكنة.',
           'س: لماذا لا أستطيع استخدام كبش فداء (Fall Guy) من الرتبة الأولى ضد مداهمة FBI؟ — ج: نظام كبش الفداء متناسب مع خطورة الجهة: الشرطة المحلية تقبل موزع شارع أو جنديًا بسيطًا، أما مداهمات الـ FBI الفيدرالية فتتطلب التضحية برتبة قيادية أعلى (Sicarios/Couriers فأعلى) مع تسوية مالية مناسبة.',
           'س: ما فائدة السلائف الكيميائية (Precursors)؟ — ج: تُشترى من الموانئ والمحاور الصناعية (مثل روتردام، أنتويرب، هونج كونج، والميناء المحلي) وتُخفض تكلفة تشغيل دفعات المصانع الكيميائية (Meth/LSD/Fentanyl) بنسبة 25% وتمنع تعطل الإنتاج.',
           'س: كيف أحمي نفسي من الخسارة الفورية (Game Over) في محكمة الـ FBI؟ — ج: طريقتان مضمونتان: (1) أودِع $10,000 على الأقل في حساب الأوفشور (يحول خسارة المحاكمة إلى 10 أيام سجن بدل Game Over)، أو (2) اختر صفقة الإقرار بالذنب (Plea Deal) أو الوشاية (Flip) داخل المحكمة.',
         ],
         bulletsEn: [
-          'Q: Why are my heavy weapons not counting toward Active Firepower? — A: Three possible reasons: (1) You are abroad without Cargo Lv.3+ (non-portable guns stay at domestic HQ), (2) the weapon lacks enough ammo for a firefight, or (3) its Condition dropped to ≤10% (jammed — needs Maintain).',
+          'Q: Why are my heavy weapons not counting toward Active Firepower? — A: Three possible reasons: (1) You are abroad without Cargo Lv.4+ (non-portable guns stay at domestic HQ), (2) the weapon lacks enough ammo for a firefight, or (3) its Condition dropped to ≤10% (jammed — needs Maintain).',
           'Q: Do I manually assign guns to each soldier? — A: No. The engine runs automatic Top-Down Assignment: your strongest loaded, non-jammed weapons go to SpecOps first, then Militia, Sicarios, and Street Soldiers to maximize weapon synergy.',
           'Q: Why is Fall Guy locked during an FBI raid even though I have Street Mules? — A: Fall Guy is proportional to agency severity: local Police accept low-tier crew, whereas FBI federal raids require higher syndicate ranks (Sicarios/Couriers or higher) plus a scaled settlement.',
           'Q: Where do I buy Precursor Drums and why do they matter? — A: Buy Precursors in port/industrial hubs (Local Docks, Rotterdam, Antwerp, Schiphol, Hong Kong, Prague, Tijuana). Chemical labs consume them per batch for a −25% batch input cost discount.',

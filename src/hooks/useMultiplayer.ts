@@ -170,6 +170,24 @@ export function useMultiplayer({
       }
     });
 
+    socket.on(
+      'session_auth',
+      (auth: { code?: string; playerId?: string; authToken?: string }) => {
+        if (auth?.playerId) {
+          playerIdRef.current = auth.playerId;
+          try {
+            sessionStorage.setItem(PLAYER_ID_KEY, auth.playerId);
+          } catch {
+            // ignore
+          }
+        }
+        if (auth?.code && auth?.authToken) {
+          activeAuthTokenRef.current = auth.authToken;
+          writeStoredToken(auth.code, auth.authToken);
+        }
+      }
+    );
+
     socket.on('room_update', (data) => {
       setMpError('');
       setMpModalOpen(false);
@@ -189,7 +207,7 @@ export function useMultiplayer({
           // ignore
         }
       }
-      const token: string = data.myAuthToken || getStoredToken(data.code) || '';
+      const token: string = data.myAuthToken || activeAuthTokenRef.current || getStoredToken(data.code) || '';
       if (token) {
         writeStoredToken(data.code, token);
       }

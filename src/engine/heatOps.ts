@@ -1,3 +1,4 @@
+import { CITY_MAP } from '../data/cities';
 import { COMMODITY_MAP } from '../data/commodities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { FRONT_UPGRADES, normalizeGangState } from '../data/upgrades';
@@ -169,8 +170,9 @@ export function getHeatOpsStatus(
   const lawyerCool = normGang.hasLawyer ? 1.5 : 0;
   const godfatherCool = state.council?.godfatherId === actorId ? 1.2 : 0;
   const layLowCool = ops.layingLowDaysLeft > 0 ? HEAT_OPS_CONFIG.goDarkDailyCool : 0;
+  const cityCoolBonus = CITY_MAP[state.cityId]?.traits?.heatDecayBonus ?? 0;
   const dailyCoolRate = Number(
-    (2.0 + front.heatDecayBonus + lawyerCool + godfatherCool + layLowCool).toFixed(1)
+    (2.0 + front.heatDecayBonus + lawyerCool + godfatherCool + layLowCool + cityCoolBonus).toFixed(1)
   );
 
   // Tonight's raid probability

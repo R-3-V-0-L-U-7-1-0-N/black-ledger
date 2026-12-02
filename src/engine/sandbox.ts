@@ -3,8 +3,11 @@ import { COMMODITY_MAP } from '../data/commodities';
 import { ASSET_BLUEPRINT_MAP, ASSET_TIERS } from '../data/assets';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import {
+  AMMO_DEPOT_UPGRADES,
+  ARMORY_UPGRADES,
   CARGO_UPGRADES,
   FRONT_UPGRADES,
+  createDefaultGangState,
   getGangDailyWages,
   getMaxEnforcers,
   getMaxRunners,
@@ -12,10 +15,12 @@ import {
 } from '../data/upgrades';
 import {
   AssetTypeId,
+  CombatRankId,
   GameState,
   LegalCase,
   MarketItemStatus,
   ProductionAsset,
+  RunnerRankId,
 } from './types';
 import { advanceDays, appendLog } from './turnProcessor';
 import { generateCityPrices, getNetWorth } from './market';
@@ -30,6 +35,7 @@ import { ELECTION_WINDOW_SECONDS } from './council';
 import {
   awardReputation,
   normalizeReputationState,
+  penalizeReputation,
   reconcileReputationRank,
 } from './reputation';
 
@@ -52,7 +58,7 @@ export type SandboxAction =
       debt?: number;
       precursors?: number;
     }
-  | { kind: 'add_cash'; dirty?: number; clean?: number; checking?: number; offshore?: number }
+  | { kind: 'add_cash'; dirty?: number; clean?: number; checking?: number; offshore?: number; debt?: number; precursors?: number }
   | {
       kind: 'set_stats';
       heat?: number;
@@ -63,6 +69,7 @@ export type SandboxAction =
     }
   | { kind: 'teleport'; cityId: string }
   | { kind: 'spawn_cargo'; commodityId: string; qty: number; purity: number }
+  | { kind: 'remove_cargo'; commodityId: string; qty: number }
   | { kind: 'clear_cargo' }
   | { kind: 'fast_forward'; days: number }
   | { kind: 'jump_election_eve' }
@@ -80,9 +87,22 @@ export type SandboxAction =
     }
   | { kind: 'clear_route_heat' }
   | { kind: 'max_gang_gear' }
+  | { kind: 'reset_gang_gear' }
+  | {
+      kind: 'adjust_gang';
+      armoryDelta?: number;
+      ammoDepotDelta?: number;
+      enforcerTierDelta?: number;
+      runnerTierDelta?: number;
+      combatRank?: { id: CombatRankId; delta: number };
+      runnerRank?: { id: RunnerRankId; delta: number };
+    }
   | { kind: 'spawn_asset'; typeId: AssetTypeId; tier: number; cityId?: string }
+  | { kind: 'remove_last_asset' }
+  | { kind: 'clear_assets' }
   | { kind: 'fill_assets_storage' }
   | { kind: 'heat_assets'; assetHeat: number }
+  | { kind: 'adjust_assets_heat'; delta: number }
   | { kind: 'become_godfather'; actorId?: string; actorName?: string }
   | { kind: 'reset_decree_cooldown' }
   | { kind: 'add_rp'; amount: number }
@@ -135,12 +155,14 @@ export function computeMathXRay(state: GameState, actorId: string = 'player'): M
       ? diff.heatFloorMillion
       : 0;
 
+  const cityHeatBonus = CITY_MAP[state.cityId]?.traits?.heatDecayBonus ?? 0;
   const dailyHeatDecay = Number(
     (
       2.0 +
       front.heatDecayBonus +
       (state.gang.hasLawyer ? 1.5 : 0) +
-      (state.council.godfatherId === actorId ? 1.2 : 0)
+      (state.council.godfatherId === actorId ? 1.2 : 0) +
+      cityHeatBonus
     ).toFixed(1)
   );
 
@@ -224,6 +246,11 @@ export function applySandboxAction(
         ...state,
         dirtyCash: Math.max(0, state.dirtyCash + Math.round(action.dirty ?? 0)),
         cleanCash: Math.max(0, state.cleanCash + Math.round(action.clean ?? 0)),
+        debt: Math.max(0, state.debt + Math.round(action.debt ?? 0)),
+        precursors: Math.max(
+          0,
+          Math.min(500, (state.precursors ?? 0) + Math.round(action.precursors ?? 0))
+        ),
         bank: {
           ...state.bank,
           checking: Math.max(0, state.bank.checking + Math.round(action.checking ?? 0)),
@@ -273,7 +300,8 @@ export function applySandboxAction(
         state.prngState,
         state.difficulty || 'medium',
         false,
-        state.thirst
+        state.thirst,
+        state.mapEvents
       );
       return appendLog(
         {
@@ -312,6 +340,17 @@ export function applySandboxAction(
           },
         },
       };
+    }
+
+    case 'remove_cargo': {
+      const owned = state.inventory[action.commodityId];
+      const dec = Math.max(0, Math.round(action.qty));
+      if (!owned || dec <= 0) return state;
+      const nextQty = owned.qty - dec;
+      const nextInv = { ...state.inventory };
+      if (nextQty <= 0) delete nextInv[action.commodityId];
+      else nextInv[action.commodityId] = { ...owned, qty: nextQty };
+      return { ...state, inventory: nextInv };
     }
 
     case 'clear_cargo': {
@@ -434,7 +473,8 @@ export function applySandboxAction(
         state.prngState,
         state.difficulty || 'medium',
         false,
-        nextThirst
+        nextThirst,
+        state.mapEvents
       );
       const updatedEntry = pRes.prices[action.commodityId];
       if (updatedEntry && action.status) {
@@ -514,6 +554,63 @@ export function applySandboxAction(
       );
     }
 
+    case 'reset_gang_gear': {
+      return appendLog(
+        {
+          ...state,
+          gang: createDefaultGangState(),
+        },
+        'info',
+        '[Sandbox] تم تصفير العصابة والترسانة والمعدات للوضع الابتدائي.',
+        '[Sandbox] Reset Gang, Arsenal & Escape Gear to starter state.'
+      );
+    }
+
+    case 'adjust_gang': {
+      const norm = normalizeGangState(state.gang);
+      const nextCombat = { ...norm.combatUnits };
+      const nextRunners = { ...norm.runnerUnits };
+
+      if (action.combatRank) {
+        const cur = nextCombat[action.combatRank.id] || 0;
+        nextCombat[action.combatRank.id] = Math.max(0, Math.min(50, cur + Math.round(action.combatRank.delta)));
+      }
+      if (action.runnerRank) {
+        const cur = nextRunners[action.runnerRank.id] || 0;
+        nextRunners[action.runnerRank.id] = Math.max(0, Math.min(50, cur + Math.round(action.runnerRank.delta)));
+      }
+
+      const nextArmory = Math.max(
+        0,
+        Math.min(ARMORY_UPGRADES.length - 1, norm.armoryLevel + Math.round(action.armoryDelta ?? 0))
+      );
+      const nextDepot = Math.max(
+        0,
+        Math.min(AMMO_DEPOT_UPGRADES.length - 1, norm.ammoDepotLevel + Math.round(action.ammoDepotDelta ?? 0))
+      );
+      const nextEnfTier = Math.max(
+        1,
+        Math.min(4, norm.enforcerTier + Math.round(action.enforcerTierDelta ?? 0))
+      );
+      const nextRunTier = Math.max(
+        1,
+        Math.min(4, norm.runnerTier + Math.round(action.runnerTierDelta ?? 0))
+      );
+
+      return {
+        ...state,
+        gang: normalizeGangState({
+          ...norm,
+          armoryLevel: nextArmory,
+          ammoDepotLevel: nextDepot,
+          enforcerTier: nextEnfTier,
+          runnerTier: nextRunTier,
+          combatUnits: nextCombat,
+          runnerUnits: nextRunners,
+        }),
+      };
+    }
+
     case 'spawn_asset': {
       const bp = ASSET_BLUEPRINT_MAP[action.typeId];
       if (!bp) return state;
@@ -567,11 +664,32 @@ export function applySandboxAction(
       };
     }
 
+    case 'remove_last_asset': {
+      const list = state.assets || [];
+      if (list.length === 0) return state;
+      return { ...state, assets: list.slice(0, -1) };
+    }
+
+    case 'clear_assets': {
+      return { ...state, assets: [] };
+    }
+
     case 'heat_assets': {
       const val = Math.max(0, Math.min(100, Math.round(action.assetHeat)));
       return {
         ...state,
         assets: (state.assets || []).map((a) => ({ ...a, assetHeat: val })),
+      };
+    }
+
+    case 'adjust_assets_heat': {
+      const delta = Math.round(action.delta || 0);
+      return {
+        ...state,
+        assets: (state.assets || []).map((a) => ({
+          ...a,
+          assetHeat: Math.max(0, Math.min(100, Math.round(a.assetHeat + delta))),
+        })),
       };
     }
 
@@ -607,14 +725,21 @@ export function applySandboxAction(
 
     case 'add_rp': {
       const amt = Math.round(Number(action.amount) || 0);
-      if (amt <= 0) return state;
-      return awardReputation(
-        state,
-        amt,
-        `[Sandbox] حقن +${amt.toLocaleString()} RP`,
-        `[Sandbox] Injected +${amt.toLocaleString()} RP`,
-        { skipDiffMult: true }
-      );
+      if (amt === 0) return state;
+      if (amt > 0) {
+        return awardReputation(
+          state,
+          amt,
+          `[Sandbox] حقن +${amt.toLocaleString()} RP`,
+          `[Sandbox] Injected +${amt.toLocaleString()} RP`,
+          { skipDiffMult: true }
+        );
+      }
+      return penalizeReputation(state, {
+        flatPenalty: Math.abs(amt),
+        reasonAr: `[Sandbox] خصم -${Math.abs(amt).toLocaleString()} RP`,
+        reasonEn: `[Sandbox] Deducted -${Math.abs(amt).toLocaleString()} RP`,
+      });
     }
 
     case 'clear_snitch': {

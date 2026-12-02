@@ -430,7 +430,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
   if (id === 'fronts') {
     return (
       <TableCard
-        title={isAr ? 'شجرة الواجهات الشرعية (Front Lv.0 – Lv.5)' : 'Legal Front Upgrade Tree (Lv.0 – Lv.5)'}
+        title={isAr ? 'شجرة الواجهات الشرعية (Front Lv.1 – Lv.6)' : 'Legal Front Upgrade Tree (Lv.1 – Lv.6)'}
       >
         <table className="w-full text-[11px] text-start border-collapse">
           <thead className="bg-zinc-950/70 text-zinc-400">
@@ -448,7 +448,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
           <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
             {FRONT_UPGRADES.map((f) => (
               <tr key={f.level} className="hover:bg-zinc-800/30">
-                <td className="p-2 font-mono font-bold text-emerald-400">{f.level}</td>
+                <td className="p-2 font-mono font-bold text-emerald-400">Lv.{f.level + 1}</td>
                 <td className="p-2 font-bold">{isAr ? f.nameAr : f.nameEn}</td>
                 <td className="p-2 font-mono">${f.cost.toLocaleString()}</td>
                 <td className="p-2 font-mono text-sky-300">${f.dailyCap.toLocaleString()}</td>
@@ -475,7 +475,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
   if (id === 'cargo') {
     return (
       <TableCard
-        title={isAr ? 'شجرة أسطول الشحن واللوجستيات (Cargo Lv.0 – Lv.5)' : 'Logistics & Cargo Fleet Tree (Lv.0 – Lv.5)'}
+        title={isAr ? 'شجرة أسطول الشحن واللوجستيات (Cargo Lv.1 – Lv.6)' : 'Logistics & Cargo Fleet Tree (Lv.1 – Lv.6)'}
       >
         <table className="w-full text-[11px] text-start border-collapse">
           <thead className="bg-zinc-950/70 text-zinc-400">
@@ -493,7 +493,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
           <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
             {CARGO_UPGRADES.map((c) => (
               <tr key={c.level} className="hover:bg-zinc-800/30">
-                <td className="p-2 font-mono font-bold text-emerald-400">{c.level}</td>
+                <td className="p-2 font-mono font-bold text-emerald-400">Lv.{c.level + 1}</td>
                 <td className="p-2 font-bold">{isAr ? c.nameAr : c.nameEn}</td>
                 <td className="p-2 font-mono">${c.cost.toLocaleString()}</td>
                 <td className="p-2 font-mono text-sky-300">{c.capacity.toLocaleString()}w</td>
@@ -624,7 +624,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
                   )}
                 </td>
                 <td className="p-2 font-mono">
-                  ${(bp.unlockNetWorth / 1000).toFixed(0)}K / Lv.{bp.unlockFrontLevel}
+                  ${(bp.unlockNetWorth / 1000).toFixed(0)}K / Lv.{bp.unlockFrontLevel + 1}
                 </td>
                 <td className="p-2 font-mono">${bp.baseCapEx.toLocaleString()}</td>
                 <td className="p-2 font-mono text-rose-300">${bp.baseDailyOpEx.toLocaleString()}</td>
@@ -713,7 +713,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
                   <td className="p-2 font-mono text-rose-300">{m.heatMult}×</td>
                   <td className="p-2 font-mono">{m.suspMult}×</td>
                   <td className="p-2 font-mono">
-                    {m.minFrontLevel > 0 ? `Lv.${m.minFrontLevel}+` : '—'}
+                    {m.minFrontLevel > 0 ? `Lv.${m.minFrontLevel + 1}+` : '—'}
                   </td>
                 </tr>
               ))}
@@ -744,7 +744,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
                     {ct.disruptionChance > 0 ? `${Math.round(ct.disruptionChance * 100)}%` : '0%'}
                   </td>
                   <td className="p-2 font-mono">
-                    {ct.minFrontLevel > 0 ? `Lv.${ct.minFrontLevel}+` : '—'}
+                    {ct.minFrontLevel > 0 ? `Lv.${ct.minFrontLevel + 1}+` : '—'}
                   </td>
                 </tr>
               ))}
@@ -921,7 +921,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
                   {w.portable ? (
                     <span className="text-emerald-400 font-bold">{isAr ? 'محمول دائمًا' : 'Always Portable'}</span>
                   ) : (
-                    <span className="text-zinc-400">Cargo Lv.3+</span>
+                    <span className="text-zinc-400">Cargo Lv.4+</span>
                   )}
                 </td>
               </tr>

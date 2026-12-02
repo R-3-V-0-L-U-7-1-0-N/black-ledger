@@ -93,6 +93,7 @@ import {
   breakCoverEarly,
   burnFederalDossier,
   executePreemptiveScapegoat,
+  isLayingLow,
 } from '../src/engine/heatOps';
 import { CITY_MAP } from '../src/data/cities';
 import { COMMODITY_MAP } from '../src/data/commodities';
@@ -137,7 +138,7 @@ const app = express();
 const statusHandler = (_req: express.Request, res: express.Response) => {
   res.json({
     ok: true,
-    version: 'release-v9.1-world-atlas',
+    version: 'release-v9.2-hardening-rebalance',
     sandboxSupported: true,
     persistence: roomStore.mode,
     corsLocked: ALLOWED_ORIGINS.length > 0,
@@ -245,6 +246,7 @@ interface PlayerSlot {
   ready: boolean;
   autoVoteMode: AutoVoteMode;
   pendingTravel: { cityId: string; withBribe: boolean } | null;
+  inTransit?: { cityId: string; daysLeft: number; withBribe: boolean } | null;
   bribedRivals: string[];
   state: GameState;
 }
@@ -521,7 +523,7 @@ function broadcastRoom(room: Room) {
       netWorth: getNetWorth(p.state, p.playerId),
       rank: repFx.rank,
       isSnitch: repFx.isSnitch,
-      pendingCity: p.pendingTravel?.cityId ?? null,
+      pendingCity: p.inTransit?.cityId ?? p.pendingTravel?.cityId ?? null,
     };
   });
 
@@ -554,13 +556,14 @@ function broadcastRoom(room: Room) {
       sandboxPolicy: room.sandboxPolicy,
       day: room.day,
       myPlayerId: p.playerId,
-      myAuthToken: p.authToken,
       myName: p.name,
       leaderboard,
       chatMessages: room.chatMessages,
       myState: p.state,
       myReady: p.ready,
-      myPendingTravel: p.pendingTravel,
+      myPendingTravel: p.inTransit
+        ? { cityId: p.inTransit.cityId, withBribe: p.inTransit.withBribe }
+        : p.pendingTravel,
       myVoteSubmitted: Boolean(room.electionVotes[p.playerId]),
       electionStatus,
     });
@@ -663,8 +666,39 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
 
   for (let idx = 0; idx < activePlayers.length; idx++) {
     const p = activePlayers[idx];
-    const travel = p.pendingTravel;
-    const daysToStep = travel ? CITY_MAP[travel.cityId]?.travelDays ?? 1 : 1;
+    let arriveCityId: string | undefined;
+    let arriveWithBribe = false;
+
+    // Synchronized 1-day-per-turn transit so ALL players stay locked on room.day!
+    if (p.inTransit) {
+      const rem = p.inTransit.daysLeft - 1;
+      if (rem <= 0) {
+        arriveCityId = p.inTransit.cityId;
+        arriveWithBribe = p.inTransit.withBribe;
+        p.inTransit = null;
+      } else {
+        p.inTransit = { ...p.inTransit, daysLeft: rem };
+      }
+    } else if (p.pendingTravel) {
+      const tDays = Math.max(1, CITY_MAP[p.pendingTravel.cityId]?.travelDays ?? 1);
+      if (tDays <= 1) {
+        arriveCityId = p.pendingTravel.cityId;
+        arriveWithBribe = p.pendingTravel.withBribe;
+      } else {
+        p.inTransit = {
+          cityId: p.pendingTravel.cityId,
+          daysLeft: tDays - 1,
+          withBribe: p.pendingTravel.withBribe,
+        };
+        const dest = CITY_MAP[p.pendingTravel.cityId];
+        p.state = appendLog(
+          p.state,
+          'info',
+          `بدأت رحلتك إلى ${dest?.nameAr || p.pendingTravel.cityId} (الوصول بعد ${tDays - 1} يوم).`,
+          `Departed toward ${dest?.nameEn || p.pendingTravel.cityId} (arriving in ${tDays - 1}d).`
+        );
+      }
+    }
 
     p.state.saturation = room.sharedSaturation;
     p.state.thirst = room.sharedThirst;
@@ -677,11 +711,12 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
       electionPending: false,
     };
 
+    // Every player advances EXACTLY 1 day per room turn; only idx === 0 runs shared world ticks
     p.state = advanceDays(
       p.state,
-      daysToStep,
-      travel?.cityId,
-      travel?.withBribe ?? false,
+      1,
+      arriveCityId,
+      arriveWithBribe,
       p.playerId,
       idx === 0
     );
@@ -692,8 +727,14 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
     if (idx === 0) {
       room.sharedMapEvents = p.state.mapEvents || [];
     }
-    p.ready = false;
     p.pendingTravel = null;
+    // If interrupted by raid/trial/gameover, cancel transit; otherwise keep in-transit players auto-ready
+    if (p.state.activeRaid || p.state.activeTrial || p.state.gameOver) {
+      p.inTransit = null;
+      p.ready = false;
+    } else {
+      p.ready = Boolean(p.inTransit);
+    }
   }
 
   if (activePlayers[0]) {
@@ -847,6 +888,7 @@ io.on('connection', (socket) => {
       rooms[code] = room;
       persistRoom(room);
       socket.join(code);
+      socket.emit('session_auth', { code, playerId: pid, authToken });
       broadcastRoom(room);
     }
   );
@@ -892,6 +934,7 @@ io.on('connection', (socket) => {
           existing.disconnectedAt = null;
           existing.name = cleanName;
           socket.join(cleanCode);
+          socket.emit('session_auth', { code: cleanCode, playerId: pid, authToken: existing.authToken });
           syncRoomCouncilToPlayers(room);
           persistRoom(room);
           broadcastRoom(room);
@@ -917,9 +960,10 @@ io.on('connection', (socket) => {
       initial.wholesaleListings = room.sharedWholesaleListings;
       initial.mapEvents = room.sharedMapEvents || [];
 
+      const newAuthToken = generateAuthToken();
       room.players[pid] = {
         playerId: pid,
-        authToken: generateAuthToken(),
+        authToken: newAuthToken,
         socketId: socket.id,
         connected: true,
         disconnectedAt: null,
@@ -927,6 +971,7 @@ io.on('connection', (socket) => {
         ready: false,
         autoVoteMode: 'manual',
         pendingTravel: null,
+        inTransit: null,
         bribedRivals: [],
         state: initial,
       };
@@ -938,6 +983,7 @@ io.on('connection', (socket) => {
       persistRoom(room);
 
       socket.join(cleanCode);
+      socket.emit('session_auth', { code: cleanCode, playerId: pid, authToken: newAuthToken });
       broadcastRoom(room);
     }
   );
@@ -966,6 +1012,7 @@ io.on('connection', (socket) => {
       slot.connected = true;
       slot.disconnectedAt = null;
       socket.join(cleanCode);
+      socket.emit('session_auth', { code: cleanCode, playerId: slot.playerId, authToken: slot.authToken });
       syncRoomCouncilToPlayers(room);
       persistRoom(room);
       broadcastRoom(room);
@@ -1608,9 +1655,14 @@ io.on('connection', (socket) => {
         }
         case 'queue_travel': {
           const cityId = cleanStr(p.cityId, 32);
+          const targetCity = cityId ? CITY_MAP[cityId] : undefined;
+          const nw = getNetWorth(slot.state, slot.playerId);
           if (
-            cityId &&
-            CITY_MAP[cityId] &&
+            targetCity &&
+            cityId !== slot.state.cityId &&
+            (targetCity.unlockMinNetWorth <= 0 || nw >= targetCity.unlockMinNetWorth) &&
+            !isLayingLow(slot.state) &&
+            !slot.inTransit &&
             !room.council.electionPending &&
             !slot.state.activeRaid &&
             !slot.state.activeTrial &&
