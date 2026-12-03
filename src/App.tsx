@@ -110,24 +110,63 @@ import { CITY_MAP } from './data/cities';
 import { SFX } from './utils/sound';
 import { formatMoney } from './utils/format';
 import { useMultiplayer } from './hooks/useMultiplayer';
+import {
+  dispatchNestedBackEvent,
+  initNativeChrome,
+  registerNativeBackHandler,
+} from './utils/nativeBridge';
 import { TopBar } from './components/TopBar';
 import { MarketTab } from './components/MarketTab';
-import { TravelTab } from './components/TravelTab';
-import { BankFrontTab } from './components/BankFrontTab';
-import { GangTab } from './components/GangTab';
-import { CouncilTab } from './components/CouncilTab';
-import { AssetsTab } from './components/AssetsTab';
 import { PagerPanel } from './components/PagerPanel';
-import { RaidModal } from './components/RaidModal';
-import { TrialModal } from './components/TrialModal';
-import { ElectionModal } from './components/ElectionModal';
-import { MultiplayerModal } from './components/MultiplayerModal';
-import { ReputationModal } from './components/ReputationModal';
 import { RankEmblem } from './components/RankEmblem';
-import { SaveLoadModal } from './components/SaveLoadModal';
-import { CargoModal } from './components/CargoModal';
-import { LedgerModal } from './components/LedgerModal';
-import { HeatModal } from './components/HeatModal';
+
+// Code-split secondary tabs & modals for fast Android/mobile first paint
+const TravelTab = lazy(() =>
+  import('./components/TravelTab').then((m) => ({ default: m.TravelTab }))
+);
+const BankFrontTab = lazy(() =>
+  import('./components/BankFrontTab').then((m) => ({ default: m.BankFrontTab }))
+);
+const GangTab = lazy(() =>
+  import('./components/GangTab').then((m) => ({ default: m.GangTab }))
+);
+const CouncilTab = lazy(() =>
+  import('./components/CouncilTab').then((m) => ({ default: m.CouncilTab }))
+);
+const AssetsTab = lazy(() =>
+  import('./components/AssetsTab').then((m) => ({ default: m.AssetsTab }))
+);
+const RaidModal = lazy(() =>
+  import('./components/RaidModal').then((m) => ({ default: m.RaidModal }))
+);
+const TrialModal = lazy(() =>
+  import('./components/TrialModal').then((m) => ({ default: m.TrialModal }))
+);
+const ElectionModal = lazy(() =>
+  import('./components/ElectionModal').then((m) => ({ default: m.ElectionModal }))
+);
+const MultiplayerModal = lazy(() =>
+  import('./components/MultiplayerModal').then((m) => ({
+    default: m.MultiplayerModal,
+  }))
+);
+const ReputationModal = lazy(() =>
+  import('./components/ReputationModal').then((m) => ({
+    default: m.ReputationModal,
+  }))
+);
+const SaveLoadModal = lazy(() =>
+  import('./components/SaveLoadModal').then((m) => ({ default: m.SaveLoadModal }))
+);
+const CargoModal = lazy(() =>
+  import('./components/CargoModal').then((m) => ({ default: m.CargoModal }))
+);
+const LedgerModal = lazy(() =>
+  import('./components/LedgerModal').then((m) => ({ default: m.LedgerModal }))
+);
+const HeatModal = lazy(() =>
+  import('./components/HeatModal').then((m) => ({ default: m.HeatModal }))
+);
 
 const CodexModal = lazy(() =>
   import('./components/CodexModal').then((m) => ({ default: m.CodexModal }))
@@ -213,6 +252,23 @@ export default function App() {
   const tutorialBaselineRef = useRef<GameState | null>(null);
   const tutorialEnteredStepKeyRef = useRef<string>('');
   const tutorialRunNonceRef = useRef<number>(0);
+
+  // Android Hardware Back double-press-to-exit toast state
+  const [exitPromptVisible, setExitPromptVisible] = useState(false);
+  const exitPromptVisibleRef = useRef(false);
+  const exitPromptTimerRef = useRef<number | null>(null);
+  const nativeBackHandlerRef = useRef<() => boolean>(() => true);
+
+  useEffect(() => {
+    void initNativeChrome();
+    const unregister = registerNativeBackHandler(() => nativeBackHandlerRef.current());
+    return () => {
+      unregister();
+      if (exitPromptTimerRef.current !== null) {
+        window.clearTimeout(exitPromptTimerRef.current);
+      }
+    };
+  }, []);
 
   // Desktop Floating Smart Dock (appears smoothly on scroll past top tab bar)
   const [showFloatingDock, setShowFloatingDock] = useState(false);
@@ -831,6 +887,87 @@ export default function App() {
       }
     : null;
 
+  nativeBackHandlerRef.current = () => {
+    // 1. Let nested component modals/drawers (TopBar menu, Debt, BankTransfer) consume Back first
+    if (dispatchNestedBackEvent()) return true;
+
+    // 2. Close App-level modals in top-to-bottom visual priority
+    if (tutorialHubOpen) {
+      setTutorialHubOpen(false);
+      return true;
+    }
+    if (pendingNewGame) {
+      setPendingNewGame(null);
+      return true;
+    }
+    if (codexOpen) {
+      setCodexOpen(false);
+      return true;
+    }
+    if (sandboxPanelOpen) {
+      setSandboxPanelOpen(false);
+      return true;
+    }
+    if (ledgerModalOpen) {
+      setLedgerModalOpen(false);
+      return true;
+    }
+    if (heatModalOpen) {
+      setHeatModalOpen(false);
+      return true;
+    }
+    if (cargoModalOpen) {
+      setCargoModalOpen(false);
+      return true;
+    }
+    if (savesModalOpen) {
+      setSavesModalOpen(false);
+      return true;
+    }
+    if (repModalOpen) {
+      setRepModalOpen(false);
+      return true;
+    }
+    if (mpModalOpen) {
+      setMpModalOpen(false);
+      return true;
+    }
+    if (mobilePagerOpen) {
+      setMobilePagerOpen(false);
+      return true;
+    }
+
+    // 3. Never exit abruptly during an active Raid, Trial, or Council Election
+    if (state.activeRaid || state.activeTrial || state.council?.electionPending) {
+      return true;
+    }
+
+    // 4. Return to home Market tab from secondary tabs
+    if (tab !== 'market') {
+      setTab('market');
+      return true;
+    }
+
+    // 5. Double-press Back within 2.2s to exit Android app cleanly
+    if (exitPromptVisibleRef.current) {
+      exitPromptVisibleRef.current = false;
+      setExitPromptVisible(false);
+      return false;
+    }
+
+    exitPromptVisibleRef.current = true;
+    setExitPromptVisible(true);
+    if (exitPromptTimerRef.current !== null) {
+      window.clearTimeout(exitPromptTimerRef.current);
+    }
+    exitPromptTimerRef.current = window.setTimeout(() => {
+      exitPromptVisibleRef.current = false;
+      setExitPromptVisible(false);
+      exitPromptTimerRef.current = null;
+    }, 2200);
+    return true;
+  };
+
   const readyCount = mpRoom
     ? mpRoom.leaderboard.filter((p) => !p.gameOver && p.ready).length
     : 0;
@@ -1060,6 +1197,13 @@ export default function App() {
             />
           )}
 
+          <Suspense
+            fallback={
+              <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-8 text-center text-xs font-mono text-zinc-400">
+                {isAr ? 'جاري التحميل...' : 'Loading view...'}
+              </div>
+            }
+          >
           {tab === 'travel' && (
             <TravelTab
               state={state}
@@ -1248,6 +1392,7 @@ export default function App() {
               onSetAutoVoteMode={handleSetAutoVoteMode}
             />
           )}
+          </Suspense>
         </section>
 
         {/* Desktop Sidebar PagerPanel (direct grid child so lg:sticky tracks scroll cleanly) */}
@@ -1559,29 +1704,41 @@ export default function App() {
         )}
       </Suspense>
 
-      <RaidModal state={state} lang={lang} myActorId={myActorId} onChoice={handleRaidChoice} />
-      <TrialModal state={state} lang={lang} onChoice={handleTrialChoice} />
-      <ElectionModal
-        state={state}
-        lang={lang}
-        myActorId={myActorId}
-        myVoteSubmitted={mpRoom?.myVoteSubmitted ?? false}
-        electionStatus={mpRoom?.electionStatus ?? null}
-        onVote={(candidateId) => {
-          SFX.pager();
-          if (mpRoom) emitMp('council_vote', { candidateId });
-          else setLocalState((s) => castElectionVote(s, candidateId));
-        }}
-        onSetAutoVoteMode={handleSetAutoVoteMode}
-        onForceTally={
-          mpRoom
-            ? () => {
-                SFX.pager();
-                emitMp('force_tally_election');
-              }
-            : undefined
-        }
-      />
+      {Boolean(state.activeRaid) && (
+        <Suspense fallback={null}>
+          <RaidModal state={state} lang={lang} myActorId={myActorId} onChoice={handleRaidChoice} />
+        </Suspense>
+      )}
+      {Boolean(state.activeTrial) && (
+        <Suspense fallback={null}>
+          <TrialModal state={state} lang={lang} onChoice={handleTrialChoice} />
+        </Suspense>
+      )}
+      {Boolean(state.council?.electionPending) && (
+        <Suspense fallback={null}>
+          <ElectionModal
+            state={state}
+            lang={lang}
+            myActorId={myActorId}
+            myVoteSubmitted={mpRoom?.myVoteSubmitted ?? false}
+            electionStatus={mpRoom?.electionStatus ?? null}
+            onVote={(candidateId) => {
+              SFX.pager();
+              if (mpRoom) emitMp('council_vote', { candidateId });
+              else setLocalState((s) => castElectionVote(s, candidateId));
+            }}
+            onSetAutoVoteMode={handleSetAutoVoteMode}
+            onForceTally={
+              mpRoom
+                ? () => {
+                    SFX.pager();
+                    emitMp('force_tally_election');
+                  }
+                : undefined
+            }
+          />
+        </Suspense>
+      )}
 
       <Suspense
         fallback={
@@ -1597,80 +1754,100 @@ export default function App() {
         )}
       </Suspense>
 
-      <ReputationModal
-        open={repModalOpen}
-        state={state}
-        lang={lang}
-        myActorId={myActorId}
-        onClose={() => setRepModalOpen(false)}
-      />
+      {repModalOpen && (
+        <Suspense fallback={null}>
+          <ReputationModal
+            open={repModalOpen}
+            state={state}
+            lang={lang}
+            myActorId={myActorId}
+            onClose={() => setRepModalOpen(false)}
+          />
+        </Suspense>
+      )}
 
-      <SaveLoadModal
-        open={savesModalOpen}
-        state={state}
-        lang={lang}
-        isOnline={Boolean(mpRoom)}
-        sandboxUsed={sandboxEverUsed}
-        onClose={() => setSavesModalOpen(false)}
-        onLoadSave={handleLoadSave}
-      />
+      {savesModalOpen && (
+        <Suspense fallback={null}>
+          <SaveLoadModal
+            open={savesModalOpen}
+            state={state}
+            lang={lang}
+            isOnline={Boolean(mpRoom)}
+            sandboxUsed={sandboxEverUsed}
+            onClose={() => setSavesModalOpen(false)}
+            onLoadSave={handleLoadSave}
+          />
+        </Suspense>
+      )}
 
-      <CargoModal
-        open={cargoModalOpen}
-        state={state}
-        lang={lang}
-        onClose={() => setCargoModalOpen(false)}
-        onSell={(id, qty) => {
-          SFX.cash();
-          if (mpRoom) emitMp('sell', { id, qty });
-          else setLocalState((s) => sellCommodity(s, id, qty));
-        }}
-        onDepositStash={(id, qty) => {
-          SFX.pager();
-          if (mpRoom) emitMp('stash_deposit', { id, qty });
-          else setLocalState((s) => depositCargoToStash(s, id, qty));
-        }}
-        onDumpCargo={(id, qty) => {
-          SFX.danger();
-          if (mpRoom) emitMp('dump_cargo', { id, qty });
-          else setLocalState((s) => dumpCargo(s, id, qty, 'player'));
-        }}
-      />
+      {cargoModalOpen && (
+        <Suspense fallback={null}>
+          <CargoModal
+            open={cargoModalOpen}
+            state={state}
+            lang={lang}
+            onClose={() => setCargoModalOpen(false)}
+            onSell={(id, qty) => {
+              SFX.cash();
+              if (mpRoom) emitMp('sell', { id, qty });
+              else setLocalState((s) => sellCommodity(s, id, qty));
+            }}
+            onDepositStash={(id, qty) => {
+              SFX.pager();
+              if (mpRoom) emitMp('stash_deposit', { id, qty });
+              else setLocalState((s) => depositCargoToStash(s, id, qty));
+            }}
+            onDumpCargo={(id, qty) => {
+              SFX.danger();
+              if (mpRoom) emitMp('dump_cargo', { id, qty });
+              else setLocalState((s) => dumpCargo(s, id, qty, 'player'));
+            }}
+          />
+        </Suspense>
+      )}
 
-      <LedgerModal
-        open={ledgerModalOpen}
-        state={state}
-        lang={lang}
-        onClose={() => setLedgerModalOpen(false)}
-      />
+      {ledgerModalOpen && (
+        <Suspense fallback={null}>
+          <LedgerModal
+            open={ledgerModalOpen}
+            state={state}
+            lang={lang}
+            onClose={() => setLedgerModalOpen(false)}
+          />
+        </Suspense>
+      )}
 
-      <HeatModal
-        open={heatModalOpen}
-        state={state}
-        lang={lang}
-        myActorId={myActorId}
-        onClose={() => setHeatModalOpen(false)}
-        onGoDark={() => {
-          SFX.pager();
-          if (mpRoom) emitMp('heat_go_dark');
-          else setLocalState((s) => activateGoDark(s, 'player'));
-        }}
-        onBreakCover={() => {
-          SFX.pager();
-          if (mpRoom) emitMp('heat_break_cover');
-          else setLocalState((s) => breakCoverEarly(s));
-        }}
-        onBurnDossier={() => {
-          SFX.cash();
-          if (mpRoom) emitMp('heat_burn_dossier');
-          else applyLocalWithBankruptcy((s) => burnFederalDossier(s, 'player'));
-        }}
-        onScapegoat={() => {
-          SFX.danger();
-          if (mpRoom) emitMp('heat_scapegoat');
-          else applyLocalWithBankruptcy((s) => executePreemptiveScapegoat(s, 'player'));
-        }}
-      />
+      {heatModalOpen && (
+        <Suspense fallback={null}>
+          <HeatModal
+            open={heatModalOpen}
+            state={state}
+            lang={lang}
+            myActorId={myActorId}
+            onClose={() => setHeatModalOpen(false)}
+            onGoDark={() => {
+              SFX.pager();
+              if (mpRoom) emitMp('heat_go_dark');
+              else setLocalState((s) => activateGoDark(s, 'player'));
+            }}
+            onBreakCover={() => {
+              SFX.pager();
+              if (mpRoom) emitMp('heat_break_cover');
+              else setLocalState((s) => breakCoverEarly(s));
+            }}
+            onBurnDossier={() => {
+              SFX.cash();
+              if (mpRoom) emitMp('heat_burn_dossier');
+              else applyLocalWithBankruptcy((s) => burnFederalDossier(s, 'player'));
+            }}
+            onScapegoat={() => {
+              SFX.danger();
+              if (mpRoom) emitMp('heat_scapegoat');
+              else applyLocalWithBankruptcy((s) => executePreemptiveScapegoat(s, 'player'));
+            }}
+          />
+        </Suspense>
+      )}
 
       {pendingNewGame && (
         <div
@@ -1757,14 +1934,32 @@ export default function App() {
         </Suspense>
       )}
 
-      <MultiplayerModal
-        open={mpModalOpen}
-        lang={lang}
-        error={mpError}
-        onClose={() => setMpModalOpen(false)}
-        onCreateRoom={handleCreateRoom}
-        onJoinRoom={handleJoinRoom}
-      />
+      {mpModalOpen && (
+        <Suspense fallback={null}>
+          <MultiplayerModal
+            open={mpModalOpen}
+            lang={lang}
+            error={mpError}
+            onClose={() => setMpModalOpen(false)}
+            onCreateRoom={handleCreateRoom}
+            onJoinRoom={handleJoinRoom}
+          />
+        </Suspense>
+      )}
+
+      {exitPromptVisible && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-28 lg:bottom-8 inset-x-0 z-[80] flex justify-center px-4 pointer-events-none"
+        >
+          <div className="bg-zinc-900/95 border border-zinc-700 text-zinc-100 text-xs font-bold px-4 py-2.5 rounded-full shadow-2xl backdrop-blur-md">
+            {isAr
+              ? 'اضغط رجوع مرة أخرى للخروج من التطبيق'
+              : 'Press Back again to exit Black Ledger'}
+          </div>
+        </div>
+      )}
 
       {state.gameOver && (
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">

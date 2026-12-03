@@ -28,6 +28,7 @@ import {
   getEffectiveOffshoreRepatriationRate,
 } from '../engine/worldEvents';
 import { getCargoDowngradeStatus, getFrontDowngradeStatus } from '../engine/turnProcessor';
+import { subscribeNestedBack } from '../utils/nativeBridge';
 import { BankAccountId, BankTransferModal } from './BankTransferModal';
 
 interface Props {
@@ -89,6 +90,11 @@ export const BankFrontTab: React.FC<Props> = ({
     const t = setTimeout(() => setConfirmKey(null), 4000);
     return () => clearTimeout(t);
   }, [confirmKey]);
+
+  useEffect(() => {
+    if (transferModalFrom === null) return;
+    return subscribeNestedBack(() => setTransferModalFrom(null));
+  }, [transferModalFrom]);
 
   const frontDown = getFrontDowngradeStatus(state);
   const cargoDown = getCargoDowngradeStatus(state);

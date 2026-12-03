@@ -29,6 +29,7 @@ import { isBankrupt } from '../engine/turnProcessor';
 import { getReputationEffects } from '../engine/reputation';
 import { RankEmblem } from './RankEmblem';
 import { formatMoney } from '../utils/format';
+import { subscribeNestedBack } from '../utils/nativeBridge';
 
 interface Props {
   state: GameState;
@@ -128,15 +129,20 @@ export const TopBar: React.FC<Props> = ({
 
   useEffect(() => {
     if (!debtModalOpen && !surrenderModalOpen && !mobileMenuOpen) return;
+    const closeAll = () => {
+      setDebtModalOpen(false);
+      setSurrenderModalOpen(false);
+      setMobileMenuOpen(false);
+    };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setDebtModalOpen(false);
-        setSurrenderModalOpen(false);
-        setMobileMenuOpen(false);
-      }
+      if (e.key === 'Escape') closeAll();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const unsubBack = subscribeNestedBack(closeAll);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      unsubBack();
+    };
   }, [debtModalOpen, surrenderModalOpen, mobileMenuOpen]);
 
   const openDebtModal = () => {

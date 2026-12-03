@@ -33,6 +33,7 @@ import {
 import { GameState, Lang } from '../engine/types';
 import { RankEmblem } from './RankEmblem';
 import { formatMoney } from '../utils/format';
+import { exportSaveFileSmart } from '../utils/nativeBridge';
 
 interface Props {
   open: boolean;
@@ -76,18 +77,13 @@ function integrityBadge(integrity: RunIntegrity, isAr: boolean) {
   };
 }
 
-function triggerDownload(envelope: SaveEnvelope) {
-  const blob = new Blob([serializeSaveFile(envelope)], {
-    type: 'application/json;charset=utf-8',
-  });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = buildExportFilename(envelope.meta);
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+async function triggerSmartExport(envelope: SaveEnvelope, isAr: boolean) {
+  const filename = buildExportFilename(envelope.meta);
+  const content = serializeSaveFile(envelope);
+  const title = isAr
+    ? `ملف حفظ Black Ledger (${envelope.meta.label})`
+    : `Black Ledger Save (${envelope.meta.label})`;
+  return exportSaveFileSmart(filename, content, title);
 }
 
 export const SaveLoadModal: React.FC<Props> = ({
@@ -200,6 +196,42 @@ export const SaveLoadModal: React.FC<Props> = ({
     });
   };
 
+  const handleExportEnvelope = async (env: SaveEnvelope) => {
+    const res = await triggerSmartExport(env, isAr);
+    if (res.method === 'cancelled') return;
+    if (!res.ok) {
+      setFeedback({
+        type: 'err',
+        text: isAr
+          ? 'تعذّر تصدير ملف الحفظ على هذا الجهاز.'
+          : 'Failed to export save file on this device.',
+      });
+      return;
+    }
+    if (res.method === 'native_share' || res.method === 'web_share') {
+      setFeedback({
+        type: 'ok',
+        text: isAr
+          ? 'تم تجهيز ملف الحفظ (.blsave) للمشاركة أو الحفظ على الجهاز.'
+          : 'Save file (.blsave) shared / saved via native share sheet.',
+      });
+    } else if (res.method === 'clipboard') {
+      setFeedback({
+        type: 'ok',
+        text: isAr
+          ? 'تم نسخ بيانات الحفظ إلى الحافظة (Clipboard) كنسخة احتياطية.'
+          : 'Save JSON copied to clipboard as a portable backup.',
+      });
+    } else {
+      setFeedback({
+        type: 'ok',
+        text: isAr
+          ? 'تم تنزيل ملف الحفظ (.blsave) — يمكنك نقله لأي جهاز آخر.'
+          : 'Downloaded .blsave file — transfer it to any device.',
+      });
+    }
+  };
+
   const handleExportCurrent = () => {
     if (crisisLocked) {
       setFeedback({
@@ -211,13 +243,7 @@ export const SaveLoadModal: React.FC<Props> = ({
       return;
     }
     const env = buildSaveEnvelope(state, 'export', customLabel, sandboxUsed);
-    triggerDownload(env);
-    setFeedback({
-      type: 'ok',
-      text: isAr
-        ? 'تم تنزيل ملف الحفظ (.blsave) — يمكنك نقله لأي جهاز آخر.'
-        : 'Downloaded .blsave file — transfer it to any device.',
-    });
+    void handleExportEnvelope(env);
   };
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -448,7 +474,7 @@ export const SaveLoadModal: React.FC<Props> = ({
 
                   <button
                     type="button"
-                    onClick={() => triggerDownload(autoSave)}
+                    onClick={() => void handleExportEnvelope(autoSave)}
                     className="flex items-center gap-1 bg-zinc-950 hover:bg-zinc-800 text-zinc-200 border border-zinc-700 px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer shrink-0"
                   >
                     <Download className="w-3.5 h-3.5" />
@@ -576,7 +602,7 @@ export const SaveLoadModal: React.FC<Props> = ({
 
                         <button
                           type="button"
-                          onClick={() => triggerDownload(slot)}
+                          onClick={() => void handleExportEnvelope(slot)}
                           className="min-h-[36px] flex items-center justify-center gap-1 bg-zinc-950 hover:bg-zinc-800 text-sky-300 border border-zinc-700 rounded-lg font-semibold cursor-pointer"
                         >
                           <Download className="w-3.5 h-3.5" />
