@@ -862,6 +862,12 @@ export function resolveRaidChoice(
           detailAr: `خسرت بضاعة جيبك و$${dirtyLost.toLocaleString()} (${Math.round(cashLossRate * 100)}% كاش قذر)${moveNoteAr}`,
           detailEn: `Lost pocket cargo & $${dirtyLost.toLocaleString()} (${Math.round(cashLossRate * 100)}% dirty cash)${moveNoteEn}`,
           severity: 'warn',
+          heatDelta: Math.round((nextHeat - state.heat) * 10) / 10,
+          factors: [
+            { code: 'escape_odds', val: Math.round(raid.escapeChance * 100), unit: '%', tone: 'info' },
+            ...(dirtyLost > 0 ? [{ code: 'dirty_cash_lost', val: -dirtyLost, unit: '$' as const, tone: 'neg' as const }] : []),
+            { code: 'heat_change', val: Math.round((nextHeat - state.heat) * 10) / 10, unit: '%', tone: 'pos' },
+          ],
         },
         { totalFinesAndBribes: dirtyLost }
       );
@@ -930,6 +936,13 @@ export function resolveRaidChoice(
           detailAr: `الخسائر: ${attr.casualties} قتلى • ${attr.weaponsLost} أسلحة مفقودة/تالفة • ${attr.ammoSpent} ذخيرة مستهلكة`,
           detailEn: `Losses: ${attr.casualties} KIA • ${attr.weaponsLost} weapons lost/broken • ${attr.ammoSpent} ammo spent`,
           severity: 'positive',
+          heatDelta: Math.round((nextWinHeat - state.heat) * 10) / 10,
+          factors: [
+            { code: 'firefight_odds', val: Math.round(raid.firefightChance * 100), unit: '%', tone: 'info' },
+            { code: 'fighters_lost', val: attr.casualties, unit: 'u', tone: attr.casualties > 0 ? 'neg' : 'pos' },
+            { code: 'weapons_lost', val: attr.weaponsLost, unit: 'u', tone: attr.weaponsLost > 0 ? 'warn' : 'pos' },
+            { code: 'ammo_used', val: attr.ammoSpent, unit: 'u', tone: 'info' },
+          ],
         },
         {
           firefightsWon: 1,
@@ -961,6 +974,12 @@ export function resolveRaidChoice(
         detailAr: `الخسائر: ${attr.casualties} قتلى • ${attr.weaponsLost} أسلحة مفقودة • ${attr.ammoSpent} ذخيرة • إحالة للاعتقال`,
         detailEn: `Losses: ${attr.casualties} KIA • ${attr.weaponsLost} weapons lost • ${attr.ammoSpent} ammo spent • Arrested`,
         severity: 'danger',
+        factors: [
+          { code: 'firefight_odds', val: Math.round(raid.firefightChance * 100), unit: '%', tone: 'warn' },
+          { code: 'fighters_lost', val: attr.casualties, unit: 'u', tone: 'neg' },
+          { code: 'weapons_lost', val: attr.weaponsLost, unit: 'u', tone: 'neg' },
+          { code: 'ammo_used', val: attr.ammoSpent, unit: 'u', tone: 'info' },
+        ],
       },
       {
         firefightsLost: 1,
@@ -1115,6 +1134,12 @@ export function resolveRaidChoice(
         detailAr: `تم إغلاق الملف مؤقتًا وتبريد -40% Heat`,
         detailEn: `File closed & -40% Heat relief`,
         severity: 'warn',
+        heatDelta: Math.round((Math.max(heatFloorBribe, Math.max(10, state.heat - 40)) - state.heat) * 10) / 10,
+        factors: [
+          { code: 'bribe_odds', val: Math.round(raid.bribeChance * 100), unit: '%', tone: 'info' },
+          { code: 'bribe_paid', val: -raid.bribeCost, unit: '$', tone: 'neg' },
+          { code: 'heat_change', val: -40, unit: '%', tone: 'pos' },
+        ],
       },
       { totalFinesAndBribes: raid.bribeCost }
     );
@@ -1255,6 +1280,11 @@ function initiateLegalCase(
       detailAr: `${reasonAr} • المصادرة: كاش قذر $${seizedDirtyCash.toLocaleString()} وبضاعة $${seizedCargoValue.toLocaleString()} • قوة الملف: ${caseStrength}%`,
       detailEn: `${reasonEn} • Seized: $${seizedDirtyCash.toLocaleString()} dirty cash & $${seizedCargoValue.toLocaleString()} cargo • Case: ${caseStrength}%`,
       severity: 'danger',
+      factors: [
+        { code: 'case_strength', val: caseStrength, unit: '%', tone: 'neg' },
+        ...(seizedDirtyCash > 0 ? [{ code: 'dirty_cash_lost', val: -seizedDirtyCash, unit: '$' as const, tone: 'neg' as const }] : []),
+        ...(seizedCargoValue > 0 ? [{ code: 'cargo_seized_val', val: -seizedCargoValue, unit: '$' as const, tone: 'neg' as const }] : []),
+      ],
     }
   );
 

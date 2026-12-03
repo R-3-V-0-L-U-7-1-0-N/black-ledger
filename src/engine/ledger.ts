@@ -1,11 +1,14 @@
 import {
+  DailyLedgerSnapshot,
   GameState,
   LedgerEntry,
+  LedgerFactor,
   LedgerLifetimeStats,
   LedgerState,
 } from './types';
 
 export const LEDGER_MAX_ENTRIES = 400;
+export const LEDGER_MAX_SNAPSHOTS = 90;
 
 export function createInitialLifetimeStats(): LedgerLifetimeStats {
   return {
@@ -35,12 +38,79 @@ export function createInitialLedger(): LedgerState {
     seq: 0,
     entries: [],
     stats: createInitialLifetimeStats(),
+    dailySnapshots: [],
   };
 }
 
 function finiteNum(val: unknown): number {
   const n = Number(val);
   return Number.isFinite(n) ? n : 0;
+}
+
+function normalizeFactors(raw: unknown): LedgerFactor[] {
+  if (!Array.isArray(raw)) return [];
+  const out: LedgerFactor[] = [];
+  for (const f of raw) {
+    if (!f || typeof f !== 'object') continue;
+    const obj = f as Partial<LedgerFactor>;
+    if (typeof obj.code !== 'string' || !obj.code) continue;
+    const val = Number(obj.val);
+    if (!Number.isFinite(val)) continue;
+    out.push({
+      code: obj.code,
+      val,
+      ...(obj.unit ? { unit: obj.unit } : {}),
+      ...(obj.tone ? { tone: obj.tone } : {}),
+    });
+  }
+  return out.slice(0, 18);
+}
+
+function normalizeSnapshots(raw: unknown): DailyLedgerSnapshot[] {
+  if (!Array.isArray(raw)) return [];
+  const out: DailyLedgerSnapshot[] = [];
+  for (const s of raw) {
+    if (!s || typeof s !== 'object') continue;
+    const obj = s as Partial<DailyLedgerSnapshot>;
+    const day = Math.max(1, Math.floor(finiteNum(obj.day)));
+    const cityId = typeof obj.cityId === 'string' && obj.cityId ? obj.cityId : 'bronx';
+    out.push({
+      day,
+      cityId,
+      ...(obj.layingLow ? { layingLow: true } : {}),
+      ...(obj.inTransit ? { inTransit: true } : {}),
+      dirtyCash: Math.round(finiteNum(obj.dirtyCash)),
+      cleanCash: Math.round(finiteNum(obj.cleanCash)),
+      bankTotal: Math.round(finiteNum(obj.bankTotal)),
+      debt: Math.round(finiteNum(obj.debt)),
+      netWorth: Math.round(finiteNum(obj.netWorth)),
+      heat: Math.round(finiteNum(obj.heat) * 10) / 10,
+      suspicion: Math.round(finiteNum(obj.suspicion) * 10) / 10,
+      loyalty: Math.round(finiteNum(obj.loyalty)),
+      rp: Math.round(finiteNum(obj.rp)),
+      cashStart: Math.round(finiteNum(obj.cashStart)),
+      cashEnd: Math.round(finiteNum(obj.cashEnd)),
+      cashDelta: Math.round(finiteNum(obj.cashDelta)),
+      netWorthStart: Math.round(finiteNum(obj.netWorthStart)),
+      netWorthDelta: Math.round(finiteNum(obj.netWorthDelta)),
+      debtDelta: Math.round(finiteNum(obj.debtDelta)),
+      heatStart: Math.round(finiteNum(obj.heatStart) * 10) / 10,
+      heatDelta: Math.round(finiteNum(obj.heatDelta) * 10) / 10,
+      suspicionDelta: Math.round(finiteNum(obj.suspicionDelta) * 10) / 10,
+      loyaltyDelta: Math.round(finiteNum(obj.loyaltyDelta)),
+      rpDelta: Math.round(finiteNum(obj.rpDelta)),
+      cashFactors: normalizeFactors(obj.cashFactors),
+      heatFactors: normalizeFactors(obj.heatFactors),
+      ...(Array.isArray(obj.riskFlags) && obj.riskFlags.length > 0
+        ? {
+            riskFlags: obj.riskFlags
+              .filter((x): x is string => typeof x === 'string' && x.length > 0)
+              .slice(0, 8),
+          }
+        : {}),
+    });
+  }
+  return out.slice(0, LEDGER_MAX_SNAPSHOTS);
 }
 
 export function normalizeLedgerState(ledger?: LedgerState | null): LedgerState {
@@ -76,6 +146,7 @@ export function normalizeLedgerState(ledger?: LedgerState | null): LedgerState {
       ? ledger.entries.slice(0, LEDGER_MAX_ENTRIES)
       : [],
     stats: { ...baseStats, ...mergedStats },
+    dailySnapshots: normalizeSnapshots(ledger.dailySnapshots),
   };
 }
 
@@ -118,6 +189,30 @@ export function recordLedger(
       seq: nextSeq,
       entries: [fullEntry, ...cur.entries].slice(0, LEDGER_MAX_ENTRIES),
       stats: nextStats,
+      dailySnapshots: cur.dailySnapshots || [],
+    },
+  };
+}
+
+/**
+ * Upserts a compact Daily Opening->Closing Snapshot into the 90-day ring buffer.
+ * Keeps newest day first and guarantees zero duplicate day snapshots.
+ */
+export function recordDailySnapshot(
+  state: GameState,
+  snapshot: DailyLedgerSnapshot
+): GameState {
+  const cur = normalizeLedgerState(state.ledger);
+  const filtered = (cur.dailySnapshots || []).filter((s) => s.day !== snapshot.day);
+  const nextSnapshots = [snapshot, ...filtered]
+    .sort((a, b) => b.day - a.day)
+    .slice(0, LEDGER_MAX_SNAPSHOTS);
+
+  return {
+    ...state,
+    ledger: {
+      ...cur,
+      dailySnapshots: nextSnapshots,
     },
   };
 }

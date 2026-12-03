@@ -407,6 +407,19 @@ export interface LoanSharkState {
 
 export type LedgerCategory = 'finance' | 'trade' | 'gang' | 'empire';
 
+export type LedgerFactorUnit = '$' | '%' | 'x' | 'u' | 'd' | 'rp' | 'pts';
+
+export interface LedgerFactor {
+  /** Compact i18n key translated in UI to keep Socket.IO & Save payloads lightweight */
+  code: string;
+  /** Numeric value for this factor */
+  val: number;
+  /** Display unit */
+  unit?: LedgerFactorUnit;
+  /** Semantic color hint */
+  tone?: 'pos' | 'neg' | 'warn' | 'info';
+}
+
 export interface LedgerEntry {
   id: string;
   day: number;
@@ -424,6 +437,42 @@ export interface LedgerEntry {
   qty?: number;
   unitPrice?: number;
   severity?: 'neutral' | 'positive' | 'warn' | 'danger';
+  /** Ledger v2: structured cause-and-effect factors & non-cash deltas (optional for legacy saves) */
+  factors?: LedgerFactor[];
+  heatDelta?: number;
+  suspicionDelta?: number;
+  loyaltyDelta?: number;
+  rpDelta?: number;
+}
+
+export interface DailyLedgerSnapshot {
+  day: number;
+  cityId: string;
+  layingLow?: boolean;
+  inTransit?: boolean;
+  dirtyCash: number;
+  cleanCash: number;
+  bankTotal: number;
+  debt: number;
+  netWorth: number;
+  heat: number;
+  suspicion: number;
+  loyalty: number;
+  rp: number;
+  cashStart: number;
+  cashEnd: number;
+  cashDelta: number;
+  netWorthStart: number;
+  netWorthDelta: number;
+  debtDelta: number;
+  heatStart: number;
+  heatDelta: number;
+  suspicionDelta: number;
+  loyaltyDelta: number;
+  rpDelta: number;
+  cashFactors: LedgerFactor[];
+  heatFactors: LedgerFactor[];
+  riskFlags?: string[];
 }
 
 export interface LedgerLifetimeStats {
@@ -451,6 +500,8 @@ export interface LedgerState {
   seq: number;
   entries: LedgerEntry[];
   stats: LedgerLifetimeStats;
+  /** Ledger v2: compact day-by-day Opening->Closing bridge snapshots (max 90 days) */
+  dailySnapshots?: DailyLedgerSnapshot[];
 }
 
 export interface HeatOpsState {

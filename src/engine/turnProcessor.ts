@@ -83,7 +83,15 @@ import {
   reconcileReputationRank,
 } from './reputation';
 import { REPUTATION_CONSTANTS } from '../data/reputation';
-import { createInitialLedger, recordLedger } from './ledger';
+import { createInitialLedger, recordDailySnapshot, recordLedger } from './ledger';
+import {
+  buildDailyCashFactors,
+  buildDailyHeatFactors,
+  buildTradeBuyFactors,
+  buildTradeSellFactors,
+  getBankTotal,
+  getTotalLiquidAndBank,
+} from './ledgerAnalytics';
 import {
   createInitialLoanShark,
   getLoanSharkStatus,
@@ -508,6 +516,16 @@ export function buyCommodity(
       detailAr: `${city.nameAr} • $${effectiveUnitPrice.toLocaleString()}/وحدة • الإجمالي -$${cost.toLocaleString()}`,
       detailEn: `${city.nameEn} • $${effectiveUnitPrice.toLocaleString()}/u • Total -$${cost.toLocaleString()}`,
       severity: 'neutral',
+      heatDelta: Math.round(heatGain * 10) / 10,
+      factors: buildTradeBuyFactors({
+        marketPrice: entry.price,
+        brokerTaxRate: heatFx.brokerTax,
+        effectiveUnitPrice,
+        qty: actualQty,
+        totalCost: cost,
+        heatGain,
+        newAvgCost: newAvg,
+      }),
     },
     { totalTradeCost: cost }
   );
@@ -639,6 +657,21 @@ export function sellCommodity(
       detailAr: `${city.nameAr} • $${effectiveUnitPrice.toLocaleString()}/وحدة (متوسط $${owned.avgCost.toLocaleString()}) • صافي: ${realizedProfit === 0 ? '$0' : realizedProfit > 0 ? `+$${realizedProfit.toLocaleString()}` : `-$${Math.abs(realizedProfit).toLocaleString()}`}`,
       detailEn: `${city.nameEn} • $${effectiveUnitPrice.toLocaleString()}/u (avg $${owned.avgCost.toLocaleString()}) • P&L: ${realizedProfit === 0 ? '$0' : realizedProfit > 0 ? `+$${realizedProfit.toLocaleString()}` : `-$${Math.abs(realizedProfit).toLocaleString()}`}`,
       severity: realizedProfit >= 0 ? 'positive' : 'warn',
+      heatDelta: Math.round(heatGain * 10) / 10,
+      ...(tradeRp > 0 ? { rpDelta: tradeRp } : {}),
+      factors: buildTradeSellFactors({
+        marketPrice: entry.price,
+        purityMult,
+        policyMult,
+        brokerTaxRate: heatFx.brokerTax,
+        effectiveUnitPrice,
+        avgCost: owned.avgCost,
+        qty: actualQty,
+        revenue,
+        realizedProfit,
+        heatGain,
+        tradeRp,
+      }),
     },
     {
       totalTradeRevenue: revenue,
@@ -2276,6 +2309,15 @@ export function advanceDays(
   }
 
   for (let i = 0; i < days; i++) {
+    // Ledger v2: Capture exact pre-tick balances for mathematically reconciled Opening -> Closing Day Bridge
+    const dayCashStart = getTotalLiquidAndBank(current);
+    const dayNetWorthStart = Math.round(calculateNetWorth(current, actorId));
+    const dayDebtStart = Math.round(current.debt);
+    const dayHeatStart = Math.round(current.heat * 10) / 10;
+    const daySuspStart = Math.round(current.suspicion * 10) / 10;
+    const dayLoyaltyStart = Math.round(current.gang.loyalty);
+    const dayRpStart = Math.round(current.reputation?.rp ?? 0);
+
     current.day += 1;
     current.launderedToday = 0;
     current.hustledToday = false;
@@ -2365,11 +2407,15 @@ export function advanceDays(
 
     let dayAssetOpEx = 0;
     let dayAssetInputs = 0;
+    let dayAssetHeat = 0;
+    let dayAssetMutinyOrRaid = false;
     // Production Assets daily tick (paused/quiet while Laying Low in Safe House)
     if (current.assets.length > 0 && !layingLowToday) {
       const assetRes = processDailyAssetsTick(current);
       dayAssetOpEx = assetRes.opExSpent;
       dayAssetInputs = assetRes.inputCostSpent;
+      dayAssetHeat = assetRes.heatDelta;
+      dayAssetMutinyOrRaid = assetRes.ledgerEntries.length > 0;
       current.assets = assetRes.nextAssets;
       current.dirtyCash = assetRes.dirtyCash;
       current.cleanCash = assetRes.cleanCash;
@@ -2484,8 +2530,18 @@ export function advanceDays(
     }
 
     // Debt Collector enforcement (only triggers if Loan Shark overdue)
+    let collectorCashSeized = 0;
+    let collectorHeatGain = 0;
     const collRes = processDebtCollectorTick(current);
     if (collRes.triggered) {
+      collectorCashSeized = Math.max(
+        0,
+        getTotalLiquidAndBank(current) - getTotalLiquidAndBank(collRes.nextState)
+      );
+      collectorHeatGain = Math.max(
+        0,
+        Math.round((collRes.nextState.heat - current.heat) * 10) / 10
+      );
       current = appendLog(collRes.nextState, 'danger', collRes.logAr, collRes.logEn);
     }
 
@@ -2507,10 +2563,9 @@ export function advanceDays(
     const goDarkCool = layingLowToday ? HEAT_OPS_CONFIG.goDarkDailyCool : 0;
     const heatDecay =
       2.0 + front.heatDecayBonus + lawyerCool + godfatherCool + goDarkCool + cityCoolBonus;
-    current.heat = Math.max(
-      heatFloor,
-      Math.round((current.heat - heatDecay) * 10) / 10
-    );
+    const rawCooledHeat = Math.round((current.heat - heatDecay) * 10) / 10;
+    const clampedByHeatFloor = heatFloor > 0 && rawCooledHeat < heatFloor;
+    current.heat = Math.max(heatFloor, rawCooledHeat);
     current.suspicion = Math.max(
       0,
       Math.round((current.suspicion - 3 * suspDecayMult) * 10) / 10
@@ -2519,6 +2574,7 @@ export function advanceDays(
 
     // Saturation decay & 7 Rivals (Market Makers) + Godfather Council turn (once per room turn!)
     let councilDirtyCashDelta = 0;
+    let councilHeatDelta = 0;
     if (generateMarketMakers) {
       current.saturation = decayAllSaturation(current.saturation, 1);
       const councilRes = processRivalsAndCouncilTurn(current);
@@ -2528,6 +2584,7 @@ export function advanceDays(
       current.thirst = councilRes.nextThirst;
       current.prngState = councilRes.nextPrng;
       councilDirtyCashDelta = councilRes.dirtyCashDelta;
+      councilHeatDelta = councilRes.heatDelta;
       current.dirtyCash += councilRes.dirtyCashDelta;
       current.heat = Math.min(100, current.heat + councilRes.heatDelta);
 
@@ -2630,6 +2687,26 @@ export function advanceDays(
         detEn.push(`Debt Int +$${dayDebtInterest.toLocaleString()}`);
       }
 
+      const dailyPnlFactors = buildDailyCashFactors({
+        frontPassive: front.passiveIncome,
+        councilTribute: Math.max(0, councilDirtyCashDelta),
+        dripRevenue: ecoRes.dripRevenueTotal,
+        wholesaleRevenue: ecoRes.wholesaleRevenueTotal,
+        wholesaleExpiryLiq: ecoRes.wholesaleExpiryLiquidationTotal,
+        bankYield: dayBankYield,
+        bondDefaultLoss: 0,
+        frontCargoUpkeep: front.dailyUpkeep + cargo.dailyUpkeep,
+        gangWages,
+        hideoutUpkeep,
+        actualCoreUpkeepPaid,
+        assetOpExAndInputs: dayAssetOpEx + dayAssetInputs,
+        stashUpkeep: ecoRes.stashUpkeepTotal,
+        wholesaleCarryFees: ecoRes.wholesaleCarryFeesTotal,
+        unpaidUpkeepShortfall: totalUnpaidUpkeep,
+        collectorCashSeized: 0,
+        taxAuditActualFine: 0,
+      });
+
       current = recordLedger(
         current,
         {
@@ -2643,6 +2720,11 @@ export function advanceDays(
           detailAr: detAr.join(' • '),
           detailEn: detEn.join(' • '),
           severity: totalUnpaidUpkeep > 0 ? 'warn' : dayNetCash >= 0 ? 'positive' : 'neutral',
+          loyaltyDelta:
+            totalUnpaidUpkeep > 0
+              ? -((unpaidCoreUpkeep > 0 ? 8 : 0) + (unpaidEcoUpkeep > 0 ? 4 : 0))
+              : undefined,
+          factors: dailyPnlFactors,
         },
         {
           totalUpkeepPaid: actualDayUpkeepPaid,
@@ -2654,6 +2736,96 @@ export function advanceDays(
         }
       );
     }
+
+    // Ledger v2: Helper to commit a mathematically exact Daily Opening->Closing Snapshot before any exit
+    let taxAuditActualFine = 0;
+    let taxAuditHeatGain = 0;
+    let daySnapshotCommitted = false;
+    const commitDaySnapshot = (extraFlags: string[] = []) => {
+      if (daySnapshotCommitted) return;
+      daySnapshotCommitted = true;
+      const dayCashEnd = getTotalLiquidAndBank(current);
+      const dayNetWorthEnd = Math.round(calculateNetWorth(current, actorId));
+      const dayHeatEnd = Math.round(current.heat * 10) / 10;
+      const daySuspEnd = Math.round(current.suspicion * 10) / 10;
+      const dayLoyaltyEnd = Math.round(current.gang.loyalty);
+      const dayRpEnd = Math.round(current.reputation?.rp ?? 0);
+      const dayDebtEnd = Math.round(current.debt);
+
+      const flags: string[] = [...extraFlags];
+      if (totalUnpaidUpkeep > 0) flags.push('unpaid_upkeep');
+      if (bankTick.bondDefaultLoss > 0) flags.push('bond_default');
+      if (collectorCashSeized > 0 || collRes.triggered) flags.push('debt_collector');
+      if (dayAssetMutinyOrRaid) flags.push('site_incident');
+      if (taxAuditActualFine > 0 || taxAuditHeatGain > 0) flags.push('tax_audit');
+      if (current.activeRaid) flags.push('raid');
+
+      const cashFactors = buildDailyCashFactors({
+        frontPassive: front.passiveIncome,
+        councilTribute: Math.max(0, councilDirtyCashDelta),
+        dripRevenue: ecoRes.dripRevenueTotal,
+        wholesaleRevenue: ecoRes.wholesaleRevenueTotal,
+        wholesaleExpiryLiq: ecoRes.wholesaleExpiryLiquidationTotal,
+        bankYield: dayBankYield,
+        bondDefaultLoss: bankTick.bondDefaultLoss,
+        frontCargoUpkeep: front.dailyUpkeep + cargo.dailyUpkeep,
+        gangWages,
+        hideoutUpkeep,
+        actualCoreUpkeepPaid,
+        assetOpExAndInputs: dayAssetOpEx + dayAssetInputs,
+        stashUpkeep: ecoRes.stashUpkeepTotal,
+        wholesaleCarryFees: ecoRes.wholesaleCarryFeesTotal,
+        unpaidUpkeepShortfall: totalUnpaidUpkeep,
+        collectorCashSeized,
+        taxAuditActualFine,
+      });
+
+      const heatFactors = buildDailyHeatFactors({
+        assetHeat: dayAssetHeat,
+        ecoHeat: ecoRes.heatDelta,
+        collectorHeat: collectorHeatGain,
+        councilHeat: councilHeatDelta,
+        auditHeat: taxAuditHeatGain,
+        baseCool: 2.0,
+        frontCool: front.heatDecayBonus,
+        lawyerCool,
+        godfatherCool,
+        goDarkCool,
+        cityCool: cityCoolBonus,
+        heatFloor,
+        clampedByFloor: clampedByHeatFloor,
+      });
+
+      current = recordDailySnapshot(current, {
+        day: current.day,
+        cityId: current.cityId,
+        ...(layingLowToday ? { layingLow: true } : {}),
+        ...(isInTransitToday ? { inTransit: true } : {}),
+        dirtyCash: Math.round(current.dirtyCash),
+        cleanCash: Math.round(current.cleanCash),
+        bankTotal: getBankTotal(current),
+        debt: dayDebtEnd,
+        netWorth: dayNetWorthEnd,
+        heat: dayHeatEnd,
+        suspicion: daySuspEnd,
+        loyalty: dayLoyaltyEnd,
+        rp: dayRpEnd,
+        cashStart: dayCashStart,
+        cashEnd: dayCashEnd,
+        cashDelta: dayCashEnd - dayCashStart,
+        netWorthStart: dayNetWorthStart,
+        netWorthDelta: dayNetWorthEnd - dayNetWorthStart,
+        debtDelta: dayDebtEnd - dayDebtStart,
+        heatStart: dayHeatStart,
+        heatDelta: Math.round((dayHeatEnd - dayHeatStart) * 10) / 10,
+        suspicionDelta: Math.round((daySuspEnd - daySuspStart) * 10) / 10,
+        loyaltyDelta: dayLoyaltyEnd - dayLoyaltyStart,
+        rpDelta: dayRpEnd - dayRpStart,
+        cashFactors,
+        heatFactors,
+        ...(flags.length > 0 ? { riskFlags: Array.from(new Set(flags)) } : {}),
+      });
+    };
 
     // Global Map Events daily tick (once per room turn)
     if (generateMarketMakers) {
@@ -2703,6 +2875,7 @@ export function advanceDays(
       current.victory = true;
       current.endReasonAr = `أنهيت مدة الجولة (${current.maxDays} يوم) بنجاح!`;
       current.endReasonEn = `You completed the ${current.maxDays}-day run!`;
+      commitDaySnapshot();
       break;
     }
 
@@ -2723,6 +2896,7 @@ export function advanceDays(
         `إنذار أحمر! تم إيقافك في جمارك ${ci.targetNameAr}.`,
         `RED ALERT! Intercepted at ${ci.targetNameEn} customs.`
       );
+      commitDaySnapshot(['raid']);
       break;
     }
 
@@ -2744,10 +2918,12 @@ export function advanceDays(
     }
 
     if (pendingArrival !== null) {
+      commitDaySnapshot();
       continue;
     }
 
     if (current.council.electionPending) {
+      commitDaySnapshot();
       break;
     }
 
@@ -2755,11 +2931,16 @@ export function advanceDays(
       const rAud = nextRand(current.prngState);
       current.prngState = rAud.nextState;
       if (rAud.value < 0.25) {
+        const prevSusp = current.suspicion;
+        const prevClean = current.cleanCash;
         const auditMult = CITY_MAP[current.cityId]?.traits?.auditFineMult ?? 1.0;
         const fine = Math.round((current.cleanCash * 0.25 + 2500) * auditMult);
         current.cleanCash = Math.max(0, current.cleanCash - fine);
+        taxAuditActualFine = Math.max(0, prevClean - current.cleanCash);
         current.suspicion = 20;
+        const prevHeatAud = current.heat;
         current.heat = Math.min(100, current.heat + 15);
+        taxAuditHeatGain = Math.round((current.heat - prevHeatAud) * 10) / 10;
         current = appendLog(
           current,
           'danger',
@@ -2772,15 +2953,26 @@ export function advanceDays(
             category: 'finance',
             kind: 'tax_audit',
             cityId: current.cityId,
-            cashDelta: -fine,
-            titleAr: `غرامة تفتيش ضريبي (-$${fine.toLocaleString()})`,
-            titleEn: `Tax Audit Fine (-$${fine.toLocaleString()})`,
+            cashDelta: taxAuditActualFine > 0 ? -taxAuditActualFine : undefined,
+            heatDelta: taxAuditHeatGain,
+            suspicionDelta: Math.round((20 - prevSusp) * 10) / 10,
+            titleAr: `غرامة تفتيش ضريبي (-$${taxAuditActualFine.toLocaleString()})`,
+            titleEn: `Tax Audit Fine (-$${taxAuditActualFine.toLocaleString()})`,
             detailAr: 'خصم من الكاش النظيف +15% Heat',
             detailEn: 'Deducted from Clean Cash • +15% Heat',
             severity: 'danger',
+            factors: [
+              { code: 'suspicion_trigger', val: Math.round(prevSusp), unit: '%', tone: 'warn' },
+              { code: 'audit_fine_assessed', val: -fine, unit: '$', tone: 'neg' },
+              ...(taxAuditActualFine > 0
+                ? [{ code: 'tax_audit_fine', val: -taxAuditActualFine, unit: '$' as const, tone: 'neg' as const }]
+                : []),
+              { code: 'heat_audit', val: taxAuditHeatGain, unit: '%', tone: 'neg' },
+            ],
           },
-          { totalFinesAndBribes: fine }
+          taxAuditActualFine > 0 ? { totalFinesAndBribes: taxAuditActualFine } : undefined
         );
+        commitDaySnapshot(['tax_audit']);
         break;
       }
     }
@@ -2813,12 +3005,14 @@ export function advanceDays(
             ? 'IMMEDIATE FBI RAID! Choose your survival plan.'
             : 'Police raid! Choose your move.'
         );
+        commitDaySnapshot(['raid']);
         break;
       }
     }
 
     current = reconcileReputationRank(current, actorId);
     current = checkBankruptcy(current, actorId);
+    commitDaySnapshot();
     if (current.gameOver) {
       break;
     }
