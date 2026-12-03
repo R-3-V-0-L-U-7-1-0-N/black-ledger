@@ -1,0 +1,702 @@
+import {
+  BANK_CONSTANTS,
+  FRONT_UPGRADES,
+  getTotalArsenalAmmo,
+  getTotalArsenalWeapons,
+  normalizeGangState,
+} from '../data/upgrades';
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
+import { HEAT_OPS_CONFIG, isLayingLow } from '../engine/heatOps';
+import { createRaidEncounter } from '../engine/combat';
+import {
+  createBeginnerPreset,
+  createMasterPreset,
+  createOperatorPreset,
+  createSyndicatePreset,
+} from './presets';
+import { TutorialChapter, TutorialChapterId } from './types';
+
+function totalInventoryQty(inv: Record<string, { qty: number }> | undefined): number {
+  return Object.values(inv || {}).reduce((sum, item) => sum + (item?.qty || 0), 0);
+}
+
+const FRONT_LV2_COST = FRONT_UPGRADES[1]?.cost ?? 25_000;
+const CTR_THRESHOLD = BANK_CONSTANTS.ctrDepositThreshold;
+const LEG_HEAT_FLOOR_1M = DIFFICULTY_CONFIGS.legendary.heatFloorMillion;
+
+export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
+  {
+    id: 'beginner',
+    level: 1,
+    badgeAr: 'المستوى 1 • مبتدئ',
+    badgeEn: 'Lv.1 • Beginner',
+    titleAr: 'أساسيات الشارع والربح الأول',
+    titleEn: 'Street Basics & First Profit',
+    subtitleAr: 'اقرأ الأرقام، اشترِ رخيصًا، سافر، بِع بربح، وافهم السجل الأسود.',
+    subtitleEn: 'Read telemetry, buy low, travel, sell high, and audit your first day in the Ledger.',
+    briefingAr:
+      'مرحبًا بك في أكاديمية Black Ledger! في هذا الفصل ستتعلّم الدورة الأساسية لبناء ثروتك الأولى داخل المدينة بدون أي مخاطرة على حفظك الحقيقي.',
+    briefingEn:
+      'Welcome to the Black Ledger Command Academy! In this chapter you will master the core buy-travel-sell-audit loop safely without touching your real campaign save.',
+    masteryTakeawaysAr: [
+      'اشترِ دائمًا من الأحياء الرخيصة (البرونكس) وبِع في الأحياء الفاخرة (مانهاتن)، لكن راقب ارتفاع الـ Heat في مانهاتن.',
+      'راقب وزن الشنطة (Cargo) والتشبّع (Saturation)؛ بيع كميات ضخمة من نفس السلعة يكسر سعرها مؤقتًا.',
+      'افتح السجل الأسود (Ledger) بانتظام لتعرف بالضبط لماذا تغيّر رصيدك وحرارتك في كل يوم.',
+    ],
+    masteryTakeawaysEn: [
+      'Buy cheap in The Bronx and flip in Manhattan—but watch Manhattan’s aggressive police Heat multiplier.',
+      'Watch Cargo weight and market Saturation; dumping huge volumes crashes local prices temporarily.',
+      'Open the Black Ledger regularly to see the exact Opening → Closing bridge for both Cash and Heat.',
+    ],
+    accentColor: 'emerald',
+    createPreset: createBeginnerPreset,
+    steps: [
+      {
+        id: 'beg-1-telemetry',
+        chapterId: 'beginner',
+        mode: 'info',
+        target: 'topbar-telemetry',
+        requiredTab: 'market',
+        titleAr: '1. لوحة القيادة المالية والخطر',
+        titleEn: '1. Financial & Risk Telemetry Bar',
+        bodyAr:
+          'هذا الشريط هو بوصلتك الدائمة: «الكاش القذر» للمعاملات اليومية والشارع، «الكاش النظيف» للبنك والواجهات، «الثروة (Net Worth)» لقياس قوتك الإجمالية، و«Heat» لقياس ملاحقة الشرطة لك.',
+        bodyEn:
+          'This bar is your live radar: Dirty Cash fuels street deals, Clean Cash unlocks banking & fronts, Net Worth tracks total empire equity, and Heat tracks police pursuit.',
+        proTipAr:
+          'تجنب إنهاء اليوم وحرارتك 55% فأعلى بدون حماية — عند 55% تبدأ مداهمات الشرطة، وعند 76% يتدخل الـ FBI!',
+        proTipEn:
+          'Avoid ending days at 55%+ Heat without defense—Police raids begin at 55%, and FBI raids escalate at 76%+!',
+      },
+      {
+        id: 'beg-2-buy-cheap',
+        chapterId: 'beginner',
+        mode: 'action',
+        target: 'market-street-panel',
+        requiredTab: 'market',
+        titleAr: '2. اشترِ أول شحنة رخيصة في البرونكس',
+        titleEn: '2. Buy Your First Discount Lot in The Bronx',
+        bodyAr:
+          'أنت الآن في حي «البرونكس» — أرخص سوق محلي للشراء. اختر أي سلعة رخيصة (مثل القنب Weed) واشترِ منها كمية مناسبة لتبدأ أول صفقة.',
+        bodyEn:
+          'You are currently in The Bronx—the cheapest local buying hub. Pick any affordable commodity (like Weed) and buy a starter lot.',
+        actionPromptAr: 'اشترِ وحدة واحدة على الأقل من أي سلعة في السوق.',
+        actionPromptEn: 'Buy at least 1 unit of any commodity in the Street Market.',
+        isCompleted: (state, baseline) =>
+          totalInventoryQty(state.inventory) > totalInventoryQty(baseline.inventory),
+      },
+      {
+        id: 'beg-3-inspect-cargo',
+        chapterId: 'beginner',
+        mode: 'action',
+        target: 'topbar-cargo',
+        titleAr: '3. افحص بيان الشحنة (Cargo Manifest)',
+        titleEn: '3. Inspect Your Cargo Manifest',
+        bodyAr:
+          'بضاعتك الآن داخل شنطتك! اضغط على شارة «الشحن (Cargo)» في الشريط العلوي لترى متوسط تكلفة الشراء (Avg Cost) والربح غير المحقّق، ولتتعلم لاحقًا كيف تفرّغ بضاعة للطوارئ.',
+        bodyEn:
+          'Your goods are now in your pocket! Click the Cargo pill in the Top Bar to inspect average purchase cost, live unrealized P&L, and emergency dump controls.',
+        actionPromptAr: 'اضغط على زر الشحن (Cargo) في الشريط العلوي.',
+        actionPromptEn: 'Click the Cargo pill in the Top Bar to open Cargo Manifest.',
+        isCompleted: (_state, _baseline, ui) => ui.openModal === 'cargo',
+      },
+      {
+        id: 'beg-4-go-travel',
+        chapterId: 'beginner',
+        mode: 'action',
+        target: 'nav-travel',
+        titleAr: '4. افتح خريطة السفر (24 مدينة)',
+        titleEn: '4. Open the Travel Map (24 Cities)',
+        bodyAr:
+          'الشراء الرخيص نصف اللعبة فقط — النصف الثاني هو السفر إلى سوق يدفع أعلى سعر! أغلق نافذة الشحن وانتقل إلى تبويب «السفر (Map)».',
+        bodyEn:
+          'Buying low is half the game—flipping in a high-paying district is how empires scale! Close Cargo and open the Map / Travel tab.',
+        actionPromptAr: 'افتح تبويب السفر (Map).',
+        actionPromptEn: 'Switch to the Travel / Map tab.',
+        isCompleted: (_state, _baseline, ui) => ui.activeTab === 'travel',
+      },
+      {
+        id: 'beg-5-fly-manhattan',
+        chapterId: 'beginner',
+        mode: 'action',
+        target: 'travel-city-manhattan',
+        requiredTab: 'travel',
+        titleAr: '5. انتقل إلى مانهاتن (سفر محلي مجاني)',
+        titleEn: '5. Move to Manhattan (Free Local Transit)',
+        bodyAr:
+          'السفر بين الأحياء المحلية (البرونكس، مانهاتن، الميناء المحلي) مجاني ($0) وبدون جمارك! اضغط على «مانهاتن» للاستفادة من أسعارها الفاخرة (تأخذ يومًا واحدًا).',
+        bodyEn:
+          'Moving between local districts (Bronx, Manhattan, Local Docks) costs $0 with 0% customs! Click Manhattan to flip your cargo at luxury prices (takes 1 day).',
+        proTipAr:
+          'لاحظ بطاقة معاينة الأرباح تحت كل مدينة قبل السفر — تحسب لك الربح المتوقع بدقة حسب طلب المدينة الفعلي.',
+        proTipEn:
+          'Check the cargo payout preview on each city card before departing—it factors in real local demand caps.',
+        actionPromptAr: 'سافر إلى مانهاتن (Manhattan).',
+        actionPromptEn: 'Travel to Manhattan.',
+        isCompleted: (state) => state.cityId === 'manhattan',
+      },
+      {
+        id: 'beg-6-sell-profit',
+        chapterId: 'beginner',
+        mode: 'action',
+        target: 'market-street-panel',
+        requiredTab: 'market',
+        titleAr: '6. بِع شحنتك وحقّق أول ربح!',
+        titleEn: '6. Sell Your Cargo for Profit!',
+        bodyAr:
+          'وصلت مانهاتن! ارجع لتبويب «السوق» وبِع البضاعة التي اشتريتها. لاحظ ارتفاع الـ Heat قليلاً — كل صفقة تترك أثرًا أمنيًا ومانهاتن شرطتها أشد (1.65×).',
+        bodyEn:
+          'Welcome to Manhattan! Switch back to Market and sell your inventory. Notice your Heat rising—every trade leaves a footprint, especially under Manhattan’s 1.65× police multiplier.',
+        actionPromptAr: 'بِع أي كمية من بضاعتك داخل مانهاتن.',
+        actionPromptEn: 'Sell at least 1 unit of your cargo in Manhattan.',
+        isCompleted: (state, baseline) =>
+          (state.ledger?.stats?.totalTradeRevenue ?? 0) >
+          (baseline.ledger?.stats?.totalTradeRevenue ?? 0),
+      },
+      {
+        id: 'beg-7-advance-day',
+        chapterId: 'beginner',
+        mode: 'action',
+        target: 'pager-advance-day',
+        titleAr: '7. أنهِ اليوم وتابع التبريد والمصاريف',
+        titleEn: '7. End the Day & Watch Cooling + Upkeep',
+        bodyAr:
+          'اضغط «+1 يوم» من لوحة البيجر (أو الشريط السفلي على الموبايل). في نهاية كل يوم تُسحب مصاريف التشغيل الثابتة، وتبرد حرارتك تلقائيًا، وتتحدث أسعار السوق والأحداث العالمية.',
+        bodyEn:
+          'Press "+1 Day" in the Pager panel (or bottom dock on mobile). Each night settles fixed upkeep, cools your Heat, refreshes prices, and ticks global events.',
+        actionPromptAr: 'أنهِ يومًا واحدًا (+1 Day).',
+        actionPromptEn: 'Advance 1 day (+1 Day).',
+        isCompleted: (state, baseline) => state.day > baseline.day,
+      },
+      {
+        id: 'beg-8-open-ledger',
+        chapterId: 'beginner',
+        mode: 'action',
+        target: 'topbar-ledger',
+        titleAr: '8. افتح السجل الأسود (Black Ledger v2)',
+        titleEn: '8. Audit Your Day in the Black Ledger',
+        bodyAr:
+          'آخر خطوة للمبتدئ: اضغط «السجل (Ledger)» في الشريط العلوي. هنا ترى «التقرير اليومي» وجسر الرصيد (البداية ← النهاية) وأسباب تغيّر كل دولار وكل درجة Heat!',
+        bodyEn:
+          'Final Beginner step: open the Ledger button in the Top Bar. Inspect your Daily Dossier to see the exact Opening → Closing bridge for every dollar and every point of Heat!',
+        actionPromptAr: 'افتح نافذة السجل (Ledger).',
+        actionPromptEn: 'Open the Black Ledger modal.',
+        isCompleted: (_state, _baseline, ui) => ui.openModal === 'ledger',
+      },
+    ],
+  },
+
+  {
+    id: 'operator',
+    level: 2,
+    badgeAr: 'المستوى 2 • مشغّل محترف',
+    badgeEn: 'Lv.2 • Operator',
+    titleAr: 'المال النظيف، البنك، وإدارة الخطر',
+    titleEn: 'Clean Money, Banking & Heat Control',
+    subtitleAr: 'رقِّ واجهتك الشرعية، اغسل الكاش بذكاء، استثمر، ونجُ من مداهمة الشرطة.',
+    subtitleEn: 'Upgrade your Legal Front, launder cleanly, earn bank yield, use Heat Ops, and survive a raid.',
+    briefingAr:
+      'الكاش القذر سهل المصادرة ولا يُقبل في البنوك أو صفقات التمويه الفيدرالية. في هذا الفصل ستبني غطاءك القانوني، وتتحكم في الـ Heat والشك المالي (Suspicion)، وتواجه أول كبسة شرطة بأمان.',
+    briefingEn:
+      'Dirty cash gets seized on arrest and cannot fund bank yields or federal fixers. Here you will scale your Legal Front, manage Heat & Suspicion, and survive your first Police Raid.',
+    masteryTakeawaysAr: [
+      `تجاوز السقف اليومي للغسيل أو إيداع $${CTR_THRESHOLD.toLocaleString()}+ نقدًا في البنوك يرفع الشك المالي (Suspicion) — أبقِه تحت 65% لتفادي التفتيش الضريبي.`,
+      `وضع الاختفاء (Go Dark) يبرّد فورًا -${HEAT_OPS_CONFIG.goDarkImmediateCool}% ثم -${HEAT_OPS_CONFIG.goDarkDailyCool}%/يوم ويخفض خطر المداهمة -65%، لكنه يكلف $${HEAT_OPS_CONFIG.goDarkDailyUpkeep}/يوم.`,
+      'تذكّر دائمًا: أموال البنك والأوفشور محمية من الهروب ومن احتجاز الشرطة القصير.',
+    ],
+    masteryTakeawaysEn: [
+      `Exceeding your daily Front cap or depositing $${CTR_THRESHOLD.toLocaleString()}+ triggers CTR Suspicion—keep Suspicion under 65% to dodge Tax Audits.`,
+      `Go Dark cools -${HEAT_OPS_CONFIG.goDarkImmediateCool}% instantly plus -${HEAT_OPS_CONFIG.goDarkDailyCool}%/d extra cooling and -65% raid risk at $${HEAT_OPS_CONFIG.goDarkDailyUpkeep}/d upkeep.`,
+      'Bank Checking and Offshore funds survive Tactical Escapes and Police custody.',
+    ],
+    accentColor: 'sky',
+    createPreset: createOperatorPreset,
+    steps: [
+      {
+        id: 'op-1-open-bank',
+        chapterId: 'operator',
+        mode: 'action',
+        target: 'nav-bank',
+        titleAr: '1. افتح تبويب البنك والواجهة الشرعية',
+        titleEn: '1. Open the Bank & Legal Front Tab',
+        bodyAr:
+          'في هذا السيناريو معك $48,000 كاش قذر، $18,000 كاش نظيف، وحرارتك 62% (نطاق خطر الشرطة!). افتح تبويب «البنك (Bank)» أولًا لبناء غطائك القانوني.',
+        bodyEn:
+          'You start with $48k Dirty Cash, $18k Clean Cash, and 62% Heat (Police raid territory!). Open the Bank tab first to build legal cover.',
+        actionPromptAr: 'انتقل إلى تبويب البنك (Bank).',
+        actionPromptEn: 'Switch to the Bank tab.',
+        isCompleted: (_state, _baseline, ui) => ui.activeTab === 'bank',
+      },
+      {
+        id: 'op-2-upgrade-front',
+        chapterId: 'operator',
+        mode: 'action',
+        target: 'bank-upgrade-front',
+        requiredTab: 'bank',
+        titleAr: '2. رقِّ الواجهة الشرعية إلى Lv.2',
+        titleEn: '2. Upgrade Your Legal Front to Lv.2',
+        bodyAr:
+          `الواجهة الشرعية ترفع سقف الغسيل الآمن وتقلل عمولته، وتمنحك دخلاً سلبيًا يوميًا نظيفًا، وتفتح لاحقًا خيار «حرق الملف الفيدرالي». رقِّ الواجهة الآن ($${FRONT_LV2_COST.toLocaleString()}).`,
+        bodyEn:
+          `A stronger Legal Front raises your safe laundering cap, lowers laundering fees, generates daily Clean passive income, and unlocks Burn the Dossier. Upgrade it now ($${FRONT_LV2_COST.toLocaleString()}).`,
+        actionPromptAr: 'اضغط زر ترقية الواجهة الشرعية.',
+        actionPromptEn: 'Click the Upgrade Legal Front button.',
+        isCompleted: (state, baseline) => state.frontLevel > baseline.frontLevel,
+      },
+      {
+        id: 'op-3-launder-cash',
+        chapterId: 'operator',
+        mode: 'action',
+        target: 'bank-front-card',
+        requiredTab: 'bank',
+        titleAr: '3. اغسل جزءًا من الكاش القذر بأمان',
+        titleEn: '3. Launder Dirty Cash Safely',
+        bodyAr:
+          'استخدم صندوق «غسيل الأموال» لتحويل جزء من الكاش القذر إلى «كاش نظيف». الالتزام بسقف الغسيل اليومي الآمن يبقي الشك المالي (Suspicion) منخفضًا.',
+        bodyEn:
+          'Use the Money Laundering panel to convert Dirty Cash into Clean Cash. Staying within your daily Safe Cap prevents Suspicion spikes.',
+        proTipAr:
+          `إيداع $${CTR_THRESHOLD.toLocaleString()}+ نقدًا في الحساب الجاري دفعة واحدة يطلق تقرير CTR (+4% شك مالي) — وزّع إيداعاتك تحت هذا الحد!`,
+        proTipEn:
+          `Depositing $${CTR_THRESHOLD.toLocaleString()}+ cash at once triggers a CTR audit flag (+4% Suspicion)—structure deposits below that threshold!`,
+        actionPromptAr: 'قم بعملية غسيل أموال واحدة على الأقل.',
+        actionPromptEn: 'Execute at least one Money Laundering transaction.',
+        isCompleted: (state, baseline) => state.launderedToday > baseline.launderedToday,
+      },
+      {
+        id: 'op-4-open-cd',
+        chapterId: 'operator',
+        mode: 'action',
+        target: 'bank-cd-card',
+        requiredTab: 'bank',
+        titleAr: '4. استثمر في شهادة ادخار (Term CD)',
+        titleEn: '4. Open a Term Certificate of Deposit (CD)',
+        bodyAr:
+          'المال النظيف الخامل لا ينمو! افتح شهادة ادخار بنكية (CD) من قسم الاستثمارات البنكية — عند الاستحقاق يُضاف أصلها وعائدها تلقائيًا لحسابك الجاري وتُوثَّق في الـ Ledger.',
+        bodyEn:
+          'Idle clean money loses ground to rivals. Open a Bank Term CD—when it matures, principal plus yield automatically settle into Checking and log individually in the Ledger.',
+        actionPromptAr: 'افتح شهادة ادخار (Open CD).',
+        actionPromptEn: 'Open a Term CD.',
+        isCompleted: (state, baseline) =>
+          (state.bank?.cds?.length ?? 0) > (baseline.bank?.cds?.length ?? 0),
+      },
+      {
+        id: 'op-5-open-heat-ops',
+        chapterId: 'operator',
+        mode: 'action',
+        target: 'topbar-heat',
+        titleAr: '5. افتح غرفة التمويه (Heat Ops)',
+        titleEn: '5. Open Counter-Surveillance (Heat Ops)',
+        bodyAr:
+          'حرارتك حاليًا فوق 55% — يعني أي ليلة ممكن تجيلك مداهمة! اضغط على شارة «Heat» الملتهبة في الشريط العلوي لفتح غرفة التمويه والتبريد التكتيكي.',
+        bodyEn:
+          'Your Heat is above 55%—meaning nightly raids can strike! Click the glowing Heat pill in the Top Bar to open Counter-Surveillance (Heat Ops).',
+        actionPromptAr: 'اضغط على شارة Heat في الشريط العلوي.',
+        actionPromptEn: 'Click the Heat pill in the Top Bar.',
+        isCompleted: (_state, _baseline, ui) => ui.openModal === 'heat',
+      },
+      {
+        id: 'op-6-use-heat-op',
+        chapterId: 'operator',
+        mode: 'action',
+        target: 'heat-godark-btn',
+        requiredModal: 'heat',
+        titleAr: '6. نفّذ عملية تبريد (Go Dark أو Burn Dossier)',
+        titleEn: '6. Trigger Cooling (Go Dark or Burn Dossier)',
+        bodyAr:
+          'لديك خياران قويان: «الاختفاء (Go Dark)» يبرّد فورًا -14% ثم -10%/يوم لـ 3 أيام ويجمّد نشاط الشارع، أو «حرق الملف الفيدرالي (Burn Dossier)» يبرّد -20% فورًا بالكاش النظيف دون توقف!',
+        bodyEn:
+          'You have two strong tools: Go Dark cools -14% instantly + -10%/d for 3 days (pausing street ops), while Burn the Dossier cuts -20% Heat immediately using Clean Cash with zero downtime!',
+        actionPromptAr: 'فعّل Go Dark أو احرق الملف الفيدرالي (Burn Dossier).',
+        actionPromptEn: 'Activate Go Dark or execute Burn the Dossier.',
+        isCompleted: (state, baseline) =>
+          isLayingLow(state) || state.heat < baseline.heat - 10,
+      },
+      {
+        id: 'op-7-survive-raid',
+        chapterId: 'operator',
+        mode: 'action',
+        target: 'raid-options',
+        titleAr: '7. تدريب حي: النجاة من كبسة شرطة!',
+        titleEn: '7. Live Drill: Survive a Police Raid!',
+        bodyAr:
+          'إنذار أحمر! فعّلنا لك الآن مداهمة شرطة تدريبية. لديك 4 حلول: الهروب التكتيكي، الاشتباك المسلح (يحتاج مقاتلين)، كبش فداء، أو الرشوة الطارئة (نسبة قبول عالية مع الشرطة: 88%!). اختر خطتك للنجاة.',
+        bodyEn:
+          'RED ALERT! We triggered a safe training Police Raid. Compare your 4 survival options: Tactical Escape, Firefight (needs fighters), Fall Guy, or Emergency Bribe (high 88% Police odds!). Resolve the raid now.',
+        onEnterState: (state) => {
+          if (state.activeRaid || state.activeTrial) return state;
+          const boosted = { ...state, dirtyCash: Math.max(state.dirtyCash, 25_000) };
+          return {
+            ...boosted,
+            activeRaid: createRaidEncounter(
+              boosted,
+              'police',
+              'تدريب حي: فرقة مكافحة المخدرات طوّقت الحي!',
+              'Training Drill: Local narcotics squad surrounded your block!',
+              'player'
+            ),
+          };
+        },
+        actionPromptAr: 'احسم المداهمة (والمحاكمة إن حدثت) لتعود بأمان.',
+        actionPromptEn: 'Resolve the active Raid (and Trial if arrested) to continue.',
+        isCompleted: (state, baseline) =>
+          !state.activeRaid &&
+          !state.activeTrial &&
+          (state.ledger?.seq ?? 0) > (baseline.ledger?.seq ?? 0),
+      },
+      {
+        id: 'op-8-operator-review',
+        chapterId: 'operator',
+        mode: 'info',
+        target: 'topbar-ledger',
+        titleAr: '8. ممتاز! أتقنت إدارة الخطر والمال النظيف',
+        titleEn: '8. Well Done! Risk & Clean Money Mastered',
+        bodyAr:
+          'كل خطوة نفّذتها (الترقية، الغسيل، الشهادة البنكية، وحل المداهمة بنسبة نجاحها الحقيقية) سُجّلت فورًا في السجل الأسود. أنت الآن جاهز لمرحلة بناء الكارتل والأصول الإنتاجية!',
+        bodyEn:
+          'Every move you just made—Front upgrade, laundering, CD, and raid outcome with true odds—is audited in your Black Ledger. You are ready to build your Syndicate!',
+      },
+    ],
+  },
+
+  {
+    id: 'syndicate',
+    level: 3,
+    badgeAr: 'المستوى 3 • زعيم كارتل',
+    badgeEn: 'Lv.3 • Syndicate',
+    titleAr: 'العصابة، المخازن، المصانع والتهريب الدولي',
+    titleEn: 'Crew, Arsenal, Stash Houses & Facilities',
+    subtitleAr: 'ابنِ جيشك المسلح، احتكر السوق بالمخازن السرية، أنشئ أول مصنع، وهرّب دوليًا.',
+    subtitleEn: 'Recruit & arm fighters, open a Stash House, build a production facility, and run cross-border cargo.',
+    briefingAr:
+      'الربح الكبير يبدأ عندما تتحول من «بائع فردي» إلى «منظمة». في هذا الفصل ستبني جناحك القتالي، وتفتتح مخزنًا سريًا لتعطيش السوق، وتبني أول منشأة إنتاجية، وتخترق الحدود الدولية.',
+    briefingEn:
+      'True wealth begins when you shift from solo hustler to organized syndicate. Recruit armed enforcers, open a Stash House, construct your first production facility, and cross international customs.',
+    masteryTakeawaysAr: [
+      'السلاح بدون ذخيرة أو بدون مقاتلين لا يضيف قوة نارية — اربط دائمًا بين المقاتلين + الأسلحة + الذخيرة والصيانة.',
+      'المخازن السرية (Stash Houses) تسحب البضاعة من السوق وتبني «عطش السوق (Thirst)» الذي يرفع الأسعار حتى 2.6×.',
+      'المصانع الإنتاجية تمنحك بضاعة بنقاء فائق (حتى 1.38× سعر!) وتنقسم لـ 3 فيزيائيات: زراعية، كيميائية (تستفيد من السلائف)، ودوائية.',
+    ],
+    masteryTakeawaysEn: [
+      'Unloaded guns or unarmed fighters give minimal combat power—balance Fighters + Weapons + Ammo + Maintenance.',
+      'Stash Houses pull supply off the street to build Drought Thirst—driving local prices up to 2.6×.',
+      'Facilities produce high-purity goods (up to 1.38× price!) across 3 physics models: Agricultural, Chemical (Precursors), and Pharma.',
+    ],
+    accentColor: 'amber',
+    createPreset: createSyndicatePreset,
+    steps: [
+      {
+        id: 'syn-1-open-gang',
+        chapterId: 'syndicate',
+        mode: 'action',
+        target: 'nav-gang',
+        titleAr: '1. افتح غرفة عمليات العصابة (Gang)',
+        titleEn: '1. Open the Gang & Syndicate War Room',
+        bodyAr:
+          'للوقوف في وجه مداهمات الشرطة والـ FBI وحماية مصانعك، تحتاج إلى مقاتلين وتسليح حقيقي. افتح تبويب «العصابة (Gang)».',
+        bodyEn:
+          'To repel raids and guard your production facilities, you need armed fighters. Open the Gang tab.',
+        actionPromptAr: 'افتح تبويب العصابة (Gang).',
+        actionPromptEn: 'Switch to the Gang tab.',
+        isCompleted: (_state, _baseline, ui) => ui.activeTab === 'gang',
+      },
+      {
+        id: 'syn-2-hire-fighter',
+        chapterId: 'syndicate',
+        mode: 'action',
+        target: 'gang-hire-soldiers',
+        requiredTab: 'gang',
+        titleAr: '2. جنّد أول مقاتل في الجناح القتالي',
+        titleEn: '2. Recruit Your First Combat Fighter',
+        bodyAr:
+          'المقاتلون (4 رتب متدرجة من Street Soldiers حتى SpecOps) هم خط دفاعك الأول في الاشتباكات وحماية المصانع، بينما الموزّعون (Runners) يضاعفون سعة الشنطة ويقللون Heat الصفقات.',
+        bodyEn:
+          'Combat Fighters (4 ranks from Street Soldiers to SpecOps) win firefights and garrison factories, while Runners expand Cargo capacity and reduce trade Heat.',
+        actionPromptAr: 'جنّد مقاتلاً واحدًا على الأقل (مثل Street Soldiers).',
+        actionPromptEn: 'Hire at least 1 Combat Fighter.',
+        isCompleted: (state, baseline) =>
+          normalizeGangState(state.gang).enforcers >
+          normalizeGangState(baseline.gang).enforcers,
+      },
+      {
+        id: 'syn-3-arm-arsenal',
+        chapterId: 'syndicate',
+        mode: 'action',
+        target: 'gang-subtab-arsenal',
+        requiredTab: 'gang',
+        titleAr: '3. سلّح رجالك بالعتاد والذخيرة',
+        titleEn: '3. Buy Weapons & Ammo in the Arsenal',
+        bodyAr:
+          'انتقل للتبويب الفرعي «الترسانة والذخيرة (Arsenal & Ammo)»، اشترِ سلاحًا واحدًا (مثل 9mm Pistol أو Tactical Shotgun) ثم زوّده بالذخيرة. تذكّر: السلاح الفارغ لا يُطلق النار!',
+        bodyEn:
+          'Open the "Arsenal & Ammo" sub-tab, buy at least 1 weapon (e.g., 9mm Pistol or Shotgun), and restock ammo. Unloaded guns contribute zero firepower!',
+        actionPromptAr: 'اشترِ سلاحًا واحدًا على الأقل مع ذخيرته.',
+        actionPromptEn: 'Buy at least 1 weapon and restock ammo for it.',
+        isCompleted: (state) => {
+          const g = normalizeGangState(state.gang);
+          return (
+            getTotalArsenalWeapons(g.arsenal) > 0 && getTotalArsenalAmmo(g.arsenal) > 0
+          );
+        },
+      },
+      {
+        id: 'syn-4-open-stash',
+        chapterId: 'syndicate',
+        mode: 'action',
+        target: 'market-subtab-stash',
+        requiredTab: 'market',
+        titleAr: '4. افتح مخزنًا سريًا (Stash House)',
+        titleEn: '4. Open a City Stash House',
+        bodyAr:
+          'انتقل إلى تبويب «السوق» ← التبويب الفرعي «المخزن (Stash)» واضغط «فتح مخزن». المخزن السري يحفظ بضاعتك محليًا بأمان، يفعّل البيع التدريجي (Auto-Drip)، ويشعل «عطش السوق» لمضاعفة الأسعار!',
+        bodyEn:
+          'Go to Market → "Stash" sub-tab and click Open Stash. Stash Houses hold bulk inventory off-market, run daily Auto-Drip sales, and build Drought Thirst for huge price spikes!',
+        actionPromptAr: 'افتح مخزنًا سريًا في مدينتك الحالية.',
+        actionPromptEn: 'Open a Stash House in your current city.',
+        isCompleted: (state, baseline) =>
+          Object.keys(state.stashHouses || {}).length >
+          Object.keys(baseline.stashHouses || {}).length,
+      },
+      {
+        id: 'syn-5-open-assets',
+        chapterId: 'syndicate',
+        mode: 'action',
+        target: 'nav-assets',
+        titleAr: '5. افتح تبويب الأصول والمصانع (Assets)',
+        titleEn: '5. Open Production Assets Tab',
+        bodyAr:
+          'الآن خطوة الانتقال للمستوى الصناعي: بدل الشراء من السوق فقط، اصنع بضاعتك بنقاء عالٍ وتكلفة أقل! افتح تبويب «الأصول (Assets)».',
+        bodyEn:
+          'Time to go industrial: instead of buying street stock, manufacture high-purity product at lower cost! Switch to the Assets tab.',
+        actionPromptAr: 'افتح تبويب الأصول (Assets).',
+        actionPromptEn: 'Switch to the Assets tab.',
+        isCompleted: (_state, _baseline, ui) => ui.activeTab === 'assets',
+      },
+      {
+        id: 'syn-6-build-asset',
+        chapterId: 'syndicate',
+        mode: 'action',
+        target: 'assets-blueprints',
+        requiredTab: 'assets',
+        titleAr: '6. ابنِ أول منشأة إنتاجية!',
+        titleEn: '6. Build Your First Production Facility!',
+        bodyAr:
+          'اختر أي مخطط منشأة متاح في الكتالوج أدناه (مثل مزرعة القنب أو معمل صناعي) واضغط بناء. بعدها يمكنك تعيين حراس لحمايتها من المداهمات وتجميع إنتاجها كل عدة أيام.',
+        bodyEn:
+          'Choose any available blueprint below (e.g., Cannabis Estate or Synthetic Lab) and build it. You can assign Enforcer garrisons to repel site raids and collect high-purity output.',
+        proTipAr:
+          'للمعامل الكيميائية: اشترِ براميل «السلائف الكيميائية (Precursors)» من الموانئ لتخفيض تكلفة الدفعة -25% ومنع ارتفاع حرارة الموقع!',
+        proTipEn:
+          'For Chemical labs: stock up on Precursor Drums at port hubs to slash batch cost by -25% and avoid Site Heat spikes!',
+        actionPromptAr: 'ابنِ منشأة إنتاجية واحدة على الأقل.',
+        actionPromptEn: 'Construct at least 1 production facility.',
+        isCompleted: (state, baseline) =>
+          (state.assets?.length ?? 0) > (baseline.assets?.length ?? 0),
+      },
+      {
+        id: 'syn-7-intl-smuggle',
+        chapterId: 'syndicate',
+        mode: 'action',
+        target: 'travel-bribe-toggle',
+        requiredTab: 'travel',
+        titleAr: '7. نفّذ عملية تهريب دولي عبر الجمارك',
+        titleEn: '7. Execute an International Smuggling Flight',
+        bodyAr:
+          'معك الآن 12 وحدة كوكايين في جيبك وجواز سفر مزور! افتح تبويب «السفر»، جرّب تفعيل خيار «رشوة الجمارك (-55% خطر)» إن أردت، ثم سافر لأي مدينة دولية (مثل ميامي أو مرسيليا أو زيورخ).',
+        bodyEn:
+          'You have 12x Cocaine in pocket and a Fake Passport! Open Travel, optionally toggle Customs Bribe (-55% risk), and fly to any international city (e.g. Miami, Marseille, or Zurich).',
+        proTipAr:
+          'انتبه: مطار سخيبول وهونج كونج يفرضان غرامة جمارك +16% إذا تجاوز وزن شنطتك 120w، وتكرار نفس المسار يرفع Route Heat!',
+        proTipEn:
+          'Watch out: Schiphol & Hong Kong add +16% customs risk above 120w cargo, and repeating one route builds Route Heat!',
+        actionPromptAr: 'سافر إلى أي مدينة دولية.',
+        actionPromptEn: 'Fly to any international city.',
+        isCompleted: (state) =>
+          state.cityId !== 'bronx' &&
+          state.cityId !== 'manhattan' &&
+          state.cityId !== 'local_docks',
+      },
+      {
+        id: 'syn-8-syndicate-review',
+        chapterId: 'syndicate',
+        mode: 'info',
+        target: 'topbar-telemetry',
+        titleAr: '8. رائع! أصبحت تدير كارتلًا متكاملًا',
+        titleEn: '8. Excellent! You Now Command a Full Syndicate',
+        bodyAr:
+          'لقد جمعت بين القوة النارية، المخازن السرية، الإنتاج الصناعي، والتهريب الدولي. في الفصل الرابع والأخير (Master) ستتعلّم الأوفشور، بورصة الجملة، مجلس العرّاب، وقراءة تحليلات الإمبراطورية!',
+        bodyEn:
+          'You now combine firepower, Stash Houses, industrial production, and global smuggling. In Chapter 4 (Master) you will master Offshore shielding, Wholesale Board, Godfather Council, and Empire Analytics!',
+      },
+    ],
+  },
+
+  {
+    id: 'master',
+    level: 4,
+    badgeAr: 'المستوى 4 • ماستر',
+    badgeEn: 'Lv.4 • Master',
+    titleAr: 'الأوفشور، الجملة، مجلس العرّاب والتحليلات',
+    titleEn: 'Offshore, Wholesale, Council & Analytics',
+    subtitleAr: 'احمِ ثروتك في زيورخ، تداول بالجملة، سيطر على المجلس، وحلّل إمبراطوريتك كخبير.',
+    subtitleEn: 'Shield wealth Offshore in Zurich, trade Wholesale lots, dominate the Council, and master Analytics.',
+    briefingAr:
+      'مرحبًا بك في مستوى النخبة! فوق حاجز المليون دولار تتفعّل «أرضية حرارة (Heat Floor)» دائمة ويصبح الـ FBI خطرًا وجوديًا. هنا ستتقن أدوات الكبار لتحصين إمبراطوريتك وحكم العالم السفلي.',
+    briefingEn:
+      'Welcome to Endgame Mastery! Above $1M Net Worth, a permanent Heat Floor activates and Federal convictions can freeze domestic accounts. Master the high-tier tools that separate survivors from legends.',
+    masteryTakeawaysAr: [
+      `بعد $1M ثروة تظهر أرضية حرارة دائمة (تصل إلى ${LEG_HEAT_FLOOR_1M}% على Legendary) — خطط دائمًا لدفاعك وميزانية التبريد حولها.`,
+      'حساب الأوفشور (Offshore) هو شبكة الأمان الوحيدة ضد تجميد الـ FBI ($10k+ ينقذك من Game Over)، وزيورخ/كايمان يخفضان رسومه بشكل ضخم.',
+      'راقب «رادار النزيف اليومي (Burn Rate)» في تحليلات السجل الأسود وتابع منافسيك في مجلس العرّاب بالتخريب وشراء الأصوات.',
+    ],
+    masteryTakeawaysEn: [
+      `Past $1M Net Worth, a permanent Heat Floor kicks in (up to ${LEG_HEAT_FLOOR_1M}% on Legendary)—plan your defense and cooling around it.`,
+      'Offshore accounts are your sole FBI-freeze lifeline ($10k+ prevents Game Over), and Zurich/Cayman slash wire & repatriation fees.',
+      'Monitor your Burn Rate & Runway radar in Ledger Analytics and outmaneuver rivals via Council lobbying & sabotage.',
+    ],
+    accentColor: 'fuchsia',
+    createPreset: createMasterPreset,
+    steps: [
+      {
+        id: 'mas-1-global-haven',
+        chapterId: 'master',
+        mode: 'info',
+        target: 'topbar-telemetry',
+        titleAr: '1. ميزات الملاذات المالية والأحداث العالمية',
+        titleEn: '1. Financial Havens & Global Events',
+        bodyAr:
+          'أنت الآن في «زيورخ» أثناء حدث عالمي «نافذة تمويل ظل»! الجمع بين ميزة زيورخ (-2% رسوم أوفشور + 2× تلاشي الشك + +40% سقف غسيل) والحدث العالمي يوفّر عشرات الآلاف على التحويلات الكبيرة.',
+        bodyEn:
+          'You are in Zurich during a live Shadow Finance Window event! Stacking Zurich’s traits (-2% Offshore fee, 2× Suspicion decay, +40% launder cap) with the event saves tens of thousands.',
+        proTipAr:
+          'عند سحب أموال الأوفشور لاحقًا، سافر إلى جزر كايمان (Cayman Islands) لسحبها برسوم 0% مجانًا!',
+        proTipEn:
+          'When repatriating Offshore cash later, fly to Cayman Islands for a 0% withdrawal fee!',
+      },
+      {
+        id: 'mas-2-wire-offshore',
+        chapterId: 'master',
+        mode: 'action',
+        target: 'bank-offshore-card',
+        requiredTab: 'bank',
+        titleAr: '2. حوّل أموالًا إلى الأوفشور المحصّن ضد الـ FBI',
+        titleEn: '2. Wire Funds to FBI-Proof Offshore',
+        bodyAr:
+          'افتح تبويب «البنك» ← اضغط زر التحويل من «الحساب الجاري» وحوّل مبلغًا إلى «الأوفشور السري». أي رصيد فوق $10,000 في الأوفشور ينقذك من Game Over لو خسرت محاكمة فيدرالية!',
+        bodyEn:
+          'Open Bank → transfer funds from Checking to Offshore. Keeping $10,000+ Offshore rescues your empire from Game Over if a Federal Trial freezes all domestic assets!',
+        actionPromptAr: 'قم بحوالة جديدة إلى حساب الأوفشور (Offshore).',
+        actionPromptEn: 'Wire funds from Checking into your Offshore account.',
+        isCompleted: (state, baseline) =>
+          (state.bank?.offshore ?? 0) > (baseline.bank?.offshore ?? 0),
+      },
+      {
+        id: 'mas-3-wholesale-board',
+        chapterId: 'master',
+        mode: 'action',
+        target: 'market-subtab-wholesale',
+        requiredTab: 'market',
+        titleAr: '3. اطرح شحنة في بورصة الجملة (Wholesale Board)',
+        titleEn: '3. Post a Lot on the Wholesale Board',
+        bodyAr:
+          'انتقل إلى تبويب «السوق» ← «الجملة (Wholesale)». هنا تشتري وتبيع شحنات كبيرة عالية النقاء مع السماسرة أو اللاعبين الأونلاين دون إغراق الشارع فجأة. اطرح جزءًا من كوكايينك (نقاء 1.2×) الآن!',
+        bodyEn:
+          'Go to Market → Wholesale sub-tab. Here you trade high-purity bulk lots with brokers and online players without crashing street prices. Post part of your 1.2× Cocaine now!',
+        actionPromptAr: 'اطرح شحنة جملة واحدة في بورصة الجملة.',
+        actionPromptEn: 'Post a Wholesale Lot on the Wholesale Board.',
+        isCompleted: (state, baseline) =>
+          (state.wholesaleListings || []).filter((l) => l.isHuman).length >
+          (baseline.wholesaleListings || []).filter((l) => l.isHuman).length,
+      },
+      {
+        id: 'mas-4-open-council',
+        chapterId: 'master',
+        mode: 'action',
+        target: 'nav-council',
+        titleAr: '4. ادخل مجلس العرّاب (Godfather Council)',
+        titleEn: '4. Enter the Godfather Council',
+        bodyAr:
+          'المنافسون السبعة ليسوا أرقامًا جامدة — هم يتاجرون، يغرقون الأسواق، ويصوّتون كل 30 يومًا على منصب «العرّاب». افتح تبويب «مجلس العرّاب (Council)».',
+        bodyEn:
+          'The 7 Rivals actively move markets, post wholesale lots, and vote every 30 days for the Godfather seat. Switch to the Council tab.',
+        actionPromptAr: 'افتح تبويب مجلس العرّاب (Council).',
+        actionPromptEn: 'Switch to the Council tab.',
+        isCompleted: (_state, _baseline, ui) => ui.activeTab === 'council',
+      },
+      {
+        id: 'mas-5-council-power',
+        chapterId: 'master',
+        mode: 'action',
+        target: 'council-rivals',
+        requiredTab: 'council',
+        titleAr: '5. نفّذ مناورة سياسية: شراء صوت أو تخريب قوافل',
+        titleEn: '5. Execute a Council Move: Lobby or Sabotage',
+        bodyAr:
+          'جرّب الضغط على «شراء صوت (Lobby)» لضمان صوت منافس في الانتخابات القادمة، أو «تخريب (Sabotage)» لتعطيل إمداده 4 أيام وإشعال عطش السوق في مدينته فورًا!',
+        bodyEn:
+          'Click "Lobby" to lock a rival’s vote before Election Day, or "Sabotage" to halt their supply convoys for 4 days and trigger an instant drought in their city!',
+        actionPromptAr: 'اشترِ صوت منافس (Lobby) أو خرّب قوافله (Sabotage).',
+        actionPromptEn: 'Lobby or Sabotage any Council Rival.',
+        isCompleted: (state, baseline) => {
+          const prevBribed = baseline.rivals.filter((r) => r.bribedForElection).length;
+          const nowBribed = state.rivals.filter((r) => r.bribedForElection).length;
+          const prevDis = baseline.rivals.filter((r) => (r.disruptedDaysLeft ?? 0) > 0).length;
+          const nowDis = state.rivals.filter((r) => (r.disruptedDaysLeft ?? 0) > 0).length;
+          return nowBribed > prevBribed || nowDis > prevDis;
+        },
+      },
+      {
+        id: 'mas-6-council-autovote',
+        chapterId: 'master',
+        mode: 'info',
+        target: 'council-autovote',
+        requiredTab: 'council',
+        titleAr: '6. التصويت التلقائي ومراسيم العرّاب',
+        titleEn: '6. Auto-Vote & Godfather Decrees',
+        bodyAr:
+          'عند الفوز بمنصب العرّاب تحصل على تبريد إضافي (-1.2% Heat/يوم) و4 مراسيم قوية: ضريبة السوق (إتاوة يومية)، رشوة القسم، قانون الطوارئ، أو بلاغ الـ FBI ضد منافس! في الأونلاين استخدم «التصويت التلقائي» لحماية صوتك.',
+        bodyEn:
+          'Winning Godfather grants -1.2%/d extra Heat cooling plus 4 Decrees: Market Tax tribute, Bribe Precinct, Martial Law, and FBI Tip-Off! In Online rooms, set Auto-Vote so you never miss a tally.',
+      },
+      {
+        id: 'mas-7-ledger-analytics',
+        chapterId: 'master',
+        mode: 'action',
+        target: 'topbar-ledger',
+        titleAr: '7. افتح السجل الأسود وراجع تحليلات الإمبراطورية',
+        titleEn: '7. Inspect Empire Analytics in Black Ledger v2',
+        bodyAr:
+          'اللاعب المحترف يراقب أرقامه قبل أن يتوسع: افتح «السجل (Ledger)» وانتقل لتبويب «تحليلات الإمبراطورية (Analytics)» لترى رادار النزيف اليومي (Burn Rate)، كفاية السيولة (Runway)، وأربح السلع والمدن.',
+        bodyEn:
+          'Masters audit before scaling: open the Black Ledger and check the "Analytics" tab to inspect your Daily Burn Rate, Pocket & Total Runway, Trajectory Chart, and Commodity/City P&L.',
+        actionPromptAr: 'افتح نافذة السجل (Ledger) لمراجعة التحليلات.',
+        actionPromptEn: 'Open the Black Ledger modal to inspect Analytics.',
+        isCompleted: (_state, _baseline, ui) => ui.openModal === 'ledger',
+      },
+      {
+        id: 'mas-8-graduation',
+        chapterId: 'master',
+        mode: 'info',
+        target: 'ledger-tab-analytics',
+        requiredModal: 'ledger',
+        titleAr: '8. تخرّجت برتبة Master! الطريق إلى الـ $2,000,000+',
+        titleEn: '8. Master Graduated! Ready for Legendary Runs',
+        bodyAr:
+          'أنهيت المنهج الكامل لأكاديمية Black Ledger! تذكّر في مستوى Legendary: لا يوجد مرابي ولا شغل شارع، وفوق $1M توجد أرضية حرارة 32%. أغلق التوتوريال الآن للعودة فورًا لحفظك الحقيقي دون فقدان دولار واحد.',
+        bodyEn:
+          'You completed the full Black Ledger Academy! Remember on Legendary: no Loan Shark or Street Hustle, and a 32% Heat Floor above $1M. Exit Tutorial Mode anytime to return straight to your real save untouched.',
+      },
+    ],
+  },
+];
+
+export const TUTORIAL_CHAPTER_MAP: Record<TutorialChapterId, TutorialChapter> =
+  Object.fromEntries(TUTORIAL_CHAPTERS.map((ch) => [ch.id, ch])) as Record<
+    TutorialChapterId,
+    TutorialChapter
+  >;
+
+export const TOTAL_TUTORIAL_STEPS = TUTORIAL_CHAPTERS.reduce(
+  (sum, ch) => sum + ch.steps.length,
+  0
+);

@@ -224,6 +224,7 @@ export const GangTab: React.FC<Props> = ({
           </button>
 
           <button
+            data-tour="gang-subtab-arsenal"
             onClick={() => setSubTab('arsenal')}
             className={`min-h-[40px] md:min-h-0 flex items-center justify-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 rounded-lg font-bold cursor-pointer transition text-[11px] md:text-xs ${
               subTab === 'arsenal'
@@ -478,6 +479,7 @@ export const GangTab: React.FC<Props> = ({
                       ) : (
                         <button
                           type="button"
+                          data-tour={`gang-hire-${rank.id}`}
                           disabled={isCrisis || atCap || totalFunds < rank.hireCost}
                           onClick={() => onAction(`hire_combat:${rank.id}`)}
                           className="bg-rose-600 hover:bg-rose-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"

@@ -1017,6 +1017,7 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
               <button
                 key={v.id}
                 type="button"
+                data-tour={`ledger-tab-${v.id}`}
                 onClick={() => setMainView(v.id)}
                 className={`min-h-[34px] px-3 py-1 rounded-lg font-bold text-[11px] inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
                   mainView === v.id

@@ -217,6 +217,7 @@ export const PagerPanel: React.FC<Props> = ({
         ) : (
           <div className="grid grid-cols-2 gap-2">
             <button
+              data-tour="pager-advance-day"
               disabled={isBlocked}
               onClick={onAdvanceDay}
               className="min-h-[42px] flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white py-2.5 rounded-xl text-xs font-bold cursor-pointer shadow"

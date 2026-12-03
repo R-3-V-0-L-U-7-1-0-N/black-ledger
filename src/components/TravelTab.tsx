@@ -197,7 +197,7 @@ export const TravelTab: React.FC<Props> = ({
           )}
         </div>
 
-        <label className="w-full sm:w-auto min-h-[44px] sm:min-h-0 flex items-center justify-center sm:justify-start gap-2 bg-zinc-950 border border-zinc-700 px-3 py-2 rounded-xl sm:rounded-lg cursor-pointer select-none shrink-0">
+        <label data-tour="travel-bribe-toggle" className="w-full sm:w-auto min-h-[44px] sm:min-h-0 flex items-center justify-center sm:justify-start gap-2 bg-zinc-950 border border-zinc-700 px-3 py-2 rounded-xl sm:rounded-lg cursor-pointer select-none shrink-0">
           <input
             type="checkbox"
             checked={withBribe}
@@ -295,6 +295,7 @@ export const TravelTab: React.FC<Props> = ({
                 return (
                   <div
                     key={city.id}
+                    data-tour={`travel-city-${city.id}`}
                     className={`rounded-xl border p-3.5 flex flex-col justify-between gap-2.5 ${
                       isHere
                         ? 'bg-emerald-950/20 border-emerald-500/50'

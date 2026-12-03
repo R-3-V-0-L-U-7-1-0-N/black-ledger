@@ -135,6 +135,32 @@ const CodexModal = lazy(() =>
 const SandboxPanel = lazy(() =>
   import('./components/SandboxPanel').then((m) => ({ default: m.SandboxPanel }))
 );
+const TutorialHubModal = lazy(() =>
+  import('./components/TutorialHubModal').then((m) => ({
+    default: m.TutorialHubModal,
+  }))
+);
+const TutorialOverlay = lazy(() =>
+  import('./components/TutorialOverlay').then((m) => ({
+    default: m.TutorialOverlay,
+  }))
+);
+import {
+  TUTORIAL_CHAPTERS,
+  TUTORIAL_CHAPTER_MAP,
+} from './tutorial/curriculum';
+import {
+  markTutorialChapterDone,
+  markTutorialStepDone,
+  readTutorialProgress,
+  resetTutorialProgress,
+} from './tutorial/storage';
+import {
+  TutorialChapterId,
+  TutorialModalId,
+  TutorialProgress,
+  TutorialUiSnapshot,
+} from './tutorial/types';
 
 type TabId = 'market' | 'travel' | 'assets' | 'bank' | 'gang' | 'council';
 
@@ -167,6 +193,27 @@ export default function App() {
   });
   const [sandboxPanelOpen, setSandboxPanelOpen] = useState(false);
 
+  // Interactive Tutorial Mode (100% isolated from real Autosave & Online Multiplayer)
+  const [tutorialHubOpen, setTutorialHubOpen] = useState(false);
+  const [tutorialChapterId, setTutorialChapterId] =
+    useState<TutorialChapterId | null>(null);
+  const [tutorialStepIdx, setTutorialStepIdx] = useState<number>(0);
+  const [tutorialPhase, setTutorialPhase] = useState<
+    'briefing' | 'active' | 'summary'
+  >('briefing');
+  const [tutorialProgress, setTutorialProgress] = useState<TutorialProgress>(
+    () => readTutorialProgress()
+  );
+  const savedRealRunRef = useRef<{
+    state: GameState;
+    sandboxEverUsed: boolean;
+    localSandbox: boolean;
+    tab: TabId;
+  } | null>(null);
+  const tutorialBaselineRef = useRef<GameState | null>(null);
+  const tutorialEnteredStepKeyRef = useRef<string>('');
+  const tutorialRunNonceRef = useRef<number>(0);
+
   // Desktop Floating Smart Dock (appears smoothly on scroll past top tab bar)
   const [showFloatingDock, setShowFloatingDock] = useState(false);
   const desktopTabsRef = useRef<HTMLDivElement | null>(null);
@@ -192,8 +239,9 @@ export default function App() {
   });
 
   useEffect(() => {
+    if (tutorialChapterId !== null) return;
     writeAutoSave(localState, sandboxEverUsed);
-  }, [localState, sandboxEverUsed]);
+  }, [localState, sandboxEverUsed, tutorialChapterId]);
 
   useEffect(() => {
     autoEndDayRef.current = autoEndDay;
@@ -319,6 +367,205 @@ export default function App() {
     Boolean(state.activeTrial) ||
     Boolean(state.council?.electionPending);
 
+  const activeTutorialChapter = tutorialChapterId
+    ? TUTORIAL_CHAPTER_MAP[tutorialChapterId]
+    : null;
+  const activeTutorialStep =
+    activeTutorialChapter && tutorialPhase === 'active'
+      ? activeTutorialChapter.steps[tutorialStepIdx] ?? null
+      : null;
+
+  const activeOpenModal: TutorialModalId = state.activeRaid
+    ? 'raid'
+    : state.activeTrial
+    ? 'trial'
+    : state.council?.electionPending
+    ? 'election'
+    : ledgerModalOpen
+    ? 'ledger'
+    : heatModalOpen
+    ? 'heat'
+    : cargoModalOpen
+    ? 'cargo'
+    : null;
+
+  const tutorialUiSnapshot: TutorialUiSnapshot = {
+    activeTab: tab,
+    openModal: activeOpenModal,
+  };
+
+  const exitTutorialMode = useCallback(() => {
+    if (savedRealRunRef.current) {
+      const snap = savedRealRunRef.current;
+      savedRealRunRef.current = null;
+      setLocalState(snap.state);
+      setSandboxEverUsed(snap.sandboxEverUsed);
+      setLocalSandbox(snap.localSandbox);
+      setTab(snap.tab);
+    }
+    tutorialBaselineRef.current = null;
+    tutorialEnteredStepKeyRef.current = '';
+    setTutorialChapterId(null);
+    setTutorialStepIdx(0);
+    setTutorialPhase('briefing');
+    setLedgerModalOpen(false);
+    setHeatModalOpen(false);
+    setCargoModalOpen(false);
+    setCodexOpen(false);
+  }, []);
+
+  const startTutorialChapter = useCallback(
+    (chapterId: TutorialChapterId) => {
+      if (mpRoom) return;
+      const chapter = TUTORIAL_CHAPTER_MAP[chapterId];
+      if (!chapter) return;
+      stopAutoEndDay();
+      if (!savedRealRunRef.current) {
+        savedRealRunRef.current = {
+          state: localState,
+          sandboxEverUsed,
+          localSandbox,
+          tab,
+        };
+      }
+      const preset = chapter.createPreset();
+      tutorialRunNonceRef.current += 1;
+      tutorialEnteredStepKeyRef.current = '';
+      tutorialBaselineRef.current = preset;
+      setLocalSandbox(false);
+      setSandboxPanelOpen(false);
+      setLedgerModalOpen(false);
+      setHeatModalOpen(false);
+      setCargoModalOpen(false);
+      setCodexOpen(false);
+      setSavesModalOpen(false);
+      setRepModalOpen(false);
+      setLocalState(preset);
+      setTab('market');
+      setTutorialChapterId(chapterId);
+      setTutorialStepIdx(0);
+      setTutorialPhase('briefing');
+    },
+    [mpRoom, stopAutoEndDay, localState, sandboxEverUsed, localSandbox, tab]
+  );
+
+  // Auto-exit tutorial safely if player somehow joins an online room
+  useEffect(() => {
+    if (mpRoom && tutorialChapterId !== null) {
+      exitTutorialMode();
+    }
+  }, [mpRoom, tutorialChapterId, exitTutorialMode]);
+
+  // Run one-time step setup (onEnterState + baseline capture) whenever active tutorial step changes
+  useEffect(() => {
+    if (
+      !activeTutorialChapter ||
+      tutorialPhase !== 'active' ||
+      !activeTutorialStep ||
+      mpRoom
+    ) {
+      return;
+    }
+    const stepKey = `${tutorialRunNonceRef.current}:${activeTutorialChapter.id}:${activeTutorialStep.id}`;
+    if (tutorialEnteredStepKeyRef.current === stepKey) return;
+    tutorialEnteredStepKeyRef.current = stepKey;
+
+    if (activeTutorialStep.onEnterState) {
+      setLocalState((prev) => {
+        const next = activeTutorialStep.onEnterState!(prev);
+        tutorialBaselineRef.current = next;
+        return next;
+      });
+    } else {
+      tutorialBaselineRef.current = localState;
+    }
+  }, [activeTutorialChapter, tutorialPhase, activeTutorialStep, mpRoom, localState]);
+
+  // Live action completion observer for Tutorial Mode (auto-advances when player completes mission)
+  useEffect(() => {
+    if (
+      !activeTutorialChapter ||
+      tutorialPhase !== 'active' ||
+      !activeTutorialStep ||
+      activeTutorialStep.mode !== 'action' ||
+      !activeTutorialStep.isCompleted ||
+      mpRoom
+    ) {
+      return;
+    }
+    const stepKey = `${tutorialRunNonceRef.current}:${activeTutorialChapter.id}:${activeTutorialStep.id}`;
+    if (tutorialEnteredStepKeyRef.current !== stepKey) return;
+    const baseline = tutorialBaselineRef.current ?? localState;
+
+    if (activeTutorialStep.isCompleted(localState, baseline, { activeTab: tab, openModal: activeOpenModal })) {
+      SFX.pager();
+      setTutorialProgress((prev) => markTutorialStepDone(prev, activeTutorialStep.id));
+      const isLast = tutorialStepIdx >= activeTutorialChapter.steps.length - 1;
+      if (isLast) {
+        setTutorialProgress((prev) =>
+          markTutorialChapterDone(
+            prev,
+            activeTutorialChapter.id,
+            activeTutorialChapter.steps.map((s) => s.id)
+          )
+        );
+        setTutorialPhase('summary');
+      } else {
+        setTutorialStepIdx((idx) => idx + 1);
+      }
+    }
+  }, [
+    activeTutorialChapter,
+    tutorialPhase,
+    activeTutorialStep,
+    tutorialStepIdx,
+    localState,
+    tab,
+    activeOpenModal,
+    mpRoom,
+  ]);
+
+  const handleTutorialNextStep = useCallback(() => {
+    if (!activeTutorialChapter || !activeTutorialStep) return;
+    SFX.pager();
+    setTutorialProgress((prev) => markTutorialStepDone(prev, activeTutorialStep.id));
+    if (tutorialStepIdx >= activeTutorialChapter.steps.length - 1) {
+      setTutorialProgress((prev) =>
+        markTutorialChapterDone(
+          prev,
+          activeTutorialChapter.id,
+          activeTutorialChapter.steps.map((s) => s.id)
+        )
+      );
+      setTutorialPhase('summary');
+    } else {
+      setTutorialStepIdx((idx) => idx + 1);
+    }
+  }, [activeTutorialChapter, activeTutorialStep, tutorialStepIdx]);
+
+  const handleTutorialPrevStep = useCallback(() => {
+    setTutorialStepIdx((idx) => Math.max(0, idx - 1));
+  }, []);
+
+  const handleTutorialSkipStep = useCallback(() => {
+    if (!activeTutorialChapter) return;
+    if (tutorialStepIdx >= activeTutorialChapter.steps.length - 1) {
+      setTutorialPhase('summary');
+    } else {
+      setTutorialStepIdx((idx) => idx + 1);
+    }
+  }, [activeTutorialChapter, tutorialStepIdx]);
+
+  const nextTutorialChapterId: TutorialChapterId | null = (() => {
+    if (!activeTutorialChapter) return null;
+    const idx = TUTORIAL_CHAPTERS.findIndex(
+      (c) => c.id === activeTutorialChapter.id
+    );
+    return idx >= 0 && idx + 1 < TUTORIAL_CHAPTERS.length
+      ? TUTORIAL_CHAPTERS[idx + 1].id
+      : null;
+  })();
+
   const handleSelectTab = useCallback((nextTab: TabId, scrollTop: boolean = false) => {
     setTab(nextTab);
     if (scrollTop) {
@@ -349,6 +596,7 @@ export default function App() {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (
         codexOpen ||
+        tutorialHubOpen ||
         repModalOpen ||
         savesModalOpen ||
         cargoModalOpen ||
@@ -387,6 +635,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     codexOpen,
+    tutorialHubOpen,
     repModalOpen,
     savesModalOpen,
     cargoModalOpen,
@@ -612,6 +861,9 @@ export default function App() {
         onOpenMultiplayer={() => setMpModalOpen(true)}
         onChangeDifficulty={handleChangeDifficulty}
         onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
+        tutorialActive={tutorialChapterId !== null}
+        tutorialCompletedCount={tutorialProgress.completedChapterIds.length}
+        onOpenTutorial={() => setTutorialHubOpen(true)}
         onOpenCodex={() => setCodexOpen(true)}
         onOpenReputation={() => setRepModalOpen(true)}
         onOpenSaves={() => setSavesModalOpen(true)}
@@ -662,6 +914,7 @@ export default function App() {
                 return (
                   <button
                     key={t.id}
+                    data-tour={`nav-${t.id}`}
                     onClick={() => handleSelectTab(t.id, false)}
                     title={`${isAr ? t.ar : t.en} (${idx + 1})`}
                     className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold cursor-pointer transition ${
@@ -1167,6 +1420,7 @@ export default function App() {
           ) : (
             <button
               type="button"
+              data-tour="pager-advance-day"
               disabled={isTurnBlocked}
               onClick={() => {
                 SFX.pager();
@@ -1189,6 +1443,7 @@ export default function App() {
               <button
                 key={t.id}
                 type="button"
+                data-tour={`nav-${t.id}`}
                 onClick={() => {
                   setTab(t.id);
                   window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
@@ -1463,6 +1718,43 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {tutorialHubOpen && (
+        <Suspense fallback={null}>
+          <TutorialHubModal
+            open={tutorialHubOpen}
+            lang={lang}
+            isOnline={Boolean(mpRoom)}
+            activeChapterId={tutorialChapterId}
+            progress={tutorialProgress}
+            onClose={() => setTutorialHubOpen(false)}
+            onStartChapter={startTutorialChapter}
+            onExitTutorial={exitTutorialMode}
+            onResetProgress={() => setTutorialProgress(resetTutorialProgress())}
+          />
+        </Suspense>
+      )}
+
+      {activeTutorialChapter && !mpRoom && (
+        <Suspense fallback={null}>
+          <TutorialOverlay
+            chapter={activeTutorialChapter}
+            stepIndex={tutorialStepIdx}
+            phase={tutorialPhase}
+            lang={lang}
+            ui={tutorialUiSnapshot}
+            nextChapterId={nextTutorialChapterId}
+            onStartSteps={() => setTutorialPhase('active')}
+            onNextStep={handleTutorialNextStep}
+            onPrevStep={handleTutorialPrevStep}
+            onSkipStep={handleTutorialSkipStep}
+            onResetChapter={() => startTutorialChapter(activeTutorialChapter.id)}
+            onStartNextChapter={startTutorialChapter}
+            onOpenHub={() => setTutorialHubOpen(true)}
+            onExitTutorial={exitTutorialMode}
+          />
+        </Suspense>
       )}
 
       <MultiplayerModal

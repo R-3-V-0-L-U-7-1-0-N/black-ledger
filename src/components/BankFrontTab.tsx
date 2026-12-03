@@ -190,7 +190,7 @@ export const BankFrontTab: React.FC<Props> = ({
       {/* Top Row: Front & Cargo Upgrades */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Money Laundering & Legal Front */}
-        <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 space-y-3">
+        <div data-tour="bank-front-card" className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-sm text-emerald-400 flex items-center gap-1.5">
               <Building2 className="w-4 h-4" />
@@ -259,6 +259,7 @@ export const BankFrontTab: React.FC<Props> = ({
           {nextFront ? (
             <button
               type="button"
+              data-tour="bank-upgrade-front"
               disabled={isCrisis || totalAllFunds < nextFront.cost}
               onClick={onUpgradeFront}
               className="w-full min-h-[44px] md:min-h-0 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 border border-zinc-700 text-zinc-100 py-2 rounded-xl md:rounded-lg font-bold cursor-pointer flex items-center justify-between gap-2 px-3"
@@ -571,7 +572,7 @@ export const BankFrontTab: React.FC<Props> = ({
           </div>
 
           {/* Account 3: Offshore Account */}
-          <div className="bg-zinc-950 border border-teal-500/35 rounded-xl p-3.5 flex flex-col justify-between gap-3">
+          <div data-tour="bank-offshore-card" className="bg-zinc-950 border border-teal-500/35 rounded-xl p-3.5 flex flex-col justify-between gap-3">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-lg bg-teal-500/15 border border-teal-500/35 text-teal-300 flex items-center justify-center shrink-0">
@@ -673,7 +674,7 @@ export const BankFrontTab: React.FC<Props> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Term CDs */}
-          <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-3 space-y-2">
+          <div data-tour="bank-cd-card" className="bg-zinc-950 border border-zinc-800 rounded-lg p-3 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-bold text-zinc-200">
                 {isAr

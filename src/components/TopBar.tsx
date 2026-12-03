@@ -8,6 +8,7 @@ import {
   Flame,
   FlaskConical,
   Globe,
+  GraduationCap,
   Menu,
   Package,
   RefreshCw,
@@ -41,6 +42,9 @@ interface Props {
   onOpenSandbox?: () => void;
   onOpenMultiplayer?: () => void;
   onChangeDifficulty?: (diff: DifficultyLevel) => void;
+  tutorialActive?: boolean;
+  tutorialCompletedCount?: number;
+  onOpenTutorial?: () => void;
   onToggleLang: () => void;
   onOpenCodex: () => void;
   onOpenReputation: () => void;
@@ -74,6 +78,9 @@ export const TopBar: React.FC<Props> = ({
   onOpenSandbox,
   onOpenMultiplayer,
   onChangeDifficulty,
+  tutorialActive = false,
+  tutorialCompletedCount = 0,
+  onOpenTutorial,
   onToggleLang,
   onOpenCodex,
   onOpenReputation,
@@ -249,6 +256,7 @@ export const TopBar: React.FC<Props> = ({
             <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
+                data-tour="topbar-heat"
                 onClick={onOpenHeat}
                 title={isAr ? 'غرفة التمويه ومكافحة المراقبة' : 'Counter-Surveillance & Heat Ops'}
                 className={`flex items-center gap-1 border rounded-md px-1.5 py-1 text-[11px] font-mono font-bold cursor-pointer transition ${
@@ -275,6 +283,7 @@ export const TopBar: React.FC<Props> = ({
 
               <button
                 type="button"
+                data-tour="topbar-cargo"
                 onClick={onOpenCargo}
                 title={isAr ? 'عرض بيان الشحنة والمخزون' : 'Open Cargo Manifest'}
                 className="flex items-center gap-1 bg-zinc-900 active:bg-zinc-800 border border-zinc-700/80 text-zinc-200 rounded-md px-1.5 py-1 text-[11px] font-mono font-bold cursor-pointer"
@@ -297,7 +306,7 @@ export const TopBar: React.FC<Props> = ({
           </div>
 
           {/* Row 2: 3-Column Financial Ticker (Dirty | Clean | Debt/NetWorth) */}
-          <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+          <div data-tour="topbar-telemetry" className="grid grid-cols-3 gap-1.5 text-[11px]">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -470,8 +479,35 @@ export const TopBar: React.FC<Props> = ({
                 </button>
               )}
 
+              {onOpenTutorial && !isOnline && (
+                <button
+                  type="button"
+                  data-tour="topbar-tutorial"
+                  onClick={onOpenTutorial}
+                  title={
+                    isAr
+                      ? 'أكاديمية التدريب التفاعلي (مبتدئ ← Master)'
+                      : 'Interactive Command Academy (Beginner → Master)'
+                  }
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition ${
+                    tutorialActive
+                      ? 'bg-teal-600 text-white border-teal-400 shadow-sm'
+                      : 'bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border-teal-500/40'
+                  }`}
+                >
+                  <GraduationCap className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'تدريب' : 'Academy'}</span>
+                  {tutorialCompletedCount > 0 && (
+                    <span className="font-mono text-[10px] bg-black/25 px-1 rounded">
+                      {tutorialCompletedCount}/4
+                    </span>
+                  )}
+                </button>
+              )}
+
               <button
                 type="button"
+                data-tour="topbar-ledger"
                 onClick={onOpenLedger}
                 title={isAr ? 'سجل التعاملات والمحاسبة الكامل' : 'Open Audit & Activity Ledger'}
                 className="flex items-center gap-1.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
@@ -550,7 +586,7 @@ export const TopBar: React.FC<Props> = ({
           </div>
 
           {/* Tier 2: Slim Live Financial & Risk Telemetry Strip (Balanced Full-Width Single Row) */}
-          <div className="border-t border-zinc-800/80 bg-zinc-900/45">
+          <div data-tour="topbar-telemetry" className="border-t border-zinc-800/80 bg-zinc-900/45">
             <div className="max-w-7xl mx-auto px-4 py-1.5 flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="bg-zinc-900/90 border border-zinc-800 rounded-lg px-2.5 py-1 flex items-center gap-2">
@@ -604,6 +640,7 @@ export const TopBar: React.FC<Props> = ({
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
+                  data-tour="topbar-cargo"
                   onClick={onOpenCargo}
                   title={isAr ? 'اضغط لعرض بيان الشحنة والمخزون' : 'Click to inspect Cargo Manifest'}
                   className="bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700/80 hover:border-amber-500/50 rounded-lg px-2.5 py-1 flex items-center gap-1.5 cursor-pointer transition"
@@ -619,6 +656,7 @@ export const TopBar: React.FC<Props> = ({
 
                 <button
                   type="button"
+                  data-tour="topbar-heat"
                   onClick={onOpenHeat}
                   title={
                     isAr
@@ -788,8 +826,24 @@ export const TopBar: React.FC<Props> = ({
                   </button>
                 )}
 
+                {onOpenTutorial && !isOnline && (
+                  <button
+                    type="button"
+                    data-tour="topbar-tutorial"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenTutorial();
+                    }}
+                    className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-teal-600/20 hover:bg-teal-600/30 text-teal-300 border border-teal-500/45 font-bold cursor-pointer"
+                  >
+                    <GraduationCap className="w-4 h-4" />
+                    {isAr ? 'أكاديمية التدريب' : 'Academy'}
+                  </button>
+                )}
+
                 <button
                   type="button"
+                  data-tour="topbar-ledger"
                   onClick={() => {
                     setMobileMenuOpen(false);
                     onOpenLedger();
