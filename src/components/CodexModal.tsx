@@ -45,8 +45,13 @@ import {
 } from '../data/assets';
 import { REPUTATION_RANKS } from '../data/reputation';
 import { HEAT_OPS_CONFIG } from '../engine/heatOps';
+import {
+  CARTEL_POLICY_CONFIG,
+  STASH_HOUSE_TIERS,
+  WHOLESALE_TIER_MULT,
+} from '../engine/economy';
 import { RankEmblem } from './RankEmblem';
-import { Lang } from '../engine/types';
+import { CartelPricingPolicy, Lang } from '../engine/types';
 
 interface Props {
   open: boolean;
@@ -1129,8 +1134,8 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
         reqEn: 'Own Safe House ($40K)',
         effectAr: `-${HEAT_OPS_CONFIG.goDarkImmediateCool}% فوري + -${HEAT_OPS_CONFIG.goDarkDailyCool}%/يوم • -65% خطر مداهمة`,
         effectEn: `-${HEAT_OPS_CONFIG.goDarkImmediateCool}% instant + -${HEAT_OPS_CONFIG.goDarkDailyCool}%/d • -65% raid risk`,
-        costAr: `$${HEAT_OPS_CONFIG.goDarkDailyUpkeep}/يوم • تجميد السوق/السفر/المصانع • خروج مبكر بعد ≥1 ليلة`,
-        costEn: `$${HEAT_OPS_CONFIG.goDarkDailyUpkeep}/d • Pauses Market/Travel/Assets • Early exit after ≥1 night`,
+        costAr: `$${HEAT_OPS_CONFIG.goDarkDailyUpkeep}/يوم • تجميد السوق/السفر/المصانع • إلغاء نفس اليوم يستعيد النزول الفعلي فقط`,
+        costEn: `$${HEAT_OPS_CONFIG.goDarkDailyUpkeep}/d • Pauses Market/Travel/Assets • Same-day abort reverts exact drop only`,
         cd: `${HEAT_OPS_CONFIG.goDarkCooldownDays}d`,
       },
       {
@@ -1255,8 +1260,8 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
         whenEn: 'While hiding / in debt',
         rangeAr: 'الاختفاء -$600/يوم • الفائدة تُضاف يوميًا فوق الـ Debt',
         rangeEn: 'Go Dark -$600/d • Interest compounds onto Debt daily',
-        tipAr: 'سدد الدين مبكرًا وراقب Daily P&L داخل الـ Ledger.',
-        tipEn: 'Clear debt early & audit Daily P&L inside the Ledger.',
+        tipAr: 'سدد الدين مبكرًا وراقب التقرير اليومي ورادار النزيف داخل Ledger v2.',
+        tipEn: 'Clear debt early & audit Daily Dossier + Burn Rate Radar in Ledger v2.',
       },
     ];
     return (
@@ -1279,6 +1284,167 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
                 <td className="p-2 font-mono text-zinc-400">{isAr ? r.whenAr : r.whenEn}</td>
                 <td className="p-2 font-mono text-rose-300">{isAr ? r.rangeAr : r.rangeEn}</td>
                 <td className="p-2 text-emerald-300">{isAr ? r.tipAr : r.tipEn}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableCard>
+    );
+  }
+
+  if (id === 'stash_and_cartel') {
+    const policies: CartelPricingPolicy[] = ['undercut', 'balanced', 'squeeze'];
+    return (
+      <div className="space-y-3">
+        <TableCard
+          title={
+            isAr
+              ? 'مستويات المخازن السرية (Stash Houses Lv.1–3 — مباشر من المحرك)'
+              : 'City Stash House Tiers (Lv.1–3 — Live Engine Data)'
+          }
+        >
+          <table className="w-full text-[11px] text-start border-collapse">
+            <thead className="bg-zinc-950/70 text-zinc-400">
+              <tr>
+                <th className="p-2 text-start">{isAr ? 'المستوى' : 'Level'}</th>
+                <th className="p-2 text-start">{isAr ? 'السعة' : 'Capacity'}</th>
+                <th className="p-2 text-start">{isAr ? 'تكلفة محلي' : 'Local Cost'}</th>
+                <th className="p-2 text-start">{isAr ? 'تكلفة دولي' : 'Intl Cost'}</th>
+                <th className="p-2 text-start">{isAr ? 'حراسة يومية' : 'Daily Upkeep'}</th>
+                <th className="p-2 text-start">{isAr ? 'قيمة التصفية والثروة' : 'Equity / Close Refund'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+              {STASH_HOUSE_TIERS.map((t) => (
+                <tr key={t.level} className="hover:bg-zinc-800/30">
+                  <td className="p-2 font-mono font-bold text-amber-300">Lv.{t.level}</td>
+                  <td className="p-2 font-mono font-bold text-emerald-300">{t.capacity}w</td>
+                  <td className="p-2 font-mono">${t.localCost.toLocaleString()}</td>
+                  <td className="p-2 font-mono">${t.intlCost.toLocaleString()}</td>
+                  <td className="p-2 font-mono text-rose-300">-${t.upkeep.toLocaleString()}/d</td>
+                  <td className="p-2 text-zinc-300">
+                    {isAr ? '55% في الثروة وعند الإغلاق فارغًا' : '55% in Net Worth & empty closure'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableCard>
+
+        <TableCard
+          title={
+            isAr
+              ? 'سياسات تسعير الكارتل (عند العطش ≥ 40) وبورصة الجملة'
+              : 'Cartel Pricing Policies (Thirst ≥ 40) & Wholesale Tiers'
+          }
+        >
+          <table className="w-full text-[11px] text-start border-collapse">
+            <thead className="bg-zinc-950/70 text-zinc-400">
+              <tr>
+                <th className="p-2 text-start">{isAr ? 'السياسة' : 'Policy'}</th>
+                <th className="p-2 text-start">{isAr ? 'معامل السعر' : 'Price Mult'}</th>
+                <th className="p-2 text-start">{isAr ? 'حصة التقطير' : 'Auto-Drip Share'}</th>
+                <th className="p-2 text-start">{isAr ? 'جذب مغناطيس المهربين' : 'Magnet Mult (Solo)'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+              {policies.map((pId) => {
+                const cfg = CARTEL_POLICY_CONFIG[pId];
+                return (
+                  <tr key={pId} className="hover:bg-zinc-800/30">
+                    <td className="p-2 font-bold text-sky-300">
+                      {isAr ? cfg.nameAr : cfg.nameEn}
+                    </td>
+                    <td className="p-2 font-mono font-bold">{cfg.priceMult.toFixed(2)}×</td>
+                    <td className="p-2 font-mono text-emerald-300">
+                      {Math.round(cfg.dripDemandShare * 100)}%
+                    </td>
+                    <td className="p-2 font-mono text-amber-300">{cfg.magnetMult.toFixed(2)}×</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <div className="px-3 py-2 bg-zinc-950/60 border-t border-zinc-800 text-[11px] text-zinc-400">
+            {isAr
+              ? `شرائح بورصة الجملة: Undercut (${WHOLESALE_TIER_MULT.undercut}×) • Market (${WHOLESALE_TIER_MULT.market}×) • Premium (${WHOLESALE_TIER_MULT.premium}×) — رسوم يومية $20 + 0.5%، وتصفية تلقائية 65% عند انتهاء العرض دون سعة شنطة.`
+              : `Wholesale Tiers: Undercut (${WHOLESALE_TIER_MULT.undercut}×) • Market (${WHOLESALE_TIER_MULT.market}×) • Premium (${WHOLESALE_TIER_MULT.premium}×) — $20 + 0.5%/d carry fee, and 65% auto-liquidation if expired cargo overflows pocket capacity.`}
+          </div>
+        </TableCard>
+      </div>
+    );
+  }
+
+  if (id === 'global_map_events') {
+    const eventRows = [
+      {
+        nameAr: 'موسم مهرجانات (Festival Surge)',
+        nameEn: 'Festival Surge',
+        effectAr: '+45% سعر وطلب على سلع المدينة المميزة',
+        effectEn: '+45% price & demand on signature commodities',
+        tipAr: 'أفضل نافذة لتصريف البضاعة الفاخرة والنقية قبل يوم انتهاء الحدث.',
+        tipEn: 'Prime window to unload pure luxury cargo before expiry day.',
+        cls: 'text-emerald-300',
+      },
+      {
+        nameAr: 'إضراب موظفي الجمارك (Customs Strike)',
+        nameEn: 'Customs Strike',
+        effectAr: '-45% خطر التفتيش الجمركي و-30% تكلفة الرشوة',
+        effectEn: '-45% customs interception risk & -30% border bribe cost',
+        tipAr: 'مثالي لعبور الشحنات الثقيلة والمطارات المشددة (سخيبول / هونج كونج).',
+        tipEn: 'Ideal for heavy bulk runs through strict hubs (Schiphol / Hong Kong).',
+        cls: 'text-sky-300',
+      },
+      {
+        nameAr: 'فائض شحنات ضخم (Supply Glut)',
+        nameEn: 'Supply Glut',
+        effectAr: '-28% سعر شراء و+70% مخزون على سلع المنبع',
+        effectEn: '-28% buy price & +70% stock on origin goods',
+        tipAr: 'اشترِ بأقصى سعة شحن وخزّن في المخازن السرية أو حوّل لأسواق فاخرة.',
+        tipEn: 'Load up at peak discount to stash or flip in luxury markets.',
+        cls: 'text-amber-300',
+      },
+      {
+        nameAr: 'حملة أمنية مشددة (Joint DEA Sweep)',
+        nameEn: 'Joint DEA Sweep',
+        effectAr: '+25% خطر الجمارك و+30% شراسة الشرطة (حرارة أعلى)',
+        effectEn: '+25% customs risk & +30% police Heat pressure',
+        tipAr: 'تجنّب الشحنات عالية الحرارة فيها أو استخدم رشوة جمارك/مسار بديل.',
+        tipEn: 'Avoid high-heat deals there or rotate to a calmer corridor.',
+        cls: 'text-rose-300',
+      },
+      {
+        nameAr: 'نافذة تمويل ظل (Shadow Finance Window)',
+        nameEn: 'Shadow Finance Window',
+        effectAr: '-2% رسوم إيداع أوفشور إضافية و+30% سقف غسيل يومي',
+        effectEn: '-2% extra Offshore wire fee & +30% safe launder cap',
+        tipAr: 'يتراكم مع ميزات زيورخ وكايمان ودبي لتوفير عشرات الآلاف على التحويلات.',
+        tipEn: 'Stacks with Zurich, Cayman & Dubai traits to slash wire fees.',
+        cls: 'text-teal-300',
+      },
+    ];
+    return (
+      <TableCard
+        title={
+          isAr
+            ? 'دليل الأحداث العالمية الديناميكية (2–3 أحداث نشطة على الخريطة)'
+            : 'Dynamic Global Map Events Guide (2–3 Active Worldwide)'
+        }
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2 text-start">{isAr ? 'الحدث العالمي' : 'Global Event'}</th>
+              <th className="p-2 text-start">{isAr ? 'التأثير الميكانيكي' : 'Exact Mechanical Effect'}</th>
+              <th className="p-2 text-start">{isAr ? 'الاستغلال الاحترافي' : 'Strategic Play'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {eventRows.map((r, idx) => (
+              <tr key={idx} className="hover:bg-zinc-800/30">
+                <td className={`p-2 font-bold ${r.cls}`}>{isAr ? r.nameAr : r.nameEn}</td>
+                <td className="p-2 font-mono text-zinc-200">{isAr ? r.effectAr : r.effectEn}</td>
+                <td className="p-2 text-zinc-400">{isAr ? r.tipAr : r.tipEn}</td>
               </tr>
             ))}
           </tbody>

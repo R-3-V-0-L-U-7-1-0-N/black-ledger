@@ -20,7 +20,9 @@ export type CodexLiveTableId =
   | 'gang_tiers'
   | 'reputation_ranks'
   | 'heat_countermeasures'
-  | 'daily_expenses_breakdown';
+  | 'daily_expenses_breakdown'
+  | 'stash_and_cartel'
+  | 'global_map_events';
 
 export interface CodexCallout {
   kind: CodexCalloutKind;
@@ -96,9 +98,9 @@ export const CODEX_PAGES: CodexPage[] = [
           titleAr: 'معادلة صافي الثروة الفعلية',
           titleEn: 'Exact Net Worth Formula',
           textAr:
-            'Net Worth = Dirty + Clean + Checking + Offshore + أصول الودائع + أصول السندات + (بضاعة الجيب × النقاء) + (55% رأس مال المصانع + مخزون المصانع × النقاء) + مخزون المخازن السرية + عروض الجملة النشطة + (السلائف × $260) − الدين.',
+            'Net Worth = Dirty + Clean + Checking + Offshore + أصول الودائع + أصول السندات + (بضاعة الجيب × النقاء) + (55% رأس مال المصانع + مخزون المصانع × النقاء) + (55% رأس مال المخازن السرية + مخزون المخازن السرية) + عروض الجملة النشطة + (السلائف × $260) − الدين.',
           textEn:
-            'Net Worth = Dirty + Clean + Checking + Offshore + CD Principals + Bond Principals + (Pocket Cargo × Price × Purity) + (55% Invested Asset CapEx + Stored Asset Goods × Base Price × Purity) + Stash Stock + Active Wholesale Lots + (Precursors × $260) − Debt.',
+            'Net Worth = Dirty + Clean + Checking + Offshore + CD Principals + Bond Principals + (Pocket Cargo × Price × Purity) + (55% Invested Asset CapEx + Stored Asset Goods × Base Price × Purity) + (55% Stash House CapEx + Stash Stock) + Active Wholesale Lots + (Precursors × $260) − Debt.',
         },
       },
       {
@@ -127,6 +129,24 @@ export const CODEX_PAGES: CodexPage[] = [
           textEn:
             'In 30-day runs, daily debt interest is 4% on Medium (and 6.4% on Legendary!). Clearing your debt within the first 5–7 days saves tens of thousands.',
         },
+      },
+      {
+        headingAr: '4. أكاديمية التدريب التفاعلي، السجل الأسود v2، والاختصارات',
+        headingEn: '4. Interactive Command Academy, Black Ledger v2 & Controls',
+        bodyAr:
+          'تضم اللعبة ثلاث أدوات مساعدة احترافية تجعل التعلم وإدارة الإمبراطورية سلسين من اليوم الأول حتى مستوى Master:',
+        bodyEn:
+          'Three built-in command tools make learning and auditing your empire effortless from Day 1 to Endgame Mastery:',
+        bulletsAr: [
+          'أكاديمية التدريب التفاعلي (Academy / تدريب): منهج عملي من 4 مستويات (Beginner ← Operator ← Syndicate ← Master) بـ 32 خطوة تفاعلية مضيئة (Spotlight + Coachmarks) ومهام حيّة. تعمل في وضع فردي معزول 100% لا يمس جولتك أو حفظك التلقائي، وتُستعاد جولتك الحقيقية فور الضغط على «خروج».',
+          'السجل الأسود (Black Ledger v2): ملف استخباراتي ومحاسبي من 3 تبويبات — التقرير اليومي (Daily Dossier بجسر البداية ← النهاية للكاش والثروة والـ Heat لآخر 90 يومًا)، سجل العمليات (400 قيد قابل للبحث + زر «الأزمات فقط» + تفكيك رقمي للأسباب)، وتحليلات الإمبراطورية (رادار النزيف Burn Rate وكفاية السيولة Runway، رسم بياني لمسار الثروة والـ Heat، وجداول أربح السلع والمدن).',
+          'اختصارات الديسكتوب والشريط العائم: اضغط مفاتيح الأرقام 1–6 للتنقل الفوري بين التبويبات الستة (السوق، السفر، الأصول، البنك، العصابة، المجلس)، وعند التمرير للأسفل يظهر الشريط العائم الذكي (Floating Smart Dock) للتنقل والعودة للأعلى بضغطة.',
+        ],
+        bulletsEn: [
+          'Interactive Command Academy (Academy / Tutorial Mode): A 4-level hands-on curriculum (Beginner → Operator → Syndicate → Master) with 32 live spotlight & popup missions. Runs in a 100% isolated Solo sandbox that never overwrites your real Auto-Save, restoring your campaign immediately on Exit.',
+          'Black Ledger v2 Intelligence Dossier: 3-tab financial & risk audit suite — Daily Dossier (90-day Opening → Closing bridges for Cash, Net Worth & Heat with exact cause factors), Operations (400-entry searchable feed + Crises Only filter + Level-3 numeric breakdowns), and Empire Analytics (Burn Rate & Runway Radar, SVG trajectory chart, and Commodity/City P&L tables).',
+          'Desktop Shortcuts & Smart Dock: Press keys 1–6 to jump instantly across all 6 tabs (Market, Travel, Assets, Bank, Gang, Council), and use the Floating Smart Dock that appears on scroll for quick tab switches and scroll-to-top.',
+        ],
       },
     ],
   },
@@ -259,18 +279,38 @@ export const CODEX_PAGES: CodexPage[] = [
         bodyEn:
           'Click the Heat pill in the Top Bar to open Counter-Surveillance. When Heat spikes into FBI territory (76%–100%), you have three tactical countermeasures — each with real trade-offs and cooldowns (none can breach millionaire Heat Floors):',
         bulletsAr: [
-          '1) الاختفاء في المخبأ السري (Go Dark — يتطلب Safe House): تبريد فوري −14% + تبريد يومي إضافي −10%/يوم لمدة 3 أيام + خفض احتمال مداهمة الليل −65%. تعيشها يومًا بيوم (السوق والسفر والمصانع مجمّدة مؤقتًا بتكلفة $600/يوم، مع بقاء البنك والديون والدفتر متاحين)؛ الخروج المبكر بعد ليلة كاملة (≥1 ليلة) يحفظ كل التبريد، أما الإلغاء في نفس اليوم (0 ليالٍ) فيتراجع عن الـ −14% الفورية (Cooldown: 10 أيام).',
+          '1) الاختفاء في المخبأ السري (Go Dark — يتطلب Safe House): تبريد فوري −14% + تبريد يومي إضافي −10%/يوم لمدة 3 أيام + خفض احتمال مداهمة الليل −65%. تعيشها يومًا بيوم (السوق والسفر والمصانع مجمّدة مؤقتًا بتكلفة $600/يوم، مع بقاء البنك والديون والدفتر متاحين)؛ الخروج المبكر بعد ليلة كاملة (≥1 ليلة) يحفظ كل التبريد، أما الإلغاء في نفس اليوم (0 ليالٍ) فيستعيد النزول الفعلي الذي حدث فقط دون رفع الحرارة فوق مستواها الأصلي (Cooldown: 10 أيام).',
           '2) طمس الملفات الفيدرالية (Burn Dossier — يتطلب Lawyer + Front Lv.2+): خفض فوري −20% بدون خسارة أيام، يُدفع حصرًا من الكاش النظيف/الجاري بتكلفة تتناسب مع الثروة والحرارة (وتتضاعف 1.6× عند التكرار خلال 15 يومًا) ويضيف +10% شك مالي (Cooldown: 6 أيام).',
-          '3) كبش فداء استباقي (Preemptive Scapegoat): أقوى تبريد فوري (−32% Heat) عبر تسليم 1 قيادي رتبة 3+ (أو 2 عناصر رتبة 2+ — تُرفض الرتبة الأولى!) مع شحنة بضاعة بقيمة $2,000+ من جيبك، مقابل −20 ولاء عصابة و−35 RP (Cooldown: 8 أيام).',
+          '3) كبش فداء استباقي (Preemptive Scapegoat): أقوى تبريد فوري (−32% Heat) عبر تسليم 1 قيادي رتبة 3+ (أو 2 عناصر رتبة 2+ — تُرفض الرتبة الأولى!) مع شحنة بضاعة بقيمة $2,000+ من جيبك، مقابل −20 ولاء عصابة و−35 RP (Cooldown: 8 أيام). إذا أدّت تضحية الموزّعين إلى تقليص سعة الشنطة عن الحمولة المتبقية، يُقص الفائض تلقائيًا ضمن المضبوطات ولا يُحسب الموزّعون كقتلى مقاتلين.',
         ],
         bulletsEn: [
-          '1) Go Dark in Safe House (requires Safe House): Instant −14% Heat + −10%/day bonus cooling for 3 days + −65% nightly raid risk. Runs day-by-day ($600/d hideout upkeep; pauses Market, Travel & Assets while keeping Bank, Debt & Ledger accessible); breaking cover after ≥1 full night keeps all cooling, while same-day abort (0 nights) reverts the instant −14% drop (10d cooldown).',
+          '1) Go Dark in Safe House (requires Safe House): Instant −14% Heat + −10%/day bonus cooling for 3 days + −65% nightly raid risk. Runs day-by-day ($600/d hideout upkeep; pauses Market, Travel & Assets while keeping Bank, Debt & Ledger accessible); breaking cover after ≥1 full night keeps all cooling, while same-day abort (0 nights) reverts only the exact instant Heat drop that occurred so Heat never exceeds its original level (10d cooldown).',
           '2) Burn the Dossier (requires Lawyer + Front Lv.2+): Instant −20% Heat with zero days lost. Paid strictly from Clean Cash / Checking (scales with Net Worth, Heat tier & 1.6× repeat escalation within 15d), adding +10% Audit Suspicion (6d cooldown).',
-          '3) Preemptive Scapegoat: Steepest emergency drop (−32% Heat) by sacrificing 1 Senior Officer (R3+) or 2 Mid Operatives (R2+ — Rank 1 rejected!) plus $2,000+ pocket cargo evidence, at the cost of −20 Loyalty and −35 RP (8d cooldown).',
+          '3) Preemptive Scapegoat: Steepest emergency drop (−32% Heat) by sacrificing 1 Senior Officer (R3+) or 2 Mid Operatives (R2+ — Rank 1 rejected!) plus $2,000+ pocket cargo evidence, at the cost of −20 Loyalty and −35 RP (8d cooldown). Sacrificing Runners does not inflate Fighters KIA stats and automatically trims any excess cargo weight to fit your reduced capacity.',
+        ],
+      },
+      {
+        headingAr: '6. المخازن السرية، عطش السوق، سياسات الكارتل، ومغناطيس المهربين',
+        headingEn: '6. Stash Houses, Drought Thirst, Cartel Policies & Arbitrage Magnet',
+        bodyAr:
+          'يتجاوز السوق الحي مجرد الشراء والبيع الفوري إلى احتكار العرض عبر المخازن السرية (Stash Houses) وبورصة الجملة (Wholesale Board):',
+        bodyEn:
+          'Beyond instant street flips, the living economy rewards supply manipulation through city Stash Houses and the Wholesale Consignment Board:',
+        bulletsAr: [
+          'المخازن السرية (Lv.1–3): تمنحك سعة محلية منفصلة عن شنطتك (350w / 750w / 1,400w) بحراسة يومية ($160 / $380 / $820)، وتُحتسب 55% من تكلفتها داخل صافي الثروة ويمكن تصفية المخزن الفارغ بنفس النسبة (55%). استخدم «تخزين / Hoard» لسحب البضاعة من السوق ورفع عطش المدينة (Thirst) حتى 2.60× للسعر، ثم بع عبر «التقطير اليومي / Auto-Drip» أو «تفريغ الذروة / Peak Dump».',
+          'سياسات تسعير الكارتل (تُفعّل عند Thirst ≥ 40): اختر بين «حرب أسعار Undercut» (−10% سعر، تصريف تقطير أسرع 45%، ومغناطيس مهربين أضعف 0.55×)، أو «توازن السوق Balanced» (0%، 30% تقطير، 1.0×)، أو «عصر السوق Squeeze» (+18% سعر، تقطير 22%، لكن يجذب مغناطيس المهربين 1.65×!).',
+          'مغناطيس المهربين (Arbitrage Magnet): عندما يرتفع العطش في أي مدينة إلى 55+ يرصد المنافسون النشطون الفرصة ويضخّون شحنة لكسر الاحتكار (−24 عطش فوري). في غرف الأونلاين يعمل المغناطيس بمعامل محايد (1.0×) للعدالة وتصل تنبيهاته لجميع لاعبي الغرفة.',
+          'بورصة الجملة (Wholesale Board): اطرح شحنات كبيرة عالية النقاء بأسعار (−10% Undercut / 0% Market / +10% Premium) برسوم عرض يومية ($20 + 0.5% من القيمة). العروض المنتهية التي لا تتسع لها شنطتك تُصفّى تلقائيًا عند 65% من سعر العرض وتُسجّل بالكامل في Daily P&L.',
+        ],
+        bulletsEn: [
+          'City Stash Houses (Lv.1–3): Add local off-pocket storage (350w / 750w / 1,400w) at $160 / $380 / $820 daily upkeep, contributing 55% CapEx equity to Net Worth (and 55% refund when closing empty). Hoard street stock to drive Drought Thirst up to a 2.60× price multiplier, then monetize via Auto-Drip or Peak Dump.',
+          'Cartel Pricing Policies (active at Thirst ≥ 40): Choose Undercut (−10% price, 45% drip share, 0.55× magnet risk), Balanced (0%, 30% drip, 1.0×), or Squeeze (+18% price, 22% drip, 1.65× Arbitrage Magnet attraction!).',
+          'Arbitrage Magnet: Once any city’s commodity Thirst hits 55+, active AI rivals can flood supply to break the squeeze (−24 Thirst). In Online MP rooms, the Magnet uses a neutral 1.0× multiplier and mirrors alerts to every player.',
+          'Wholesale Board: Consign high-purity bulk lots at Undercut (−10%), Market (0%), or Premium (+10%) for a daily carry fee ($20 + 0.5% lot value). Expired lots that cannot fit back into cargo auto-liquidate at 65% value and reconcile cleanly in Daily P&L.',
         ],
       },
     ],
-    liveTables: ['heat_tiers', 'heat_countermeasures'],
+    liveTables: ['heat_tiers', 'heat_countermeasures', 'stash_and_cartel'],
   },
   {
     id: 'commodities',
@@ -292,13 +332,13 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsAr: [
           'بداية آمنة (Cannabis): Weed وHashish بحرارة منخفضة جدًا (0.4–0.45×)، مثالية لأول $25,000 رغم ثقل الوزن. تجنّب Spice إذا كنت تخشى الحرارة (1.15×).',
           'ملوك المطارات (Ultra-Light Stealth): LSD (وزن 0.25w، كشف جمركي 0.45×)، Xanax (0.4w، جمارك 0.50×)، DMT (0.3w، جمارك 0.65×) — مصممة للتهريب السريع عبر سخيبول وهونج كونج.',
-          'محركات الثروة الوسطى: Cocaine (من ميديلين 0.38× إلى مانهاتن/ميامي/دبي 1.85×)، Ketamine (لندن 1.82×)، Ecstasy (من روتردام 0.42× إلى فيغاس 1.90×)، وMeth (من تيجوانا/براغ إلى سيدني 2.32× وطوكيو 2.42×).',
+          'محركات الثروة الوسطى: Cocaine (من ميديلين 0.38× إلى مانهاتن 1.55× وميامي 1.68× ودبي 1.85×)، Ketamine (لندن 1.82×)، Ecstasy (من روتردام 0.42× إلى فيغاس 1.90×)، وMeth (من تيجوانا/براغ إلى سيدني 2.32× وطوكيو 2.42×).',
           'ذروة المخاطرة (Fentanyl): أعلى سعر أساسي ($3,400) بوزن ريشة (0.25w)، لكنه يحمل أشرس معامل حرارة (2.2×) وأعلى كشف جمركي (1.5×) — صفقة واحدة كبيرة قد تجلب الـ FBI فورًا.',
         ],
         bulletsEn: [
           'Safe Starters (Cannabis): Weed & Hashish have minimal heat (0.4–0.45×), ideal for your first $25K despite bulky weight. Watch out for Spice’s deceptive 1.15× Heat.',
           'Airport Kings (Ultra-Light Stealth): LSD (0.25w, 0.45× customs), Xanax (0.4w, 0.50× customs), and DMT (0.3w, 0.65× customs) are tailor-made for 1-day airport hops.',
-          'Mid-to-Late Powerhouses: Cocaine (Medellin 0.38× → Manhattan/Miami/Dubai 1.85×), Ketamine (London 1.82×), Ecstasy (Rotterdam 0.42× → Vegas 1.90×), and Meth (Tijuana/Prague → Sydney 2.32× & Tokyo 2.42×).',
+          'Mid-to-Late Powerhouses: Cocaine (Medellin 0.38× → Manhattan 1.55× / Miami 1.68× / Dubai 1.85×), Ketamine (London 1.82×), Ecstasy (Rotterdam 0.42× → Vegas 1.90×), and Meth (Tijuana/Prague → Sydney 2.32× & Tokyo 2.42×).',
           'Endgame Apex (Fentanyl): Highest base price ($3,400) at feather weight (0.25w), paired with brutal 2.2× Heat and 1.5× Customs detection — never trade without defense and Offshore backup.',
         ],
       },
@@ -327,16 +367,16 @@ export const CODEX_PAGES: CodexPage[] = [
           'المواني والمطارات (5 مدن): مضيق إسطنبول (سعة 320 ورشاوى حدود أرخص -20% مقابل تسخين مسار +35%)، روتردام، أنتويرب، وسخيبول وهونج كونج.',
           'الأسواق الفاخرة (6 مدن بهويات مستقلة): ميامي (كوكايين/أوكسي/كودايين)، لندن (كيتامين/هيروين/زاناكس +20% شك غسيل)، لاس فيغاس (إكستاسي ومهلوسات +35% تذبذب)، دبي (كبتاجون/حشيش/مورفين + خصم -2% لحوالة الأوفشور)، سيدني (ميث/سبيد/كراك)، وطوكيو (فينتانيل/ميث/LSD).',
           'الملاذات المالية (2 مدينة — Havens): زيورخ (+40% سقف غسيل، تبريد شك 2×، -2% أوفشور مقابل غرامة تدقيق +35%)، وجزر كايمان (رحلة يوم واحد، سحب الأوفشور 0% مجانًا، إيداع أوفشور -2%، وسقف غسيل +25%).',
-          'معاقل العالم السفلي (2 مدينة — Underworld): مرسيليا (-15% سلاح/ذخيرة، بيع سلاح 65%، وتبريد +1.5/يوم) وسيوداد خواريز (يوم واحد، -15% سلاح/ذخيرة، -25% صيانة أسلحة، بيع سلاح 60%، وتبريد +1.0/يوم). ملاحظة واقعية: خصم السلاح الثقيل في الخارج يتطلب حاويات شحن Cargo Lv.4+ ويرفع الـ Heat قليلًا (+1.5% محمول / +3% ثقيل).',
-          'الأحداث العالمية ومعاينة ربح الشحنة الصادقة: تظهر 2–3 أحداث عالمية مؤقتة (موسم مهرجانات +45%، إضراب جمارك -45%، فائض شحنات -28%، حملة DEA، أو نافذة تمويل ظل). وعند حمل بضاعة يعرض كل كارت مدينة تقدير بيع يوم الوصول وفق سقف الطلب الفعلي بالمدينة، وينبّهك إذا كانت شحنتك تحتاج أكثر من يوم لتصريفها!',
+          'معاقل العالم السفلي (2 مدينة — Underworld): مرسيليا (-15% سلاح/ذخيرة، بيع سلاح 65%، وتبريد +1.5/يوم) وسيوداد خواريز (يوم واحد، -15% سلاح/ذخيرة، -25% صيانة أسلحة، بيع سلاح 60%، وتبريد +1.0/يوم). ملاحظة واقعية: خصم الأسلحة الثقيلة وذخيرتها الثقيلة في الخارج يتطلب حاويات شحن Cargo Lv.4+ ويرفع الـ Heat قليلًا (+1.5% محمول / +3% ثقيل).',
+          'الأحداث العالمية ومعاينة ربح الشحنة الصادقة: تظهر 2–3 أحداث عالمية مؤقتة (موسم مهرجانات +45%، إضراب جمارك -45%، فائض شحنات -28%، حملة DEA، أو نافذة تمويل ظل). وعند حمل بضاعة يعرض كل كارت مدينة تقدير بيع يوم الوصول وفق سقف الطلب الفعلي بالمدينة مع تجاهل أي حدث ينتهي قبل يوم وصولك، ولا تُطبّق سمات المدينة الوجهة إلا في يوم الوصول الفعلي (وليس أثناء أيام الطيران).',
         ],
         bulletsEn: [
           'Source Regions (6): Mumbai (Global Pharma origin & cheapest $310 Precursors), Medellin (Cocaine), Chefchaouen (Hashish), Tijuana (Meth/Fentanyl), Prague (Speed/Captagon), Kabul (Heroin/Morphine).',
           'Ports & Airport Hubs (5): Istanbul Strait (320 cap & -20% border bribes vs +35% Route Heat), Rotterdam, Antwerp, Schiphol & Hong Kong.',
           'Luxury Markets (6 — Distinct Identities): Miami (Cocaine/Oxy/Codeine), London (Ketamine/Heroin/Xanax, +20% launder suspicion), Las Vegas (Ecstasy/Psychedelics, +35% swings), Dubai (Captagon/Hashish/Morphine & -2% Offshore wire), Sydney (Meth/Speed/Crack), Tokyo (Fentanyl/Meth/LSD).',
           'Shadow Finance Havens (2): Zurich (+40% Safe Launder Cap, 2× Suspicion cooling, -2% Offshore wire, +35% audit fine) & Cayman Islands (1d express, 0% Offshore withdrawal, -2% wire in, +25% Safe Launder Cap).',
-          'Underworld Black Markets (2): Marseille (-15% Arms/Ammo, 65% resale, +1.5/d cooling) & Ciudad Juarez (1d, -15% Arms/Ammo, -25% Weapon Repair, 60% resale, +1.0/d cooling). Realism guard: heavy non-portable arms discounts abroad require Cargo Lv.4+ and add minor smuggling Heat (+1.5% portable / +3% heavy).',
-          'Global Map Events & Honest Demand-Capped Payout Preview: 2–3 active global events reshape routes (Festival Surge +45%, Customs Strike −45%, Supply Glut −28%, DEA Sweep, or Shadow Finance Window), and every city card previews realistic Day-1 unload revenue capped by actual city demand (flagging multi-day clear time on bulk loads)!',
+          'Underworld Black Markets (2): Marseille (-15% Arms/Ammo, 65% resale, +1.5/d cooling) & Ciudad Juarez (1d, -15% Arms/Ammo, -25% Weapon Repair, 60% resale, +1.0/d cooling). Realism guard: both heavy non-portable weapon AND heavy ammo discounts abroad require Cargo Lv.4+ and add minor smuggling Heat (+1.5% portable / +3% heavy).',
+          'Global Map Events & Honest Arrival-Day Payout Preview: 2–3 active global events reshape routes (Festival Surge +45%, Customs Strike −45%, Supply Glut −28%, DEA Sweep, or Shadow Finance Window). City cards preview Day-1 unload revenue capped by real demand while excluding events that expire mid-flight, and destination city traits activate strictly upon arrival day.',
         ],
       },
       {
@@ -392,7 +432,7 @@ export const CODEX_PAGES: CodexPage[] = [
         },
       },
     ],
-    liveTables: ['cities'],
+    liveTables: ['cities', 'global_map_events'],
   },
   {
     id: 'laundering',
@@ -444,9 +484,9 @@ export const CODEX_PAGES: CodexPage[] = [
           titleAr: 'فخ الترقية المبكرة (Upkeep Bleed)',
           titleEn: 'The Over-Upgrading Trap',
           textAr:
-            'الترقيات العليا تفرض مصروفًا يوميًا ثقيلاً ($14,000 للواجهة Lv.6 و$15,000 للغواصات Lv.6). إذا عجز كاشك عن سداد المصروف اليومي يهبط ولاء العصابة −8 يوميًا!',
+            'الترقيات العليا تفرض مصروفًا يوميًا ثقيلاً ($14,000 للواجهة Lv.6 و$15,000 للغواصات Lv.6). إذا عجز كاش جيبك عن السداد يتوقف عند $0 (لا يتحول إلى دين تلقائي!)، لكن يهبط ولاء العصابة −8 يوميًا لعجز التشغيل الأساسي (و−4 إضافية لعجز المخازن/الجملة) ويُسجَّل العجز بوضوح في السجل الأسود.',
           textEn:
-            'Top-tier upgrades carry heavy daily upkeep ($14,000 for Front Lv.6, $15,000 for Fleet Lv.6). Failing to cover upkeep drains Gang Loyalty by −8 every day!',
+            'Top-tier upgrades carry heavy daily upkeep ($14,000 for Front Lv.6, $15,000 for Fleet Lv.6). If pocket cash runs out, it floors at $0 (never auto-converted to Debt), but drains Gang Loyalty −8/day for unpaid core upkeep (and −4 for unpaid Stash/Wholesale fees) with full shortfall tracking in the Ledger.',
         },
       },
     ],
@@ -472,12 +512,12 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsAr: [
           'الودائع لأجل (Term CDs): الحد الأدنى $1,000. عائد مضمون 3% إلى 18% حسب المدة (30 / 90 / 180 / 365 يومًا). الكسر المبكر يلغي الفائدة ويخصم 10% من أصل المبلغ.',
           'السندات (Bonds — مدة 180 يومًا): الحد الأدنى $2,500. تصرف كوبونًا شهريًا كل 30 يومًا ثم ترد الأصل عند الاستحقاق. السندات الحكومية آمنة (1.2% شهريًا)، وسندات الشركات أعلى (2.8% شهريًا) لكنها تحمل خطر تعثر 4% شهريًا (في حال التعثر تسترد 35% فقط من الأصل). البيع المبكر يخصم 12% من الأصل.',
-          'التحويلات المصرفية والأوفشور (Wire Pipeline): تمر الأموال بمسار واقعي (كاش نضيف ↔ الحساب الجاري ↔ الأوفشور). الإيداع والسحب مع الجاري بعمولة 0% (لكن إيداع $25,000+ نقدًا دفعة واحدة يثير تقرير CTR ويرفع الشك المالي +4%). فتح الأوفشور بـ $50,000، والتحويل إليه يتم من الحساب الجاري فقط (بحد أدنى $1,000) برسوم هيكلة تتدرج حسب واجهتك الشرعية: 8% (Lv.1–2) ← 6% (Lv.3–4) ← 4% (Lv.5–6)، وإعادة التوطين إلى الجاري برسوم 2% مع فائدة شهرية 0.2%.',
+          'التحويلات المصرفية والأوفشور (Wire Pipeline): تمر الأموال بمسار واقعي (كاش نضيف ↔ الحساب الجاري ↔ الأوفشور). الإيداع والسحب مع الجاري بعمولة 0% (لكن إيداع $25,000+ نقدًا دفعة واحدة يثير تقرير CTR ويرفع الشك المالي +4%). فتح الأوفشور بـ $50,000، والتحويل إليه يتم من الحساب الجاري فقط (بحد أدنى $1,000) برسوم هيكلة تتدرج حسب واجهتك الشرعية: 8% (Lv.1–2) ← 6% (Lv.3–4) ← 4% (Lv.5–6)، وإعادة التوطين إلى الجاري برسوم 2% (أو 0% في جزر كايمان!) مع فائدة شهرية 0.2% تُعوَّض تلقائيًا حتى لو تخطت أيام السجن دورة الـ 30 يومًا. كما يُسجَّل كل استحقاق شهادة أو كوبون سند أو تعثّر أو فائدة أوفشور كقيد مستقل في السجل الأسود.',
         ],
         bulletsEn: [
           'Term CDs: Min $1,000. Guaranteed 3%–18% return over 30 / 90 / 180 / 365 days. Early break forfeits interest and deducts 10% of principal.',
           '180-Day Bonds: Min $2,500. Pays monthly coupons every 30 days and returns principal at maturity. Gov Bonds are risk-free (1.2%/mo); Corp Bonds pay 2.8%/mo with a 4% monthly default chance (35% principal recovery on default). Early sale incurs a 12% principal penalty.',
-          'Realistic Wire Pipeline & Offshore: Funds flow strictly Clean Cash ↔ Checking ↔ Offshore. Checking deposits/withdrawals are 0% fee (cash deposits ≥ $25,000 trigger a +4% CTR Audit Suspicion flag). Offshore unlocks for $50,000; wires originate from Checking only (min $1,000) at Front-scaled fees of 8% (Lv.1–2) → 6% (Lv.3–4) → 4% (Lv.5–6), repatriation back to Checking costs 2%, and balances earn 0.2% monthly interest.',
+          'Realistic Wire Pipeline & Offshore: Funds flow strictly Clean Cash ↔ Checking ↔ Offshore. Checking deposits/withdrawals are 0% fee (cash deposits ≥ $25,000 trigger a +4% CTR Audit Suspicion flag). Offshore unlocks for $50,000; wires originate from Checking only (min $1,000) at Front-scaled fees of 8% (Lv.1–2) → 6% (Lv.3–4) → 4% (Lv.5–6), repatriation costs 2% (or 0% in Cayman Islands!), and balances earn 0.2% monthly interest (automatically caught up even if prison time skips a 30-day tick). Every CD maturity, bond coupon, default, and offshore interest payout is logged individually in the Ledger.',
         ],
         callout: {
           kind: 'tip',
@@ -551,9 +591,9 @@ export const CODEX_PAGES: CodexPage[] = [
           titleAr: 'مداهمات المواقع عند Asset Heat ≥ 65',
           titleEn: 'Site Raids at Asset Heat ≥ 65',
           textAr:
-            'عند وصول حرارة المصنع إلى 65+ يتعرض يوميًا لاحتمال مداهمة (10% Easy / 14% Medium / 19% Hard / 25% Legendary). حامية الموقع (Garrison) تدافع بقوة (الحراس × 16 × معامل الترقية)؛ الفوز يحمي المخزون والمصنع، أما الهزيمة فتصادر المخزون وتضيف +12 حرارة عامة وتؤدي إما لتشميع 7 أيام أو تفكيك المصنع نهائيًا (35%–85% حسب الصعوبة)!',
+            'عند وصول حرارة المصنع إلى 65+ يتعرض يوميًا لاحتمال مداهمة (10% Easy / 14% Medium / 19% Hard / 25% Legendary). حامية الموقع (Garrison) تدافع بقوة (الحراس × 16 × معامل الترقية)؛ الفوز يحمي المخزون والمصنع، أما الهزيمة فتصادر المخزون وتضيف +12 حرارة عامة وتؤدي إما لتشميع 7 أيام أو تفكيك المصنع نهائيًا (35%–85% حسب الصعوبة)! وتُوثَّق كل حالات التمرد ومداهمات المصانع تلقائيًا في السجل الأسود ضمن فلتر الأزمات.',
           textEn:
-            'At 65+ Asset Heat, a site faces daily raid checks (10% Easy / 14% Medium / 19% Hard / 25% Legendary). Assigned Garrison enforcers defend with (Garrison × 16 × EnforcerTierMult). Losing forfeits all stored stock, adds +12 global Heat, and either seals the site for 7 days or permanently dismantles it (35%–85% chance by difficulty)!',
+            'At 65+ Asset Heat, a site faces daily raid checks (10% Easy / 14% Medium / 19% Hard / 25% Legendary). Assigned Garrison enforcers defend with (Garrison × 16 × EnforcerTierMult). Losing forfeits all stored stock, adds +12 global Heat, and either seals the site for 7 days or permanently dismantles it (35%–85% chance by difficulty)! All crew mutinies and site raids are permanently audited in the Ledger Crises filter.',
         },
       },
     ],
@@ -599,12 +639,12 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsAr: [
           'التسليح التلقائي من الأعلى للأسفل (Top-Down Priority): يسلّم المحرك أقوى الأسلحة الجاهزة تلقائيًا لأعلى رتبة قتالية أولاً (SpecOps ثم Militia ثم Sicarios ثم Soldiers) لتعظيم مضاعف السلاح.',
           'الذخيرة وحالة السلاح (Ammo & Condition): أي سلاح بلا ذخيرة كافية للاشتباك أو بحالة ≤ 10% (معطّل/Jammed) يُستبعد تلقائيًا من القوة النارية الفعلية حتى تعبّئه أو تصونه.',
-          'قواعد النقل الدولي (HQ Transit): المسدسات (9mm) ورشاشات (MP5/Uzi) محمولة دوليًا دائمًا. باقي الأسلحة الثقيلة تبقى في المقر المحلي أثناء السفر الخارجي حتى تفتح Cargo Lv.4+ (حاويات الشحن البحري).',
+          'قواعد النقل الدولي (HQ Transit): المسدسات (9mm) ورشاشات (MP5/Uzi) محمولة دوليًا دائمًا. باقي الأسلحة الثقيلة تبقى في المقر المحلي أثناء السفر الخارجي (وكذلك خصم شرائها وذخيرتها في مرسيليا وخواريز) حتى تفتح Cargo Lv.4+ (حاويات الشحن البحري).',
         ],
         bulletsEn: [
           'Top-Down Auto-Assignment: The engine automatically equips your strongest ready weapons to your highest combat ranks first (SpecOps → Militia → Sicarios → Soldiers) to maximize weapon synergy.',
           'Ammo & Weapon Condition: Unloaded guns or jammed weapons (Condition ≤ 10%) are excluded from Active Firepower until restocked or maintained.',
-          'International Transit Rules: 9mm Pistols and Uzi/MP5 SMGs are portable worldwide. Shotguns, Rifles, .50 BMG Snipers, M2 HMGs, and RPG-7s remain at domestic HQ during international flights until Logistics Cargo Lv.4+.',
+          'International Transit Rules: 9mm Pistols and Uzi/MP5 SMGs are portable worldwide. Shotguns, Rifles, .50 BMG Snipers, M2 HMGs, and RPG-7s stay at domestic HQ during international flights — and their abroad weapon & heavy ammo discounts require Cargo Lv.4+.',
         ],
         callout: {
           kind: 'formula',
@@ -723,7 +763,7 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsAr: [
           'ماركو الحوت (Marco the Whale): مضارب ضخم يغرق الأسواق بكميات مضاعفة (خصوصًا الميناء المحلي) بأسرع معدل نمو.',
           'فيكتور الشبح (Viktor the Ghost): خبير غسيل حذر يراقب الأسواق بهدوء.',
-          'إيلينا الكيميائية (Elena the Chemist): متخصصة السلع الفاخرة في مانهاتن.',
+          'إيلينا الكيميائية (Elena the Chemist): مُصنّعة المنشطات والمهلوسات عالية النقاء (مقرها براغ).',
           'سالم المهرّب (Salem the Smuggler): سريع التنقل بين طرق التهريب الدولية.',
           'دون كارلو (Don Carlo): العرّاب الابتدائي صاحب أعلى نفوذ سياسي في المجلس (35).',
           'رايفن الوشّاي (Raven the Snitch): إذا تجاوزت ثروتك $100,000 قد يسرّب عنك بلاغًا للشرطة (+6% Heat) بشكل مفاجئ!',
@@ -732,7 +772,7 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsEn: [
           'Marco the Whale: Heavy bulk manipulator who shifts saturation twice as hard (especially at Local Docks) with top wealth growth.',
           'Viktor the Ghost: Stealthy laundering specialist operating under the radar.',
-          'Elena the Chemist: High-end luxury commodity specialist starting in Manhattan.',
+          'Elena the Chemist: High-purity synth & luxury chemist based in Prague.',
           'Salem the Smuggler: Agile cross-border smuggler with relatively warm starting relations.',
           'Don Carlo: Starting Godfather holding the highest initial political influence (35).',
           'Raven the Snitch: Once your Net Worth exceeds $100,000, Raven can tip off police on you (+6% Heat)!',
@@ -746,14 +786,24 @@ export const CODEX_PAGES: CodexPage[] = [
           'تُعقد انتخابات مجلس العرّاب شهريًا كل 30 يومًا (اليوم 30، 60، 90... مع نافذة تصويت 10 ثوانٍ). لكل لاعب وبوت صوت واحد؛ تصوّت البوتات عضويًا بناءً على معادلة القوة (جذر صافي الثروة + مستوى الواجهة/النفوذ) ومستوى علاقتها بك. التصويت لمنافس معين يرفع علاقته بك +25.',
         bodyEn:
           'Godfather Elections occur monthly every 30 days (Day 30, 60, 90... with a 10s voting window). Every human and bot casts 1 vote; bots vote organically based on wealth, Front/Influence score, and relation with you. Voting for a rival boosts their relation by +25.',
+        bulletsAr: [
+          'تخريب قوافل المنافسين (Supply Sabotage): بتكلفة 8% من ثروة المنافس (بين $6,000 و$25,000) يمكنك تعطيل خطوط إمداده لمدة 4 أيام كاملة، مما يشعل عطش السوق (Thirst) في مدينته فورًا ويلغي عروض الجملة الخاصة به ويمنحك نقاط سمعة (RP)!',
+          'التصويت التلقائي الآمن للغياب (Auto-Vote — AFK-Safe): من شريط مجلس العرّاب يمكنك اختيار «يدوي (مهلة 10ث)» أو «تلقائي: لنفسي» أو «تلقائي: عشوائي» لضمان عدم ضياع صوتك في الجولات السريعة أو الأونلاين.',
+          'عزل علاقات الأونلاين (Per-Player Relations): في الغرف الجماعية يحتفظ كل لاعب بعلاقته الخاصة مع كل منافس بشكل مستقل، فلا يؤدي تخريب أو شراء صوت لاعب آخر إلى تشويه علاقاتك الشخصية.',
+        ],
+        bulletsEn: [
+          'Rival Supply Sabotage: For 8% of a rival’s Net Worth ($6,000–$25,000), disrupt their convoys for 4 days — sparking immediate Drought Thirst in their city, clearing their wholesale listings, and earning Reputation (RP)!',
+          'AFK-Safe Auto-Vote: Configure Manual (10s window), Auto: Myself, or Auto: Random in the Council bar so you never miss an election ballot in fast solo runs or online rooms.',
+          'Isolated Online Relations: In multiplayer rooms, each player tracks independent personal relations with all 7 AI rivals.',
+        ],
         callout: {
           kind: 'formula',
-          titleAr: 'ضمان الأصوات عبر الرشوة السياسية (Lobby)',
-          titleEn: 'Securing Votes via Lobbying',
+          titleAr: 'معادلة شراء الأصوات المعدّلة بالسمعة (Lobby Cost)',
+          titleEn: 'Reputation-Adjusted Lobbying Formula',
           textAr:
-            'تكلفة شراء صوت منافس = max($3,000، 12% من ثروة المنافس). يرفع علاقته بك +30 ويضمن تصويته لك في الانتخابات القادمة (أي منافس علاقته بك ≥ 45 يصوّت لك تلقائيًا في الوضع الفردي!).',
+            'تكلفة اللوبي = max($2,000، max($3,000، 12% × ثروة المنافس) × معامل السمعة [خصم حتى −18% للرتب العليا أو +50% للوشّاي]). ترفع العلاقة +30 وتضمن صوته في الانتخابات القادمة (وأي منافس علاقته ≥ 45 يصوّت لك تلقائيًا في الفردي!).',
           textEn:
-            'Lobby Cost = max($3,000, 12% of Rival Net Worth). Raises relation by +30 and locks their vote for you in the next election (in Solo, any rival with ≥ 45 relation votes for you automatically!).',
+            'Lobby Cost = max($2,000, max($3,000, 12% × Rival Net Worth) × ReputationMult [up to −18% Rank discount or +50% Snitch penalty]). Grants +30 relation and locks their next vote (in Solo, relation ≥ 45 votes for you automatically!).',
         },
       },
       {
@@ -798,13 +848,13 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsAr: [
           'الاسم المستعار والصعوبة: إدخال Nickname إجباري عند الإنشاء أو الانضمام. يختار الهوست مدة الجولة ومستوى الصعوبة (Easy–Legendary) وتُطبّق نفس القواعد والأرصدة على جميع المنضمين.',
           'إنهاء الدور، السفر المتزامن والاحتجاز: ينتقل الدور فور جاهزية جميع اللاعبين النشطين (ويُخصم سعر التذكرة مقدمًا، ثم تُحسب الرحلات متعددة الأيام وأيام السجن يومًا بيوم بالتوازي ليبقى الجميع على نفس اليوم). اللاعبون الذين أنهوا جولتهم لا يعطّلون الغرفة، ويمكنك تفعيل Auto-Ready بعدّاد أيام محدد (0 = ∞).',
-          'الانتخابات المشتركة وForce Tally: يمكن للاعبين التصويت لأنفسهم أو لبعضهم أو للبوتات. إذا تنافس لاعبان على رشوة نفس المنافس ينحاز المنافس للأكثر ثروة! وإذا انقطع اتصال لاعب أثناء التصويت يمكن تخطيه عبر Force Tally.',
+          'الانتخابات المشتركة، عزل العلاقات ومغناطيس المهربين: يمكن للاعبين التصويت لأنفسهم أو لبعضهم أو للبوتات مع علاقات بوتات معزولة لكل لاعب وخيار Auto-Vote. إذا تنافس لاعبان على رشوة نفس البوت ينحاز للأكثر ثروة، ويمكن تخطي المنقطعين عبر Force Tally. كما يعمل مغناطيس المهربين بمعامل متعادل (1.0×) وتصل تنبيهاته لكل لاعبي الغرفة.',
           'شات الغرفة، الأمان والحفظ الدائم: شات مباشر (آخر 50 رسالة) مع تنبيه صوتي، مهلة إعادة اتصال 5 دقائق مع توكن مصادقة آمن لكل لاعب، وحفظ دائم للغرف على Neon PostgreSQL. كما تدعم الغرف وضع Sandbox (Open Lab أو Host GM) وتعمل بسلاسة كاملة على الهاتف عبر شريط التنقل السفلي والـ Pager Sheet.',
         ],
         bulletsEn: [
           'Mandatory Nickname & Room Difficulty: A nickname is required to create or join. The Host chooses Duration and Difficulty (Easy–Legendary), applied identically to every player.',
           'Turn Sync, Transit & Custody: Turns advance once all active players mark Ready or queue Travel (multi-day flights charge upfront and progress 1 day per room turn, and prison/custody sentences tick day-by-day so everyone stays locked on the same Room Day). Finished players never block turns, and Auto-Ready supports custom day counts (0 = ∞).',
-          'Shared Elections & Force Tally: Humans can vote for themselves, each other, or bots. If two humans lobby the same bot, it backs the wealthier briber. Disconnected voters can be skipped via Force Tally.',
+          'Shared Elections, Isolated Relations & Neutral Magnet: Humans can vote for themselves, each other, or bots with per-player isolated rival relations and AFK-safe Auto-Vote. Competing lobbies favor the wealthier briber, and disconnected voters can be skipped via Force Tally. The Arbitrage Magnet runs at a neutral 1.0× multiplier with room-wide alerts.',
           'Room Chat, Security & Persistence: Live chat (50-message buffer) with audio ping, 5-minute reconnect grace with per-player authToken security, and Neon PostgreSQL room persistence. Rooms also support Online Sandbox (Open Lab or Host GM) and a dedicated Phone-First Bottom Dock & Pager Sheet.',
         ],
       },
@@ -905,9 +955,9 @@ export const CODEX_PAGES: CodexPage[] = [
         headingAr: '1. المصاريف اليومية التلقائية — من يخصم أموالك كل دور؟',
         headingEn: '1. Daily Automatic Deductions — Who Charges You Every Turn?',
         bodyAr:
-          'في كل مرة تنهي فيها يومًا (+1 Day / End Day)، يخصم المحرك المصاريف التشغيلية الثابتة تلقائيًا من الكاش القذر أولاً ثم النظيف (وإذا عجز الكاش عن السداد ينخفض ولاء العصابة −8 يوميًا). يمكنك مراجعة ملخص كل يوم بدقة داخل الدفتر الأسود (Ledger → Finance → Daily P&L):',
+          'في كل مرة تنهي فيها يومًا (+1 Day / End Day)، يخصم المحرك المصاريف التشغيلية الثابتة تلقائيًا من الكاش القذر أولاً ثم النظيف (وإذا عجز الكاش يتوقف عند $0 بدون تحويله لدين، وينخفض ولاء العصابة −8 لعجز التشغيل الأساسي و−4 لعجز المخازن/الجملة). يمكنك تشريح كل دولار وكل درجة Heat داخل السجل الأسود (Ledger v2 ← التقرير اليومي Daily Dossier أو تحليلات الإمبراطورية Analytics):',
         bodyEn:
-          'Every time a day advances, the engine deducts fixed operating expenses from Dirty Cash first then Clean Cash (failing to cover upkeep drains Gang Loyalty −8/day). Inspect every dollar inside the Audit Ledger (Ledger → Finance → Daily P&L):',
+          'Every time a day advances, the engine deducts fixed operating expenses from Dirty Cash first then Clean Cash (if cash runs dry it floors at $0 with no automatic debt, draining Gang Loyalty −8 for core upkeep and −4 for Stash/Wholesale shortfalls). Audit every dollar and every Heat tick inside Black Ledger v2 (Daily Dossier, Operations & Empire Analytics):',
         bulletsAr: [
           '1) إيجار الواجهة الشرعية (من اليوم الأول!): تبدأ اللعبة تلقائيًا بالكافيه الليلي (Lv.1) بمصروف تشغيل $100/يوم ودخل $0 — هذا هو سبب خصم $100 كل يوم منذ اليوم الأول! عند Front Lv.2+ يبدأ الدخل النظيف اليومي، ومن Lv.3 فأعلى يصبح صافي الواجهة موجبًا ومربحًا (+$200 حتى +$4,000/يوم صافي).',
           '2) أسطول الشحن (Cargo Fleet): مجاني في Lv.1 ($0)، ثم يرتفع من $120/يوم حتى $15,000/يوم في الغواصات Lv.6.',
@@ -970,12 +1020,12 @@ export const CODEX_PAGES: CodexPage[] = [
         ],
         callout: {
           kind: 'tip',
-          titleAr: 'قاعدة إدارة الحفظ والمحاسبة',
-          titleEn: 'Ledger & Save Hygiene Tip',
+          titleAr: 'رادار النزيف (Burn Rate) وإدارة الحفظ في Ledger v2',
+          titleEn: 'Ledger v2 Burn Rate Radar & Save Hygiene',
           textAr:
-            'افتح «السجل / Ledger» بعد كل أسبوع تداول وقارن بين «صافي أرباح التجارة» و«إجمالي المصاريف والفوائد» — إذا اقترب مصروفك اليومي من نصف أرباحك فقلّل الرتب العالية غير المستغلة أو جمّد المصانع المشبّعة. ولا تنسَ استخدام 5 خانات الحفظ اليدوية وتصدير .blsave في اللعب الفردي!',
+            'افتح «السجل / Ledger ← تحليلات الإمبراطورية (Analytics)» أسبوعيًا لفحص رادار النزيف اليومي وكفاية السيولة (Pocket & Total Runway)، ورسم مسار الثروة والـ Heat، وجدول أربح وأخسر السلع والمدن — واستخدم التقرير اليومي (Daily Dossier) لمطابقة رصيد بداية ونهاية كل يوم، وزر «الأزمات فقط» لمراجعة الغرامات والمداهمات. ولا تنسَ 5 خانات الحفظ اليدوية وتصدير .blsave!',
           textEn:
-            'Open the Audit Ledger weekly to compare Lifetime Trade P&L against Upkeep, Interest & Fees — whenever daily upkeep eats half your trade profit, trim idle overhead or Mothball saturated sites. In Solo mode, use the 5 Manual Save Slots & .blsave exports to back up long runs!',
+            'Open Ledger → Analytics weekly to monitor your Daily Burn Rate & Liquidity Runway (Pocket vs Total), Net Worth/Heat trajectory chart, and Commodity/City P&L leaderboards — use Daily Dossier to reconcile every day’s Opening → Closing bridge and Crises Only to review raids/fines. Back up long runs with the 5 Manual Save Slots & .blsave exports!',
         },
       },
     ],
@@ -997,22 +1047,26 @@ export const CODEX_PAGES: CodexPage[] = [
         bodyAr: 'أهم الأسئلة حول السيولة، السداد المخصّص، والنجاة المالية:',
         bodyEn: 'Key answers about liquidity, custom debt repayment, and financial survival:',
         bulletsAr: [
-          'س: لماذا يُخصم مني $100 كل يوم منذ اليوم الأول حتى بدون شراء أي شيء؟ — ج: لأنك تبدأ اللعبة بواجهة غسيل الأموال الابتدائية «الكافيه الليلي (Night Cafe)» ومصروف تشغيلها اليومي $100. يمكنك رؤية تفصيل كل دولار يُخصم أو يُضاف يوميًا داخل «السجل / Ledger → المال والتدفق (Daily P&L)».',
+          'س: لماذا يُخصم مني $100 كل يوم منذ اليوم الأول حتى بدون شراء أي شيء؟ — ج: لأنك تبدأ اللعبة بواجهة غسيل الأموال الابتدائية «الكافيه الليلي (Night Cafe)» ومصروف تشغيلها اليومي $100. افتح «السجل / Ledger → التقرير اليومي (Daily Dossier)» أو «تحليلات الإمبراطورية (Analytics)» لرؤية تفصيل كل دولار ومؤشر النزيف اليومي.',
+          'س: كيف أتعلّم كل أنظمة اللعبة خطوة بخطوة بدون ما أخرب حفظي الحقيقي؟ — ج: اضغط زر «تدريب / Academy» في الشريط العلوي (أو قائمة ☰ على الهاتف) لفتح أكاديمية Black Ledger (4 مستويات من مبتدئ حتى Master بـ 32 مهمة تفاعلية). تعمل في وضع فردي معزول 100% وتحفظ جولتك الحقيقية وتعيدها فور الضغط على «خروج».',
+          'س: كيف أستفيد من ترقية السجل الأسود (Black Ledger v2)؟ — ج: يضم 3 تبويبات: (1) التقرير اليومي يعرض جسر الرصيد والـ Heat لآخر 90 يومًا ولماذا تغيّر كل منهما، (2) سجل العمليات يتيح البحث وفلتر «الأزمات فقط» وفتح التفكيك الرقمي لكل صفقة أو مداهمة، (3) تحليلات الإمبراطورية تعرض رادار النزيف (Burn Rate & Runway) والرسم البياني وأربح السلع والمدن.',
           'س: كيف أخفّض الـ Heat إذا وصل 90%–100% قبل مداهمة الـ FBI؟ — ج: اضغط على شارة الـ Heat في الشريط العلوي لفتح «غرفة التمويه (Heat Ops)» واختر بين: الاختفاء في المخبأ السري يومًا بيوم (Go Dark: −14% فوري و−10%/يوم و−65% خطر مداهمة مع إمكانية الخروج المبكر)، أو طمس الملفات (Burn Dossier: −20% بالكاش النظيف)، أو كبش الفداء الاستباقي (−32%).',
           'س: هل رمي البضاعة (Dump) من نافذة Cargo يخفض الـ Heat؟ — ج: لا، رمي البضاعة لا يخفض الـ Heat العام (لمنع الاستغلال)، لكنه يخفض فورًا وزن الشحنة وخطر التفتيش الجمركي وتكلفة الرشوة وحجم المضبوطات لو قُبض عليك.',
           'س: لماذا انتهت جولتي فجأة بإعلان «إفلاس تام» في Legendary؟ — ج: لأن مستوى Legendary لا يحتوي على Loan Shark ولا Street Hustle؛ فعندما تصل سيولتك إلى $0 (أو مبلغ أقل من أرخص سلعة ومصاريف اليوم) بدون أي بضاعة أو مخزن سري أو عروض جملة أو ودائع/سندات أو مصانع، تنهي اللعبة الجولة تلقائيًا بدل حبسك في Softlock.',
           'س: كيف أسدد جزءًا محددًا من الدين دون أن أصفّر الكاش؟ — ج: اضغط على زر «سداد / Pay» بجانب الدين في الشريط العلوي (أو شريط الهاتف)، وستفتح نافذة السداد المخصّص بنسب سريعة (25% / 50% / 75% / 100%) أو رقم تكتبه بنفسك مع تحذير أحمر لو كان المبلغ سيفلسك في Legendary.',
           'س: ما الفرق بين الكاش القذر والكاش النظيف؟ — ج: الكاش القذر يأتي من التداول والبيع ويُصادَر جزئيًا في المداهمات؛ الكاش النظيف ينتج من غسيل الأموال عبر الواجهة الشرعية (Front) ويلزم للإيداع في البنك وشراء الشهادات والسندات وفتح الأوفشور.',
-          'س: كيف أستفيد من المخزن السري (Stash House) والعطش (Thirst)؟ — ج: افتح مخزنًا سريًا في مدينة ما، ثم استخدم زر «تخزين / Hoard» لشفط البضاعة من السوق وتعطيش المدينة (يرتفع السعر حتى 2.6×)، ثم فعّل «التقطير الذكي / Auto Drip» للبيع اليومي الهادئ أو «تفريغ الذروة / Peak Dump» للربح الفوري.',
+          'س: كيف أستفيد من المخزن السري (Stash House) والعطش (Thirst) ولماذا يضخ المنافسون بضاعة فجأة؟ — ج: افتح مخزنًا سريًا واستخدم «تخزين / Hoard» لشفط السوق ورفع العطش حتى 2.6× ثم اختر سياسة الكارتل (Undercut / Balanced / Squeeze) وفعّل التقطير أو تفريغ الذروة. عند وصول العطش إلى 55+ يتفعّل «مغناطيس المهربين (Arbitrage Magnet)» فيضخ المنافسون النشطون شحنة (−24 عطش) لكسر احتكارك — ويمكنك تعطيلهم مسبقًا عبر «تخريب القوافل» في مجلس العرّاب!',
         ],
         bulletsEn: [
-          'Q: Why is $100 deducted every turn starting on Day 1 even if I buy nothing? — A: You start with the Lv.1 Legal Front (Night Cafe), which carries $100/day operating upkeep. Open the Audit Ledger (Ledger → Finance → Daily P&L) anytime to see every single daily deduction and revenue line.',
+          'Q: Why is $100 deducted every turn starting on Day 1 even if I buy nothing? — A: You start with the Lv.1 Legal Front (Night Cafe), which carries $100/day operating upkeep. Open Black Ledger v2 (Ledger → Daily Dossier or Analytics) anytime to inspect every daily deduction, Heat driver, and your Burn Rate.',
+          'Q: How can I learn all game systems interactively without risking my real save? — A: Click Academy / تدريب in the Top Bar (or ☰ Menu on phones) to launch the 4-level Interactive Command Academy (Beginner → Master, 32 live guided steps). It runs in a 100% isolated Solo sandbox and restores your real campaign the instant you click Exit.',
+          'Q: What is inside the upgraded Black Ledger v2? — A: Three views: (1) Daily Dossier with 90-day Opening → Closing bridges explaining why Cash & Heat moved, (2) Operations with search, Crises Only filtering, and Level-3 numeric cause breakdowns, and (3) Empire Analytics with Burn Rate & Runway Radar, trajectory chart, and Commodity/City P&L leaderboards.',
           'Q: How do I survive 90%–100% Heat before repeated FBI raids wipe me out? — A: Click the Heat pill in the Top Bar to open Counter-Surveillance (Heat Ops): Go Dark in your Safe House day-by-day (−14% instant, −10%/day, −65% raid chance, with Break Cover Early), Burn the Federal Dossier (−20% using Clean Cash/Checking), or execute a Preemptive Scapegoat (−32%).',
           'Q: Does dumping cargo from the Cargo Manifest reduce global Heat? — A: No — dumping does not reduce global Heat (anti-exploit), but it immediately lowers carried weight, cross-border customs risk, border bribe cost, and arrest seizure value.',
           'Q: Why did my Legendary run end with Automatic Bankruptcy? — A: Legendary disables Loan Shark and Street Hustle. If your liquid cash hits $0 (or hopeless dust cash below the cheapest commodity & upkeep) with zero recoverable cargo, stash, wholesale lots, CDs, bonds, or facilities, the engine ends the run cleanly instead of softlocking you.',
           'Q: How do I pay only part of my debt? — A: Click Pay next to your Debt in the top HUD to open the Custom Debt Repayment modal with 25% / 50% / 75% / 100% quick buttons or any custom amount, plus a live Legendary bankruptcy warning.',
           'Q: What is the difference between Dirty Cash and Clean Cash? — A: Dirty Cash comes from street/wholesale sales and can be seized during raids; Clean Cash comes from laundering through your Legal Front and is required for Checking deposits, CDs, Bonds, and Offshore accounts.',
-          'Q: How do Stash Houses and Drought Thirst work? — A: Open a city Stash House, use Hoard in the Market to pull supply off-market and drive Drought Thirst up (pushing prices up to 2.6×), then enable Auto Drip for steady sales or Peak Dump at maximum price.',
+          'Q: How do Stash Houses, Drought Thirst, and the Arbitrage Magnet work? — A: Open a city Stash House, Hoard supply to push Drought Thirst up to 2.6×, choose a Cartel Policy (Undercut / Balanced / Squeeze), and cash out via Auto-Drip or Peak Dump. Once Thirst reaches 55+, active rivals can trigger the Arbitrage Magnet (−24 Thirst) to break your squeeze — counter them via Rival Sabotage in the Council!',
         ],
       },
       {
