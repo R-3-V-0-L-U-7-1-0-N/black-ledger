@@ -5,10 +5,10 @@ import { SandboxPolicy } from '../engine/sandbox';
 import { ChatMessage, LeaderboardEntry } from '../components/PagerPanel';
 import { ElectionStatus } from '../components/ElectionModal';
 import { SFX } from '../utils/sound';
+import { getServerUrl } from '../utils/serverConfig';
 
 const PLAYER_ID_KEY = 'black_ledger_mp_player_id';
 const AUTH_TOKENS_KEY = 'black_ledger_mp_auth_tokens';
-const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:3001';
 
 export interface MpRoomState {
   code: string;
@@ -169,7 +169,7 @@ export function useMultiplayer({
       return socketRef.current;
     }
 
-    const socket = io(SERVER_URL);
+    const socket = io(getServerUrl());
 
     socket.on('connect', () => {
       if (activeRoomCodeRef.current) {

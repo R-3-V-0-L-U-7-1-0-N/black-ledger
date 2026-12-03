@@ -247,6 +247,7 @@ export const HeatModal: React.FC<Props> = ({
 
             <button
               type="button"
+              data-tour="heat-godark-btn"
               disabled={!ops.goDarkEligible}
               onClick={onGoDark}
               className="w-full min-h-[40px] bg-sky-600/25 hover:bg-sky-600/40 disabled:opacity-35 text-sky-200 border border-sky-500/45 rounded-xl font-bold cursor-pointer transition"

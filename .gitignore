@@ -27,3 +27,13 @@ server/.rooms-store.json
 *.njsproj
 *.sln
 *.sw?
+
+# Android / Capacitor build artifacts & signing keys
+!.env.android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.keystore
+*.jks

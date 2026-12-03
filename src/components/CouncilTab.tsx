@@ -96,7 +96,7 @@ export const CouncilTab: React.FC<Props> = ({
 
         {/* Auto-Vote Preference Bar (AFK-Safe) */}
         {onSetAutoVoteMode && (
-          <div className="pt-2.5 border-t border-amber-500/25 flex flex-wrap items-center justify-between gap-2">
+          <div data-tour="council-autovote" className="pt-2.5 border-t border-amber-500/25 flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] text-zinc-300 font-semibold">
               {isAr
                 ? 'وضع التصويت التلقائي (عند الغياب / AFK):'
@@ -243,7 +243,7 @@ export const CouncilTab: React.FC<Props> = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div data-tour="council-rivals" className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {state.rivals.map((r) => {
             const lobbyCost = getEffectiveLobbyCost(r.netWorth, state, myActorId);
             const sabotageCost = Math.max(

@@ -285,6 +285,7 @@ export const MarketTab: React.FC<Props> = ({
           </button>
 
           <button
+            data-tour="market-subtab-stash"
             onClick={() => setSubView('stash')}
             className={`min-h-[40px] md:min-h-0 flex items-center justify-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 rounded-lg font-bold cursor-pointer transition text-[11px] md:text-xs ${
               subView === 'stash'
@@ -300,6 +301,7 @@ export const MarketTab: React.FC<Props> = ({
           </button>
 
           <button
+            data-tour="market-subtab-wholesale"
             onClick={() => setSubView('wholesale')}
             className={`min-h-[40px] md:min-h-0 flex items-center justify-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 rounded-lg font-bold cursor-pointer transition text-[11px] md:text-xs ${
               subView === 'wholesale'
@@ -433,7 +435,7 @@ export const MarketTab: React.FC<Props> = ({
 
       {/* === SUB-VIEW 1: STREET MARKET === */}
       {subView === 'street' && (
-        <>
+        <div data-tour="market-street-panel" className="space-y-3">
           {/* Filters, View Switcher (Classic | Matrix) & Trade Quantity Bar */}
           <div className="flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-2.5 md:p-3 rounded-xl">
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar md:flex-wrap pb-0.5 md:pb-0">
@@ -1010,7 +1012,7 @@ export const MarketTab: React.FC<Props> = ({
           </div>
             </>
           )}
-        </>
+        </div>
       )}
 
       {/* === SUB-VIEW 2: STASH HOUSE & CARTEL SQUEEZE === */}

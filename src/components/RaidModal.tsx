@@ -124,7 +124,7 @@ export const RaidModal: React.FC<Props> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-2.5 text-xs">
+        <div data-tour="raid-options" className="grid grid-cols-1 gap-2.5 text-xs">
           <button
             onClick={() => onChoice('escape')}
             className="min-h-[54px] flex items-center justify-between p-3 rounded-xl bg-emerald-950/50 hover:bg-emerald-900/60 border border-emerald-600/50 text-start cursor-pointer"

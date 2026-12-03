@@ -15,6 +15,7 @@ import {
   getTotalLiquidAndBank,
 } from '../ledgerAnalytics';
 import { activateGoDark } from '../heatOps';
+import { createRaidEncounter, resolveRaidChoice } from '../combat';
 import { GameState } from '../types';
 
 describe('Ledger v2 — Intelligence Dossier & Cause-Effect Invariants', () => {
@@ -189,5 +190,47 @@ describe('Ledger v2 — Intelligence Dossier & Cause-Effect Invariants', () => {
     expect(analytics.burn.netDailyBurn).toBe(100);
     expect(analytics.burn.pocketRunwayDays).toBe(100);
     expect(getTotalLiquidAndBank(s)).toBe(10_000);
+  });
+
+  it('Invariant 6: Raid Ledger odds factors stay in 0..100% range & legacy 4500%/8800% saves self-heal on normalize', () => {
+    // 1. Live raid bribe / escape records true 0..100% odds (not x100)
+    const base: GameState = {
+      ...createInitialState('90d', 20267, 'medium'),
+      dirtyCash: 250_000,
+      heat: 70,
+    };
+    const raid = createRaidEncounter(base, 'police', 'مداهمة', 'Raid', 'player');
+    const withRaid: GameState = { ...base, activeRaid: raid };
+    const bribed = resolveRaidChoice(withRaid, 'bribe', 'player', false).nextState;
+    const led = normalizeLedgerState(bribed.ledger);
+    const bribeEntry = led.entries.find((e) => e.kind === 'raid_bribe');
+    if (bribeEntry?.factors) {
+      const oddsFactor = bribeEntry.factors.find((f) => f.code === 'bribe_odds');
+      expect(oddsFactor).toBeDefined();
+      expect(oddsFactor!.val).toBeGreaterThan(0);
+      expect(oddsFactor!.val).toBeLessThanOrEqual(100);
+    }
+
+    // 2. Legacy save with 4500% escape_odds & 8800% bribe_odds auto-heals to 45% and 88%
+    const healed = normalizeLedgerState({
+      seq: 2,
+      stats: normalizeLedgerState(base.ledger).stats,
+      entries: [
+        {
+          id: 'led-776-1',
+          day: 776,
+          category: 'gang',
+          kind: 'raid_escape',
+          titleAr: 'هروب',
+          titleEn: 'Escape',
+          factors: [
+            { code: 'escape_odds', val: 4500, unit: '%', tone: 'info' },
+            { code: 'bribe_odds', val: 8800, unit: '%', tone: 'info' },
+          ],
+        },
+      ],
+    });
+    expect(healed.entries[0].factors?.[0].val).toBe(45);
+    expect(healed.entries[0].factors?.[1].val).toBe(88);
   });
 });

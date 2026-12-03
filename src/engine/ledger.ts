@@ -47,6 +47,8 @@ function finiteNum(val: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+const ODDS_FACTOR_CODES = new Set(['escape_odds', 'firefight_odds', 'bribe_odds']);
+
 function normalizeFactors(raw: unknown): LedgerFactor[] {
   if (!Array.isArray(raw)) return [];
   const out: LedgerFactor[] = [];
@@ -54,8 +56,12 @@ function normalizeFactors(raw: unknown): LedgerFactor[] {
     if (!f || typeof f !== 'object') continue;
     const obj = f as Partial<LedgerFactor>;
     if (typeof obj.code !== 'string' || !obj.code) continue;
-    const val = Number(obj.val);
+    let val = Number(obj.val);
     if (!Number.isFinite(val)) continue;
+    // Self-heal legacy Ledger v2 saves where 0..100 raid odds were accidentally multiplied by 100 (e.g. 4500% -> 45%)
+    if (ODDS_FACTOR_CODES.has(obj.code) && obj.unit === '%' && val > 100) {
+      val = Math.round(val / 100);
+    }
     out.push({
       code: obj.code,
       val,
@@ -143,7 +149,11 @@ export function normalizeLedgerState(ledger?: LedgerState | null): LedgerState {
   return {
     seq: Math.max(0, Math.floor(finiteNum(ledger.seq))),
     entries: Array.isArray(ledger.entries)
-      ? ledger.entries.slice(0, LEDGER_MAX_ENTRIES)
+      ? ledger.entries.slice(0, LEDGER_MAX_ENTRIES).map((e) =>
+          e && Array.isArray(e.factors)
+            ? { ...e, factors: normalizeFactors(e.factors) }
+            : e
+        )
       : [],
     stats: { ...baseStats, ...mergedStats },
     dailySnapshots: normalizeSnapshots(ledger.dailySnapshots),

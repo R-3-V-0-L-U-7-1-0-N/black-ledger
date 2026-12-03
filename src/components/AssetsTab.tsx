@@ -529,7 +529,7 @@ export const AssetsTab: React.FC<Props> = ({
       )}
 
       {/* Build New Production Asset Catalog */}
-      <div className="space-y-3">
+      <div data-tour="assets-blueprints" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-zinc-100">
             {isAr

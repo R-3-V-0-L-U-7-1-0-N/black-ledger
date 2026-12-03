@@ -3,6 +3,7 @@ import { FlaskConical, Loader2, Plus, RefreshCw, ShieldAlert, Users, Wifi, WifiO
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { DifficultyLevel, DurationMode, Lang } from '../engine/types';
 import { SandboxPolicy } from '../engine/sandbox';
+import { getServerUrl } from '../utils/serverConfig';
 
 interface Props {
   open: boolean;
@@ -18,8 +19,6 @@ interface Props {
   ) => void;
   onJoinRoom: (code: string, playerName: string) => void;
 }
-
-const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:3001';
 
 const DURATION_OPTIONS: { id: DurationMode; ar: string; en: string }[] = [
   { id: '30d', ar: '30 يوم', en: '30 Days' },
@@ -69,7 +68,7 @@ export const MultiplayerModal: React.FC<Props> = ({
   const pingServer = useCallback(() => {
     cancelPendingPing();
     const sessionId = pingSessionRef.current;
-    const baseUrl = SERVER_URL.trim().replace(/\/+$/, '');
+    const baseUrl = getServerUrl().trim().replace(/\/+$/, '');
     const MAX_ATTEMPTS = 4;
 
     setServerStatus('checking');

@@ -117,10 +117,20 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
   .map((s) => s.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
+// Native Capacitor WebView origins (Android uses https://localhost, iOS uses capacitor://localhost)
+const CAPACITOR_NATIVE_ORIGINS = new Set([
+  'https://localhost',
+  'capacitor://localhost',
+]);
+const ALLOW_CAPACITOR_ORIGINS = process.env.ALLOW_CAPACITOR_ORIGINS !== 'false';
+
 function isOriginAllowed(origin: string | undefined): boolean {
   // Allow same-origin / non-browser health checks
   if (!origin) return true;
   const cleanOrigin = origin.replace(/\/+$/, '');
+  if (ALLOW_CAPACITOR_ORIGINS && CAPACITOR_NATIVE_ORIGINS.has(cleanOrigin)) {
+    return true;
+  }
   if (ALLOWED_ORIGINS.length > 0) {
     return ALLOWED_ORIGINS.includes(cleanOrigin);
   }
@@ -153,6 +163,7 @@ const statusHandler = (_req: express.Request, res: express.Response) => {
     sandboxSupported: true,
     persistence: roomStore.mode,
     corsLocked: ALLOWED_ORIGINS.length > 0,
+    capacitorOriginsAllowed: ALLOW_CAPACITOR_ORIGINS,
     activeRooms: Object.keys(rooms).length,
   });
 };
