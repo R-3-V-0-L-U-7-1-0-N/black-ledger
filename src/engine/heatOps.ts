@@ -9,7 +9,7 @@ import {
   PagerMessage,
   RunnerRankId,
 } from './types';
-import { getHeatEffects, getNetWorth } from './market';
+import { getCargoCapacity, getCargoUsed, getHeatEffects, getNetWorth } from './market';
 import { penalizeReputation } from './reputation';
 import { recordLedger } from './ledger';
 
@@ -56,8 +56,13 @@ export function createInitialHeatOps(): HeatOpsState {
 
 export function normalizeHeatOpsState(h?: HeatOpsState | null): HeatOpsState {
   if (!h || typeof h !== 'object') return createInitialHeatOps();
+  const rawDropped = Number(h.goDarkImmediateDropped);
   return {
     layingLowDaysLeft: Math.max(0, Math.floor(Number(h.layingLowDaysLeft) || 0)),
+    goDarkImmediateDropped:
+      h.goDarkImmediateDropped !== undefined && Number.isFinite(rawDropped)
+        ? Math.max(0, Math.min(HEAT_OPS_CONFIG.goDarkImmediateCool, Math.round(rawDropped * 10) / 10))
+        : undefined,
     goDarkCooldownUntil: Math.max(1, Math.floor(Number(h.goDarkCooldownUntil) || 1)),
     dossierCooldownUntil: Math.max(1, Math.floor(Number(h.dossierCooldownUntil) || 1)),
     dossierBurnCount: Math.max(0, Math.floor(Number(h.dossierBurnCount) || 0)),
@@ -346,6 +351,7 @@ export function activateGoDark(
       heatOps: {
         ...ops,
         layingLowDaysLeft: HEAT_OPS_CONFIG.goDarkDays,
+        goDarkImmediateDropped: dropped,
         goDarkCooldownUntil: state.day + HEAT_OPS_CONFIG.goDarkCooldownDays,
       },
     },
@@ -385,9 +391,14 @@ export function breakCoverEarly(state: GameState): GameState {
     return state;
   }
 
+  // ENG-21: Restore only the exact instant drop that occurred (never raise Heat above original!)
   const sameDayAbort = ops.layingLowDaysLeft >= HEAT_OPS_CONFIG.goDarkDays;
+  const revertDelta =
+    ops.goDarkImmediateDropped !== undefined
+      ? ops.goDarkImmediateDropped
+      : HEAT_OPS_CONFIG.goDarkImmediateCool;
   const nextHeat = sameDayAbort
-    ? Math.min(100, Math.round((state.heat + HEAT_OPS_CONFIG.goDarkImmediateCool) * 10) / 10)
+    ? Math.min(100, Math.round((state.heat + revertDelta) * 10) / 10)
     : state.heat;
 
   let next = pushHeatLog(
@@ -397,6 +408,7 @@ export function breakCoverEarly(state: GameState): GameState {
       heatOps: {
         ...ops,
         layingLowDaysLeft: 0,
+        goDarkImmediateDropped: 0,
       },
     },
     sameDayAbort ? 'warn' : 'info',
@@ -503,6 +515,7 @@ export function executePreemptiveScapegoat(
   const nextCombat = { ...norm.combatUnits };
   const nextRunners = { ...norm.runnerUnits };
 
+  let fightersSacrificed = 0;
   const takeUnits = (
     needed: number,
     runnerOrder: RunnerRankId[],
@@ -524,6 +537,7 @@ export function executePreemptiveScapegoat(
       if (avail > 0) {
         const take = Math.min(rem, avail);
         nextCombat[cId] -= take;
+        fightersSacrificed += take;
         rem -= take;
       }
     }
@@ -562,6 +576,30 @@ export function executePreemptiveScapegoat(
     runnerUnits: nextRunners,
     loyalty: Math.max(5, norm.loyalty - HEAT_OPS_CONFIG.scapegoatLoyaltyHit),
   });
+
+  // ENG-22: If sacrificing Runners reduced cargo capacity below remaining inventory, trim minimal excess into evidence
+  const newCargoCap = getCargoCapacity({ ...state, gang: nextGang });
+  let excessWeight = Math.round((getCargoUsed(nextInv) - newCargoCap) * 100) / 100;
+  if (excessWeight > 0) {
+    const remainingIds = Object.keys(nextInv).sort((a, b) => {
+      const wa = COMMODITY_MAP[a]?.weight ?? 1;
+      const wb = COMMODITY_MAP[b]?.weight ?? 1;
+      return wb - wa;
+    });
+    for (const cid of remainingIds) {
+      if (excessWeight <= 0) break;
+      const inv = nextInv[cid];
+      const w = COMMODITY_MAP[cid]?.weight ?? 1;
+      if (!inv || inv.qty <= 0 || w <= 0) continue;
+      const needUnits = Math.min(inv.qty, Math.ceil(excessWeight / w));
+      if (needUnits <= 0) continue;
+      sacrificedUnits += needUnits;
+      excessWeight = Math.round((excessWeight - needUnits * w) * 100) / 100;
+      const rem = inv.qty - needUnits;
+      if (rem <= 0) delete nextInv[cid];
+      else nextInv[cid] = { ...inv, qty: rem };
+    }
+  }
 
   const ops = normalizeHeatOpsState(state.heatOps);
   const nextHeat = Math.max(
@@ -609,7 +647,7 @@ export function executePreemptiveScapegoat(
       severity: 'danger',
     },
     {
-      totalFightersLost: status.scapegoatUseSenior ? 1 : 2,
+      ...(fightersSacrificed > 0 ? { totalFightersLost: fightersSacrificed } : {}),
       totalCargoDumpedUnits: sacrificedUnits,
     }
   );

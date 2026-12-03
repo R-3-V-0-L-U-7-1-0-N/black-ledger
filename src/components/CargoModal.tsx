@@ -21,6 +21,7 @@ import {
 import { CARTEL_POLICY_CONFIG, getStashUsedWeight } from '../engine/economy';
 import { isLayingLow } from '../engine/heatOps';
 import { GameState, Lang } from '../engine/types';
+import { formatSignedMoney } from '../utils/format';
 
 interface Props {
   open: boolean;
@@ -291,7 +292,7 @@ export const CargoModal: React.FC<Props> = ({
                         totalPocketPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
                       }`}
                     >
-                      {totalPocketPnl >= 0 ? '+' : ''}${totalPocketPnl.toLocaleString()}
+                      {formatSignedMoney(totalPocketPnl)}
                     </span>
                   </div>
                 </div>
@@ -390,9 +391,8 @@ export const CargoModal: React.FC<Props> = ({
                                   unrealizedPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
                                 }`}
                               >
-                                {unrealizedPnl >= 0 ? '+' : ''}${unrealizedPnl.toLocaleString()} (
-                                {pnlPct >= 0 ? '+' : ''}
-                                {pnlPct}%)
+                                {formatSignedMoney(unrealizedPnl)} (
+                                {pnlPct > 0 ? `+${pnlPct}` : pnlPct}%)
                               </div>
                             </div>
                           </div>

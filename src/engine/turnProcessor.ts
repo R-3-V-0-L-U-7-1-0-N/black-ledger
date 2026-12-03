@@ -188,6 +188,7 @@ export function createInitialState(
       checking: 0,
       offshore: 0,
       offshoreUnlocked: false,
+      lastOffshoreInterestDay: 0,
       cds: [],
       bonds: [],
     },
@@ -1497,7 +1498,7 @@ export function gangAction(state: GameState, action: GangActionType, actorId: st
     titleEn = 'Sold Escape Vehicle (55%)';
   }
 
-  return recordLedger(
+  const recorded = recordLedger(
     result,
     {
       category: 'gang',
@@ -1512,6 +1513,7 @@ export function gangAction(state: GameState, action: GangActionType, actorId: st
     },
     spent > 0 ? { totalGangSpend: spent } : undefined
   );
+  return spent > 0 ? checkBankruptcy(recorded, actorId) : recorded;
 }
 
 function executeGangAction(state: GameState, action: GangActionType, actorId: string = 'player'): GameState {
@@ -1715,7 +1717,7 @@ function executeGangAction(state: GameState, action: GangActionType, actorId: st
     if (freeSpace <= 0) return state;
 
     const addAmt = Math.min(w.ammoPackSize, freeSpace);
-    const packCost = getEffectiveAmmoRestockCost(wId, norm.ammoDepotLevel, state.cityId);
+    const packCost = getEffectiveAmmoRestockCost(wId, norm.ammoDepotLevel, state.cityId, state.cargoLevel);
     const cost = Math.max(20, Math.round((packCost * addAmt) / w.ammoPackSize));
 
     const paid = spendCash(state, cost, true);
@@ -1750,7 +1752,7 @@ function executeGangAction(state: GameState, action: GangActionType, actorId: st
       const add = Math.min(needed, freeSpace);
       if (add <= 0) continue;
 
-      const unitPrice = getEffectiveAmmoRestockCost(w.id, norm.ammoDepotLevel, state.cityId) / w.ammoPackSize;
+      const unitPrice = getEffectiveAmmoRestockCost(w.id, norm.ammoDepotLevel, state.cityId, state.cargoLevel) / w.ammoPackSize;
       totalCost += Math.round(add * unitPrice);
       totalAdded += add;
       freeSpace -= add;
@@ -2153,6 +2155,7 @@ export function advanceDays(
   };
 
   let pendingArrival: {
+    cityId: string;
     nameAr: string;
     nameEn: string;
     bribed: boolean;
@@ -2262,8 +2265,8 @@ export function advanceDays(
       }
     }
 
-    current.cityId = targetCityId;
     pendingArrival = {
+      cityId: targetCityId,
       nameAr: target.nameAr,
       nameEn: target.nameEn,
       bribed: bribeApplicable,
@@ -2277,6 +2280,12 @@ export function advanceDays(
     current.launderedToday = 0;
     current.hustledToday = false;
     const diff = DIFFICULTY_CONFIGS[current.difficulty || 'medium'];
+
+    // ENG-58: Switch cityId ONLY upon arrival day so destination city traits never apply mid-flight
+    const isInTransitToday = pendingArrival !== null && i < days - 1;
+    if (pendingArrival && i === days - 1) {
+      current.cityId = pendingArrival.cityId;
+    }
 
     if (pendingArrival && i === days - 1 && !pendingCustomsIntercept) {
       const arr = pendingArrival;
@@ -2327,15 +2336,24 @@ export function advanceDays(
     const totalUpkeep = front.dailyUpkeep + cargo.dailyUpkeep + gangWages + hideoutUpkeep;
     current.cleanCash += front.passiveIncome;
 
+    // ENG-52: Keep $0 floor + -8 loyalty penalty (no auto-debt), while tracking actual cash paid vs unpaid shortfall
+    let actualCoreUpkeepPaid = 0;
+    let unpaidCoreUpkeep = 0;
     if (totalUpkeep > 0) {
       if (current.dirtyCash >= totalUpkeep) {
         current.dirtyCash -= totalUpkeep;
+        actualCoreUpkeepPaid = totalUpkeep;
       } else {
-        const rem = totalUpkeep - current.dirtyCash;
+        const paidDirty = current.dirtyCash;
+        const rem = totalUpkeep - paidDirty;
         current.dirtyCash = 0;
         if (current.cleanCash >= rem) {
           current.cleanCash -= rem;
+          actualCoreUpkeepPaid = totalUpkeep;
         } else {
+          const paidClean = current.cleanCash;
+          actualCoreUpkeepPaid = paidDirty + paidClean;
+          unpaidCoreUpkeep = Math.max(0, totalUpkeep - actualCoreUpkeepPaid);
           current.cleanCash = 0;
           current.gang = normalizeGangState({
             ...current.gang,
@@ -2379,6 +2397,15 @@ export function advanceDays(
       for (const l of assetRes.logs) {
         current = appendLog(current, l.type, l.ar, l.en);
       }
+      for (const le of assetRes.ledgerEntries) {
+        current = recordLedger(
+          current,
+          le,
+          le.kind === 'asset_raid_repelled' && assetRes.enforcersLost > 0
+            ? { totalFightersLost: assetRes.enforcersLost }
+            : undefined
+        );
+      }
       if (assetRes.repelledSiteRaids > 0) {
         current = awardReputation(
           current,
@@ -2406,6 +2433,7 @@ export function advanceDays(
     current.saturation = ecoRes.saturation;
     current.prngState = ecoRes.nextPrng;
     current.heat = Math.min(100, Math.round((current.heat + ecoRes.heatDelta) * 10) / 10);
+    let unpaidEcoUpkeep = 0;
     if (ecoRes.dirtyCashDelta >= 0) {
       current.dirtyCash += ecoRes.dirtyCashDelta;
     } else {
@@ -2416,6 +2444,8 @@ export function advanceDays(
         current.cleanCash = paid.cleanCash;
         current.bank = paid.bank;
       } else {
+        const paidPartial = current.dirtyCash;
+        unpaidEcoUpkeep = Math.max(0, cost - paidPartial);
         current.dirtyCash = 0;
         current.gang = normalizeGangState({
           ...current.gang,
@@ -2442,25 +2472,15 @@ export function advanceDays(
       );
     }
 
-    // Bank tick
+    // Bank tick (ENG-10 catch-up offshore interest + ENG-11 individual ledger entries)
     const bankTick = processDailyBankTick(current);
     current.bank = bankTick.nextBank;
     current.prngState = bankTick.nextPrng;
     for (const l of bankTick.logs) {
       current = appendLog(current, l.type, l.ar, l.en);
     }
-    if (bankTick.bondDefaultLoss > 0) {
-      current = recordLedger(current, {
-        category: 'finance',
-        kind: 'bond_default',
-        cityId: current.cityId,
-        profit: -bankTick.bondDefaultLoss,
-        titleAr: `تعثر سند شركات (-$${bankTick.bondDefaultLoss.toLocaleString()})`,
-        titleEn: `Corporate Bond Default (-$${bankTick.bondDefaultLoss.toLocaleString()})`,
-        detailAr: 'تم استرداد 35% فقط إلى الحساب الجاري وشطب 65% من أصل السند',
-        detailEn: '35% principal recovered to Checking; 65% principal written off',
-        severity: 'danger',
-      });
+    for (const ble of bankTick.ledgerEntries) {
+      current = recordLedger(current, ble);
     }
 
     // Debt Collector enforcement (only triggers if Loan Shark overdue)
@@ -2478,7 +2498,8 @@ export function advanceDays(
         ? diff.heatFloorMillion
         : 0;
 
-    const activeCityTraits = CITY_MAP[current.cityId]?.traits;
+    // ENG-58: Do not grant destination or street city traits while mid-flight in transit
+    const activeCityTraits = isInTransitToday ? undefined : CITY_MAP[current.cityId]?.traits;
     const cityCoolBonus = activeCityTraits?.heatDecayBonus ?? 0;
     const suspDecayMult = activeCityTraits?.suspicionDecayMult ?? 1.0;
     const lawyerCool = current.gang.hasLawyer ? 1.5 : 0;
@@ -2526,16 +2547,25 @@ export function advanceDays(
       }
     }
 
-    // Emit single clean Daily P&L Ledger Summary (explains exactly why cash/debt changed today!)
-    const dayUpkeepTotal =
-      totalUpkeep + dayAssetOpEx + dayAssetInputs + ecoRes.stashUpkeepTotal;
+    // Emit single clean Daily P&L Ledger Summary (ENG-47 & ENG-52: reconciles exact real cash paid + wholesale fees/liquidations!)
+    const dayUpkeepPlanned =
+      totalUpkeep +
+      dayAssetOpEx +
+      dayAssetInputs +
+      ecoRes.stashUpkeepTotal +
+      ecoRes.wholesaleCarryFeesTotal;
+    const totalUnpaidUpkeep = unpaidCoreUpkeep + unpaidEcoUpkeep;
+    const actualDayUpkeepPaid = Math.max(0, dayUpkeepPlanned - totalUnpaidUpkeep);
     const dayPassive = front.passiveIncome + Math.max(0, councilDirtyCashDelta);
-    const dayAutoSales = ecoRes.dripRevenueTotal + ecoRes.wholesaleRevenueTotal;
+    const dayAutoSales =
+      ecoRes.dripRevenueTotal +
+      ecoRes.wholesaleRevenueTotal +
+      ecoRes.wholesaleExpiryLiquidationTotal;
     const dayBankYield = bankTick.bankYieldEarned;
-    const dayNetCash = dayPassive + dayAutoSales + dayBankYield - dayUpkeepTotal;
+    const dayNetCash = dayPassive + dayAutoSales + dayBankYield - actualDayUpkeepPaid;
 
     if (
-      dayUpkeepTotal > 0 ||
+      dayUpkeepPlanned > 0 ||
       dayPassive > 0 ||
       dayAutoSales > 0 ||
       dayBankYield > 0 ||
@@ -2551,25 +2581,32 @@ export function advanceDays(
         detAr.push(`إتاوة عرّاب +$${councilDirtyCashDelta.toLocaleString()}`);
         detEn.push(`Tribute +$${councilDirtyCashDelta.toLocaleString()}`);
       }
-      if (dayAutoSales > 0) {
-        detAr.push(`تقطير/جملة +$${dayAutoSales.toLocaleString()}`);
-        detEn.push(`Drip/WL +$${dayAutoSales.toLocaleString()}`);
+      if (ecoRes.dripRevenueTotal + ecoRes.wholesaleRevenueTotal > 0) {
+        const autoRev = ecoRes.dripRevenueTotal + ecoRes.wholesaleRevenueTotal;
+        detAr.push(`تقطير/جملة +$${autoRev.toLocaleString()}`);
+        detEn.push(`Drip/WL +$${autoRev.toLocaleString()}`);
+      }
+      if (ecoRes.wholesaleExpiryLiquidationTotal > 0) {
+        detAr.push(`تصفية جملة (65%) +$${ecoRes.wholesaleExpiryLiquidationTotal.toLocaleString()}`);
+        detEn.push(`WL Expiry Liq (65%) +$${ecoRes.wholesaleExpiryLiquidationTotal.toLocaleString()}`);
       }
       if (dayBankYield > 0) {
         detAr.push(`عوائد بنك +$${dayBankYield.toLocaleString()}`);
         detEn.push(`Bank Yield +$${dayBankYield.toLocaleString()}`);
       }
-      if (front.dailyUpkeep + cargo.dailyUpkeep > 0) {
-        detAr.push(`واجهة/شحن -$${(front.dailyUpkeep + cargo.dailyUpkeep).toLocaleString()}`);
-        detEn.push(`Front/Cargo -$${(front.dailyUpkeep + cargo.dailyUpkeep).toLocaleString()}`);
-      }
-      if (gangWages > 0) {
-        detAr.push(`رواتب عصابة -$${gangWages.toLocaleString()}`);
-        detEn.push(`Crew Wages -$${gangWages.toLocaleString()}`);
-      }
-      if (hideoutUpkeep > 0) {
-        detAr.push(`اختفاء بالمخبأ -$${hideoutUpkeep.toLocaleString()}`);
-        detEn.push(`Safe House Hideout -$${hideoutUpkeep.toLocaleString()}`);
+      if (actualCoreUpkeepPaid > 0) {
+        if (front.dailyUpkeep + cargo.dailyUpkeep > 0) {
+          detAr.push(`واجهة/شحن -$${(front.dailyUpkeep + cargo.dailyUpkeep).toLocaleString()}`);
+          detEn.push(`Front/Cargo -$${(front.dailyUpkeep + cargo.dailyUpkeep).toLocaleString()}`);
+        }
+        if (gangWages > 0) {
+          detAr.push(`رواتب عصابة -$${gangWages.toLocaleString()}`);
+          detEn.push(`Crew Wages -$${gangWages.toLocaleString()}`);
+        }
+        if (hideoutUpkeep > 0) {
+          detAr.push(`اختفاء بالمخبأ -$${hideoutUpkeep.toLocaleString()}`);
+          detEn.push(`Safe House Hideout -$${hideoutUpkeep.toLocaleString()}`);
+        }
       }
       if (dayAssetOpEx + dayAssetInputs > 0) {
         detAr.push(`مصانع -$${(dayAssetOpEx + dayAssetInputs).toLocaleString()}`);
@@ -2578,6 +2615,15 @@ export function advanceDays(
       if (ecoRes.stashUpkeepTotal > 0) {
         detAr.push(`مخازن -$${ecoRes.stashUpkeepTotal.toLocaleString()}`);
         detEn.push(`Stash -$${ecoRes.stashUpkeepTotal.toLocaleString()}`);
+      }
+      if (ecoRes.wholesaleCarryFeesTotal > 0) {
+        detAr.push(`رسوم جملة -$${ecoRes.wholesaleCarryFeesTotal.toLocaleString()}`);
+        detEn.push(`WL Carry -$${ecoRes.wholesaleCarryFeesTotal.toLocaleString()}`);
+      }
+      if (totalUnpaidUpkeep > 0) {
+        const loyaltyHit = (unpaidCoreUpkeep > 0 ? 8 : 0) + (unpaidEcoUpkeep > 0 ? 4 : 0);
+        detAr.push(`عجز مصاريف $${totalUnpaidUpkeep.toLocaleString()} (ولاء -${loyaltyHit})`);
+        detEn.push(`Unpaid upkeep $${totalUnpaidUpkeep.toLocaleString()} (-${loyaltyHit} Loyalty)`);
       }
       if (dayDebtInterest > 0) {
         detAr.push(`فائدة دين +$${dayDebtInterest.toLocaleString()}`);
@@ -2590,16 +2636,16 @@ export function advanceDays(
           category: 'finance',
           kind: 'daily_pnl',
           cityId: current.cityId,
-          cashDelta: dayNetCash,
+          cashDelta: dayNetCash !== 0 ? dayNetCash : undefined,
           debtDelta: dayDebtInterest > 0 ? dayDebtInterest : undefined,
           titleAr: `ملخص اليوم ${current.day} (Daily P&L)`,
           titleEn: `Day ${current.day} Financial Summary (P&L)`,
           detailAr: detAr.join(' • '),
           detailEn: detEn.join(' • '),
-          severity: dayNetCash >= 0 ? 'positive' : 'neutral',
+          severity: totalUnpaidUpkeep > 0 ? 'warn' : dayNetCash >= 0 ? 'positive' : 'neutral',
         },
         {
-          totalUpkeepPaid: dayUpkeepTotal,
+          totalUpkeepPaid: actualDayUpkeepPaid,
           totalPassiveIncome: dayPassive,
           totalInterestAccrued: dayDebtInterest,
           totalBankYield: dayBankYield,
@@ -2682,7 +2728,11 @@ export function advanceDays(
 
     if (layingLowToday) {
       const remLayLow = Math.max(0, heatOpsNorm.layingLowDaysLeft - 1);
-      current.heatOps = { ...heatOpsNorm, layingLowDaysLeft: remLayLow };
+      current.heatOps = {
+        ...heatOpsNorm,
+        layingLowDaysLeft: remLayLow,
+        goDarkImmediateDropped: remLayLow === 0 ? 0 : heatOpsNorm.goDarkImmediateDropped,
+      };
       if (remLayLow === 0) {
         current = appendLog(
           current,

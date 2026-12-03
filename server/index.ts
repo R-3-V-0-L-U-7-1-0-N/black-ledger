@@ -290,6 +290,7 @@ interface PlayerSlot {
   inTransit?: { cityId: string; daysLeft: number; withBribe: boolean; paidUpfront?: boolean } | null;
   inCustodyDaysLeft?: number;
   bribedRivals: string[];
+  rivalRelations?: Record<string, number>;
   state: GameState;
 }
 
@@ -542,6 +543,10 @@ function syncRoomCouncilToPlayers(room: Room) {
       },
       rivals: room.rivals.map((r) => ({
         ...r,
+        relation:
+          p.rivalRelations && typeof p.rivalRelations[r.id] === 'number'
+            ? p.rivalRelations[r.id]
+            : r.relation,
         bribedForElection: p.bribedRivals.includes(r.id),
       })),
     };
@@ -809,10 +814,28 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
   }
 
   if (activePlayers[0]) {
+    const prevRelById = new Map(room.rivals.map((r) => [r.id, r.relation]));
     room.rivals = activePlayers[0].state.rivals.map((r) => ({
       ...r,
+      relation: prevRelById.get(r.id) ?? r.relation,
       bribedForElection: false,
     }));
+    // ENG-35: Mirror today's room-wide Arbitrage Magnet pager alerts to all other players in the room
+    const todayMagnetLogs = activePlayers[0].state.pagerLog.filter(
+      (m) => m.day === activePlayers[0].state.day && m.textEn.startsWith('Arbitrage Magnet!')
+    );
+    if (todayMagnetLogs.length > 0) {
+      for (let i = 1; i < activePlayers.length; i++) {
+        for (const ml of todayMagnetLogs) {
+          activePlayers[i].state = appendLog(
+            activePlayers[i].state,
+            ml.type,
+            ml.textAr,
+            ml.textEn
+          );
+        }
+      }
+    }
   }
 
   const humanGodfather = room.players[room.council.godfatherId];
@@ -945,6 +968,7 @@ io.on('connection', (socket) => {
             autoVoteMode: 'manual',
             pendingTravel: null,
             bribedRivals: [],
+            rivalRelations: Object.fromEntries(initial.rivals.map((r) => [r.id, r.relation])),
             state: initial,
           },
         },
@@ -1032,6 +1056,7 @@ io.on('connection', (socket) => {
         pendingTravel: null,
         inTransit: null,
         bribedRivals: [],
+        rivalRelations: Object.fromEntries(room.rivals.map((r) => [r.id, r.relation])),
         state: initial,
       };
 
@@ -1371,8 +1396,13 @@ io.on('connection', (socket) => {
           if (!rivalId) break;
           slot.state.wholesaleListings = room.sharedWholesaleListings;
           slot.state = sabotageRivalSupply(slot.state, rivalId);
+          slot.rivalRelations = Object.fromEntries(
+            slot.state.rivals.map((r) => [r.id, r.relation])
+          );
+          const prevRelById = new Map(room.rivals.map((r) => [r.id, r.relation]));
           room.rivals = slot.state.rivals.map((r) => ({
             ...r,
+            relation: prevRelById.get(r.id) ?? r.relation,
             bribedForElection: false,
           }));
           room.sharedThirst = slot.state.thirst || room.sharedThirst;
@@ -1541,10 +1571,8 @@ io.on('connection', (socket) => {
           )?.bribedForElection;
           if (!prevBribed && nowBribed) {
             slot.bribedRivals.push(rivalId);
-            room.rivals = room.rivals.map((r) =>
-              r.id === rivalId
-                ? { ...r, relation: Math.min(100, r.relation + 30) }
-                : r
+            slot.rivalRelations = Object.fromEntries(
+              slot.state.rivals.map((r) => [r.id, r.relation])
             );
             syncRoomCouncilToPlayers(room);
           }
@@ -1575,8 +1603,13 @@ io.on('connection', (socket) => {
                   ? room.council.nextElectionDay + 5
                   : room.council.nextElectionDay,
             };
+            slot.rivalRelations = Object.fromEntries(
+              slot.state.rivals.map((r) => [r.id, r.relation])
+            );
+            const prevRelById = new Map(room.rivals.map((r) => [r.id, r.relation]));
             room.rivals = slot.state.rivals.map((r) => ({
               ...r,
+              relation: prevRelById.get(r.id) ?? r.relation,
               bribedForElection: false,
             }));
             room.sharedThirst = slot.state.thirst || room.sharedThirst;
@@ -1721,8 +1754,13 @@ io.on('connection', (socket) => {
             slot.ready = true;
           }
           if (p.choice === 'flip' && p.targetRivalId) {
+            slot.rivalRelations = Object.fromEntries(
+              slot.state.rivals.map((r) => [r.id, r.relation])
+            );
+            const prevRelById = new Map(room.rivals.map((r) => [r.id, r.relation]));
             room.rivals = slot.state.rivals.map((r) => ({
               ...r,
+              relation: prevRelById.get(r.id) ?? r.relation,
               bribedForElection: false,
             }));
             syncRoomCouncilToPlayers(room);

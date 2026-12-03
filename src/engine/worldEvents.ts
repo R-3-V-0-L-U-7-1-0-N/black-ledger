@@ -347,9 +347,14 @@ export function getEffectiveWeaponSellValue(
 export function getEffectiveAmmoRestockCost(
   weaponId: WeaponId,
   ammoDepotLevel: number,
-  cityId: string
+  cityId: string,
+  cargoLevel: number = 0
 ): number {
   const base = getWeaponRestockCost(weaponId, ammoDepotLevel);
+  // ENG-27: Heavy ammo abroad requires Cargo Lv.4+ (same anti-teleport rule as weapons)
+  if (!doesUnderworldArmsDealApply(weaponId, cityId, cargoLevel)) {
+    return base;
+  }
   const disc = CITY_MAP[cityId]?.traits?.weaponBuyDiscount ?? 0;
   return Math.max(20, Math.round(base * (1 - disc)));
 }
@@ -408,6 +413,14 @@ export function estimateCargoPayoutInCity(
   const brokerTax = state.heat >= 80 ? 0.16 : state.heat >= 60 ? 0.1 : 0;
   const citySat = state.saturation?.[targetCityId] || {};
   const cityThirst = state.thirst?.[targetCityId] || {};
+  // ENG-23: Only include city events that will STILL be active on arrival day
+  const arrivalDay =
+    targetCityId === state.cityId
+      ? state.day
+      : state.day + Math.max(1, city.travelDays || 1);
+  const arrivalEvents = (state.mapEvents || []).filter(
+    (e) => e.expiresDay > arrivalDay
+  );
 
   let totalUnits = 0;
   let day1SellableUnits = 0;
@@ -438,7 +451,7 @@ export function estimateCargoPayoutInCity(
         : t < 75
         ? 1.35 + ((t - 50) / 25) * 0.5
         : 1.85 + ((t - 75) / 25) * 0.75;
-    const evMod = getCityMarketEventModifiers(state.mapEvents, targetCityId, cid);
+    const evMod = getCityMarketEventModifiers(arrivalEvents, targetCityId, cid);
     const purity = inv.purity ?? 1;
 
     const estUnit = Math.max(

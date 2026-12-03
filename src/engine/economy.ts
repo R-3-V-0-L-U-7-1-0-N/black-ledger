@@ -1308,6 +1308,8 @@ export function processLivingEconomyTick(
   dripRevenueTotal: number;
   dripProfitTotal: number;
   wholesaleRevenueTotal: number;
+  wholesaleCarryFeesTotal: number;
+  wholesaleExpiryLiquidationTotal: number;
   nextPrng: number;
   logs: { type: PagerMessage['type']; ar: string; en: string }[];
 } {
@@ -1320,6 +1322,8 @@ export function processLivingEconomyTick(
   let dripRevenueTotal = 0;
   let dripProfitTotal = 0;
   let wholesaleRevenueTotal = 0;
+  let wholesaleCarryFeesTotal = 0;
+  let wholesaleExpiryLiquidationTotal = 0;
   const repFx = getReputationEffects(state, actorId);
   let nextSaturation = state.saturation;
   let nextThirst: Record<string, Record<string, number>> = { ...(state.thirst || {}) };
@@ -1497,16 +1501,22 @@ export function processLivingEconomyTick(
             };
           }
           if (overflowQty > 0) {
-            dirtyCashDelta += Math.round(overflowQty * l.unitPrice * 0.65);
+            const liq = Math.round(overflowQty * l.unitPrice * 0.65);
+            dirtyCashDelta += liq;
+            wholesaleExpiryLiquidationTotal += liq;
           }
         } else {
-          dirtyCashDelta += Math.round(l.qty * l.unitPrice * 0.65);
+          const liq = Math.round(l.qty * l.unitPrice * 0.65);
+          dirtyCashDelta += liq;
+          wholesaleExpiryLiquidationTotal += liq;
         }
         continue;
       }
 
       if (l.qty > 0) {
-        dirtyCashDelta -= Math.round(20 + l.qty * l.unitPrice * 0.005);
+        const carryFee = Math.round(20 + l.qty * l.unitPrice * 0.005);
+        dirtyCashDelta -= carryFee;
+        wholesaleCarryFeesTotal += carryFee;
         survivingListings.push(l);
       }
     } else if (l.isHuman) {
@@ -1562,7 +1572,8 @@ export function processLivingEconomyTick(
     });
   }
 
-  // D. Smuggler Arbitrage Magnet (runs ONCE per room turn when generateMarketMakers is true!)
+  // D. ENG-35: Smuggler Arbitrage Magnet (in MP rooms use neutral 1.0 mult instead of Player 0's personal policy!)
+  const effectiveMagnetMult = actorId === 'player' ? policyCfg.magnetMult : 1.0;
   if (generateMarketMakers) for (const city of CITIES) {
     const cThirst = nextThirst[city.id];
     if (!cThirst) continue;
@@ -1570,16 +1581,16 @@ export function processLivingEconomyTick(
       if (val >= 55) {
         const rMag = nextRand(rng);
         rng = rMag.nextState;
-        const magnetChance = Math.min(0.65, 0.24 * policyCfg.magnetMult * (val / 70));
+        const magnetChance = Math.min(0.65, 0.24 * effectiveMagnetMult * (val / 70));
         const activeRival = state.rivals.find((rv) => (rv.disruptedDaysLeft ?? 0) <= 0);
         if (activeRival && rMag.value < magnetChance) {
           nextThirst = adjustCityThirst(nextThirst, city.id, itemId, -24);
           const item = COMMODITY_MAP[itemId];
-          if (city.id === state.cityId) {
+          if (city.id === state.cityId || actorId !== 'player') {
             logs.push({
               type: 'rival',
-              ar: `مغناطيس المهربين! ${activeRival.nameAr} رصد عطش ${city.nameAr} وضخ شحنة ${item?.nameAr} لكسر احتكارك!`,
-              en: `Arbitrage Magnet! ${activeRival.nameEn} detected ${city.nameEn}'s drought and flooded ${item?.nameEn} to break your squeeze!`,
+              ar: `مغناطيس المهربين! ${activeRival.nameAr} رصد عطش ${city.nameAr} وضخ شحنة ${item?.nameAr} لكسر الاحتكار!`,
+              en: `Arbitrage Magnet! ${activeRival.nameEn} detected ${city.nameEn}'s drought and flooded ${item?.nameEn} to break the squeeze!`,
             });
           }
         }
@@ -1627,6 +1638,8 @@ export function processLivingEconomyTick(
     dripRevenueTotal,
     dripProfitTotal,
     wholesaleRevenueTotal,
+    wholesaleCarryFeesTotal,
+    wholesaleExpiryLiquidationTotal,
     nextPrng: rng,
     logs,
   };

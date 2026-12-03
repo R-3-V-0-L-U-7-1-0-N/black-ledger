@@ -123,6 +123,7 @@ export interface BankState {
   checking: number;
   offshore: number;
   offshoreUnlocked: boolean;
+  lastOffshoreInterestDay?: number;
   cds: CDAccount[];
   bonds: BondHolding[];
 }
@@ -454,6 +455,7 @@ export interface LedgerState {
 
 export interface HeatOpsState {
   layingLowDaysLeft: number;      // > 0 while hiding day-by-day in Safe House
+  goDarkImmediateDropped?: number; // Exact instant Heat dropped when Go Dark started (ENG-21)
   goDarkCooldownUntil: number;    // Day when Go Dark is available again
   dossierCooldownUntil: number;   // Day when Burn Dossier is available again
   dossierBurnCount: number;       // Recent burns within escalation window

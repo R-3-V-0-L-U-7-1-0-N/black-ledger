@@ -139,7 +139,7 @@ export const GangTab: React.FC<Props> = ({
       const needed = Math.max(0, st.qty * w.ammoPerFight * 3 - st.ammo);
       const add = Math.min(needed, remSpace);
       if (add <= 0) continue;
-      const unitPrice = getEffectiveAmmoRestockCost(w.id, norm.ammoDepotLevel, state.cityId) / w.ammoPackSize;
+      const unitPrice = getEffectiveAmmoRestockCost(w.id, norm.ammoDepotLevel, state.cityId, state.cargoLevel) / w.ammoPackSize;
       estRestockAllCost += Math.round(add * unitPrice);
       estRestockAllRounds += add;
       remSpace -= add;
@@ -857,7 +857,7 @@ export const GangTab: React.FC<Props> = ({
               const unlocked = w.tier <= armory.maxWeaponTier;
               const armoryFull = usedWeapons >= armory.weaponCapacity;
               const weaponBuyCost = getEffectiveWeaponBuyCost(w.id, state.cityId, state.cargoLevel);
-              const restockCost = getEffectiveAmmoRestockCost(w.id, norm.ammoDepotLevel, state.cityId);
+              const restockCost = getEffectiveAmmoRestockCost(w.id, norm.ammoDepotLevel, state.cityId, state.cargoLevel);
               const maintainCost = getEffectiveWeaponMaintainCost(w.id, st, norm.armoryLevel, state.cityId);
               const condColor =
                 st.condition >= 75

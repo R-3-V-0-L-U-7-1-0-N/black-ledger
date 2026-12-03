@@ -233,7 +233,7 @@ export const BANK_CONSTANTS = {
   highHeatWithdrawSuspicion: 4,
 };
 
-// Kept for backward compatibility across legacy callers
+/** @deprecated Legacy price map — prefer COMBAT_RANKS, RUNNER_RANKS, and WEAPON_CATALOG for rank/weapon costs. */
 export const GANG_PRICES = {
   runnerHire: 2500,
   runnerDailyWage: 110,
@@ -849,6 +849,7 @@ export function getMaxEnforcers(frontLevel: number): number {
   return 4 + frontLevel * 6; // 4 at Lv.0 -> 34 at Lv.5
 }
 
+/** @deprecated Superseded by ARMORY_UPGRADES[armoryLevel].weaponCapacity. */
 export function getMaxWeaponsPerCategory(enforcers: number): number {
   return Math.max(6, enforcers * 2);
 }

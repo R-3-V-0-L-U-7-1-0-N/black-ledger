@@ -144,9 +144,27 @@ export function getNetWorth(state: GameState, actorId: string = 'player'): numbe
     }
   }
 
-  // Include Stash House goods & active player Wholesale Listings + Precursors
+  // ENG-07: Include Stash House CapEx (55% liquidation equity, matching Assets) + stored goods
+  const STASH_CAPEX_TIERS = [
+    { localCost: 8000, intlCost: 16000 },
+    { localCost: 24000, intlCost: 42000 },
+    { localCost: 65000, intlCost: 95000 },
+  ];
   let stashEquity = 0;
   for (const house of Object.values(state.stashHouses || {})) {
+    const isIntl = Boolean(CITY_MAP[house.cityId]?.isInternational);
+    const lvl = Math.max(
+      0,
+      Math.min(STASH_CAPEX_TIERS.length, Math.floor(house.level || 0))
+    );
+    let investedCapEx = 0;
+    for (let t = 0; t < lvl; t++) {
+      investedCapEx += isIntl
+        ? STASH_CAPEX_TIERS[t].intlCost
+        : STASH_CAPEX_TIERS[t].localCost;
+    }
+    stashEquity += Math.round(investedCapEx * 0.55);
+
     for (const [cid, item] of Object.entries(house.items || {})) {
       if (item.qty > 0) {
         const refPrice =

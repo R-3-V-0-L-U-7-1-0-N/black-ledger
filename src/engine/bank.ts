@@ -1,7 +1,7 @@
 import { BANK_CONSTANTS, CD_OPTIONS } from '../data/upgrades';
 import { GameState } from './types';
 import { nextRand } from './prng';
-import { recordLedger } from './ledger';
+import { LedgerEntryInput, recordLedger } from './ledger';
 import {
   getEffectiveCityOffshoreFeeRate,
   getEffectiveOffshoreRepatriationRate,
@@ -320,6 +320,10 @@ export function depositOffshore(state: GameState, amount: number): GameState {
         ...state.bank,
         checking: state.bank.checking - amt,
         offshore: state.bank.offshore + net,
+        lastOffshoreInterestDay:
+          state.bank.offshore <= 0
+            ? Math.floor(state.day / 30) * 30
+            : state.bank.lastOffshoreInterestDay ?? Math.floor(state.day / 30) * 30,
       },
     },
     {
@@ -387,24 +391,39 @@ export function processDailyBankTick(
   bondDefaultLoss: number;
   nextPrng: number;
   logs: { type: 'success' | 'warn'; ar: string; en: string }[];
+  ledgerEntries: LedgerEntryInput[];
 } {
   let checkingAdded = 0;
   let bankYieldEarned = 0;
   let bondDefaultLoss = 0;
   let rng = state.prngState;
   const logs: { type: 'success' | 'warn'; ar: string; en: string }[] = [];
+  const ledgerEntries: LedgerEntryInput[] = [];
 
   // 1. Matured CDs -> deposited safely into Bank Checking
   const remainingCDs = [];
   for (const cd of state.bank.cds) {
     if (state.day >= cd.maturityDay) {
       const payout = Math.round(cd.principal * (1 + cd.rate));
+      const profit = Math.max(0, payout - cd.principal);
       checkingAdded += payout;
-      bankYieldEarned += Math.max(0, payout - cd.principal);
+      bankYieldEarned += profit;
       logs.push({
         type: 'success',
         ar: `استحقت وديعة بنكية! تم إيداع $${payout.toLocaleString()} في حسابك الجاري بالبنك.`,
         en: `CD matured! $${payout.toLocaleString()} deposited safely into your Checking account.`,
+      });
+      ledgerEntries.push({
+        category: 'finance',
+        kind: 'cd_mature',
+        cityId: state.cityId,
+        cashDelta: profit > 0 ? profit : undefined,
+        profit: profit > 0 ? profit : undefined,
+        titleAr: `استحقاق وديعة بنكية ($${payout.toLocaleString()})`,
+        titleEn: `Term CD Matured ($${payout.toLocaleString()})`,
+        detailAr: `أصل $${cd.principal.toLocaleString()} + عائد $${profit.toLocaleString()} → الحساب الجاري`,
+        detailEn: `Principal $${cd.principal.toLocaleString()} + yield $${profit.toLocaleString()} → Checking`,
+        severity: 'positive',
       });
     } else {
       remainingCDs.push(cd);
@@ -424,12 +443,24 @@ export function processDailyBankTick(
         if (r.value < BANK_CONSTANTS.corpBondDefaultChance) {
           defaulted = true;
           const recovery = Math.round(updated.principal * 0.35);
+          const loss = Math.max(0, updated.principal - recovery);
           checkingAdded += recovery;
-          bondDefaultLoss += Math.max(0, updated.principal - recovery);
+          bondDefaultLoss += loss;
           logs.push({
             type: 'warn',
             ar: `تعثرت شركة سندات! تم استرداد $${recovery.toLocaleString()} وإيداعها في حسابك الجاري (من أصل $${updated.principal.toLocaleString()}).`,
             en: `Corporate bond defaulted! Recovered $${recovery.toLocaleString()} into Checking (of $${updated.principal.toLocaleString()}).`,
+          });
+          ledgerEntries.push({
+            category: 'finance',
+            kind: 'bond_default',
+            cityId: state.cityId,
+            profit: -loss,
+            titleAr: `تعثر سند شركات (-$${loss.toLocaleString()})`,
+            titleEn: `Corporate Bond Default (-$${loss.toLocaleString()})`,
+            detailAr: `تم استرداد $${recovery.toLocaleString()} (35%) إلى الجاري من أصل $${updated.principal.toLocaleString()}`,
+            detailEn: `Recovered $${recovery.toLocaleString()} (35%) to Checking of $${updated.principal.toLocaleString()} principal`,
+            severity: 'danger',
           });
         }
       }
@@ -444,6 +475,18 @@ export function processDailyBankTick(
           ar: `صُرف عائد سندات شهري ($${coupon.toLocaleString()}) في حسابك الجاري بالبنك.`,
           en: `Monthly bond coupon ($${coupon.toLocaleString()}) deposited into Checking.`,
         });
+        ledgerEntries.push({
+          category: 'finance',
+          kind: 'bond_coupon',
+          cityId: state.cityId,
+          cashDelta: coupon,
+          profit: coupon,
+          titleAr: `كوبون سندات شهري (+$${coupon.toLocaleString()})`,
+          titleEn: `Monthly Bond Coupon (+$${coupon.toLocaleString()})`,
+          detailAr: `${updated.kind === 'gov' ? 'سندات حكومية' : 'سندات شركات'} (أصل $${updated.principal.toLocaleString()}) → الحساب الجاري`,
+          detailEn: `${updated.kind === 'gov' ? 'Gov Bond' : 'Corp Bond'} ($${updated.principal.toLocaleString()} principal) → Checking`,
+          severity: 'positive',
+        });
       }
     }
 
@@ -455,23 +498,64 @@ export function processDailyBankTick(
           ar: `استحق أصل سند بقيمة $${updated.principal.toLocaleString()} وتم إيداعه في حسابك الجاري.`,
           en: `Bond matured: $${updated.principal.toLocaleString()} principal deposited into Checking.`,
         });
+        ledgerEntries.push({
+          category: 'finance',
+          kind: 'bond_mature',
+          cityId: state.cityId,
+          titleAr: `استحقاق أصل سند ($${updated.principal.toLocaleString()})`,
+          titleEn: `Bond Principal Matured ($${updated.principal.toLocaleString()})`,
+          detailAr: 'تمت إعادة أصل السند بالكامل إلى الحساب الجاري',
+          detailEn: 'Full bond principal returned to Checking',
+          severity: 'positive',
+        });
       } else {
         remainingBonds.push(updated);
       }
     }
   }
 
-  // 3. Offshore monthly interest
+  // 3. ENG-10: Offshore monthly interest (catches up missed 30-day cycles if prison jumped past day % 30 === 0)
   let offshore = state.bank.offshore;
-  if (offshore > 0 && state.day % 30 === 0) {
-    const interest = Math.round(offshore * BANK_CONSTANTS.offshoreMonthlyRate);
-    if (interest > 0) {
-      offshore += interest;
-      bankYieldEarned += interest;
+  let lastOffshoreInterestDay =
+    offshore <= 0
+      ? Math.floor(state.day / 30) * 30
+      : state.bank.lastOffshoreInterestDay ??
+        Math.floor(Math.max(0, state.day - 1) / 30) * 30;
+  if (offshore > 0 && state.day - lastOffshoreInterestDay >= 30) {
+    const monthsDue = Math.floor((state.day - lastOffshoreInterestDay) / 30);
+    let totalInterest = 0;
+    for (let m = 0; m < monthsDue; m++) {
+      const interest = Math.round(offshore * BANK_CONSTANTS.offshoreMonthlyRate);
+      if (interest > 0) {
+        offshore += interest;
+        totalInterest += interest;
+      }
+    }
+    lastOffshoreInterestDay += monthsDue * 30;
+    if (totalInterest > 0) {
+      bankYieldEarned += totalInterest;
       logs.push({
         type: 'success',
-        ar: `أرباح حساب الأوفشور الشهرية: +$${interest.toLocaleString()}.`,
-        en: `Monthly Offshore account interest: +$${interest.toLocaleString()}.`,
+        ar: `أرباح حساب الأوفشور الشهرية: +$${totalInterest.toLocaleString()}.`,
+        en: `Monthly Offshore account interest: +$${totalInterest.toLocaleString()}.`,
+      });
+      ledgerEntries.push({
+        category: 'finance',
+        kind: 'offshore_interest',
+        cityId: state.cityId,
+        cashDelta: totalInterest,
+        profit: totalInterest,
+        titleAr: `فائدة الأوفشور الشهرية (+$${totalInterest.toLocaleString()})`,
+        titleEn: `Offshore Monthly Interest (+$${totalInterest.toLocaleString()})`,
+        detailAr:
+          monthsDue > 1
+            ? `تسوية ${monthsDue} أشهر • الرصيد الجديد $${offshore.toLocaleString()}`
+            : `الرصيد الجديد في الأوفشور $${offshore.toLocaleString()}`,
+        detailEn:
+          monthsDue > 1
+            ? `${monthsDue} cycles settled • New Offshore balance $${offshore.toLocaleString()}`
+            : `New Offshore balance $${offshore.toLocaleString()}`,
+        severity: 'positive',
       });
     }
   }
@@ -481,6 +565,7 @@ export function processDailyBankTick(
       ...state.bank,
       checking: state.bank.checking + checkingAdded,
       offshore,
+      lastOffshoreInterestDay,
       cds: remainingCDs,
       bonds: remainingBonds,
     },
@@ -489,5 +574,6 @@ export function processDailyBankTick(
     bondDefaultLoss,
     nextPrng: rng,
     logs,
+    ledgerEntries,
   };
 }

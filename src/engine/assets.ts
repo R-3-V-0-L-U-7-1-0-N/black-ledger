@@ -21,7 +21,7 @@ import { getCargoCapacity, getCargoUsed, getNetWorth } from './market';
 import { getAssetPhysicsKind, getPrecursorsPerBatch } from './economy';
 import { nextRand } from './prng';
 import { awardReputation } from './reputation';
-import { recordLedger } from './ledger';
+import { LedgerEntryInput, recordLedger } from './ledger';
 import { isLayingLow } from './heatOps';
 
 function pushLog(
@@ -615,6 +615,7 @@ export function processDailyAssetsTick(state: GameState): {
   inputCostSpent: number;
   nextPrng: number;
   logs: { type: PagerMessage['type']; ar: string; en: string }[];
+  ledgerEntries: LedgerEntryInput[];
 } {
   let dirtyCash = state.dirtyCash;
   let cleanCash = state.cleanCash;
@@ -630,6 +631,7 @@ export function processDailyAssetsTick(state: GameState): {
   let inputCostSpent = 0;
   let rng = state.prngState;
   const logs: { type: PagerMessage['type']; ar: string; en: string }[] = [];
+  const ledgerEntries: LedgerEntryInput[] = [];
 
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const enforcerTierIdx = Math.max(
@@ -895,12 +897,26 @@ export function processDailyAssetsTick(state: GameState): {
       rng = rMut.nextState;
       if (rMut.value < 0.12) {
         const stolen = Math.max(1, Math.round(asset.storedQty * 0.3));
+        const estLoss = Math.round(stolen * (asset.storedAvgCost || item.basePrice));
         asset.storedQty -= stolen;
         asset.assetHeat = Math.min(100, asset.assetHeat + 18);
         logs.push({
           type: 'danger',
           ar: `خيانة عمال في ${bp.nameAr}! سرقوا ${stolen} ${item.nameAr} وسرّبوا معلومات للشرطة (+18 حرارة موقع).`,
           en: `Crew mutiny at ${bp.nameEn}! Stole ${stolen} ${item.nameEn} and leaked site info (+18 Asset Heat).`,
+        });
+        ledgerEntries.push({
+          category: 'empire',
+          kind: 'asset_mutiny',
+          cityId: asset.cityId,
+          itemId: asset.commodityId,
+          qty: stolen,
+          profit: estLoss > 0 ? -estLoss : undefined,
+          titleAr: `خيانة عمال في ${bp.nameAr}`,
+          titleEn: `Crew Mutiny at ${bp.nameEn}`,
+          detailAr: `سُرقت ${stolen} ${item.nameAr} (+18 حرارة موقع)`,
+          detailEn: `Stolen ${stolen}x ${item.nameEn} (+18 Asset Heat)`,
+          severity: 'danger',
         });
       }
     }
@@ -937,6 +953,16 @@ export function processDailyAssetsTick(state: GameState): {
               loss > 0 ? 'Lost 1 Enforcer' : 'Zero casualties'
             }; facility & stock saved.`,
           });
+          ledgerEntries.push({
+            category: 'gang',
+            kind: 'asset_raid_repelled',
+            cityId: asset.cityId,
+            titleAr: `صدّ مداهمة موقع: ${bp.nameAr}`,
+            titleEn: `Site Raid Repelled: ${bp.nameEn}`,
+            detailAr: `${city.nameAr} • ${loss > 0 ? 'خسارة حارس واحد' : 'بدون خسائر'} • +10% Heat`,
+            detailEn: `${city.nameEn} • ${loss > 0 ? '1 Enforcer KIA' : 'Zero casualties'} • +10% Heat`,
+            severity: 'warn',
+          });
         } else {
           const seized = asset.storedQty;
           asset.storedQty = 0;
@@ -952,6 +978,19 @@ export function processDailyAssetsTick(state: GameState): {
               ar: `كارثة! داهمت السلطات ${bp.nameAr} (${city.nameAr}) وصادرت ${seized} وحدة وفككت المنشأة نهائيًا!`,
               en: `DISASTER! Authorities raided ${bp.nameEn} (${city.nameEn}), seized ${seized} units, and permanently dismantled the facility!`,
             });
+            ledgerEntries.push({
+              category: 'empire',
+              kind: 'asset_raid_dismantled',
+              cityId: asset.cityId,
+              itemId: asset.commodityId,
+              qty: seized > 0 ? seized : undefined,
+              profit: -Math.round(asset.investedCapEx * 0.55),
+              titleAr: `تفكيك منشأة في مداهمة: ${bp.nameAr}`,
+              titleEn: `Facility Dismantled in Raid: ${bp.nameEn}`,
+              detailAr: `${city.nameAr} • مصادرة ${seized} وحدة وتفكيك نهائي`,
+              detailEn: `${city.nameEn} • Seized ${seized} units & permanently dismantled`,
+              severity: 'danger',
+            });
           } else {
             asset.sealedDaysLeft = 7;
             asset.assetHeat = 20;
@@ -959,6 +998,18 @@ export function processDailyAssetsTick(state: GameState): {
               type: 'danger',
               ar: `مداهمة موقع ${bp.nameAr} (${city.nameAr})! صودرت ${seized} وحدة وتم تشميع المنشأة لمدة 7 أيام.`,
               en: `Site Raid on ${bp.nameEn} (${city.nameEn})! Seized ${seized} units and sealed facility for 7 days.`,
+            });
+            ledgerEntries.push({
+              category: 'empire',
+              kind: 'asset_raid_sealed',
+              cityId: asset.cityId,
+              itemId: asset.commodityId,
+              qty: seized > 0 ? seized : undefined,
+              titleAr: `تشميع منشأة (7 أيام): ${bp.nameAr}`,
+              titleEn: `Facility Sealed (7d): ${bp.nameEn}`,
+              detailAr: `${city.nameAr} • مصادرة ${seized} وحدة وتشميع 7 أيام`,
+              detailEn: `${city.nameEn} • Seized ${seized} units & sealed for 7 days`,
+              severity: 'danger',
             });
           }
         }
@@ -986,5 +1037,6 @@ export function processDailyAssetsTick(state: GameState): {
     inputCostSpent,
     nextPrng: rng,
     logs,
+    ledgerEntries,
   };
 }
