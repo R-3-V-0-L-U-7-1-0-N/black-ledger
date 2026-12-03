@@ -864,7 +864,7 @@ export function resolveRaidChoice(
           severity: 'warn',
           heatDelta: Math.round((nextHeat - state.heat) * 10) / 10,
           factors: [
-            { code: 'escape_odds', val: Math.round(raid.escapeChance * 100), unit: '%', tone: 'info' },
+            { code: 'escape_odds', val: Math.round(raid.escapeChance), unit: '%', tone: 'info' },
             ...(dirtyLost > 0 ? [{ code: 'dirty_cash_lost', val: -dirtyLost, unit: '$' as const, tone: 'neg' as const }] : []),
             { code: 'heat_change', val: Math.round((nextHeat - state.heat) * 10) / 10, unit: '%', tone: 'pos' },
           ],
@@ -938,7 +938,7 @@ export function resolveRaidChoice(
           severity: 'positive',
           heatDelta: Math.round((nextWinHeat - state.heat) * 10) / 10,
           factors: [
-            { code: 'firefight_odds', val: Math.round(raid.firefightChance * 100), unit: '%', tone: 'info' },
+            { code: 'firefight_odds', val: Math.round(raid.firefightChance), unit: '%', tone: 'info' },
             { code: 'fighters_lost', val: attr.casualties, unit: 'u', tone: attr.casualties > 0 ? 'neg' : 'pos' },
             { code: 'weapons_lost', val: attr.weaponsLost, unit: 'u', tone: attr.weaponsLost > 0 ? 'warn' : 'pos' },
             { code: 'ammo_used', val: attr.ammoSpent, unit: 'u', tone: 'info' },
@@ -975,7 +975,7 @@ export function resolveRaidChoice(
         detailEn: `Losses: ${attr.casualties} KIA • ${attr.weaponsLost} weapons lost • ${attr.ammoSpent} ammo spent • Arrested`,
         severity: 'danger',
         factors: [
-          { code: 'firefight_odds', val: Math.round(raid.firefightChance * 100), unit: '%', tone: 'warn' },
+          { code: 'firefight_odds', val: Math.round(raid.firefightChance), unit: '%', tone: 'warn' },
           { code: 'fighters_lost', val: attr.casualties, unit: 'u', tone: 'neg' },
           { code: 'weapons_lost', val: attr.weaponsLost, unit: 'u', tone: 'neg' },
           { code: 'ammo_used', val: attr.ammoSpent, unit: 'u', tone: 'info' },
@@ -1136,7 +1136,7 @@ export function resolveRaidChoice(
         severity: 'warn',
         heatDelta: Math.round((Math.max(heatFloorBribe, Math.max(10, state.heat - 40)) - state.heat) * 10) / 10,
         factors: [
-          { code: 'bribe_odds', val: Math.round(raid.bribeChance * 100), unit: '%', tone: 'info' },
+          { code: 'bribe_odds', val: Math.round(raid.bribeChance), unit: '%', tone: 'info' },
           { code: 'bribe_paid', val: -raid.bribeCost, unit: '$', tone: 'neg' },
           { code: 'heat_change', val: -40, unit: '%', tone: 'pos' },
         ],
