@@ -1,8 +1,8 @@
 <div align="center">
 
-# ♠️ BLACK LEDGER
+# ♠️ BLACK LEDGER (`1.0.0-rc.1`)
 
-**A deep black-market economy, logistics, and cartel strategy game — playable Solo or Online Multiplayer.**
+**A deep black-market economy, syndicate logistics, and 3-pillar cartel strategy game — playable Solo or Online Multiplayer (Web & PWA).**
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
@@ -11,7 +11,7 @@
 [![PostgreSQL](https://img.shields.io/badge/Neon-PostgreSQL-00E599?style=for-the-badge&logo=postgresql&logoColor=black)](https://neon.tech/)
 [![Vitest](https://img.shields.io/badge/Tested_with-Vitest-6E9F18?style=for-the-badge&logo=vitest&logoColor=white)](https://vitest.dev/)
 
-[**Play Live on Vercel**](https://black-ledger-zeta.vercel.app) • [**Game Systems**](#-core-game-systems) • [**Architecture**](#-architecture) • [**Local Setup**](#-local-development)
+[**Play Live on Vercel**](https://black-ledger-zeta.vercel.app) • [**3-Pillar Engine**](#-the-3-pillar-security--perception-engine) • [**Core Systems**](#-core-game-systems) • [**Local Setup**](#-local-development)
 
 </div>
 
@@ -19,38 +19,38 @@
 
 ## Overview
 
-**Black Ledger** puts you in command of an underground syndicate spanning **24 global cities** (across 6 strategic tiers) and **20 dynamic commodities**. Start with street-level capital and compounding debt, then scale into a multi-city empire through legal laundering fronts, banking and offshore shields, 3-physics production facilities, a hierarchical paramilitary wing, and monthly **Godfather Council elections** — either solo against 7 AI Market Makers or in real-time synchronized **Online Multiplayer rooms**.
+**Black Ledger** puts you in command of an underground syndicate spanning **24 global cities** (across 6 strategic tiers) and **20 dynamic commodities** across **7 unified Luxury Noir command tabs** (`Market`, `Map`, `Assets`, `Bank`, `Gang`, `Mafia`, and `Law`). Scale from street-level arbitrage and compounding debt into a multi-city cartel with 3-physics production facilities, container bulk contracts, hierarchical paramilitary forces, institutional blackmail, and monthly **Godfather Council** elections — solo against 7 AI Market Makers or in real-time synchronized **Online Multiplayer rooms**.
 
-Features a **bilingual Arabic (RTL) / English (LTR)** interface with a dedicated **Phone-First App Shell** alongside a full desktop command dashboard.
+Built with a **bilingual Arabic (RTL) / English (LTR)** Luxury Noir interface, live tactical milestone toasts, a responsive **Phone-First PWA Shell**, and a full desktop command console.
+
+---
+
+## The 3-Pillar Security & Perception Engine
+
+1. **Tactical Heat (`0% – 100%`)**
+   * Short-term street visibility that cools all the way to **`0%`** when calm — all permanent wealth/rank Heat floors have been eliminated, retaining only temporary situational floors (`Post-Firefight Aftermath`, `City Crackdown`, and `Hot Pocket Contraband > 60%`).
+   * Managed through the quick **Tactical Heat Ops** modal (`Go Dark`, `Burn Dossier`, `Preemptive Scapegoat`).
+
+2. **Symmetric 5×5 Underworld Standing (`-1,500` ← `0` → `+1,500 UP`)**
+   * An independent bipolar reputation ladder inside the unified **Mafia Hub**:
+     * **Path of Infamy:** `Cold-Blooded` → `The Ruthless` → `The Butcher` → `The Scourge` → **`The Infamous`** (`+38%` Direct Threat odds, `-16%` combat hire discount, `-25%` convoy escort fee, rival extortion deterrence).
+     * **Path of Honor:** `Stand-Up Guy` → `Man of Honor` → `The Consigliere` → `The Patron` → **`The Untouchable`** (`-9%` broker tax discount, `1.30×` Council election weight, exclusive `VIP` Cartel Bulk contracts + `+6%` payout).
+   * Dynamically shaped by trades, firefights, Loan Shark discipline, sabotage, decrees, family gifts/extortion, and reputation washing (`Underworld Tribute` & `Blood Statement`).
+
+3. **Escalating Institutional Wanted Level (`0★ – 5★` | `0 – 2,500 WP`)**
+   * Non-linear escalating thresholds (`100 → 300 → 650 → 1,200 → 2,000 WP`) guarded by an **Identification Gate**: until you are actually arrested, you remain an **Unidentified Ghost** capped at `1★ (299 WP)`.
+   * Managed inside the dedicated **Law Enforcement** tab across 4 agencies (`Local PD`, `Customs & DEA`, `FBI`, `Interpol`): gather `Kompromat` files (`Tier 1–3`), **Blackmail Officials** (jurisdiction-scaled expungement or 15-day **Compromised Moles** suppressing agency raids, customs, and WP by `35%–55%`), issue **Direct Threats**, and unlock **3 Law Perks** (`Wiretap`, `Media Fixer`, `Iron Nerve`).
 
 ---
 
 ## Core Game Systems
 
-### 1. Living Economy & Cartel Manipulation
-* **20 Commodities & 24 Cities:** Local districts, global source regions, port/airport hubs, luxury markets, shadow finance havens (Zurich & Cayman), and underworld arms bazaars (Marseille & Ciudad Juarez) with live city traits and global map events.
-* **Saturation & Drought Thirst:** Dumping goods crashes local prices; hoarding stock off-market inside city **Stash Houses** builds **Drought Thirst** (up to **2.6×** price surges) while attracting rival smugglers via the **Arbitrage Magnet**.
-* **Controlled Drip & Wholesale Board:** Drip-sell stashed goods daily under 3 Cartel Policies (`Undercut`, `Balanced`, `Squeeze`), or trade bulk high-purity lots P2P and with AI Market Makers on the **Wholesale Consignment Board**.
-
-### 2. Three-Physics Production Empire
-* **6 Facility Blueprints & 4 Tiers:** Establish agricultural grows (seasonal yield & freshness decay), chemical labs (requiring **Precursor Drums** bought at port hubs), and pharmaceutical diversion clinics (scaling with your Legal Front).
-* **Purity Economics:** Higher-tier facilities output up to **1.38× Purity** product that commands premium resale prices. Manage operational methods, supply contracts, mothballing, site heat, and Enforcer garrisons.
-
-### 3. Hierarchical Gang, Armory & Tactical Combat
-* **Two 4-Rank Wings:** Recruit across **4 Paramilitary Ranks** (`Soldiers → Sicarios → Militia → SpecOps`) and **4 Distribution Ranks** (`Mules → Couriers → Lieutenants → Capos`), amplified by 4-tier Division Doctrines.
-* **Armory, Ammo Depot & 7-Class Arsenal:** Expand weapon slots and munitions depots independently. Weapons range from `9mm Pistols` to `RPG-7 Launchers`, auto-assigning top-down to your highest combat ranks first, with live ammo burn and weapon condition wear.
-* **Raids & Legal Trials:** Face Police and FBI raids with 4 tactical choices (`Escape`, `Firefight`, `Proportional Fall Guy`, `Emergency Bribe`), escalating into **Police Custody** or **FBI Federal Trials** where Corrupt Lawyers and `$10K+` Offshore safety nets decide survival.
-
-### 4. Banking, Laundering & Risk Controls
-* **Dirty vs. Clean Economy:** Launder cash through 6 Legal Front tiers while managing daily audit suspicion.
-* **Investments & Debt:** Deposit into Checking, lock **Term CDs (30/90/180/365d)**, collect monthly coupons from Government/Corporate **Bonds**, shield wealth in an **FBI-proof Offshore Account**, and repay debt with custom amounts or quick percentages (`25% / 50% / 75% / 100%`).
-* **Anti-Softlock Fail-Safes:** Automatic Bankruptcy detection in `Legendary` mode (with pre-payment warnings and verification of all 7 recoverable asset classes) plus voluntary **Surrender** confirmation.
-
-### 5. Godfather Council, Multiplayer & Sandbox Lab
-* **Monthly Council Elections:** Compete every 30 days against **7 AI Syndicates** (and human rivals online) with a 10-second live voting window and AFK-safe Auto-Vote modes (`Manual`, `Auto: Self`, `Auto: Random`). Issue Godfather Decrees (`Market Tax`, `Bribe Precinct`, `Martial Law`, `FBI Tip-Off`).
-* **Hardened Online Multiplayer:** Server-authoritative Socket.IO backend backed by **Neon PostgreSQL** room persistence (verified SSL + pool error recovery), SHA-256 hashed rotating per-player `authToken` (`timingSafeEqual`), fail-closed CORS, per-IP sliding-window rate limiting, Render wake-up status, and live room chat.
-* **Sandbox Simulation Lab:** Built-in testing console (Solo, `Open Lab`, or `Host GM` online) with stat sliders, teleportation, crisis director, live Math X-Ray, presets, and JSON state snapshots.
-* **Interactive 15-Chapter Codex:** Full searchable in-game encyclopedia with live engine tables, Counter-Surveillance & Operating Budget guides, and an integrated **FAQs** chapter.
+* **Living Market & Cartel Bulk Market:** 20 commodities, saturation, Stash House **Drought Thirst** (up to `2.6×`), Wholesale Board, and **Cartel Bulk Market** container contracts (`40u–350u`) pulling directly from local Assets, Stash, and Cargo with **Armed Convoy Escorts** (`-75%` ambush risk).
+* **Three-Physics Production Empire:** 6 facility blueprints, 4 purity tiers (up to `1.38×`), automatic **Standby 30% OpEx** when storage is full, and **Weighted Quality Garrisons** scaled by fighter rank and armed arsenal firepower.
+* **Hierarchical Gang & 7-Class Arsenal:** 4 Paramilitary Ranks (`Soldiers → SpecOps`) + 4 Distribution Ranks (`Mules → Capos`), independent Armory & Ammo Depot progression, and proportional Raids / Federal Trials.
+* **Shadow Treasury, Banking & Offshore Shield:** 6 Legal Front tiers, Checking, Term CDs (`30/90/180/365d`), Bonds, FBI-proof Offshore vaults, and balanced `Legendary` early-game debt rules (`4-day` half-interest grace & `3.5%/d` cap).
+* **Unified Mafia Hub & Godfather Council:** 7 AI Families with personal diplomacy (`Gift`, `Extort`, `Sabotage`, `Lobby`) and monthly 30-day Godfather Elections with AFK-safe Auto-Vote and 4 Decrees.
+* **Hardened Online Multiplayer & Sandbox Lab:** Server-authoritative Socket.IO backend with Neon PostgreSQL persistence, rotating SHA-256 `authToken` security, fail-closed CORS, sliding-window rate limiting, 3-Pillar Sandbox Lab (`Open Lab` / `Host GM`), and a searchable **16-Chapter Interactive Codex** with live engine tables.
 
 ---
 
@@ -62,12 +62,14 @@ black-ledger/
 │   ├── index.ts          # Server-authoritative Express + Socket.IO multiplayer engine
 │   └── store.ts          # Debounced Neon PostgreSQL room persistence + local file fallback
 ├── src/
-│   ├── engine/           # Deterministic simulation core (PRNG, market, economy, assets, bank, combat, council, sandbox)
-│   │   └── __tests__/    # Comprehensive Vitest automated engine test suite
-│   ├── data/             # Static game tables (cities, commodities, assets, upgrades, difficulties, codex)
+│   ├── engine/           # Deterministic simulation core (wanted, underworld, bulkMarket, market, economy, assets, bank, combat, council, sandbox)
+│   │   └── __tests__/    # 27 Vitest automated engine, red-team & regression suites
+│   ├── data/             # Static game tables (cities, commodities, assets, upgrades, difficulties, 16-chapter codex)
 │   ├── hooks/            # useMultiplayer.ts (Socket lifecycle, authToken storage, reconnects)
-│   ├── components/       # Responsive Desktop + Phone-First App Shell UI & Modals
-│   └── utils/            # Save Manager (.blsave), Currency Formatters & Web Audio SFX
+│   ├── components/       # Unified Luxury Noir UI (7 main tabs, modals, TopBar, Pager & Live Toast)
+│   ├── tutorial/         # 4-chapter Interactive Command Academy
+│   └── utils/            # Save Manager (.blsave + FNV-1a integrity seal), formatters & Web Audio SFX
+├── public/               # PWA manifest, icons & Service Worker (v3)
 └── index.html
 ```
 
@@ -75,28 +77,18 @@ black-ledger/
 
 ## Local Development
 
-### Prerequisites
-* **Node.js 20+** (tested on Node 24)
-* Optional: A **Neon PostgreSQL** connection string (`DATABASE_URL`) for database persistence (automatically falls back to `server/.rooms-store.json` locally when unset).
-
-### 1. Install Dependencies
 ```bash
+# 1. Install dependencies (Node.js 20+)
 npm install
-```
 
-### 2. Run Client & Multiplayer Server
-```bash
-# Terminal 1 — Frontend (Vite)
+# 2. Run Frontend (Vite) & Multiplayer Server (:3001)
 npm run dev
-
-# Terminal 2 — Multiplayer Backend (Socket.IO on :3001)
 npm run server
-```
 
-### 3. Run Tests & Production Build
-```bash
-npm test                               # Run full Vitest regression test suite
-npm run build                          # Strict tsc -b (client + server) + Vite bundle
+# 3. Verify TypeScript, full Vitest suite & Production Build
+npx tsc -b
+npm test
+npm run build
 ```
 
 ---
@@ -105,7 +97,7 @@ npm run build                          # Strict tsc -b (client + server) + Vite 
 
 | Service | Role | Required Environment Variables |
 | :--- | :--- | :--- |
-| **Vercel** | Frontend SPA | `VITE_SERVER_URL=https://<your-render-service>.onrender.com` |
+| **Vercel** | Frontend Web / PWA | `VITE_SERVER_URL=https://<your-render-service>.onrender.com` |
 | **Render** | Node.js Socket.IO Server (`npm run start:server`) | `DATABASE_URL=<neon-pooled-url>`, `ALLOWED_ORIGINS=https://<your-vercel-app>.vercel.app` |
 | **Neon** | Managed PostgreSQL | Auto-creates `black_ledger_rooms` table on startup |
 

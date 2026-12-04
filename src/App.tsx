@@ -139,7 +139,7 @@ import { MarketTab } from './components/MarketTab';
 import { PagerPanel } from './components/PagerPanel';
 import { RankEmblem } from './components/RankEmblem';
 
-// Code-split secondary tabs & modals for fast Android/mobile first paint
+// Code-split secondary tabs & modals for fast web & mobile PWA first paint
 const TravelTab = lazy(() =>
   import('./components/TravelTab').then((m) => ({ default: m.TravelTab }))
 );
@@ -276,7 +276,7 @@ export default function App() {
   const tutorialEnteredStepKeyRef = useRef<string>('');
   const tutorialRunNonceRef = useRef<number>(0);
 
-  // Android Hardware Back double-press-to-exit toast state
+  // Double-press Back exit confirmation toast state
   const [exitPromptVisible, setExitPromptVisible] = useState(false);
   const exitPromptVisibleRef = useRef(false);
   const exitPromptTimerRef = useRef<number | null>(null);
@@ -1169,7 +1169,7 @@ export default function App() {
       return true;
     }
 
-    // 5. Double-press Back within 2.2s to exit Android app cleanly
+    // 5. Double-press Back within 2.2s to exit cleanly
     if (exitPromptVisibleRef.current) {
       exitPromptVisibleRef.current = false;
       setExitPromptVisible(false);

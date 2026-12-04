@@ -130,7 +130,7 @@ describe('Recovery Batch 3 & 4 Regression Suite', () => {
     expect(normalizeLedgerState(laundered.ledger).entries[0].detailEn).not.toContain('-$0');
   });
 
-  it('DATA-04 & DATA-05: Assets Lv.4+ descriptions and 15-Chapter Codex match actual engine rules', () => {
+  it('DATA-04 & DATA-05: Assets Lv.4+ descriptions and 16-Chapter Codex match actual engine rules', () => {
     expect(PRODUCTION_METHODS.shell_cover.minFrontLevel).toBe(3);
     expect(PRODUCTION_METHODS.shell_cover.descEn).toContain('Front Lv.4+');
     expect(PRODUCTION_METHODS.shell_cover.descAr).toContain('Lv.4+');
@@ -139,7 +139,8 @@ describe('Recovery Batch 3 & 4 Regression Suite', () => {
     expect(INPUT_CONTRACTS.shell_import.descEn).toContain('Front Lv.4+');
     expect(INPUT_CONTRACTS.shell_import.descAr).toContain('Lv.4+');
 
-    expect(CODEX_PAGES.length).toBe(15);
+    expect(CODEX_PAGES.length).toBe(16);
+    expect(CODEX_PAGES.some((p) => p.id === 'law_enforcement')).toBe(true);
     const overviewCallout = CODEX_PAGES[0].sections[1].callout;
     expect(overviewCallout?.textEn).toContain('Stash Stock');
     expect(overviewCallout?.textEn).toContain('Precursors');

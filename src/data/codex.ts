@@ -22,7 +22,9 @@ export type CodexLiveTableId =
   | 'heat_countermeasures'
   | 'daily_expenses_breakdown'
   | 'stash_and_cartel'
-  | 'global_map_events';
+  | 'global_map_events'
+  | 'wanted_escalation'
+  | 'underworld_5x5';
 
 export interface CodexCallout {
   kind: CodexCalloutKind;
@@ -744,8 +746,57 @@ export const CODEX_PAGES: CodexPage[] = [
     ],
   },
   {
-    id: 'council',
+    id: 'law_enforcement',
     pageNumber: 11,
+    categoryAr: 'القانون والملاحقة',
+    categoryEn: 'Law Enforcement',
+    titleAr: 'قسم الجهات القانونية، المطلوبية (0★–5★)، والابتزاز',
+    titleEn: 'Law Enforcement Hub, Escalating Wanted (0★–5★) & Blackmail',
+    subtitleAr: 'المنحنى التصاعدي للمطلوبية (0–2,500 WP)، بوابة الهوية (Ghost)، الجهات الأربع، ملفات Kompromat والتهديد المباشر',
+    subtitleEn: 'Escalating 0–2,500 WP curve, Identification Gate, 4 Law Agencies, Kompromat Blackmail & Direct Threats',
+    sections: [
+      {
+        headingAr: '1. المنحنى التصاعدي للمطلوبية وبوابة الهوية (Identification Gate)',
+        headingEn: '1. Escalating Wanted Curve & Identification Gate',
+        bodyAr:
+          'المطلوبية المؤسسية (Wanted Level) منفصلة تمامًا عن حرارة الشارع اللحظية (Heat). بينما يبرد الـ Heat يوميًا حتى 0%، يظل سجلّك الجنائي (0–2,500 WP) محفوظًا لدى الجهات الأربع بتدرّج تصاعدي غير منتظم يجعل النجوم العليا تتطلب عمليات أثقل فعليًا:',
+        bodyEn:
+          'Institutional Wanted Level is completely separate from short-term street Heat. While Heat cools to 0% when calm, your criminal dossier (0–2,500 WP) escalates along a non-linear curve where higher stars demand far heavier offenses:',
+        bulletsAr: [
+          'بوابة الشبح (Ghost Cap — 299 WP): ما دمتَ لم تُقبَض عليك فعليًا (انتصار في الاشتباك أو هروب ناجح)، تبقى هويتك غير موثّقة ويبقى ملفك محصورًا عند نجمة واحدة (1★ / 299 WP حد أقصى) مهما تراكمت الشبهات.',
+          'التعرّف الرسمي (Identified): لحظة القبض الفعلي أو الإدانة تفتح ملفك على 2★–5★، وترفع حساسية الـ Heat (+12% لكل نجمة) وتدقيق الجمارك، وعند 3★+ تُدرَج على قائمة منع الطيران الدولي (No-Fly Watchlist) ما لم تمتلك جواز سفر مزوّرًا أو رشوة جمارك.',
+          'التبريد الطبيعي للملف (Cold-Case Decay): بعد 7 أيام متتالية من الهدوء (Heat ≤ 20%) تبدأ القضايا بالتجميد تلقائيًا (−6 WP/يوم، وتتضاعف إلى −12 WP/يوم مع المحامي الفاسد).',
+        ],
+        bulletsEn: [
+          'Unidentified Ghost Cap (299 WP): As long as you are never actually arrested (escaping or winning firefights), your dossier cannot exceed 1★ (299 WP).',
+          'Official Identification: Your first actual arrest unlocks 2★–5★, amplifying tactical Heat gain (+12% per star) and border scrutiny. At 3★+, the Airport No-Fly Watchlist blocks cross-border flights unless bypassed with a Fake Passport or border bribe.',
+          'Cold-Case Decay: After 7 consecutive calm days (Heat ≤ 20%), institutional pressure begins eroding automatically (−6 WP/day, doubled to −12 WP/day with a Corrupt Lawyer).',
+        ],
+      },
+      {
+        headingAr: '2. خزنة الابتزاز (Kompromat)، الاختراق المؤسسي، والتهديد المباشر',
+        headingEn: '2. Kompromat Blackmail, Institutional Moles & Direct Threats',
+        bodyAr:
+          'داخل تبويب «القانون (Law)» يمكنك مهاجمة المنظومة القانونية نفسها عبر مسارين استراتيجيين ومجموعة من 3 أدوات نفوذ (Law Perks):',
+        bodyEn:
+          'Inside the dedicated Law tab, you can counter-attack the legal apparatus through two distinct operational paths supported by 3 Law Enforcement Perks:',
+        bulletsAr: [
+          'جمع ملفات الضغط (Gather Kompromat): استثمر لجمع ملفات فضائح (Tier 1–3) ضد أي من الجهات الأربع (الشرطة المحلية، الجمارك/DEA، الـ FBI، أو الإنتربول).',
+          'الابتزاز (Blackmail Official): استخدم الملف إما لـ «شطب فوري» (−160 إلى −420 WP و−10% Heat، مع احترام قاعدة الاختصاص: ملفات الشرطة المحلية تعمل بقوة 40% فقط ضد ملفات 3★–5★ الفيدرالية)، أو «اختراق مسؤول لمدة 15 يومًا (Mole)» يخفض خطر المداهمات/الجمارك وتراكم الـ WP من تلك الجهة بنسبة 35%–55%!',
+          'التهديد المباشر (Direct Threat): يستند إلى قوتك القتالية وسمعتك على مسار الرهبة (Infamy) — شديد الفعالية ضد الشرطة المحلية والجمارك، لكنه محفوف بارتداد عنيف (+28% Heat و+180 WP) ضد الـ FBI والإنتربول (مغلق أثناء Go Dark).',
+        ],
+        bulletsEn: [
+          'Gather Kompromat: Invest funds to uncover Tier 1–3 scandal files against Local PD, Customs & DEA, FBI, or Interpol.',
+          'Blackmail Official: Spend a file either to Expunge (−160 to −420 WP & −10% Heat; jurisdiction-scaled so cheap Local PD files work at 40% strength against 3★–5★ federal cases), or Compromise an Official (15-day Mole) suppressing that agency’s raids, customs, and WP gain by 35%–55%!',
+          'Direct Threats: Powered by syndicate firepower and Infamy standing — devastating against Local PD & Customs, high-risk backlash (+28% Heat & +180 WP) against FBI/Interpol (locked while Laying Low).',
+        ],
+      },
+    ],
+    liveTables: ['wanted_escalation'],
+  },
+  {
+    id: 'council',
+    pageNumber: 12,
     categoryAr: 'السياسة والمنافسون',
     categoryEn: 'Politics & Rivals',
     titleAr: 'عالم المافيا، السمعة الثنائية، ومجلس العرّاب',
@@ -835,10 +886,11 @@ export const CODEX_PAGES: CodexPage[] = [
         ],
       },
     ],
+    liveTables: ['underworld_5x5'],
   },
   {
     id: 'multiplayer',
-    pageNumber: 12,
+    pageNumber: 13,
     categoryAr: 'الأونلاين والإستراتيجية',
     categoryEn: 'Online & Strategy',
     titleAr: 'اللعب الجماعي (Online) وخطة الفوز للمحترفين',
@@ -898,7 +950,7 @@ export const CODEX_PAGES: CodexPage[] = [
   ,
   {
     id: 'reputation',
-    pageNumber: 13,
+    pageNumber: 14,
     categoryAr: 'الهيبة والسمعة',
     categoryEn: 'Reputation & Rank',
     titleAr: 'نظام السمعة والرتب (Rank 1 – Rank 10)',
@@ -951,7 +1003,7 @@ export const CODEX_PAGES: CodexPage[] = [
   },
   {
     id: 'budget_and_tips',
-    pageNumber: 14,
+    pageNumber: 15,
     categoryAr: 'الميزانية والأرباح',
     categoryEn: 'Budget & Profit Mastery',
     titleAr: 'الميزانية التشغيلية: المصاريف، الإيرادات، وأسرار تعظيم الأرباح',
@@ -1041,7 +1093,7 @@ export const CODEX_PAGES: CodexPage[] = [
   },
   {
     id: 'faqs',
-    pageNumber: 15,
+    pageNumber: 16,
     categoryAr: 'الأسئلة الشائعة',
     categoryEn: 'FAQs',
     titleAr: 'الأسئلة الشائعة (FAQs) — إجابات سريعة لكل ما يهمك',
@@ -1113,7 +1165,7 @@ export const CODEX_PAGES: CodexPage[] = [
           'Q: Why does Online Multiplayer sometimes take 20–50s on the very first room? — A: The free Render backend sleeps after idle periods. Opening the Online modal automatically wakes it up and shows a live status indicator ("Waking up server..." → "Server online & ready"). Once awake, turns are instant.',
           'Q: Do online rooms survive disconnects or server restarts? — A: Yes. Active rooms are persisted to Neon PostgreSQL, and each player receives a secure authToken with a 5-minute reconnect grace window.',
           'Q: Where is the Sandbox Lab Console button? — A: On PC, click Sandbox in the top bar — it transforms cleanly into a "Lab Console | ×" pill. On phones, enable Sandbox from the ☰ Menu and a dedicated "Lab" button docks into the bottom action bar.',
-          'Q: Where are Chat, Leaderboard, and End Day on phones? — A: Right at your thumb in the Fixed Bottom Dock: End Day / +1 Day sits directly above the 6 bottom tabs, and the Pager / Comms button opens a clean bottom sheet with Log, Chat, and Players sub-tabs.',
+          'Q: Where are Chat, Leaderboard, and End Day on phones? — A: Right at your thumb in the Fixed Bottom Dock: End Day / +1 Day sits directly above the 7 bottom tabs, and the Pager / Comms button opens a clean bottom sheet with Log, Chat, and Players sub-tabs.',
           'Q: How do I surrender or restart a run? — A: On PC, click Give Up or Restart in the top toolbar; on phones, tap ☰ in the top corner for full financial stats, Difficulty, Duration, Codex, Language, Restart, and Give Up.',
         ],
         callout: {

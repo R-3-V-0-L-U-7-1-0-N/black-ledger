@@ -50,8 +50,19 @@ import {
   STASH_HOUSE_TIERS,
   WHOLESALE_TIER_MULT,
 } from '../engine/economy';
+import {
+  LAW_AGENCIES,
+  LAW_PERKS,
+  UNIDENTIFIED_WP_CAP,
+  WANTED_MAX_POINTS,
+  WANTED_STAR_THRESHOLDS,
+} from '../engine/wanted';
+import {
+  UNDERWORLD_LADDER_HONOR,
+  UNDERWORLD_LADDER_INFAMY,
+} from '../engine/underworld';
 import { RankEmblem } from './RankEmblem';
-import { CartelPricingPolicy, Lang } from '../engine/types';
+import { CartelPricingPolicy, Lang, LawPerkId } from '../engine/types';
 
 interface Props {
   open: boolean;
@@ -1455,6 +1466,139 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
     );
   }
 
+  if (id === 'wanted_escalation') {
+    const starRows = [
+      { star: '0★', range: `0 – ${WANTED_STAR_THRESHOLDS[1] - 1}`, gap: `+${WANTED_STAR_THRESHOLDS[1]}`, sens: '1.00×', noteAr: 'شبح نظيف — لا ملاحقة مؤسسية', noteEn: 'Clean Ghost — No institutional pursuit', cls: 'text-emerald-300' },
+      { star: '1★', range: `${WANTED_STAR_THRESHOLDS[1]} – ${WANTED_STAR_THRESHOLDS[2] - 1}`, gap: `+${WANTED_STAR_THRESHOLDS[2] - WANTED_STAR_THRESHOLDS[1]}`, sens: '1.12×', noteAr: `الشرطة المحلية (سقف الشبح غير المُعرّف: ${UNIDENTIFIED_WP_CAP} WP)`, noteEn: `Local Precinct (Unidentified Ghost cap: ${UNIDENTIFIED_WP_CAP} WP)`, cls: 'text-amber-300' },
+      { star: '2★', range: `${WANTED_STAR_THRESHOLDS[2]} – ${WANTED_STAR_THRESHOLDS[3] - 1}`, gap: `+${WANTED_STAR_THRESHOLDS[3] - WANTED_STAR_THRESHOLDS[2]}`, sens: '1.24×', noteAr: 'الجمارك وDEA (+5% تدقيق حدودي)', noteEn: 'Customs & DEA (+5% border scrutiny)', cls: 'text-amber-400' },
+      { star: '3★', range: `${WANTED_STAR_THRESHOLDS[3]} – ${WANTED_STAR_THRESHOLDS[4] - 1}`, gap: `+${WANTED_STAR_THRESHOLDS[4] - WANTED_STAR_THRESHOLDS[3]}`, sens: '1.36×', noteAr: 'FBI إقليمي + تفعيل حظر الطيران (No-Fly)', noteEn: 'FBI Regional + Airport No-Fly Watchlist', cls: 'text-orange-400' },
+      { star: '4★', range: `${WANTED_STAR_THRESHOLDS[4]} – ${WANTED_STAR_THRESHOLDS[5] - 1}`, gap: `+${WANTED_STAR_THRESHOLDS[5] - WANTED_STAR_THRESHOLDS[4]}`, sens: '1.48×', noteAr: 'فرقة FBI الفيدرالية (+15% جمارك)', noteEn: 'Federal Task Force (+15% customs)', cls: 'text-rose-400' },
+      { star: '5★', range: `${WANTED_STAR_THRESHOLDS[5]} – ${WANTED_MAX_POINTS}`, gap: 'MAX', sens: '1.60×', noteAr: 'الإنتربول (نشرة حمراء • +20% جمارك)', noteEn: 'Interpol Red Notice (+20% customs)', cls: 'text-rose-300 font-black' },
+    ];
+    return (
+      <div className="space-y-3">
+        <TableCard
+          title={
+            isAr
+              ? 'المنحنى التصاعدي للمطلوبية المؤسسية (0 – 2,500 WP)'
+              : 'Escalating Institutional Wanted Curve (0 – 2,500 WP)'
+          }
+        >
+          <table className="w-full text-[11px] text-start border-collapse">
+            <thead className="bg-zinc-950/70 text-zinc-400">
+              <tr>
+                <th className="p-2 text-start">{isAr ? 'النجوم' : 'Stars'}</th>
+                <th className="p-2 text-start">{isAr ? 'النطاق (WP)' : 'WP Range'}</th>
+                <th className="p-2 text-start">{isAr ? 'الفجوة التالية' : 'Next Gap'}</th>
+                <th className="p-2 text-start">{isAr ? 'حساسية Heat' : 'Heat Mult'}</th>
+                <th className="p-2 text-start">{isAr ? 'الجهة والأثر' : 'Agency & Impact'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800/70 text-zinc-200 font-mono">
+              {starRows.map((r) => (
+                <tr key={r.star} className="hover:bg-zinc-800/30">
+                  <td className={`p-2 font-bold ${r.cls}`}>{r.star}</td>
+                  <td className="p-2">{r.range}</td>
+                  <td className="p-2 text-sky-300">{r.gap}</td>
+                  <td className="p-2 text-amber-300">{r.sens}</td>
+                  <td className="p-2 font-sans text-zinc-300">{isAr ? r.noteAr : r.noteEn}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableCard>
+
+        <TableCard
+          title={
+            isAr
+              ? 'الجهات القانونية الأربع وأدوات النفوذ الثلاث (Law Perks)'
+              : 'The 4 Law Agencies & 3 Counter-Intelligence Perks'
+          }
+        >
+          <table className="w-full text-[11px] text-start border-collapse">
+            <thead className="bg-zinc-950/70 text-zinc-400">
+              <tr>
+                <th className="p-2 text-start">{isAr ? 'الجهة / الأداة' : 'Agency / Perk'}</th>
+                <th className="p-2 text-start">{isAr ? 'التكلفة' : 'Cost'}</th>
+                <th className="p-2 text-start">{isAr ? 'التفاصيل والأثر' : 'Details & Mechanics'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+              {LAW_AGENCIES.map((ag) => (
+                <tr key={ag.id} className="hover:bg-zinc-800/30">
+                  <td className="p-2 font-bold text-amber-300">{isAr ? ag.nameAr : ag.nameEn}</td>
+                  <td className="p-2 font-mono text-sky-300">${ag.gatherCost.toLocaleString()}</td>
+                  <td className="p-2 text-zinc-300">
+                    {isAr ? ag.jurisdictionAr : ag.jurisdictionEn} •{' '}
+                    <span className="font-mono text-emerald-300">-{ag.threatWpCut} WP</span>
+                  </td>
+                </tr>
+              ))}
+              {(Object.keys(LAW_PERKS) as LawPerkId[]).map((pid) => {
+                const pk = LAW_PERKS[pid];
+                return (
+                  <tr key={pid} className="hover:bg-zinc-800/30 bg-zinc-950/35">
+                    <td className="p-2 font-bold text-emerald-300">{isAr ? pk.nameAr : pk.nameEn}</td>
+                    <td className="p-2 font-mono text-amber-300">${pk.cost.toLocaleString()}</td>
+                    <td className="p-2 text-zinc-300">{isAr ? pk.descAr : pk.descEn}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </TableCard>
+      </div>
+    );
+  }
+
+  if (id === 'underworld_5x5') {
+    return (
+      <TableCard
+        title={
+          isAr
+            ? 'سلم سمعة المافيا المتماثل 5 × 5 (−1,500 إلى +1,500 UP)'
+            : 'Symmetric 5×5 Underworld Standing Ladder (−1,500 to +1,500 UP)'
+        }
+      >
+        <table className="w-full text-[11px] text-start border-collapse">
+          <thead className="bg-zinc-950/70 text-zinc-400">
+            <tr>
+              <th className="p-2 text-start">{isAr ? 'العتبة' : 'Threshold'}</th>
+              <th className="p-2 text-start text-rose-300">{isAr ? 'مسار الرهبة (Infamy)' : 'Path of Infamy'}</th>
+              <th className="p-2 text-start">{isAr ? 'مزايا الرهبة' : 'Infamy Modifiers'}</th>
+              <th className="p-2 text-start text-emerald-300">{isAr ? 'مسار الشرف (Honor)' : 'Path of Honor'}</th>
+              <th className="p-2 text-start">{isAr ? 'مزايا الشرف' : 'Honor Modifiers'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
+            {UNDERWORLD_LADDER_INFAMY.map((inf, idx) => {
+              const hon = UNDERWORLD_LADDER_HONOR[idx];
+              return (
+                <tr key={inf.tier} className="hover:bg-zinc-800/30">
+                  <td className="p-2 font-mono font-bold text-amber-300">
+                    ±{inf.threshold.toLocaleString()} UP
+                  </td>
+                  <td className="p-2 font-bold text-rose-300">
+                    {isAr ? inf.nameAr : inf.nameEn}
+                  </td>
+                  <td className="p-2 font-mono text-[10px] text-zinc-300">
+                    +{Math.round(inf.threatBonus * 100)}% Threat • -{Math.round(inf.combatHireDiscount * 100)}% Hire • +{Math.round(inf.brokerTaxDelta * 100)}% Broker
+                  </td>
+                  <td className="p-2 font-bold text-emerald-300">
+                    {isAr ? hon.nameAr : hon.nameEn}
+                  </td>
+                  <td className="p-2 font-mono text-[10px] text-zinc-300">
+                    {Math.round(hon.brokerTaxDelta * 100)}% Broker • {hon.councilWeightMult.toFixed(2)}× Council{hon.vipContractsUnlocked ? ' • VIP Bulk' : ''}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </TableCard>
+    );
+  }
+
   return null;
 };
 
@@ -1515,7 +1659,7 @@ export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-zinc-950 md:border border-zinc-700/80 rounded-none md:rounded-2xl max-w-6xl w-full h-[100dvh] md:h-[90vh] flex flex-col overflow-hidden shadow-2xl pt-safe pb-safe">
+      <div className="bl-slide-up bg-zinc-950 md:border border-white/[0.1] rounded-none md:rounded-2xl max-w-6xl w-full h-[100dvh] md:h-[90vh] flex flex-col overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.85)] pt-safe pb-safe">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 md:gap-3 px-3.5 md:px-5 py-3 md:py-3.5 border-b border-zinc-800 bg-zinc-900/90 shrink-0">
           <div className="flex items-center gap-2.5">

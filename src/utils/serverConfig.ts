@@ -5,9 +5,8 @@ export const DEFAULT_LOCAL_SERVER_URL = 'http://localhost:3001';
 
 /**
  * Pure resolver for the Socket.IO / REST multiplayer backend URL:
- * 1. Explicit `VITE_SERVER_URL` always wins (Vercel, `.env.android`, or custom `.env`).
- * 2. Inside a native Capacitor Android/iOS APK, defaults safely to the HTTPS Render backend
- *    so a native build can never accidentally point at unreachable `http://localhost:3001`.
+ * 1. Explicit `VITE_SERVER_URL` always wins (Vercel production or custom `.env`).
+ * 2. When running in packaged runtime mode without an env override, defaults to the HTTPS Render backend.
  * 3. On local web dev without `VITE_SERVER_URL`, defaults to `http://localhost:3001`.
  */
 export function resolveServerUrl(

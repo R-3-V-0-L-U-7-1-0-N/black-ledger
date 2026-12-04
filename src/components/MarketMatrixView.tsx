@@ -291,7 +291,7 @@ export const MarketMatrixView: React.FC<Props> = ({
   const [selectedId, setSelectedId] = useState<string>(rows[0]?.c.id || 'weed');
   const [mobileSheetOpen, setMobileSheetOpen] = useState<boolean>(false);
 
-  // Close mobile ticket sheet on Escape AND Android Hardware Back
+  // Close mobile ticket sheet on Escape and nested modal Back navigation
   useEffect(() => {
     if (!mobileSheetOpen) return;
     const onKey = (e: KeyboardEvent) => {
