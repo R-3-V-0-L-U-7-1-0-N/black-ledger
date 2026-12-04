@@ -21,6 +21,8 @@ import { COMMODITIES, COMMODITY_MAP } from '../data/commodities';
 import { ASSET_BLUEPRINTS } from '../data/assets';
 import { normalizeGangState } from '../data/upgrades';
 import { normalizeReputationState } from '../engine/reputation';
+import { getPlayerWantedStars } from '../engine/wanted';
+import { normalizeUnderworldRepState } from '../engine/underworld';
 import { AssetTypeId, GameState, Lang, MarketItemStatus } from '../engine/types';
 import {
   SandboxAction,
@@ -120,6 +122,9 @@ export const SandboxPanel: React.FC<Props> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onOpenChange]);
+
+  const wantedStarsLive = getPlayerWantedStars(state);
+  const underworldScoreLive = normalizeUnderworldRepState(state.underworldRep).score;
 
   const xray = useMemo(
     () => (isOpen && tab === 'lab' ? computeMathXRay(state, myActorId || 'player') : null),
@@ -1114,6 +1119,84 @@ export const SandboxPanel: React.FC<Props> = ({
                     </div>
                   </div>
 
+                  {/* 3-Pillar Quick Lab Controls */}
+                  <div className="bg-zinc-900 border border-amber-500/35 rounded-xl p-3 space-y-2.5">
+                    <div className="font-bold text-amber-300 flex items-center justify-between">
+                      <span>{isAr ? 'تحكم المحاور الثلاثة (Wanted / Mafia / Bulk)' : '3-Pillar Lab Controls (Wanted / Mafia / Bulk)'}</span>
+                      <span className="font-mono text-[10px] text-zinc-400">
+                        {wantedStarsLive}★ • {underworldScoreLive > 0 ? `+${underworldScoreLive}` : underworldScoreLive}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => onAction({ kind: 'set_wanted', points: 0, identified: false, clearCooldowns: true })}
+                        className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-emerald-500/40 text-emerald-300 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
+                      >
+                        0★ Ghost
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => onAction({ kind: 'set_wanted', points: 520, identified: true, clearCooldowns: true })}
+                        className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-amber-500/40 text-amber-300 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
+                      >
+                        3★ FBI
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => onAction({ kind: 'set_wanted', points: 900, identified: true, clearCooldowns: true })}
+                        className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-rose-500/40 text-rose-300 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
+                      >
+                        5★ Interpol
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => onAction({ kind: 'set_underworld_rep', score: -85, clearCooldowns: true })}
+                        className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-rose-500/40 text-rose-300 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        Infamous (-85)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => onAction({ kind: 'set_underworld_rep', score: 0, clearCooldowns: true })}
+                        className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-zinc-700 text-zinc-200 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        Neutral (0)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => onAction({ kind: 'set_underworld_rep', score: 85, clearCooldowns: true })}
+                        className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-emerald-500/40 text-emerald-300 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        Revered (+85)
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => onAction({ kind: 'spawn_kompromat', agency: 'fbi', tier: 3 })}
+                        className="bg-amber-600/20 hover:bg-amber-600/35 disabled:opacity-30 border border-amber-500/45 text-amber-200 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? '+ ملف ابتزاز FBI T3' : '+ Spawn FBI T3 File'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => onAction({ kind: 'refresh_bulk_tenders' })}
+                        className="bg-fuchsia-600/20 hover:bg-fuchsia-600/35 disabled:opacity-30 border border-fuchsia-500/45 text-fuchsia-200 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'توليد حاويات كارتيل' : 'Spawn Bulk Tenders'}
+                      </button>
+                    </div>
+                  </div>
+
                   {/* Simulation Presets */}
                   <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-2">
                     <div className="font-bold text-fuchsia-300 flex items-center gap-1.5">
@@ -1209,9 +1292,15 @@ export const SandboxPanel: React.FC<Props> = ({
                       </div>
 
                       <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-2">
-                        <div className="text-zinc-500">PRNG / Seed</div>
-                        <div className="font-bold text-zinc-200">{xray.prngState}</div>
-                        <div className="text-[10px] text-zinc-500">Seed: {xray.seed}</div>
+                        <div className="text-zinc-500">
+                          {isAr ? 'المطلوبية والسمعة' : 'Wanted & Underworld'}
+                        </div>
+                        <div className="font-bold text-amber-300">
+                          {xray.wantedStars}★ ({xray.wantedPoints} WP) • {xray.underworldScore > 0 ? `+${xray.underworldScore}` : xray.underworldScore}
+                        </div>
+                        <div className="text-[10px] text-zinc-500">
+                          {xray.wantedIdentified ? 'ID' : 'GHOST'} • Escort: {xray.convoyEscortFp} FP
+                        </div>
                       </div>
                     </div>
 

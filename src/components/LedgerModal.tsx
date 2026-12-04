@@ -58,7 +58,7 @@ const FACTOR_LABELS: Record<string, { ar: string; en: string }> = {
   market_price: { ar: 'سعر السوق الأساسي', en: 'Base Market Price' },
   purity_mult: { ar: 'مضاعف النقاء', en: 'Purity Multiplier' },
   policy_mult: { ar: 'سياسة الكارتل', en: 'Cartel Policy' },
-  broker_tax: { ar: 'ضريبة الوسطاء (Heat)', en: 'Heat Broker Tax' },
+  broker_tax: { ar: 'ضريبة الوسطاء (Heat + السمعة)', en: 'Broker Tax (Heat & Alignment)' },
   unit_price: { ar: 'سعر الوحدة الصافي', en: 'Effective Unit Price' },
   total_cost: { ar: 'إجمالي التكلفة', en: 'Total Cost' },
   new_avg_cost: { ar: 'متوسط الشراء الجديد', en: 'New Avg Cost' },

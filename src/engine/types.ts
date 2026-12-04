@@ -615,6 +615,11 @@ export interface BulkMarketState {
   tenders: BulkTender[];
   lastRefreshDay: number;
   completedCount: number;
+  /** Anti-exploit cooldown for manual broker refresh (2d) */
+  manualRefreshCooldownUntil?: number;
+  /** Anti-exploit daily bulk contract quota tracking (max 2/day) */
+  dailyExecutedDay?: number;
+  dailyExecutedCount?: number;
 }
 
 export interface GameState {

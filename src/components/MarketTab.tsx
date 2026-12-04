@@ -31,6 +31,7 @@ import {
   getThirstPriceMultiplier,
 } from '../engine/market';
 import {
+  BULK_MARKET_CONFIG,
   estimateConvoyEscortFp,
   getBulkTenderPreview,
   normalizeBulkMarketState,
@@ -1615,16 +1616,35 @@ export const MarketTab: React.FC<Props> = ({
                 <span className="px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-sky-300 font-bold">
                   {isAr ? `قوة القافلة: ${convoyEscortFp} FP` : `Escort Ready: ${convoyEscortFp} FP`}
                 </span>
-                {onRefreshBulkTenders && (
-                  <button
-                    type="button"
-                    disabled={isCrisis}
-                    onClick={onRefreshBulkTenders}
-                    className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 text-zinc-200 border border-zinc-700 font-bold cursor-pointer"
-                  >
-                    {isAr ? 'تحديث العقود' : 'Refresh'}
-                  </button>
-                )}
+                {onRefreshBulkTenders && (() => {
+                  const activeCnt = bulkMarket.tenders.filter((t) => t.expiresDay >= state.day).length;
+                  const refCd = Math.max(0, (bulkMarket.manualRefreshCooldownUntil ?? 1) - state.day);
+                  const refFee = activeCnt === 0 ? 0 : BULK_MARKET_CONFIG.manualRefreshFee;
+                  const canRef =
+                    !isCrisis &&
+                    !layingLow &&
+                    (activeCnt === 0 || (refCd === 0 && totalWithChecking >= refFee));
+                  return (
+                    <button
+                      type="button"
+                      disabled={!canRef}
+                      onClick={onRefreshBulkTenders}
+                      className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 text-zinc-200 border border-zinc-700 font-bold cursor-pointer"
+                    >
+                      {activeCnt > 0 && refCd > 0
+                        ? isAr
+                          ? `تحديث (${refCd}ي)`
+                          : `Refresh (${refCd}d)`
+                        : refFee > 0
+                        ? isAr
+                          ? `تحديث ($${refFee.toLocaleString()})`
+                          : `Refresh ($${refFee.toLocaleString()})`
+                        : isAr
+                        ? 'تحديث العقود'
+                        : 'Refresh'}
+                    </button>
+                  );
+                })()}
               </div>
             </div>
 

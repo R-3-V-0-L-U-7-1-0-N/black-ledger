@@ -27,6 +27,9 @@ import { addWantedPoints, getAgencySuppression } from './wanted';
 export const BULK_MARKET_CONFIG = {
   refreshIntervalDays: 3,
   tenderLifetimeDays: 4,
+  manualRefreshFee: 8_000,
+  manualRefreshCooldownDays: 2,
+  maxDailyContracts: 2,
   baseEscortFee: 6_000,
   infamousEscortDiscount: 0.25,
   infamousAmbushDeterrence: 0.15,
@@ -99,6 +102,9 @@ export function createInitialBulkMarket(): BulkMarketState {
     tenders: [],
     lastRefreshDay: 0,
     completedCount: 0,
+    manualRefreshCooldownUntil: 1,
+    dailyExecutedDay: 0,
+    dailyExecutedCount: 0,
   };
 }
 
@@ -124,6 +130,9 @@ export function normalizeBulkMarketState(
     tenders,
     lastRefreshDay: Math.max(0, Math.floor(Number(b.lastRefreshDay) || 0)),
     completedCount: Math.max(0, Math.floor(Number(b.completedCount) || 0)),
+    manualRefreshCooldownUntil: Math.max(1, Math.floor(Number(b.manualRefreshCooldownUntil) || 1)),
+    dailyExecutedDay: Math.max(0, Math.floor(Number(b.dailyExecutedDay) || 0)),
+    dailyExecutedCount: Math.max(0, Math.floor(Number(b.dailyExecutedCount) || 0)),
   };
 }
 
@@ -229,7 +238,15 @@ export function refreshBulkTenders(state: GameState, force: boolean = false): Ga
     const r3 = nextRand(rng);
     rng = r3.nextState;
 
-    const commId = sl.hub.commodities[Math.floor(r1.value * sl.hub.commodities.length)] || 'cocaine';
+    // Anti-Exploit: Never pair a buy_container & sell_contract for the exact same commodity in the same city
+    const usedOppositeComms = new Set(
+      generated
+        .filter((g) => g.cityId === sl.hub.cityId && g.kind !== sl.kind)
+        .map((g) => g.commodityId)
+    );
+    const eligiblePool = sl.hub.commodities.filter((c) => !usedOppositeComms.has(c));
+    const pickPool = eligiblePool.length > 0 ? eligiblePool : sl.hub.commodities;
+    const commId = pickPool[Math.floor(r1.value * pickPool.length)] || 'cocaine';
     const item = COMMODITY_MAP[commId];
     if (!item) continue;
 
@@ -275,6 +292,62 @@ export function refreshBulkTenders(state: GameState, force: boolean = false): Ga
       lastRefreshDay: state.day,
     },
   };
+}
+
+/**
+ * Player-triggered manual Bulk Market refresh (Anti-Exploit Hardened):
+ * - Free if the board is empty (0 active tenders); otherwise requires $8,000 Broker Retainer Fee
+ * - Enforces a strict 2-day manual refresh cooldown to prevent infinite cherry-picking.
+ */
+export function manualRefreshBulkTenders(state: GameState): GameState {
+  if (
+    state.gameOver ||
+    state.activeRaid ||
+    state.activeTrial ||
+    state.council?.electionPending ||
+    isLayingLow(state)
+  ) {
+    return state;
+  }
+  const bm = normalizeBulkMarketState(state.bulkMarket);
+  const activeCount = bm.tenders.filter((t) => t.expiresDay >= state.day).length;
+  if (activeCount > 0 && state.day < (bm.manualRefreshCooldownUntil ?? 1)) {
+    return state;
+  }
+  const fee = activeCount === 0 ? 0 : BULK_MARKET_CONFIG.manualRefreshFee;
+  const totalLiquid = state.dirtyCash + state.cleanCash + state.bank.checking;
+  if (fee > 0 && totalLiquid < fee) {
+    return state;
+  }
+
+  let next = fee > 0 ? deductLiquidFunds(state, fee) : state;
+  next = refreshBulkTenders(next, true);
+  const refreshedBm = normalizeBulkMarketState(next.bulkMarket);
+  next = {
+    ...next,
+    bulkMarket: {
+      ...refreshedBm,
+      manualRefreshCooldownUntil: state.day + BULK_MARKET_CONFIG.manualRefreshCooldownDays,
+    },
+  };
+  if (fee > 0) {
+    next = recordLedger(
+      next,
+      {
+        category: 'trade',
+        kind: 'bulk_manual_refresh',
+        cityId: state.cityId,
+        cashDelta: -fee,
+        titleAr: `تحديث عقود الكارتيل (-$${fee.toLocaleString()})`,
+        titleEn: `Refreshed Cartel Bulk Board (-$${fee.toLocaleString()})`,
+        detailAr: 'عمولة سماسرة الحاويات (انتظار يومين)',
+        detailEn: 'Container broker retainer fee (2d cooldown)',
+        severity: 'neutral',
+      },
+      { totalFinesAndBribes: fee }
+    );
+  }
+  return next;
 }
 
 export interface BulkTenderPreview {
@@ -347,6 +420,8 @@ export function getBulkTenderPreview(
   const requiredWeight = Math.round(tender.qty * (item?.weight ?? 1) * 10) / 10;
 
   const totalLiquid = state.dirtyCash + state.cleanCash + state.bank.checking;
+  const bm = normalizeBulkMarketState(state.bulkMarket);
+  const todayDone = bm.dailyExecutedDay === state.day ? (bm.dailyExecutedCount ?? 0) : 0;
   const vipEligible =
     uw.vipContractsUnlocked || rep.rank >= BULK_MARKET_CONFIG.vipFallbackMinRank;
 
@@ -356,6 +431,9 @@ export function getBulkTenderPreview(
   if (isBlocked) {
     lockReasonAr = 'غير متاح أثناء الأزمات أو الاختفاء.';
     lockReasonEn = 'Unavailable during crises or Go Dark.';
+  } else if (todayDone >= BULK_MARKET_CONFIG.maxDailyContracts) {
+    lockReasonAr = `بلغت الحد اليومي لعقود الحاويات (${BULK_MARKET_CONFIG.maxDailyContracts}/يوم).`;
+    lockReasonEn = `Daily container contract quota reached (${BULK_MARKET_CONFIG.maxDailyContracts}/day).`;
   } else if (state.cityId !== tender.cityId) {
     const c = CITY_MAP[tender.cityId];
     lockReasonAr = `سافر إلى ${c?.nameAr || tender.cityId} لتنفيذ العقد.`;
@@ -460,6 +538,9 @@ export function executeBulkTender(
       ...bm,
       tenders: remainingTenders,
       completedCount: bm.completedCount + 1,
+      dailyExecutedDay: state.day,
+      dailyExecutedCount:
+        (bm.dailyExecutedDay === state.day ? (bm.dailyExecutedCount ?? 0) : 0) + 1,
     },
   };
 

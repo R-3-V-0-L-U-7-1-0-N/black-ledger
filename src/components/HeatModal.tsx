@@ -766,8 +766,8 @@ export const HeatModal: React.FC<Props> = ({
                           </div>
                           <div className="text-[10px] text-zinc-400 font-mono">
                             {isAr
-                              ? `فشل: +${prev.failHeatGain}% Heat / +${prev.failWpGain} WP • شك: +${prev.suspicionGain}%`
-                              : `Fail: +${prev.failHeatGain}% Heat / +${prev.failWpGain} WP • Susp: +${prev.suspicionGain}%`}
+                              ? `فشل: +${prev.failHeatGain}% Heat / +${prev.failWpGain} WP • شك: +${prev.suspicionGain}%${prev.jurisdictionScalePct < 100 ? ` • اختصاص ${prev.jurisdictionScalePct}%` : ''}`
+                              : `Fail: +${prev.failHeatGain}% Heat / +${prev.failWpGain} WP • Susp: +${prev.suspicionGain}%${prev.jurisdictionScalePct < 100 ? ` • Juris. ${prev.jurisdictionScalePct}%` : ''}`}
                           </div>
                           <div className="grid grid-cols-2 gap-1.5">
                             <button

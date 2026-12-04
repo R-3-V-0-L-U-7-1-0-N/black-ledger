@@ -133,7 +133,7 @@ import {
   executeFamilyGift,
   washUnderworldReputation,
 } from '../src/engine/underworld';
-import { executeBulkTender, refreshBulkTenders } from '../src/engine/bulkMarket';
+import { executeBulkTender, manualRefreshBulkTenders } from '../src/engine/bulkMarket';
 import type { BlackmailMode, LawAgencyId, LawPerkId } from '../src/engine/types';
 import { CITY_MAP } from '../src/data/cities';
 import { COMMODITY_MAP } from '../src/data/commodities';
@@ -1615,7 +1615,7 @@ io.on('connection', (socket) => {
           break;
         }
         case 'bulk_refresh':
-          slot.state = refreshBulkTenders(slot.state, true);
+          slot.state = manualRefreshBulkTenders(slot.state);
           break;
         case 'bulk_execute': {
           const tenderId = cleanStr(p.tenderId, 80);

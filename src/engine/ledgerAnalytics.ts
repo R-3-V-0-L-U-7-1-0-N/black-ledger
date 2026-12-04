@@ -290,6 +290,9 @@ const CRISIS_KINDS = new Set<string>([
   'asset_raid_sealed',
   'asset_raid_dismantled',
   'heat_scapegoat',
+  'law_blackmail_fail',
+  'law_threat_fail',
+  'mafia_family_extort',
 ]);
 
 export function isCrisisEntry(entry: LedgerEntry): boolean {

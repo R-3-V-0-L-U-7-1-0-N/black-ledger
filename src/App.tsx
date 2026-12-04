@@ -112,7 +112,7 @@ import {
   executeFamilyGift,
   washUnderworldReputation,
 } from './engine/underworld';
-import { executeBulkTender, refreshBulkTenders } from './engine/bulkMarket';
+import { executeBulkTender, manualRefreshBulkTenders } from './engine/bulkMarket';
 import {
   SaveEnvelope,
   readAutoSave,
@@ -1265,7 +1265,7 @@ export default function App() {
               onRefreshBulkTenders={() => {
                 SFX.pager();
                 if (mpRoom) emitMp('bulk_refresh');
-                else setLocalState((s) => refreshBulkTenders(s, true));
+                else applyLocalWithBankruptcy((s) => manualRefreshBulkTenders(s));
               }}
               onOpenHeat={() => setHeatModalOpen(true)}
             />

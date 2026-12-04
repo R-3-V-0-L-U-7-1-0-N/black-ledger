@@ -20,10 +20,14 @@ import {
   AssetTypeId,
   CombatRankId,
   GameState,
+  LawAgencyId,
   LegalCase,
+  LeverageTier,
   MarketItemStatus,
   ProductionAsset,
   RunnerRankId,
+  UnderworldAlignmentTier,
+  WantedStars,
 } from './types';
 import { advanceDays, appendLog } from './turnProcessor';
 import { generateCityPrices, getNetWorth } from './market';
@@ -36,7 +40,18 @@ import {
 import { getAssetDailyOpEx, getAssetMaxStorage } from './assets';
 import { ELECTION_WINDOW_SECONDS } from './council';
 import { HEAT_OPS_CONFIG, getEffectiveGoDarkDailyCool, getPlayerHeatFloor, isLayingLow } from './heatOps';
-import { getPlayerWantedStars } from './wanted';
+import {
+  WANTED_MAX_POINTS,
+  getPlayerWantedStars,
+  normalizeWantedState,
+} from './wanted';
+import {
+  UNDERWORLD_REP_MAX,
+  UNDERWORLD_REP_MIN,
+  getPlayerUnderworldAlignment,
+  normalizeUnderworldRepState,
+} from './underworld';
+import { estimateConvoyEscortFp, refreshBulkTenders } from './bulkMarket';
 import {
   awardReputation,
   normalizeReputationState,
@@ -112,6 +127,10 @@ export type SandboxAction =
   | { kind: 'reset_decree_cooldown' }
   | { kind: 'add_rp'; amount: number }
   | { kind: 'clear_snitch' }
+  | { kind: 'set_wanted'; points?: number; identified?: boolean; clearCooldowns?: boolean }
+  | { kind: 'spawn_kompromat'; agency: LawAgencyId; tier: LeverageTier }
+  | { kind: 'set_underworld_rep'; score: number; clearCooldowns?: boolean }
+  | { kind: 'refresh_bulk_tenders' }
   | { kind: 'apply_preset'; presetId: SandboxPresetId }
   | { kind: 'load_snapshot'; snapshot: GameState };
 
@@ -126,6 +145,12 @@ export interface MathXRayData {
   activeFirepower: number;
   escapePolicePct: number;
   escapeFbiPct: number;
+  wantedPoints: number;
+  wantedStars: WantedStars;
+  wantedIdentified: boolean;
+  underworldScore: number;
+  underworldTier: UnderworldAlignmentTier;
+  convoyEscortFp: number;
   prngState: number;
   seed: number;
   topRoutes: { route: string; heat: number }[];
@@ -215,6 +240,12 @@ export function computeMathXRay(state: GameState, actorId: string = 'player'): M
     activeFirepower,
     escapePolicePct: getEscapeChance(state, false),
     escapeFbiPct: getEscapeChance(state, true),
+    wantedPoints: normalizeWantedState(state.wanted).points,
+    wantedStars: getPlayerWantedStars(state),
+    wantedIdentified: normalizeWantedState(state.wanted).identified,
+    underworldScore: normalizeUnderworldRepState(state.underworldRep).score,
+    underworldTier: getPlayerUnderworldAlignment(state).tier,
+    convoyEscortFp: estimateConvoyEscortFp(state),
     prngState: state.prngState,
     seed: state.seed,
     topRoutes,
@@ -795,6 +826,74 @@ export function applySandboxAction(
       });
     }
 
+    case 'set_wanted': {
+      const cur = normalizeWantedState(state.wanted);
+      const nextIdentified =
+        action.identified !== undefined ? Boolean(action.identified) : cur.identified;
+      const nextPoints =
+        action.points !== undefined && Number.isFinite(action.points)
+          ? Math.max(0, Math.min(WANTED_MAX_POINTS, Math.round(action.points)))
+          : cur.points;
+      const effectiveIdentified = nextIdentified || nextPoints >= 200;
+      return {
+        ...state,
+        wanted: {
+          ...cur,
+          points: effectiveIdentified ? nextPoints : Math.min(199, nextPoints),
+          identified: effectiveIdentified,
+          ...(action.clearCooldowns
+            ? {
+                intelCooldownUntil: 1,
+                blackmailCooldownUntil: 1,
+                threatCooldownUntil: 1,
+              }
+            : {}),
+        },
+      };
+    }
+
+    case 'spawn_kompromat': {
+      const cur = normalizeWantedState(state.wanted);
+      const tier: LeverageTier = action.tier === 3 ? 3 : action.tier === 2 ? 2 : 1;
+      const file = {
+        id: `sb_komp_${action.agency}_${state.day}_${cur.leverageFiles.length + 1}`,
+        agency: action.agency,
+        tier,
+        acquiredDay: state.day,
+        labelAr: `[Sandbox] ملف ابتزاز T${tier} (${action.agency})`,
+        labelEn: `[Sandbox] T${tier} Kompromat (${action.agency})`,
+      };
+      return {
+        ...state,
+        wanted: {
+          ...cur,
+          leverageFiles: [file, ...cur.leverageFiles].slice(0, 12),
+        },
+      };
+    }
+
+    case 'set_underworld_rep': {
+      const cur = normalizeUnderworldRepState(state.underworldRep);
+      const score = Math.max(
+        UNDERWORLD_REP_MIN,
+        Math.min(UNDERWORLD_REP_MAX, Math.round(Number(action.score) || 0))
+      );
+      return {
+        ...state,
+        underworldRep: {
+          ...cur,
+          score,
+          ...(action.clearCooldowns
+            ? { washCooldownUntil: 1, familyActionCooldownUntil: 1 }
+            : {}),
+        },
+      };
+    }
+
+    case 'refresh_bulk_tenders': {
+      return refreshBulkTenders(state, true);
+    }
+
     case 'apply_preset': {
       let next: GameState = { ...state, activeRaid: null, activeTrial: null, gameOver: false };
       if (action.presetId === 'bankrupt_recovery') {
@@ -835,6 +934,16 @@ export function applySandboxAction(
           frontLevel: 4,
           cargoLevel: 4,
           bank: { ...next.bank, checking: 250000, offshoreUnlocked: true, offshore: 120000 },
+          wanted: {
+            ...normalizeWantedState(next.wanted),
+            points: 880,
+            identified: true,
+            timesArrested: 2,
+          },
+          underworldRep: {
+            ...normalizeUnderworldRepState(next.underworldRep),
+            score: -82,
+          },
         };
         next = applySandboxAction(next, { kind: 'max_gang_gear' });
       } else if (action.presetId === 'endgame_tycoon') {
@@ -843,17 +952,22 @@ export function applySandboxAction(
           dirtyCash: 2_500_000,
           cleanCash: 1_500_000,
           debt: 0,
-          heat: 35,
+          heat: 10,
           suspicion: 5,
           frontLevel: 5,
           cargoLevel: 5,
           precursors: 300,
           bank: { ...next.bank, checking: 1_000_000, offshoreUnlocked: true, offshore: 750_000 },
+          underworldRep: {
+            ...normalizeUnderworldRepState(next.underworldRep),
+            score: 82,
+          },
         };
         next = applySandboxAction(next, { kind: 'max_gang_gear' });
         next = applySandboxAction(next, { kind: 'spawn_asset', typeId: 'cocaine_refinery', tier: 4, cityId: 'medellin' });
         next = applySandboxAction(next, { kind: 'spawn_asset', typeId: 'fentanyl_microlab', tier: 4, cityId: 'hongkong' });
         next = applySandboxAction(next, { kind: 'fill_assets_storage' });
+        next = refreshBulkTenders(next, true);
       }
       return appendLog(
         next,

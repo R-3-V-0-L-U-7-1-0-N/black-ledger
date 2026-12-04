@@ -615,6 +615,23 @@ export interface BlackmailPreview {
   suspicionGain: number;
   failHeatGain: number;
   failWpGain: number;
+  jurisdictionScalePct: number;
+}
+
+/**
+ * Anti-Exploit Jurisdiction Rule:
+ * Cheap Local PD Kompromat cannot shred Federal 3★–5★ FBI/Interpol dossiers at full strength.
+ * - local_pd vs 3★+: 40% expunge power
+ * - customs_dea vs 4★+: 65% expunge power
+ * - fbi / interpol: 100% full institutional power across all stars
+ */
+export function getBlackmailJurisdictionMult(
+  agency: LawAgencyId,
+  stars: WantedStars
+): number {
+  if (agency === 'local_pd' && stars >= 3) return 0.4;
+  if (agency === 'customs_dea' && stars >= 4) return 0.65;
+  return 1.0;
 }
 
 export function getBlackmailPreview(
@@ -624,6 +641,7 @@ export function getBlackmailPreview(
 ): BlackmailPreview {
   const cfg = LAW_AGENCY_MAP[file.agency];
   const w = normalizeWantedState(state.wanted);
+  const stars = getWantedStars(w.points);
   const isGodfather = state.council?.godfatherId === actorId;
   const rawOdds =
     (cfg?.baseBlackmailChance ?? 50) +
@@ -631,7 +649,9 @@ export function getBlackmailPreview(
     (w.hasMediaFixer ? 20 : 0) +
     (isGodfather ? 15 : 0);
   const successChancePct = Math.max(25, Math.min(95, Math.round(rawOdds)));
-  const wpReductionExpunge = file.tier === 3 ? 260 : file.tier === 2 ? 190 : 120;
+  const baseWpCut = file.tier === 3 ? 260 : file.tier === 2 ? 190 : 120;
+  const jurisMult = getBlackmailJurisdictionMult(file.agency, stars);
+  const wpReductionExpunge = Math.round(baseWpCut * jurisMult);
   const compromiseStrengthPct = file.tier === 3 ? 55 : file.tier === 2 ? 45 : 35;
 
   return {
@@ -643,6 +663,7 @@ export function getBlackmailPreview(
     suspicionGain: w.hasMediaFixer ? 3 : 6,
     failHeatGain: 18,
     failWpGain: 60,
+    jurisdictionScalePct: Math.round(jurisMult * 100),
   };
 }
 
@@ -659,6 +680,7 @@ export function executeBlackmailOfficial(
   if (state.day < (w.blackmailCooldownUntil ?? 1)) return state;
   const file = w.leverageFiles.find((f) => f.id === fileId);
   if (!file) return state;
+  if (mode === 'expunge' && w.points <= 0 && state.heat <= 5) return state;
 
   const cfg = LAW_AGENCY_MAP[file.agency];
   const preview = getBlackmailPreview(state, file, actorId);
