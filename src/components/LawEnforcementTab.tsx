@@ -1,11 +1,7 @@
 import React, { useState } from 'react';
 import {
-  AlertTriangle,
-  EyeOff,
-  FileWarning,
   Flame,
   FolderLock,
-  LogOut,
   Radio,
   Scale,
   ShieldAlert,
@@ -13,9 +9,8 @@ import {
   Siren,
   Skull,
   Star,
-  UserMinus,
 } from 'lucide-react';
-import { HEAT_OPS_CONFIG, getHeatOpsStatus } from '../engine/heatOps';
+import { getHeatOpsStatus } from '../engine/heatOps';
 import {
   LAW_AGENCIES,
   LAW_PERKS,
@@ -43,17 +38,14 @@ interface Props {
   state: GameState;
   lang: Lang;
   myActorId?: string;
-  onGoDark: () => void;
-  onBreakCover: () => void;
-  onBurnDossier: () => void;
-  onScapegoat: () => void;
+  onOpenHeat?: () => void;
   onBuyLawPerk: (perkId: LawPerkId) => void;
   onGatherIntel: (agency: LawAgencyId) => void;
   onBlackmail: (fileId: string, mode: BlackmailMode) => void;
   onDirectThreat: (agency: LawAgencyId) => void;
 }
 
-type LawSectionView = 'agencies' | 'vault' | 'tactical';
+type LawSectionView = 'agencies' | 'vault';
 
 const AGENCY_STAR_BADGE: Record<LawAgencyId, string> = {
   local_pd: '1★',
@@ -66,10 +58,7 @@ export const LawEnforcementTab: React.FC<Props> = ({
   state,
   lang,
   myActorId = 'player',
-  onGoDark,
-  onBreakCover,
-  onBurnDossier,
-  onScapegoat,
+  onOpenHeat,
   onBuyLawPerk,
   onGatherIntel,
   onBlackmail,
@@ -77,7 +66,6 @@ export const LawEnforcementTab: React.FC<Props> = ({
 }) => {
   const isAr = lang === 'ar';
   const [view, setView] = useState<LawSectionView>('agencies');
-  const [confirmScapegoat, setConfirmScapegoat] = useState(false);
 
   const wanted = normalizeWantedState(state.wanted);
   const progress = getWantedProgress(wanted.points);
@@ -94,15 +82,7 @@ export const LawEnforcementTab: React.FC<Props> = ({
   const threatCdLeft = Math.max(0, (wanted.threatCooldownUntil ?? 1) - state.day);
   const activeMolesCount = LAW_AGENCIES.filter((a) => getAgencySuppression(state, a.id) > 0).length;
 
-  const handleScapegoatClick = () => {
-    if (!ops.scapegoatEligible) return;
-    if (!confirmScapegoat) {
-      setConfirmScapegoat(true);
-      return;
-    }
-    setConfirmScapegoat(false);
-    onScapegoat();
-  };
+
 
   return (
     <div className="space-y-4 text-xs">
@@ -296,27 +276,42 @@ export const LawEnforcementTab: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Segmented Command Deck Switcher */}
-        <div className="grid grid-cols-3 border-t border-white/[0.07] bg-zinc-900/60">
+        {/* Compact Tactical Heat Bridge Strip (Single Source of Truth -> Opens Quick Heat Modal) */}
+        {onOpenHeat && (
+          <div className="px-4 py-2 border-t border-white/[0.06] bg-black/35 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex items-center gap-2 font-mono text-zinc-300">
+              <Flame className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <span>
+                {isAr
+                  ? `الحرارة الميدانية: ${Math.round(state.heat)}% • مداهمة الليلة: ${ops.tonightRaidChancePct}% • تبريد: -${ops.dailyCoolRate}%/ي`
+                  : `Tactical Heat: ${Math.round(state.heat)}% • Raid Tonight: ${ops.tonightRaidChancePct}% • Cool: -${ops.dailyCoolRate}%/d`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenHeat}
+              className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-500/35 font-bold cursor-pointer transition"
+            >
+              {isAr ? 'عمليات التبريد السريع ←' : 'Quick Heat Ops →'}
+            </button>
+          </div>
+        )}
+
+        {/* Segmented Command Deck Switcher (2 Authoritative Institutional Views) */}
+        <div className="grid grid-cols-2 border-t border-white/[0.07] bg-zinc-900/60">
           {(
             [
               {
                 id: 'agencies',
                 icon: Siren,
-                ar: 'الجهات والترهيب',
-                en: 'Agencies & Threats',
+                ar: 'الجهات القانونية والترهيب',
+                en: 'Agencies & Direct Threats',
               },
               {
                 id: 'vault',
                 icon: FolderLock,
-                ar: `خزنة الابتزاز (${wanted.leverageFiles.length})`,
-                en: `Kompromat Vault (${wanted.leverageFiles.length})`,
-              },
-              {
-                id: 'tactical',
-                icon: Flame,
-                ar: `التبريد الميداني (${Math.round(state.heat)}%)`,
-                en: `Tactical Heat (${Math.round(state.heat)}%)`,
+                ar: `خزنة الابتزاز والمزايا (${wanted.leverageFiles.length})`,
+                en: `Kompromat Vault & Perks (${wanted.leverageFiles.length})`,
               },
             ] as const
           ).map((seg) => {
@@ -656,183 +651,6 @@ export const LawEnforcementTab: React.FC<Props> = ({
                 })}
               </div>
             )}
-          </div>
-        </div>
-      )}
-
-      {/* ================= VIEW 3: TACTICAL HEAT COUNTERMEASURES ================= */}
-      {view === 'tactical' && (
-        <div className="space-y-3">
-          <div className="grid grid-cols-3 gap-2.5 font-mono text-center">
-            <div className="rounded-xl bg-zinc-950 border border-white/[0.08] p-3">
-              <div className="text-[10px] text-zinc-500 font-sans">
-                {isAr ? 'التبريد الليلي' : 'Daily Cool'}
-              </div>
-              <div className="text-sm font-black text-emerald-400 mt-0.5">
-                -{ops.dailyCoolRate}%/d
-              </div>
-            </div>
-            <div className="rounded-xl bg-zinc-950 border border-white/[0.08] p-3">
-              <div className="text-[10px] text-zinc-500 font-sans">
-                {isAr ? 'مداهمة الليلة' : 'Raid Tonight'}
-              </div>
-              <div
-                className={`text-sm font-black mt-0.5 ${
-                  ops.tonightRaidChancePct >= 25
-                    ? 'text-rose-400'
-                    : ops.tonightRaidChancePct > 0
-                    ? 'text-amber-300'
-                    : 'text-emerald-400'
-                }`}
-              >
-                {ops.tonightRaidChancePct}%
-              </div>
-            </div>
-            <div className="rounded-xl bg-zinc-950 border border-white/[0.08] p-3">
-              <div className="text-[10px] text-zinc-500 font-sans">
-                {isAr ? 'أرضية ظرفية مؤقتة' : 'Temporary Floor'}
-              </div>
-              <div className="text-sm font-black text-sky-300 mt-0.5">
-                {ops.heatFloor}%
-              </div>
-            </div>
-          </div>
-
-          {ops.layingLowDaysLeft > 0 && (
-            <div className="rounded-2xl bg-sky-950/40 border border-sky-500/45 p-4 space-y-2.5">
-              <div className="flex items-center gap-2 font-black text-sky-200">
-                <EyeOff className="w-4 h-4 text-sky-300" />
-                {isAr
-                  ? `وضع الاختفاء نشط (Go Dark) — متبقي ${ops.layingLowDaysLeft} يوم`
-                  : `Laying Low Active — ${ops.layingLowDaysLeft}d remaining`}
-              </div>
-              <button
-                type="button"
-                onClick={onBreakCover}
-                className="w-full min-h-[38px] flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer transition"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                {isAr ? 'كسر الاختفاء والعودة للشارع' : 'Break Cover Early'}
-              </button>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {/* Go Dark */}
-            <div className="rounded-2xl border border-white/[0.08] bg-zinc-950/90 p-4 flex flex-col justify-between gap-3">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-black text-sky-300 flex items-center gap-1.5">
-                    <EyeOff className="w-4 h-4" />
-                    Go Dark
-                  </span>
-                  <span className="font-mono text-emerald-400 font-bold text-[11px]">
-                    -{HEAT_OPS_CONFIG.goDarkImmediateCool}% / -{HEAT_OPS_CONFIG.goDarkDailyCool}%d
-                  </span>
-                </div>
-                <p className="text-[11px] text-zinc-400 leading-relaxed">
-                  {isAr
-                    ? `اختفاء ${HEAT_OPS_CONFIG.goDarkDays} أيام في المخبأ السري حتى 0% Heat + تلاشي أسرع بمرتين لأرضية الاشتباك.`
-                    : `${HEAT_OPS_CONFIG.goDarkDays}d Safe House lay-low cooling down to 0% Heat & 2× faster Aftermath decay.`}
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={!ops.goDarkEligible}
-                onClick={onGoDark}
-                className="w-full min-h-[38px] rounded-xl bg-sky-500/20 hover:bg-sky-500/30 disabled:opacity-35 text-sky-200 border border-sky-500/40 font-bold text-[11px] cursor-pointer"
-              >
-                {ops.goDarkEligible
-                  ? isAr
-                    ? 'بدء الاختفاء الآن'
-                    : 'Enter Safe House'
-                  : isAr
-                  ? ops.goDarkLockAr
-                  : ops.goDarkLockEn}
-              </button>
-            </div>
-
-            {/* Burn Dossier */}
-            <div className="rounded-2xl border border-white/[0.08] bg-zinc-950/90 p-4 flex flex-col justify-between gap-3">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-black text-amber-300 flex items-center gap-1.5">
-                    <FileWarning className="w-4 h-4" />
-                    Burn Dossier
-                  </span>
-                  <span className="font-mono text-emerald-400 font-bold text-[11px]">
-                    -{HEAT_OPS_CONFIG.dossierCool}% / -{WANTED_CONFIG.dossierWantedReduction} WP
-                  </span>
-                </div>
-                <p className="text-[11px] text-zinc-400 leading-relaxed">
-                  {isAr
-                    ? `طمس قانوني بالكاش النظيف/الجاري (مع خصم المحامي -25%)، +${HEAT_OPS_CONFIG.dossierSuspicionGain}% شك مالي.`
-                    : `Clean/Checking expungement (-25% Lawyer discount), +${HEAT_OPS_CONFIG.dossierSuspicionGain}% Audit Suspicion.`}
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={!ops.dossierEligible}
-                onClick={onBurnDossier}
-                className="w-full min-h-[38px] rounded-xl bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-35 text-amber-200 border border-amber-500/40 font-bold text-[11px] cursor-pointer"
-              >
-                {ops.dossierEligible
-                  ? isAr
-                    ? `طمس ($${ops.dossierCost.toLocaleString()})`
-                    : `Burn ($${ops.dossierCost.toLocaleString()})`
-                  : isAr
-                  ? ops.dossierLockAr
-                  : ops.dossierLockEn}
-              </button>
-            </div>
-
-            {/* Scapegoat */}
-            <div className="rounded-2xl border border-rose-500/25 bg-zinc-950/90 p-4 flex flex-col justify-between gap-3">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-black text-rose-300 flex items-center gap-1.5">
-                    <UserMinus className="w-4 h-4" />
-                    Scapegoat
-                  </span>
-                  <span className="font-mono text-emerald-400 font-bold text-[11px]">
-                    -{HEAT_OPS_CONFIG.scapegoatCool}% / -{WANTED_CONFIG.scapegoatWantedReduction} WP
-                  </span>
-                </div>
-                <p className="text-[11px] text-zinc-400 leading-relaxed">
-                  {isAr
-                    ? `${ops.scapegoatSummaryAr} • -${HEAT_OPS_CONFIG.scapegoatLoyaltyHit} ولاء • -145 Infamy UP.`
-                    : `${ops.scapegoatSummaryEn} • -${HEAT_OPS_CONFIG.scapegoatLoyaltyHit} Loyalty • -145 Infamy UP.`}
-                </p>
-                {confirmScapegoat && (
-                  <div className="text-[10px] text-rose-300 flex items-center gap-1 font-bold">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    {isAr ? 'اضغط مجددًا للتأكيد النهائي' : 'Click again to confirm'}
-                  </div>
-                )}
-              </div>
-              <button
-                type="button"
-                disabled={!ops.scapegoatEligible}
-                onClick={handleScapegoatClick}
-                className={`w-full min-h-[38px] rounded-xl disabled:opacity-35 font-bold text-[11px] cursor-pointer border ${
-                  confirmScapegoat
-                    ? 'bg-rose-600 text-white border-rose-400'
-                    : 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border-rose-500/40'
-                }`}
-              >
-                {ops.scapegoatEligible
-                  ? confirmScapegoat
-                    ? isAr
-                      ? 'تأكيد التضحية الآن'
-                      : 'Confirm Scapegoat'
-                    : isAr
-                    ? 'تنفيذ كبش الفداء'
-                    : 'Execute Scapegoat'
-                  : isAr
-                  ? ops.scapegoatLockAr
-                  : ops.scapegoatLockEn}
-              </button>
-            </div>
           </div>
         </div>
       )}

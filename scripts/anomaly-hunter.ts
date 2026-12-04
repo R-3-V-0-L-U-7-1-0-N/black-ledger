@@ -47,8 +47,10 @@ import {
   getCargoCapacity,
   getCargoUsed,
   getCustomsBribeCost,
+  getEffectiveBrokerTax,
   getHeatEffects,
 } from '../src/engine/market';
+import { isWantedNoFlyActive } from '../src/engine/wanted';
 import {
   activateGoDark,
   burnFederalDossier,
@@ -532,12 +534,12 @@ function resolveAllPendingCrises(
 function getBestBuyCandidates(state: GameState, preferHighValuePerWeight: boolean) {
   const nw = calculateNetWorth(state, 'player');
   const unlockedCities = CITIES.filter((c) => c.unlockMinNetWorth <= nw);
-  const heatFx = getHeatEffects(state.heat);
+  const brokerTax = getEffectiveBrokerTax(state);
 
   return COMMODITIES.map((c) => {
     const entry = state.prices?.[c.id];
     if (!entry || entry.stock <= 0 || c.weight <= 0) return null;
-    const effUnit = Math.max(1, Math.round(entry.price * (1 + heatFx.brokerTax)));
+    const effUnit = Math.max(1, Math.round(entry.price * (1 + brokerTax)));
     const ratio = effUnit / Math.max(1, c.basePrice);
 
     let bestDestMult = 1.38; // At minimum Manhattan local luxury
@@ -567,10 +569,10 @@ function sellInventorySmart(state: GameState, minProfitRatio: number): GameState
     if (!inv || inv.qty <= 0) continue;
     const entry = cur.prices?.[cid];
     if (!entry || entry.demand <= 0) continue;
-    const heatFx = getHeatEffects(cur.heat);
+    const brokerTax = getEffectiveBrokerTax(cur);
     const effSell = Math.max(
       1,
-      Math.round(entry.price * (inv.purity ?? 1) * (1 - heatFx.brokerTax))
+      Math.round(entry.price * (inv.purity ?? 1) * (1 - brokerTax))
     );
     const qty = Math.min(inv.qty, entry.demand);
     if (qty > 0 && effSell >= inv.avgCost * minProfitRatio) {
@@ -637,7 +639,9 @@ function safeTravelOrStay(
   const heatFx = getHeatEffects(state.heat);
   const crossBorder = Boolean(CITY_MAP[state.cityId]?.isInternational || target.isInternational);
   const noFlyNeedsBribe =
-    crossBorder && heatFx.internationalBlocked && !normalizeGangState(state.gang).hasFakePassport;
+    crossBorder &&
+    (heatFx.internationalBlocked || isWantedNoFlyActive(state)) &&
+    !normalizeGangState(state.gang).hasFakePassport;
 
   const bribeEligible = doesCustomsBribeApply(state, targetCityId);
   let useBribe = (wantBribe || noFlyNeedsBribe) && bribeEligible;
@@ -705,13 +709,14 @@ function pickBestSellCity(state: GameState, allowInternational: boolean, withBri
     if (!allowInternational && c.isInternational) continue;
 
     const crossBorder = Boolean(CITY_MAP[state.cityId]?.isInternational || c.isInternational);
+    const intlBlocked = heatFx.internationalBlocked || isWantedNoFlyActive(state);
     const bribeNeeded =
-      (withBribeBudgetCheck || (crossBorder && heatFx.internationalBlocked && !hasPassport)) &&
+      (withBribeBudgetCheck || (crossBorder && intlBlocked && !hasPassport)) &&
       doesCustomsBribeApply(state, c.id);
     const bribeCost = bribeNeeded ? getCustomsBribeCost(state, c.id) : 0;
     const totalCost = c.travelCost + bribeCost;
     if (totalCost > spendable) continue;
-    if (crossBorder && heatFx.internationalBlocked && !hasPassport && !bribeNeeded) continue;
+    if (crossBorder && intlBlocked && !hasPassport && !bribeNeeded) continue;
 
     const grossProfit = estimateCargoGrossProfitInCity(state, c.id);
     const netScore = grossProfit - totalCost * 1.2 - c.travelDays * 400;
@@ -742,7 +747,8 @@ function pickBestSourceCity(state: GameState, allowInternational: boolean): stri
     if (!c) continue;
     if (c.unlockMinNetWorth > nw) continue;
     const crossBorder = Boolean(CITY_MAP[state.cityId]?.isInternational || c.isInternational);
-    const needsBribe = crossBorder && heatFx.internationalBlocked && !hasPassport;
+    const needsBribe =
+      crossBorder && (heatFx.internationalBlocked || isWantedNoFlyActive(state)) && !hasPassport;
     const bribe = needsBribe && doesCustomsBribeApply(state, cid) ? getCustomsBribeCost(state, cid) : 0;
     if (needsBribe && bribe === 0) continue;
     if (c.travelCost + bribe > spendable * 0.35) continue;

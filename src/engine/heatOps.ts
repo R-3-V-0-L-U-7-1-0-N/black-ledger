@@ -18,6 +18,8 @@ import { penalizeReputation } from './reputation';
 import { recordLedger } from './ledger';
 import {
   WANTED_CONFIG,
+  getAgencySuppression,
+  getPlayerWantedStars,
   normalizeWantedState,
   reduceWantedPoints,
 } from './wanted';
@@ -232,18 +234,23 @@ export function getHeatOpsStatus(
     (2.0 + front.heatDecayBonus + lawyerCool + godfatherCool + layLowCool + cityCoolBonus).toFixed(1)
   );
 
-  // Tonight's raid probability (respects post-firefight immunity & paramilitary street deterrence)
+  // Tonight's raid probability (100% synced with turnProcessor: FBI ignores street deterrence; Compromised Moles suppress)
   let tonightRaidChancePct = 0;
   const hasRaidImmunity = state.day < (state.raidImmunityUntilDay ?? 0);
   if (state.heat >= 55 && !hasRaidImmunity) {
     const baseProb = state.heat >= 85 ? 0.36 : state.heat >= 70 ? 0.22 : 0.13;
+    const isFbiThreat = state.heat >= 76 || getPlayerWantedStars(state) >= 3;
     const estPower =
       normGang.combatUnits.soldiers * 22 +
       normGang.combatUnits.sicarios * 65 +
       normGang.combatUnits.militia * 135 +
       normGang.combatUnits.specops * 240;
-    const deterrenceMult = 1 - getActiveRaidDeterrence(estPower);
-    const rawProb = Math.min(0.65, baseProb * diff.raidProbMult * deterrenceMult);
+    const deterrenceMult = isFbiThreat ? 1 : 1 - getActiveRaidDeterrence(estPower);
+    const moleSupp = getAgencySuppression(state, isFbiThreat ? 'fbi' : 'local_pd');
+    const rawProb = Math.min(
+      0.65,
+      baseProb * diff.raidProbMult * deterrenceMult * (1 - moleSupp)
+    );
     const hideMult =
       state.heat >= 80 ? HEAT_OPS_CONFIG.goDarkManhuntRaidMult : HEAT_OPS_CONFIG.goDarkRaidMult;
     const effProb = ops.layingLowDaysLeft > 0 ? rawProb * hideMult : rawProb;

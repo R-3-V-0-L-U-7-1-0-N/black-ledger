@@ -590,8 +590,13 @@ export function getFamilyGiftCost(rivalNetWorth: number): number {
   return Math.round(Math.max(5_000, Math.min(30_000, rivalNetWorth * 0.05)) / 100) * 100;
 }
 
+export const MIN_RIVAL_EXTORT_FLOOR = 5_000;
+
 export function getFamilyExtortPayout(rivalNetWorth: number): number {
-  return Math.round(Math.max(4_000, Math.min(35_000, rivalNetWorth * 0.06)) / 100) * 100;
+  const surplus = Math.max(0, Math.floor(rivalNetWorth - MIN_RIVAL_EXTORT_FLOOR));
+  if (surplus <= 0) return 0;
+  const target = Math.round(Math.max(4_000, Math.min(35_000, rivalNetWorth * 0.06)) / 100) * 100;
+  return Math.min(surplus, target);
 }
 
 export function executeFamilyGift(state: GameState, rivalId: string): GameState {
@@ -660,6 +665,7 @@ export function executeFamilyExtort(state: GameState, rivalId: string): GameStat
   if (!target) return state;
 
   const payout = getFamilyExtortPayout(target.netWorth);
+  if (payout <= 0) return state;
   const nextHeat = Math.min(100, Math.round((state.heat + 6) * 10) / 10);
   const nextRivals = state.rivals.map((r) =>
     r.id === rivalId

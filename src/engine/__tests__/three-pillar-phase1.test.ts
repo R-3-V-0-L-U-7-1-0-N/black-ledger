@@ -66,7 +66,7 @@ describe('3-Pillar Architecture Phase 1 — Heat 3.0, Bipolar Reputation, Wanted
 
   it('Wanted Level Identification Gate: escapes & firefight wins keep you Ghost (<=1★); actual arrest unlocks 2★–5★', () => {
     let s = createInitialState('90d', 9102, 'medium');
-    // Unidentified ghost accumulates intel -> strictly capped at 199 WP (1★)
+    // Unidentified ghost accumulates intel -> strictly capped at 299 WP (1★)
     s = addWantedPoints(s, 600, { identifyOnAdd: false });
     expect(s.wanted?.identified).toBe(false);
     expect(s.wanted?.points).toBe(UNIDENTIFIED_WP_CAP);

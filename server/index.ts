@@ -133,6 +133,7 @@ import {
 import {
   executeFamilyExtort,
   executeFamilyGift,
+  getPlayerUnderworldAlignment,
   washUnderworldReputation,
 } from '../src/engine/underworld';
 import { executeBulkTender, manualRefreshBulkTenders } from '../src/engine/bulkMarket';
@@ -757,6 +758,7 @@ function checkAndFinalizeSharedElection(
     bribedRivalIds: p.bribedRivals,
     reputationBonus: getReputationEffects(p.state, p.playerId).councilInfluenceBonus,
     paramilitaryBonus: getParamilitaryCouncilInfluence(p.state.gang),
+    underworldWeightMult: getPlayerUnderworldAlignment(p.state).councilWeightMult,
   }));
 
   const res = resolveMultiplayerElection(

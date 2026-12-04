@@ -231,8 +231,8 @@ export const TopBar: React.FC<Props> = ({
       <header className="bg-zinc-950/95 backdrop-blur-md border-b border-zinc-800 sticky top-0 z-30 pt-safe">
         {/* ================= PHONE SLIM HUD (< 1024px) ================= */}
         <div className="lg:hidden px-2.5 py-2 space-y-1.5">
-          {/* Row 1: Identity, City, Heat, Cargo, Menu */}
-          <div className="flex items-center justify-between gap-1.5">
+          {/* Row 1: Brand, Rank, Day, Full City Name, Live Badges & Menu */}
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0">
               <span className="font-black text-xs tracking-wider text-emerald-400 shrink-0">
                 BL
@@ -257,6 +257,9 @@ export const TopBar: React.FC<Props> = ({
               <span className="text-xs font-bold text-zinc-100 truncate">
                 {isAr ? city.nameAr : city.nameEn}
               </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
               {isOnline && (
                 <span className="inline-flex items-center gap-1 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 shrink-0">
                   <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse" />
@@ -268,120 +271,122 @@ export const TopBar: React.FC<Props> = ({
                   type="button"
                   onClick={() => onOpenSandbox?.()}
                   title={isAr ? 'فتح لوحة المختبر' : 'Open Lab Console'}
-                  className="inline-flex items-center gap-0.5 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-fuchsia-600/30 active:bg-fuchsia-600/50 text-fuchsia-200 border border-fuchsia-400/50 shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-0.5 text-[9px] font-mono font-bold px-1.5 py-1 rounded-md bg-fuchsia-600/30 active:bg-fuchsia-600/50 text-fuchsia-200 border border-fuchsia-400/50 shrink-0 cursor-pointer"
                 >
                   <FlaskConical className="w-2.5 h-2.5 shrink-0" />
                   LAB
                 </button>
               )}
-            </div>
-
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                data-tour="topbar-heat"
-                onClick={onOpenHeat}
-                title={isAr ? 'التبريد الميداني (Heat)' : 'Tactical Heat Ops'}
-                className={`flex items-center gap-1 border rounded-md px-1.5 py-1 text-[11px] font-mono font-bold cursor-pointer transition ${
-                  layLowDays > 0
-                    ? 'bg-sky-950/75 border-sky-500/70 text-sky-200'
-                    : heatBadgeClass
-                }`}
-              >
-                {layLowDays > 0 ? (
-                  <EyeOff className="w-3 h-3 shrink-0" />
-                ) : (
-                  <Flame className="w-3 h-3 shrink-0" />
-                )}
-                <span>{Math.round(state.heat)}%</span>
-                {layLowDays > 0 && <span className="text-[9px]">{layLowDays}d</span>}
-              </button>
-
-              {onOpenLaw && (
-                <button
-                  type="button"
-                  data-tour="topbar-wanted"
-                  onClick={onOpenLaw}
-                  title={
-                    isAr
-                      ? `المطلوبية: ${wantedStars}★ (${wantedState.points} WP) — فتح قسم القانون`
-                      : `Wanted: ${wantedStars}★ (${wantedState.points} WP) — Open Law Enforcement`
-                  }
-                  className={`flex items-center gap-0.5 border rounded-md px-1.5 py-1 text-[11px] font-mono font-bold cursor-pointer transition ${
-                    wantedStars >= 3
-                      ? 'bg-rose-950/80 border-rose-500/60 text-rose-200'
-                      : wantedStars > 0
-                      ? 'bg-amber-950/75 border-amber-500/55 text-amber-300'
-                      : 'bg-zinc-900 border-zinc-700/80 text-zinc-300'
-                  }`}
-                >
-                  <Star
-                    className={`w-3 h-3 shrink-0 ${
-                      wantedStars > 0 ? 'fill-amber-400 text-amber-400' : 'text-zinc-500'
-                    }`}
-                  />
-                  <span>{wantedStars}★</span>
-                </button>
-              )}
-
-              {onOpenMafia && (
-                <button
-                  type="button"
-                  data-tour="topbar-underworld"
-                  onClick={onOpenMafia}
-                  title={
-                    isAr
-                      ? `سمعة المافيا: ${uwAlign.nameAr} (${uwState.score} UP)`
-                      : `Underworld Standing: ${uwAlign.nameEn} (${uwState.score} UP)`
-                  }
-                  className={`flex items-center gap-0.5 border rounded-md px-1.5 py-1 text-[11px] font-mono font-bold cursor-pointer transition ${
-                    uwAlign.side === 'infamy'
-                      ? 'bg-rose-950/75 border-rose-500/55 text-rose-300'
-                      : uwAlign.side === 'honor'
-                      ? 'bg-emerald-950/75 border-emerald-500/55 text-emerald-300'
-                      : 'bg-zinc-900 border-zinc-700/80 text-zinc-300'
-                  }`}
-                >
-                  {uwAlign.side === 'infamy' ? (
-                    <Skull className="w-3 h-3 shrink-0" />
-                  ) : uwAlign.side === 'honor' ? (
-                    <ShieldCheck className="w-3 h-3 shrink-0" />
-                  ) : (
-                    <Scale className="w-3 h-3 shrink-0 text-amber-400" />
-                  )}
-                  <span>{uwState.score > 0 ? `+${uwState.score}` : uwState.score}</span>
-                </button>
-              )}
-
-              {state.suspicion > 0 && (
-                <div className="flex items-center gap-0.5 bg-purple-950/60 border border-purple-600/60 text-purple-300 rounded-md px-1.5 py-1 text-[11px] font-mono font-bold">
-                  <ShieldAlert className="w-3 h-3 shrink-0" />
-                  <span>{state.suspicion}%</span>
-                </div>
-              )}
-
-              <button
-                type="button"
-                data-tour="topbar-cargo"
-                onClick={onOpenCargo}
-                title={isAr ? 'عرض بيان الشحنة والمخزون' : 'Open Cargo Manifest'}
-                className="flex items-center gap-1 bg-zinc-900 active:bg-zinc-800 border border-zinc-700/80 text-zinc-200 rounded-md px-1.5 py-1 text-[11px] font-mono font-bold cursor-pointer"
-              >
-                <Package className="w-3 h-3 text-amber-400 shrink-0" />
-                <span>
-                  {cargoUsed}/{cargoCap}
-                </span>
-              </button>
-
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label={isAr ? 'القائمة والإعدادات' : 'Menu & Settings'}
-                className="w-9 h-9 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-zinc-700 border border-zinc-700 text-zinc-200 cursor-pointer"
+                className="w-8 h-8 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-zinc-700 border border-zinc-700 text-zinc-200 cursor-pointer"
               >
                 <Menu className="w-4 h-4" />
               </button>
             </div>
+          </div>
+
+          {/* Row 2: Dedicated Tactical Security & Cargo Strip (Zero Overlap) */}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              data-tour="topbar-heat"
+              onClick={onOpenHeat}
+              title={isAr ? 'التبريد الميداني السريع (Heat)' : 'Quick Tactical Heat Ops'}
+              className={`flex-1 min-w-0 flex items-center justify-center gap-1 border rounded-lg px-2 py-1 text-[11px] font-mono font-bold cursor-pointer transition ${
+                layLowDays > 0
+                  ? 'bg-sky-950/75 border-sky-500/70 text-sky-200'
+                  : heatBadgeClass
+              }`}
+            >
+              {layLowDays > 0 ? (
+                <EyeOff className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Flame className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="truncate">{Math.round(state.heat)}%</span>
+              {layLowDays > 0 && <span className="text-[9px] shrink-0">{layLowDays}d</span>}
+            </button>
+
+            {onOpenLaw && (
+              <button
+                type="button"
+                data-tour="topbar-wanted"
+                onClick={onOpenLaw}
+                title={
+                  isAr
+                    ? `المطلوبية: ${wantedStars}★ (${wantedState.points} WP) — فتح قسم القانون`
+                    : `Wanted: ${wantedStars}★ (${wantedState.points} WP) — Open Law Enforcement`
+                }
+                className={`flex-1 min-w-0 flex items-center justify-center gap-1 border rounded-lg px-2 py-1 text-[11px] font-mono font-bold cursor-pointer transition ${
+                  wantedStars >= 3
+                    ? 'bg-rose-950/80 border-rose-500/60 text-rose-200'
+                    : wantedStars > 0
+                    ? 'bg-amber-950/75 border-amber-500/55 text-amber-300'
+                    : 'bg-zinc-900 border-zinc-700/80 text-zinc-300'
+                }`}
+              >
+                <Star
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    wantedStars > 0 ? 'fill-amber-400 text-amber-400' : 'text-zinc-500'
+                  }`}
+                />
+                <span className="truncate">{wantedStars}★</span>
+              </button>
+            )}
+
+            {onOpenMafia && (
+              <button
+                type="button"
+                data-tour="topbar-underworld"
+                onClick={onOpenMafia}
+                title={
+                  isAr
+                    ? `سمعة المافيا: ${uwAlign.nameAr} (${uwState.score} UP)`
+                    : `Underworld Standing: ${uwAlign.nameEn} (${uwState.score} UP)`
+                }
+                className={`flex-1 min-w-0 flex items-center justify-center gap-1 border rounded-lg px-2 py-1 text-[11px] font-mono font-bold cursor-pointer transition ${
+                  uwAlign.side === 'infamy'
+                    ? 'bg-rose-950/75 border-rose-500/55 text-rose-300'
+                    : uwAlign.side === 'honor'
+                    ? 'bg-emerald-950/75 border-emerald-500/55 text-emerald-300'
+                    : 'bg-zinc-900 border-zinc-700/80 text-zinc-300'
+                }`}
+              >
+                {uwAlign.side === 'infamy' ? (
+                  <Skull className="w-3.5 h-3.5 shrink-0" />
+                ) : uwAlign.side === 'honor' ? (
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Scale className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+                )}
+                <span className="truncate">
+                  {uwState.score > 0 ? `+${uwState.score}` : uwState.score}
+                </span>
+              </button>
+            )}
+
+            {state.suspicion > 0 && (
+              <div className="flex items-center justify-center gap-0.5 bg-purple-950/60 border border-purple-600/60 text-purple-300 rounded-lg px-2 py-1 text-[11px] font-mono font-bold shrink-0">
+                <ShieldAlert className="w-3 h-3 shrink-0" />
+                <span>{Math.round(state.suspicion)}%</span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              data-tour="topbar-cargo"
+              onClick={onOpenCargo}
+              title={isAr ? 'عرض بيان الشحنة والمخزون' : 'Open Cargo Manifest'}
+              className="flex items-center justify-center gap-1 bg-zinc-900 active:bg-zinc-800 border border-zinc-700/80 text-zinc-200 rounded-lg px-2 py-1 text-[11px] font-mono font-bold cursor-pointer shrink-0"
+            >
+              <Package className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>
+                {Math.round(cargoUsed * 10) / 10}/{cargoCap}
+              </span>
+            </button>
           </div>
 
           {/* Row 2: 3-Column Financial Ticker (Dirty | Clean | Debt/NetWorth) */}
@@ -716,7 +721,7 @@ export const TopBar: React.FC<Props> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   data-tour="topbar-cargo"

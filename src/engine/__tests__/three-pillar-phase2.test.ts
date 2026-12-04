@@ -112,7 +112,7 @@ describe('3-Pillar Architecture Phase 2 — Law Enforcement Hub, Blackmail/Threa
     expect(threatened.wanted?.threatCooldownUntil).toBeGreaterThan(infamous.day);
   });
 
-  it('Mafia Hub Reputation Washing, Family Diplomacy, Infamous Combat Discount & Revered Council Clout', () => {
+  it('Mafia Hub Reputation Washing, Family Diplomacy, Infamous Combat Discount & Untouchable Council Clout', () => {
     let s = { ...createInitialState('90d', 9204, 'medium'), dirtyCash: 200_000, frontLevel: 2 };
     s = gangAction(s, 'hire_combat:soldiers');
     s = gangAction(s, 'hire_combat:soldiers');

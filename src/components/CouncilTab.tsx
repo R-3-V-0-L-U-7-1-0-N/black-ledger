@@ -803,7 +803,7 @@ export const CouncilTab: React.FC<Props> = ({
                       {onFamilyExtort && (
                         <button
                           type="button"
-                          disabled={isBlocked || familyCdLeft > 0 || enforcersCount < 2}
+                          disabled={isBlocked || familyCdLeft > 0 || enforcersCount < 2 || extortPayout <= 0}
                           onClick={() => onFamilyExtort(r.id)}
                           className="min-h-[34px] flex items-center justify-center gap-1 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-30 text-amber-300 border border-amber-500/35 px-2 py-1 rounded-lg font-semibold cursor-pointer text-[11px]"
                         >

@@ -16,8 +16,10 @@ import {
 import {
   getCargoCapacity,
   getCargoUsed,
+  getEffectiveBrokerTax,
   getHeatEffects,
 } from '../src/engine/market';
+import { isWantedNoFlyActive } from '../src/engine/wanted';
 import {
   getEffectiveWeaponBuyCost,
   doesUnderworldArmsDealApply,
@@ -200,7 +202,7 @@ function investInEmpire(state: GameState): GameState {
 
 function sellBestInventoryInCurrentCity(state: GameState): GameState {
   let cur = state;
-  const heatFx = getHeatEffects(cur.heat);
+  const brokerTax = getEffectiveBrokerTax(cur);
 
   for (const [cid, inv] of Object.entries(cur.inventory || {})) {
     if (!inv || inv.qty <= 0) continue;
@@ -210,7 +212,7 @@ function sellBestInventoryInCurrentCity(state: GameState): GameState {
 
     const effSell = Math.max(
       1,
-      Math.round(entry.price * (inv.purity ?? 1) * (1 - heatFx.brokerTax))
+      Math.round(entry.price * (inv.purity ?? 1) * (1 - brokerTax))
     );
     const demandLeft = entry.demand ?? 0;
     const sellQty = Math.min(inv.qty, demandLeft);
@@ -236,7 +238,7 @@ function buyArbitrageCargoInCurrentCity(state: GameState): GameState {
   const cash = cur.dirtyCash + cur.cleanCash;
   if (cash < 100) return cur;
   const budget = Math.floor(cash * 0.78);
-  const heatFx = getHeatEffects(cur.heat);
+  const brokerTax = getEffectiveBrokerTax(cur);
 
   // Rank commodities by low price relative to global basePrice
   const candidates = COMMODITIES
@@ -244,7 +246,7 @@ function buyArbitrageCargoInCurrentCity(state: GameState): GameState {
       const entry = cur.prices?.[c.id];
       const stock = entry?.stock ?? 0;
       if (!entry || stock <= 0 || c.weight <= 0) return null;
-      const effUnit = Math.max(1, Math.round(entry.price * (1 + heatFx.brokerTax)));
+      const effUnit = Math.max(1, Math.round(entry.price * (1 + brokerTax)));
       const discountRatio = effUnit / Math.max(1, c.basePrice);
       return { commodity: c, effUnit, stock, discountRatio };
     })
@@ -278,7 +280,8 @@ function chooseNextCity(state: GameState): string | undefined {
 
   // If Heat is very high (>= 80) and no fake passport, avoid international no-fly block
   const noFlyBlocked =
-    heatFx.internationalBlocked && !normalizeGangState(state.gang).hasFakePassport;
+    (heatFx.internationalBlocked || isWantedNoFlyActive(state)) &&
+    !normalizeGangState(state.gang).hasFakePassport;
 
   const reachable = CITIES.filter((c) => {
     if (c.id === state.cityId) return false;

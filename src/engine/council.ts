@@ -525,6 +525,7 @@ export function resolveMultiplayerElection(
     bribedRivalIds: string[];
     reputationBonus?: number;
     paramilitaryBonus?: number;
+    underworldWeightMult?: number;
   }[],
   humanVotes: Record<string, string>,
   prngState: number
@@ -548,10 +549,11 @@ export function resolveMultiplayerElection(
       ),
       score: Math.max(
         6,
-        Math.sqrt(Math.max(0, p.netWorth)) / 8 +
+        (Math.sqrt(Math.max(0, p.netWorth)) / 8 +
           p.frontLevel * 12 +
           (p.reputationBonus || 0) +
-          (p.paramilitaryBonus || 0)
+          (p.paramilitaryBonus || 0)) *
+          (p.underworldWeightMult ?? 1)
       ),
       votes: 0,
     })),

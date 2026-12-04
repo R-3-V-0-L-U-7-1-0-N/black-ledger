@@ -412,12 +412,14 @@ export function getBulkTenderPreview(
 
   const localAvailableQty = getLocalBulkAvailableQty(state, tender.commodityId);
   const localStash = state.stashHouses?.[state.cityId];
+  const unitWeight = Math.max(0.05, item?.weight ?? 1);
   const stashFreeW = localStash
     ? Math.max(0, localStash.capacity - getStashUsedWeight(localStash))
     : 0;
   const pocketFreeW = Math.max(0, getCargoCapacity(state) - getCargoUsed(state.inventory));
-  const freeStorageWeight = Math.round((stashFreeW + pocketFreeW) * 10) / 10;
-  const requiredWeight = Math.round(tender.qty * (item?.weight ?? 1) * 10) / 10;
+  const maxUnitFit = Math.floor(stashFreeW / unitWeight) + Math.floor(pocketFreeW / unitWeight);
+  const freeStorageWeight = Math.round(maxUnitFit * unitWeight * 10) / 10;
+  const requiredWeight = Math.round(tender.qty * unitWeight * 10) / 10;
 
   const totalLiquid = state.dirtyCash + state.cleanCash + state.bank.checking;
   const bm = normalizeBulkMarketState(state.bulkMarket);
@@ -451,7 +453,7 @@ export function getBulkTenderPreview(
     if (totalLiquid < totalValue + escortFee) {
       lockReasonAr = `رصيد غير كافٍ ($${(totalValue + escortFee).toLocaleString()}).`;
       lockReasonEn = `Insufficient funds ($${(totalValue + escortFee).toLocaleString()}).`;
-    } else if (freeStorageWeight < requiredWeight) {
+    } else if (maxUnitFit < tender.qty) {
       lockReasonAr = `المساحة غير كافية (${freeStorageWeight}/${requiredWeight}w — افتح مخزنًا محليًا).`;
       lockReasonEn = `Insufficient space (${freeStorageWeight}/${requiredWeight}w — open a local Stash).`;
     }
@@ -589,20 +591,25 @@ export function executeBulkTender(
 
     const nextInv = { ...next.inventory };
     if (toPlace > 0) {
-      const prevInv = nextInv[tender.commodityId] || {
-        qty: 0,
-        avgCost: tender.unitPrice,
-        purity: 1,
-      };
-      const newQty = prevInv.qty + toPlace;
-      const newAvg = Math.round(
-        (prevInv.qty * prevInv.avgCost + toPlace * tender.unitPrice) / newQty
-      );
-      const newPur = Number(
-        ((prevInv.qty * (prevInv.purity ?? 1) + toPlace * 1) / newQty).toFixed(3)
-      );
-      nextInv[tender.commodityId] = { qty: newQty, avgCost: newAvg, purity: newPur };
+      const pocketFreeW = Math.max(0, getCargoCapacity(next) - getCargoUsed(nextInv));
+      const safePocketUnits = Math.min(toPlace, Math.floor(pocketFreeW / Math.max(0.05, item.weight)));
+      if (safePocketUnits > 0) {
+        const prevInv = nextInv[tender.commodityId] || {
+          qty: 0,
+          avgCost: tender.unitPrice,
+          purity: 1,
+        };
+        const newQty = prevInv.qty + safePocketUnits;
+        const newAvg = Math.round(
+          (prevInv.qty * prevInv.avgCost + safePocketUnits * tender.unitPrice) / newQty
+        );
+        const newPur = Number(
+          ((prevInv.qty * (prevInv.purity ?? 1) + safePocketUnits * 1) / newQty).toFixed(3)
+        );
+        nextInv[tender.commodityId] = { qty: newQty, avgCost: newAvg, purity: newPur };
+      }
     }
+
 
     const heatGain = intercepted ? 14 : 4;
     next = {

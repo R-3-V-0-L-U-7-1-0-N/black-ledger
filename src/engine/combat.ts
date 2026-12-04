@@ -885,7 +885,13 @@ export function resolveRaidChoice(
           activeRaid: null,
         },
         raid.agency === 'fbi' ? 55 : 25,
-        { identifyOnAdd: false, frontCoverApplies: true, godfatherApplies: true, actorId }
+        {
+          identifyOnAdd: false,
+          frontCoverApplies: true,
+          godfatherApplies: true,
+          actorId,
+          agency: raid.agency === 'fbi' ? 'fbi' : 'local_pd',
+        }
       );
       const escapedState = recordLedger(
         escapedWithIntel,
@@ -956,6 +962,7 @@ export function resolveRaidChoice(
         frontCoverApplies: true,
         godfatherApplies: true,
         actorId,
+        agency: raid.agency === 'fbi' ? 'fbi' : 'local_pd',
       });
       winState = shiftUnderworldRep(
         winState,
@@ -1351,7 +1358,12 @@ function initiateLegalCase(
       activeTrial: legalCase,
     },
     isFBI ? 260 : 120,
-    { identifyOnAdd: true, countArrest: true, frontCoverApplies: true }
+    {
+      identifyOnAdd: true,
+      countArrest: true,
+      frontCoverApplies: true,
+      agency: isFBI ? 'fbi' : 'local_pd',
+    }
   );
   const arrestedState = recordLedger(
     identifiedOnArrest,
@@ -1814,6 +1826,7 @@ export function resolveTrialChoice(
     prisonState = addWantedPoints(prisonState, 220, {
       identifyOnAdd: true,
       frontCoverApplies: false,
+      agency: 'fbi',
     });
     prisonState = recordLedger(
       prisonState,

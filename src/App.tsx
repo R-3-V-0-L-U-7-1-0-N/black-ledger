@@ -1494,26 +1494,7 @@ export default function App() {
               state={state}
               lang={lang}
               myActorId={myActorId}
-              onGoDark={() => {
-                SFX.pager();
-                if (mpRoom) emitMp('heat_go_dark');
-                else setLocalState((s) => activateGoDark(s, 'player'));
-              }}
-              onBreakCover={() => {
-                SFX.pager();
-                if (mpRoom) emitMp('heat_break_cover');
-                else setLocalState((s) => breakCoverEarly(s));
-              }}
-              onBurnDossier={() => {
-                SFX.cash();
-                if (mpRoom) emitMp('heat_burn_dossier');
-                else applyLocalWithBankruptcy((s) => burnFederalDossier(s, 'player'));
-              }}
-              onScapegoat={() => {
-                SFX.danger();
-                if (mpRoom) emitMp('heat_scapegoat');
-                else applyLocalWithBankruptcy((s) => executePreemptiveScapegoat(s, 'player'));
-              }}
+              onOpenHeat={() => setHeatModalOpen(true)}
               onBuyLawPerk={(perkId) => {
                 SFX.cash();
                 if (mpRoom) emitMp('law_buy_perk', { perkId });
@@ -1989,26 +1970,6 @@ export default function App() {
               SFX.danger();
               if (mpRoom) emitMp('heat_scapegoat');
               else applyLocalWithBankruptcy((s) => executePreemptiveScapegoat(s, 'player'));
-            }}
-            onBuyLawPerk={(perkId) => {
-              SFX.cash();
-              if (mpRoom) emitMp('law_buy_perk', { perkId });
-              else applyLocalWithBankruptcy((s) => buyLawPerk(s, perkId));
-            }}
-            onGatherIntel={(agency) => {
-              SFX.pager();
-              if (mpRoom) emitMp('law_gather_intel', { agency });
-              else applyLocalWithBankruptcy((s) => gatherAgencyIntel(s, agency));
-            }}
-            onBlackmail={(fileId, mode) => {
-              SFX.pager();
-              if (mpRoom) emitMp('law_blackmail', { fileId, mode });
-              else applyLocalWithBankruptcy((s) => executeBlackmailOfficial(s, fileId, mode, 'player'));
-            }}
-            onDirectThreat={(agency) => {
-              SFX.danger();
-              if (mpRoom) emitMp('law_threat', { agency });
-              else applyLocalWithBankruptcy((s) => executeDirectThreat(s, agency, 'player'));
             }}
             onOpenLawSection={() => handleSelectTab('law', true)}
           />

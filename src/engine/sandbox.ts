@@ -43,6 +43,7 @@ import { HEAT_OPS_CONFIG, getEffectiveGoDarkDailyCool, getPlayerHeatFloor, isLay
 import {
   UNIDENTIFIED_WP_CAP,
   WANTED_MAX_POINTS,
+  getAgencySuppression,
   getPlayerWantedStars,
   normalizeWantedState,
 } from './wanted';
@@ -207,7 +208,11 @@ export function computeMathXRay(state: GameState, actorId: string = 'player'): M
     const baseProb = state.heat >= 85 ? 0.36 : state.heat >= 70 ? 0.22 : 0.13;
     const isFbiThreat = state.heat >= 76 || getPlayerWantedStars(state) >= 3;
     const deterrenceMult = isFbiThreat ? 1 : 1 - getActiveRaidDeterrence(activeFirepower);
-    const rawProb = Math.min(0.65, baseProb * diff.raidProbMult * deterrenceMult);
+    const moleSupp = getAgencySuppression(state, isFbiThreat ? 'fbi' : 'local_pd');
+    const rawProb = Math.min(
+      0.65,
+      baseProb * diff.raidProbMult * deterrenceMult * (1 - moleSupp)
+    );
     const hideMult =
       state.heat >= 80 ? HEAT_OPS_CONFIG.goDarkManhuntRaidMult : HEAT_OPS_CONFIG.goDarkRaidMult;
     const effProb = layingLow ? rawProb * hideMult : rawProb;
