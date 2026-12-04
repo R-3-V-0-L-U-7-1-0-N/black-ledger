@@ -219,13 +219,13 @@ export const CODEX_PAGES: CodexPage[] = [
         bodyEn:
           'Every commodity in every city has a daily buy cap (In / Stock) and sell cap (Dem / Demand) derived from city capacity, price affinity, and difficulty. Each day, items can roll one of four states:',
         bulletsAr: [
-          'عادي (Normal): سعر طبيعي يتأرجح ضمن معامل التذبذب (Volatility) مع عرض وطلب قياسيين.',
+          'عادي (Normal): يرتبط السعر مباشرةً بتوازن العرض والطلب (حتى ×1.24 عند العجز و×0.84 عند الفائض). كما تعكس الكميات الفارق الواقعي بين السلع الشعبية كثيفة التداول (Spice، Weed، Hashish، Captagon) والسلع النخبوية والنادرة (Cocaine، DMT، Fentanyl) حسب ديموغرافية المدينة، وتتوسع مع رتبتك (1.00× ← 1.72×) والموزّعين.',
           'فائض (Surplus): السعر ينخفض بحد أقصى إلى 0.82× من المتوسط العالمي، والمخزون يتضاعف 1.85× بينما ينخفض الطلب إلى 0.65× — مثالي للشراء بكميات.',
           'شحّ (Shortage): السعر يقفز +22% على الأقل (ولا يقل عن 1.15× المتوسط العالمي)، المخزون يهبط إلى 35% والطلب يرتفع إلى 145% — ذروة البيع.',
           'حملة أمنية (Crackdown): المخزون يصبح 0 (ممنوع الشراء)، لكن السعر يرتفع +18% ولا يزال بإمكانك بيع ما تملكه في حدود الطلب المتاح.',
         ],
         bulletsEn: [
-          'Normal: Standard price swinging within the item’s volatility band with normal stock and demand.',
+          'Normal: Price is coupled directly to Supply–Demand Equilibrium (up to 1.24× in deficits, down to 0.84× in oversupply). Daily Stock & Demand reflect realistic street vs. luxury volumes (mass-street Spice/Weed/Hashish vs. rare elite Cocaine/DMT/Fentanyl) and city demographics, expanding with Rank (1.00× → 1.72×) and Runners.',
           'Surplus: Price drops to at most 0.82× global average, stock surges 1.85×, and demand dips to 0.65× — prime buying window.',
           'Shortage: Price jumps +22% (at least 1.15× global average), stock falls to 35%, and demand spikes to 145% — prime selling window.',
           'Crackdown: Stock drops to 0 (cannot buy), but price climbs +18% and you can still offload owned units up to available demand.',
@@ -243,9 +243,9 @@ export const CODEX_PAGES: CodexPage[] = [
           titleAr: 'معدل تعافي التشبّع اليومي',
           titleEn: 'Daily Saturation Recovery',
           textAr:
-            'يتناقص التشبّع تلقائيًا بمعدل 14% يوميًا (×0.86 كل يوم) حتى يعود السوق لتوازنه. المدن ذات السعة الضخمة (مثل روتردام 400 وأنتويرب 350) تمتص الصفقات الكبيرة بأقل هبوط سعري.',
+            'يتناقص التشبّع تلقائيًا بمعدل 14% يوميًا (×0.86 كل يوم) حتى يعود السوق لتوازنه. الموانئ والمدن المليونية ذات السعة الضخمة (مثل روتردام 520 وأنتويرب 460 وهونج كونج 390 وطوكيو 340) تمتص الصفقات الكبيرة بأقل هبوط سعري.',
           textEn:
-            'Saturation decays by 14% per day (×0.86 daily) until the market recovers. High-capacity hubs like Rotterdam (400) and Antwerp (350) absorb huge dumps with minimal price crash.',
+            'Saturation decays by 14% per day (×0.86 daily) until the market recovers. Megacities and major ports like Rotterdam (520), Antwerp (460), Hong Kong (390), and Tokyo (340) absorb huge dumps with minimal price crash.',
         },
       },
       {

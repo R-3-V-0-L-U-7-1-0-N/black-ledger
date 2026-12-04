@@ -376,7 +376,8 @@ export function applySandboxAction(
         false,
         state.thirst,
         state.mapEvents,
-        state.gang
+        state.gang,
+        state.reputation?.rank ?? 1
       );
       return appendLog(
         {
@@ -552,7 +553,8 @@ export function applySandboxAction(
         false,
         nextThirst,
         state.mapEvents,
-        state.gang
+        state.gang,
+        state.reputation?.rank ?? 1
       );
       const updatedEntry = pRes.prices[action.commodityId];
       if (updatedEntry && action.status) {

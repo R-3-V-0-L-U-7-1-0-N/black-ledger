@@ -461,7 +461,8 @@ function applyRelocationAndTime(
     false,
     state.thirst,
     nextMapEvents,
-    state.gang
+    state.gang,
+    state.reputation?.rank ?? 1
   );
 
   return {

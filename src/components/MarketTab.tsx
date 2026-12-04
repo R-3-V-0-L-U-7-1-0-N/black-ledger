@@ -28,6 +28,8 @@ import {
   getCargoUsed,
   getEffectiveBrokerTax,
   getHeatEffects,
+  getSupplyDemandPressure,
+  getSyndicateMarketAccessMult,
   getThirstPriceMultiplier,
 } from '../engine/market';
 import {
@@ -159,6 +161,8 @@ export const MarketTab: React.FC<Props> = ({
   const heatFx = getHeatEffects(state.heat);
   const effectiveBrokerTax = getEffectiveBrokerTax(state);
   const intlNoFly = heatFx.internationalBlocked || isWantedNoFlyActive(state);
+  const syndicateRank = state.reputation?.rank ?? 1;
+  const networkAccessMult = getSyndicateMarketAccessMult(syndicateRank);
   const bulkMarket = normalizeBulkMarketState(state.bulkMarket);
   const convoyEscortFp = estimateConvoyEscortFp(state);
   const layingLow = isLayingLow(state);
@@ -333,6 +337,18 @@ export const MarketTab: React.FC<Props> = ({
                 </h2>
                 <span className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-zinc-300">
                   {isAr ? `سعة فارغة: ${Math.round(freeCargo * 10) / 10}w` : `Free: ${Math.round(freeCargo * 10) / 10}w`}
+                </span>
+                <span
+                  title={
+                    isAr
+                      ? 'المعروض والطلب يمثلان قدرة وصول شبكتك اليومية في المدينة بوحدات جملة (وليس استهلاك المدينة كلها) — ويتوسع مع رتبتك والموزّعين.'
+                      : 'Stock & Demand reflect your syndicate’s daily street broker access in wholesale units — expanding with Rank & Runners.'
+                  }
+                  className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-300"
+                >
+                  {isAr
+                    ? `وصول الشبكة ${networkAccessMult.toFixed(2)}× (R${syndicateRank})`
+                    : `Network ${networkAccessMult.toFixed(2)}× (R${syndicateRank})`}
                 </span>
                 {effectiveBrokerTax > 0 && (
                   <span className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/35 text-rose-300 font-bold">
@@ -708,7 +724,18 @@ export const MarketTab: React.FC<Props> = ({
                       </div>
 
                       <div className="text-end font-mono shrink-0">
-                        <div className="flex items-center justify-end gap-1 text-base font-black text-zinc-100">
+                        <div
+                          title={
+                            p.prevPrice !== p.price
+                              ? isAr
+                                ? `تغيّر 24 ساعة: $${p.prevPrice.toLocaleString()} ← $${p.price.toLocaleString()}`
+                                : `24h Move: $${p.prevPrice.toLocaleString()} → $${p.price.toLocaleString()}`
+                              : isAr
+                              ? 'سعر مستقر خلال 24 ساعة'
+                              : 'Stable over 24h'
+                          }
+                          className="flex items-center justify-end gap-1 text-base font-black text-zinc-100"
+                        >
                           <span>${p.price.toLocaleString()}</span>
                           {p.trend === 'up' && (
                             <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
@@ -758,6 +785,19 @@ export const MarketTab: React.FC<Props> = ({
                         >
                           {demand}
                         </span>
+                        {(() => {
+                          const pr = getSupplyDemandPressure(stock, demand);
+                          if (pr.state === 'balanced') return null;
+                          return (
+                            <span
+                              className={`ms-1 text-[9px] font-bold ${
+                                pr.state === 'deficit' ? 'text-amber-400' : 'text-sky-400'
+                              }`}
+                            >
+                              {pr.state === 'deficit' ? '↑' : '↓'}
+                            </span>
+                          );
+                        })()}
                       </div>
 
                       <div className="text-end">
@@ -970,7 +1010,18 @@ export const MarketTab: React.FC<Props> = ({
                       </td>
 
                       <td className="p-2.5 font-mono font-bold text-zinc-100 whitespace-nowrap">
-                        <div className="flex items-center gap-1">
+                        <div
+                          title={
+                            p.prevPrice !== p.price
+                              ? isAr
+                                ? `تغيّر 24 ساعة: $${p.prevPrice.toLocaleString()} ← $${p.price.toLocaleString()}`
+                                : `24h Move: $${p.prevPrice.toLocaleString()} → $${p.price.toLocaleString()}`
+                              : isAr
+                              ? 'سعر مستقر خلال 24 ساعة'
+                              : 'Stable over 24h'
+                          }
+                          className="flex items-center gap-1"
+                        >
                           ${p.price.toLocaleString()}
                           {p.trend === 'up' && (
                             <TrendingUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -979,6 +1030,11 @@ export const MarketTab: React.FC<Props> = ({
                             <TrendingDown className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                           )}
                         </div>
+                        {p.prevPrice !== p.price && (
+                          <div className="text-[9px] text-zinc-500 font-normal leading-tight mt-0.5">
+                            {isAr ? `أمس $${p.prevPrice.toLocaleString()}` : `24h $${p.prevPrice.toLocaleString()}`}
+                          </div>
+                        )}
                         {effectiveBrokerTax > 0 && (
                           <div className="text-[10px] text-rose-400 font-normal leading-tight mt-0.5">
                             <div>
@@ -1006,6 +1062,25 @@ export const MarketTab: React.FC<Props> = ({
                         >
                           {isAr ? 'طلب:' : 'Dem:'} {demand}
                         </div>
+                        {(() => {
+                          const pr = getSupplyDemandPressure(stock, demand);
+                          if (pr.state === 'balanced') return null;
+                          return (
+                            <div
+                              className={`text-[9px] font-sans font-bold mt-0.5 ${
+                                pr.state === 'deficit' ? 'text-amber-400' : 'text-sky-400'
+                              }`}
+                            >
+                              {pr.state === 'deficit'
+                                ? isAr
+                                  ? 'طلب > عرض'
+                                  : 'High Demand'
+                                : isAr
+                                ? 'فائض عرض'
+                                : 'Oversupply'}
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       <td className="p-2.5 font-mono whitespace-nowrap">

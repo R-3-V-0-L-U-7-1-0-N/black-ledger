@@ -1245,7 +1245,8 @@ io.on('connection', (socket) => {
           false,
           room.sharedThirst,
           room.sharedMapEvents || [],
-          initial.gang
+          initial.gang,
+          initial.reputation?.rank ?? 1
         );
         initial.prices = liveGen.prices;
         initial.prngState = liveGen.nextPrng;

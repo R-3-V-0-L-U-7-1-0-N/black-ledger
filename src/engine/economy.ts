@@ -1,5 +1,9 @@
 import { CITIES, CITY_MAP } from '../data/cities';
-import { COMMODITIES, COMMODITY_MAP } from '../data/commodities';
+import {
+  COMMODITIES,
+  COMMODITY_MAP,
+  getCommodityCityVolumeScale,
+} from '../data/commodities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { getDistributionStealthReduction } from '../data/upgrades';
 import { getCityCustomsEventModifiers } from './worldEvents';
@@ -1388,12 +1392,10 @@ export function processLivingEconomyTick(
 
       // ENG-46: Controlled Drip automated daily release pauses while Laying Low (Go Dark)
       if (stashed.dripEnabled && !pausePlayerSales) {
+        const dripVolScale = getCommodityCityVolumeScale(itemId, city.id, city.type, 'demand');
         const estDemand = Math.max(
           4,
-          Math.round(
-            (city.marketCapacity / Math.pow(Math.max(1, item.basePrice / 45), 0.62)) *
-              policyCfg.dripDemandShare
-          )
+          Math.round(city.marketCapacity * dripVolScale * policyCfg.dripDemandShare)
         );
         const dripQty = Math.min(stashed.qty, Math.max(1, estDemand));
         const cityMult = city.specialties[itemId] ?? city.basePriceMult;

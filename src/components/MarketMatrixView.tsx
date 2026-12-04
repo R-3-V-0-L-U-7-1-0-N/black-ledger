@@ -416,6 +416,11 @@ export const MarketMatrixView: React.FC<Props> = ({
                     {demand}
                   </strong>
                 </span>
+                {p.prevPrice !== p.price && (
+                  <span className="text-zinc-500">
+                    {isAr ? `24س: $${p.prevPrice.toLocaleString()}` : `24h: $${p.prevPrice.toLocaleString()}`}
+                  </span>
+                )}
                 <span>
                   {isAr ? 'بحوزتك:' : 'Owned:'}{' '}
                   <strong className="text-sky-300">{ownedQty}</strong>

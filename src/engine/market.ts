@@ -1,4 +1,8 @@
-import { COMMODITIES, COMMODITY_MAP } from '../data/commodities';
+import {
+  COMMODITIES,
+  COMMODITY_MAP,
+  getCommodityCityVolumeScale,
+} from '../data/commodities';
 import { CITY_MAP } from '../data/cities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import {
@@ -223,6 +227,46 @@ export function getNetWorth(state: GameState, actorId: string = 'player'): numbe
   );
 }
 
+/**
+ * Syndicate Network Access Multiplier (Rank 1 -> 1.00x ... Rank 10 -> 1.72x).
+ * Higher cartel ranks connect with bigger city brokers, scaling daily Street Stock & Demand
+ * realistically as the player grows from a corner hustler to a Shadow Sovereign.
+ */
+export function getSyndicateMarketAccessMult(rank: number = 1): number {
+  const clamped = Math.max(1, Math.min(10, Math.floor(Number(rank) || 1)));
+  return Number((1 + (clamped - 1) * 0.08).toFixed(2));
+}
+
+export interface SupplyDemandPressure {
+  ratio: number;
+  priceMult: number;
+  state: 'deficit' | 'balanced' | 'oversupply';
+}
+
+/**
+ * Symmetric Log-Elasticity Equilibrium Curve coupling Demand/Stock directly to Price:
+ * - Balanced (ratio = 1.0) -> 1.00x
+ * - Deficit  (ratio >= 1.25) -> up to 1.24x upward price pressure
+ * - Oversupply (ratio <= 0.78) -> down to 0.84x downward price pressure
+ */
+export function getSupplyDemandPressure(
+  stock: number,
+  demand: number
+): SupplyDemandPressure {
+  if (stock <= 0) {
+    return { ratio: 2.5, priceMult: 1.18, state: 'deficit' };
+  }
+  const safeDemand = Math.max(1, demand);
+  const ratio = Number((safeDemand / stock).toFixed(2));
+  const clampedRatio = Math.max(0.25, Math.min(4.0, ratio));
+  const priceMult = Number(
+    Math.max(0.84, Math.min(1.24, Math.exp(Math.log(clampedRatio) * 0.16))).toFixed(3)
+  );
+  const state: SupplyDemandPressure['state'] =
+    ratio >= 1.25 ? 'deficit' : ratio <= 0.78 ? 'oversupply' : 'balanced';
+  return { ratio, priceMult, state };
+}
+
 export function generateCityPrices(
   cityId: string,
   saturationMap: GameState['saturation'],
@@ -232,7 +276,8 @@ export function generateCityPrices(
   isDayOne: boolean = false,
   thirstMap?: Record<string, Record<string, number>>,
   mapEvents?: GlobalMapEvent[],
-  gang?: GameState['gang']
+  gang?: GameState['gang'],
+  syndicateRank: number = 1
 ): { prices: Record<string, MarketPriceEntry>; nextPrng: number } {
   const city = CITY_MAP[cityId] || CITY_MAP.bronx;
   const diff = DIFFICULTY_CONFIGS[difficulty] || DIFFICULTY_CONFIGS.medium;
@@ -240,6 +285,9 @@ export function generateCityPrices(
   const cityThirst = thirstMap?.[cityId] || {};
   const prices: Record<string, MarketPriceEntry> = {};
   let rng = prngState;
+
+  const accessMult = getSyndicateMarketAccessMult(syndicateRank);
+  const runnerDemandMult = 1 + getDistributionDemandBoost(gang);
 
   // Pre-compute category-level high-thirst flags for Substitution Effect
   const thirstyCategories = new Set<string>();
@@ -262,7 +310,8 @@ export function generateCityPrices(
     const thirst = Math.max(0, Math.min(100, Math.round(cityThirst[c.id] ?? 0)));
     const thirstMult = getThirstPriceMultiplier(thirst);
     const volMult = city.traits?.volatilityMult ?? 1.0;
-    const swing = (rPrice.value * 2 - 1) * c.volatility * volMult;
+    // Tighter residual noise (*0.72) because Supply/Demand equilibrium now drives primary price movement
+    const swing = (rPrice.value * 2 - 1) * c.volatility * volMult * 0.72;
     const evMod = getCityMarketEventModifiers(mapEvents, cityId, c.id);
 
     const isSourceSpecialty = cityMult <= 0.72;
@@ -270,6 +319,7 @@ export function generateCityPrices(
     const isHighRiskItem = c.heatFactor >= 1.3 || c.basePrice >= 900;
     const protectStarter = isDayOne && cityId === 'bronx' && c.basePrice <= 120;
 
+    // 1. Determine Macro Market Status FIRST
     let status: MarketItemStatus = 'normal';
     if (!protectStarter) {
       if (thirst >= 55) {
@@ -293,44 +343,22 @@ export function generateCityPrices(
       }
     }
 
-    const satFactor = Math.max(0.32, 1 - sat);
-    let rawPrice = c.basePrice * cityMult * satFactor * thirstMult * evMod.priceMult * (1 + swing);
-
-    if (status === 'crackdown') {
-      rawPrice *= 1.18;
-    } else if (status === 'shortage') {
-      rawPrice = Math.max(rawPrice * (thirst >= 55 ? 1.08 : 1.22), c.basePrice * 1.15);
-    } else if (status === 'surplus') {
-      rawPrice = Math.min(rawPrice * 0.78, c.basePrice * 0.82);
-    }
-
-    const price = Math.max(5, Math.round(rawPrice));
-    const prevPrice = prevPrices?.[c.id]?.price ?? price;
-
-    let trend: 'up' | 'down' | 'flat' = 'flat';
-    if (status === 'surplus') {
-      trend = price < prevPrice ? 'down' : 'flat';
-    } else if (status === 'shortage' || status === 'crackdown' || thirst >= 45) {
-      trend = price >= prevPrice * 0.99 ? 'up' : 'flat';
-    } else if (price > prevPrice * 1.02) {
-      trend = 'up';
-    } else if (price < prevPrice * 0.98) {
-      trend = 'down';
-    }
-
-    const valueDivisor = Math.pow(Math.max(1, c.basePrice / 45), 0.62);
+    // 2. Compute Supply (Stock) & Macro/Player Demand BEFORE Price (Mass-Street vs. Elite/Rare + Demographics)
+    const stockVolScale = getCommodityCityVolumeScale(c.id, city.id, city.type, 'stock');
+    const demandVolScale = getCommodityCityVolumeScale(c.id, city.id, city.type, 'demand');
     const supplyAffinity = cityMult <= 0.72 ? 1.55 : cityMult >= 1.4 ? 0.55 : 1.0;
     const demandAffinity = cityMult >= 1.35 ? 1.45 : cityMult <= 0.72 ? 0.5 : 1.0;
 
-    // Street micro-artisan supply shrinks when Thirst is high
     const thirstStockFactor = Math.max(0.18, 1 - (thirst / 100) * 0.82);
     let rawStock =
-      (city.marketCapacity / valueDivisor) *
+      city.marketCapacity *
+      stockVolScale *
+      accessMult *
       supplyAffinity *
       diff.stockMult *
       thirstStockFactor *
       evMod.stockMult *
-      (0.72 + rQty.value * 0.55);
+      (0.75 + rQty.value * 0.5);
 
     if (status === 'crackdown') rawStock = 0;
     else if (status === 'shortage') rawStock *= 0.35;
@@ -338,27 +366,100 @@ export function generateCityPrices(
 
     const maxStock = status === 'crackdown' ? 0 : Math.max(2, Math.round(rawStock));
 
-    const runnerDemandMult = 1 + getDistributionDemandBoost(gang);
-    let rawDemand =
-      (city.marketCapacity / valueDivisor) *
+    // Macro city demand (independent of personal Runners, so hiring Runners NEVER inflates buy prices!)
+    let macroRawDemand =
+      city.marketCapacity *
+      demandVolScale *
+      accessMult *
       demandAffinity *
       evMod.demandMult *
-      runnerDemandMult *
-      (0.78 + (1 - rQty.value) * 0.5);
+      (0.78 + (1 - rQty.value) * 0.48);
 
-    if (status === 'surplus') rawDemand *= 0.65;
-    if (status === 'shortage') rawDemand *= 1.35;
-    if (sat > 0.15) rawDemand *= Math.max(0.35, 1 - sat);
+    if (status === 'surplus') macroRawDemand *= 0.62;
+    if (status === 'shortage') macroRawDemand *= 1.38;
+    if (sat > 0.15) macroRawDemand *= Math.max(0.35, 1 - sat);
 
     // Substitution Effect: extreme Thirst (>=65) drives street users to cheaper alternatives
     if (thirst >= 65) {
       const escapeFactor = 1 - ((thirst - 65) / 35) * 0.35;
-      rawDemand *= Math.max(0.6, escapeFactor);
+      macroRawDemand *= Math.max(0.6, escapeFactor);
     } else if (thirstyCategories.has(c.category) && thirst < 35) {
-      rawDemand *= 1.25;
+      macroRawDemand *= 1.25;
     }
 
-    const maxDemand = Math.max(4, Math.round(rawDemand));
+    // Enforce strict macro status consistency: Surplus always has In > Dem, Shortage always has Dem > In
+    let macroDemand = Math.max(4, Math.round(macroRawDemand));
+    if (status === 'surplus' && maxStock > 0) {
+      macroDemand = Math.max(4, Math.min(macroDemand, Math.round(maxStock * 0.72)));
+    } else if (status === 'shortage' && maxStock > 0) {
+      macroDemand = Math.max(macroDemand, Math.round(maxStock * 1.4));
+    }
+
+    // Player's actual sell capacity scales with Distribution Network (Runners)
+    let maxDemand = Math.max(4, Math.round(macroDemand * runnerDemandMult));
+    if (status === 'surplus' && maxStock > 0) {
+      // Keep surplus visually coherent (In > Dem) while still granting Runners higher sell room than solo
+      const surplusCap = Math.max(macroDemand, Math.round(maxStock * 0.88));
+      maxDemand = Math.min(maxDemand, surplusCap);
+    }
+
+    // 3. Couple Price Directly to Macro Supply–Demand Equilibrium Pressure
+    const pressure = getSupplyDemandPressure(maxStock, macroDemand);
+    const satFactor = Math.max(0.32, 1 - sat);
+    let rawPrice =
+      c.basePrice *
+      cityMult *
+      satFactor *
+      thirstMult *
+      evMod.priceMult *
+      pressure.priceMult *
+      (1 + swing);
+
+    if (status === 'crackdown') {
+      rawPrice *= 1.12;
+    } else if (status === 'shortage') {
+      rawPrice = Math.max(rawPrice * (thirst >= 55 ? 1.05 : 1.14), c.basePrice * 1.15);
+    } else if (status === 'surplus') {
+      rawPrice = Math.min(rawPrice * 0.86, c.basePrice * 0.84);
+    }
+
+    const prevEntry = prevPrices?.[c.id];
+    const prevPrice = prevEntry?.price ?? Math.max(5, Math.round(rawPrice));
+
+    // Economic Coherence Guard: random noise alone cannot force a red drop in a calm deficit market
+    // (or a random rally in a calm oversupplied market) unless Saturation/Thirst/Events shifted it
+    if (prevEntry) {
+      if (
+        pressure.state === 'deficit' &&
+        status !== 'surplus' &&
+        sat <= 0.15 &&
+        rawPrice < prevPrice
+      ) {
+        rawPrice = Math.max(rawPrice, prevPrice * 0.99);
+      } else if (
+        pressure.state === 'oversupply' &&
+        status !== 'shortage' &&
+        status !== 'crackdown' &&
+        thirst < 25 &&
+        rawPrice > prevPrice
+      ) {
+        rawPrice = Math.min(rawPrice, prevPrice * 1.01);
+      }
+    }
+
+    const price = Math.max(5, Math.round(rawPrice));
+
+    // 4. Honest, Economically Consistent 24h Trend Indicator
+    let trend: 'up' | 'down' | 'flat' = 'flat';
+    if (status === 'surplus') {
+      trend = price < prevPrice * 0.995 ? 'down' : 'flat';
+    } else if (status === 'shortage' || status === 'crackdown' || thirst >= 45) {
+      trend = price >= prevPrice * 0.99 ? 'up' : 'flat';
+    } else if (price > prevPrice * 1.015) {
+      trend = 'up';
+    } else if (price < prevPrice * 0.985) {
+      trend = pressure.state === 'deficit' && sat <= 0.15 ? 'flat' : 'down';
+    }
 
     prices[c.id] = {
       price,

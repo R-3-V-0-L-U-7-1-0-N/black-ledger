@@ -3061,7 +3061,8 @@ export function advanceDays(
       false,
       current.thirst,
       current.mapEvents,
-      current.gang
+      current.gang,
+      current.reputation?.rank ?? 1
     );
     current.prices = pRes.prices;
     current.prngState = pRes.nextPrng;

@@ -1,4 +1,4 @@
-import { Commodity } from '../engine/types';
+import { CityType, Commodity } from '../engine/types';
 
 export const COMMODITIES: Commodity[] = [
   // Cannabis
@@ -275,3 +275,92 @@ export const COMMODITIES: Commodity[] = [
 export const COMMODITY_MAP: Record<string, Commodity> = Object.fromEntries(
   COMMODITIES.map((c) => [c.id, c])
 );
+
+export type CommodityVolumeTier =
+  | 'mass_street'
+  | 'street_bulk'
+  | 'standard'
+  | 'niche'
+  | 'elite'
+  | 'ultra_rare';
+
+export interface CommodityVolumeProfile {
+  tier: CommodityVolumeTier;
+  liquidityMult: number;
+}
+
+/**
+ * Realistic Street vs. Luxury/Boutique Volume Profiles across all 20 commodities:
+ * - mass_street (Spice, Weed, Hashish): massive everyday street turnover
+ * - street_bulk (Xanax, Captagon, Speed, Ecstasy, Crack): high-turnover bulk pills & street stimulants
+ * - standard (Codeine, Shrooms, Ketamine, PCP, Morphine): mid-tier circulation
+ * - niche (LSD): lightweight specialized market
+ * - elite (Oxycodone, Meth, Heroin, Cocaine): concentrated high-value cartel trade
+ * - ultra_rare (DMT, Fentanyl): boutique rare / micro-dosed ultra-lethal supply
+ */
+export const COMMODITY_VOLUME_PROFILES: Record<string, CommodityVolumeProfile> = {
+  spice:     { tier: 'mass_street', liquidityMult: 1.65 },
+  weed:      { tier: 'mass_street', liquidityMult: 1.55 },
+  hashish:   { tier: 'mass_street', liquidityMult: 1.35 },
+  xanax:     { tier: 'street_bulk', liquidityMult: 1.3 },
+  captagon:  { tier: 'street_bulk', liquidityMult: 1.35 },
+  speed:     { tier: 'street_bulk', liquidityMult: 1.2 },
+  ecstasy:   { tier: 'street_bulk', liquidityMult: 1.15 },
+  crack:     { tier: 'street_bulk', liquidityMult: 1.25 },
+  codeine:   { tier: 'standard',    liquidityMult: 1.05 },
+  shrooms:   { tier: 'standard',    liquidityMult: 0.95 },
+  ketamine:  { tier: 'standard',    liquidityMult: 0.95 },
+  pcp:       { tier: 'standard',    liquidityMult: 0.85 },
+  morphine:  { tier: 'standard',    liquidityMult: 0.85 },
+  oxycodone: { tier: 'elite',       liquidityMult: 0.8 },
+  lsd:       { tier: 'niche',       liquidityMult: 0.68 },
+  meth:      { tier: 'elite',       liquidityMult: 0.82 },
+  heroin:    { tier: 'elite',       liquidityMult: 0.78 },
+  cocaine:   { tier: 'elite',       liquidityMult: 0.85 },
+  dmt:       { tier: 'ultra_rare',  liquidityMult: 0.48 },
+  fentanyl:  { tier: 'ultra_rare',  liquidityMult: 0.42 },
+};
+
+/**
+ * Computes realistic base unit volume per city capacity unit, combining:
+ * 1. Unclamped price elasticity `(basePrice / 45)^0.72` (floored at 0.60 so $24 Spice out-volumes $45 Weed)
+ * 2. Commodity market-segment liquidity (mass_street vs. elite/ultra_rare)
+ * 3. City socioeconomic demographics (poor districts favor mass_street; luxury hubs & Manhattan favor elite/rare)
+ */
+export function getCommodityCityVolumeScale(
+  commodityId: string,
+  cityId: string,
+  cityType: CityType,
+  side: 'stock' | 'demand'
+): number {
+  const item = COMMODITY_MAP[commodityId];
+  const basePrice = item?.basePrice ?? 100;
+  const profile = COMMODITY_VOLUME_PROFILES[commodityId] ?? {
+    tier: 'standard' as CommodityVolumeTier,
+    liquidityMult: 1.0,
+  };
+
+  const priceDivisor = Math.pow(Math.max(0.6, basePrice / 45), 0.72);
+  let demoMult = 1.0;
+
+  // Manhattan is a high-income local district; Bronx & Local Docks are working-class street markets
+  const isWealthyHub =
+    cityType === 'luxury' || cityType === 'haven' || cityId === 'manhattan';
+  const isWorkingClassLocal = cityType === 'local' && cityId !== 'manhattan';
+
+  if (isWorkingClassLocal) {
+    if (profile.tier === 'mass_street' || profile.tier === 'street_bulk') {
+      demoMult = 1.2;
+    } else if (profile.tier === 'elite' || profile.tier === 'ultra_rare') {
+      demoMult = 0.75;
+    }
+  } else if (isWealthyHub) {
+    if (profile.tier === 'elite' || profile.tier === 'ultra_rare') {
+      demoMult = side === 'demand' ? 1.25 : 0.9;
+    } else if (profile.tier === 'mass_street') {
+      demoMult = 0.85;
+    }
+  }
+
+  return (profile.liquidityMult * demoMult) / priceDivisor;
+}

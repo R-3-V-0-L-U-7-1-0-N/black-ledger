@@ -1,5 +1,5 @@
 import { CITY_MAP } from '../data/cities';
-import { COMMODITY_MAP } from '../data/commodities';
+import { COMMODITY_MAP, getCommodityCityVolumeScale } from '../data/commodities';
 import {
   BANK_CONSTANTS,
   CARGO_UPGRADES,
@@ -467,14 +467,18 @@ export function estimateCargoPayoutInCity(
       )
     );
 
-    // Mirror market.ts demand formula (average roll ~1.03)
-    const valueDivisor = Math.pow(Math.max(1, item.basePrice / 45), 0.62);
+    // Mirror market.ts demand formula (Mass-Street vs. Elite/Rare + Demographics + Rank Access)
+    const rankNum = Math.max(1, Math.min(10, Math.floor(state.reputation?.rank ?? 1)));
+    const accessMult = 1 + (rankNum - 1) * 0.08;
+    const demandVolScale = getCommodityCityVolumeScale(cid, city.id, city.type, 'demand');
     const demandAffinity = cityMult >= 1.35 ? 1.45 : cityMult <= 0.72 ? 0.5 : 1.0;
     const satDemandPenalty = sat > 0.15 ? Math.max(0.35, 1 - sat) : 1.0;
     const estDayDemand = Math.max(
       4,
       Math.round(
-        (city.marketCapacity / valueDivisor) *
+        city.marketCapacity *
+          demandVolScale *
+          accessMult *
           demandAffinity *
           evMod.demandMult *
           satDemandPenalty
