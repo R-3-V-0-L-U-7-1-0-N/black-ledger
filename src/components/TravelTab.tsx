@@ -24,6 +24,7 @@ import {
   isCrossBorderRoute,
 } from '../engine/market';
 import { isLayingLow } from '../engine/heatOps';
+import { isWantedNoFlyActive } from '../engine/wanted';
 import {
   estimateCargoPayoutInCity,
   getActiveCityEvent,
@@ -284,7 +285,7 @@ export const TravelTab: React.FC<Props> = ({
                 const noFlyBlocked =
                   !isHere &&
                   crossBorder &&
-                  heatFx.internationalBlocked &&
+                  (heatFx.internationalBlocked || isWantedNoFlyActive(state)) &&
                   !state.gang.hasFakePassport &&
                   !bribeApplies;
 
@@ -498,7 +499,7 @@ export const TravelTab: React.FC<Props> = ({
                       ) : noFlyBlocked ? (
                         <span className="inline-flex items-center gap-1 text-rose-400 font-bold text-[11px]">
                           <Lock className="w-3.5 h-3.5" />
-                          {isAr ? 'حظر سفر (Heat 80%+)' : 'No-Fly (Heat 80%+)'}
+                          {isAr ? 'حظر سفر (Heat 80%+ / 3★+)' : 'No-Fly (Heat 80%+ / 3★+)'}
                         </span>
                       ) : (
                         <button

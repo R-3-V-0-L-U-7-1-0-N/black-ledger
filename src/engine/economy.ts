@@ -19,7 +19,7 @@ import {
   applyTradeSaturation,
   getCargoCapacity,
   getCargoUsed,
-  getHeatEffects,
+  getEffectiveBrokerTax,
   getThirstPriceMultiplier,
 } from './market';
 import { nextRand } from './prng';
@@ -442,8 +442,8 @@ export function hoardMarketToStash(
   const actualQty = Math.min(safeQty, entry.stock ?? 0, maxFit);
   if (actualQty <= 0) return state;
 
-  const heatFx = getHeatEffects(state.heat);
-  const unitPrice = Math.round(entry.price * (1 + heatFx.brokerTax));
+  const brokerTax = getEffectiveBrokerTax(state);
+  const unitPrice = Math.round(entry.price * (1 + brokerTax));
   const cost = unitPrice * actualQty;
   const paid = spendAnyCash(state, cost, false);
   if (!paid) return state;
@@ -678,12 +678,12 @@ export function peakDumpStash(state: GameState, commodityId: string, actorId: st
   if (sellQty <= 0) return state;
 
   const thirstBefore = state.thirst?.[state.cityId]?.[commodityId] ?? entry.thirst ?? 0;
-  const heatFx = getHeatEffects(state.heat);
+  const brokerTax = getEffectiveBrokerTax(state);
   const policyCfg = CARTEL_POLICY_CONFIG[state.cartelPolicy || 'balanced'];
   const policyMult = thirstBefore >= 40 ? policyCfg.priceMult : 1.0;
   const unitPrice = Math.max(
     1,
-    Math.round(entry.price * stashed.purity * policyMult * (1 - heatFx.brokerTax))
+    Math.round(entry.price * stashed.purity * policyMult * (1 - brokerTax))
   );
   const revenue = unitPrice * sellQty;
 
@@ -1392,7 +1392,7 @@ export function processLivingEconomyTick(
         const tVal = nextThirst[cid]?.[itemId] ?? 0;
         const satVal = nextSaturation[cid]?.[itemId] ?? 0;
         const dripPolicyMult = tVal >= 40 ? policyCfg.priceMult : 1.0;
-        const dripBrokerTax = getHeatEffects(state.heat).brokerTax;
+        const dripBrokerTax = getEffectiveBrokerTax(state);
         const estUnit = Math.max(
           5,
           Math.round(
@@ -1465,7 +1465,7 @@ export function processLivingEconomyTick(
             Math.max(1, Math.round(l.qty * (0.35 + rBuy.value * 0.5)))
           );
           // ENG-32: Apply brokerTax, real realized profit for RP (0 RP on loss!), and minor wholesale Heat
-          const wlBrokerTax = getHeatEffects(state.heat).brokerTax;
+          const wlBrokerTax = getEffectiveBrokerTax(state);
           const netUnit = Math.max(1, Math.round(l.unitPrice * (1 - wlBrokerTax)));
           const rev = sellQty * netUnit;
           const realizedWlProfit = (netUnit - (l.origAvgCost ?? l.unitPrice)) * sellQty;

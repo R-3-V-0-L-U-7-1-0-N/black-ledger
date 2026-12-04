@@ -374,11 +374,11 @@ export function isBankrupt(
   if (totalLiquid <= 0) return true;
 
   // ENG-48: Daily upkeep only drains pocketCash (never bank Checking/Offshore).
-  const heatFx = getHeatEffects(state.heat);
+  const brokerTax = getEffectiveBrokerTax(state);
   let cheapestBuyPrice = Infinity;
   for (const entry of Object.values(state.prices || {})) {
     if (!entry || (entry.stock ?? 0) <= 0) continue;
-    const eff = Math.round(entry.price * (1 + heatFx.brokerTax));
+    const eff = Math.round(entry.price * (1 + brokerTax));
     if (eff < cheapestBuyPrice) cheapestBuyPrice = eff;
   }
 

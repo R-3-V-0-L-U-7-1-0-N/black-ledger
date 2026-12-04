@@ -45,6 +45,7 @@ import {
 } from '../engine/economy';
 import { MarketMatrixView, MarketRowData } from './MarketMatrixView';
 import { isLayingLow } from '../engine/heatOps';
+import { isWantedNoFlyActive } from '../engine/wanted';
 import { formatSignedMoney } from '../utils/format';
 
 interface Props {
@@ -157,6 +158,7 @@ export const MarketTab: React.FC<Props> = ({
   const freeCargo = Math.max(0, getCargoCapacity(state) - getCargoUsed(state.inventory));
   const heatFx = getHeatEffects(state.heat);
   const effectiveBrokerTax = getEffectiveBrokerTax(state);
+  const intlNoFly = heatFx.internationalBlocked || isWantedNoFlyActive(state);
   const bulkMarket = normalizeBulkMarketState(state.bulkMarket);
   const convoyEscortFp = estimateConvoyEscortFp(state);
   const layingLow = isLayingLow(state);
@@ -440,24 +442,28 @@ export const MarketTab: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Heat Penalty Banner */}
-      {heatFx.brokerTax > 0 && (
+      {/* Heat / Alignment Penalty & No-Fly Banner */}
+      {(effectiveBrokerTax > 0 || intlNoFly) && (
         <div className="flex items-center gap-2 bg-rose-950/40 border border-rose-500/40 text-rose-200 px-3 py-2 rounded-xl text-xs">
           <Flame className="w-4 h-4 text-rose-400 shrink-0" />
           <span>
             {isAr
-              ? `تحذير Heat مرتفع (${Math.round(state.heat)}%): الوسطاء يفرضون عمولة مخاطرة ${Math.round(
-                  heatFx.brokerTax * 100
-                )}% على الشراء والبيع${
-                  heatFx.internationalBlocked
-                    ? ' + السفر الدولي مغلق بدون جواز مزور أو رشوة!'
+              ? `${
+                  effectiveBrokerTax > 0
+                    ? `ضريبة الوسطاء (${Math.round(effectiveBrokerTax * 100)}% على الشراء والبيع بسبب Heat/السمعة)`
+                    : 'قائمة الترقب الدولية (Wanted 3★+)'
+                }${
+                  intlNoFly
+                    ? ' • السفر الدولي مغلق بدون جواز مزور أو رشوة!'
                     : '.'
                 }`
-              : `High Heat Alert (${Math.round(state.heat)}%): Brokers charge a ${Math.round(
-                  heatFx.brokerTax * 100
-                )}% risk tax on buys/sells${
-                  heatFx.internationalBlocked
-                    ? ' + International flights locked without Fake Passport or Bribe!'
+              : `${
+                  effectiveBrokerTax > 0
+                    ? `Broker Risk Tax (${Math.round(effectiveBrokerTax * 100)}% on buys/sells from Heat & Alignment)`
+                    : 'Airport Watchlist (Wanted 3★+)'
+                }${
+                  intlNoFly
+                    ? ' • International flights locked without Fake Passport or Bribe!'
                     : '.'
                 }`}
           </span>
@@ -545,7 +551,7 @@ export const MarketTab: React.FC<Props> = ({
             <MarketMatrixView
               rows={marketRows}
               lang={lang}
-              brokerTax={heatFx.brokerTax}
+              brokerTax={effectiveBrokerTax}
               hasLocalStash={Boolean(localStash)}
               locked={layingLow || isCrisis}
               onBuy={onBuy}
@@ -712,9 +718,9 @@ export const MarketTab: React.FC<Props> = ({
                     </div>
 
                     {/* Optional Effective Tax / Unit Profit Row */}
-                    {(heatFx.brokerTax > 0 || ownedQty > 0) && (
+                    {(effectiveBrokerTax > 0 || ownedQty > 0) && (
                       <div className="flex items-center justify-between gap-2 text-[11px] font-mono px-0.5">
-                        {heatFx.brokerTax > 0 ? (
+                        {effectiveBrokerTax > 0 ? (
                           <span className="text-rose-400">
                             {isAr ? 'ش:' : 'B:'} ${buyUnitPrice.toLocaleString()} •{' '}
                             {isAr ? 'ب:' : 'S:'} ${sellUnitPrice.toLocaleString()}
@@ -911,7 +917,7 @@ export const MarketTab: React.FC<Props> = ({
                             <TrendingDown className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                           )}
                         </div>
-                        {heatFx.brokerTax > 0 && (
+                        {effectiveBrokerTax > 0 && (
                           <div className="text-[10px] text-rose-400 font-normal leading-tight mt-0.5">
                             <div>
                               {isAr ? 'ش:' : 'B:'} ${buyUnitPrice.toLocaleString()}

@@ -16,7 +16,7 @@ import { CARGO_UPGRADES } from '../data/upgrades';
 import {
   getCargoCapacity,
   getCargoUsed,
-  getHeatEffects,
+  getEffectiveBrokerTax,
 } from '../engine/market';
 import { CARTEL_POLICY_CONFIG, getStashUsedWeight } from '../engine/economy';
 import { isLayingLow } from '../engine/heatOps';
@@ -73,7 +73,7 @@ export const CargoModal: React.FC<Props> = ({
 
   const baseCargo = CARGO_UPGRADES[state.cargoLevel]?.capacity ?? 100;
   const runnerCargo = Math.max(0, cargoCap - baseCargo);
-  const heatFx = getHeatEffects(state.heat);
+  const brokerTax = getEffectiveBrokerTax(state);
   const policy = state.cartelPolicy || 'balanced';
   const localStash = state.stashHouses?.[state.cityId];
   const localStashFree = localStash
@@ -93,7 +93,7 @@ export const CargoModal: React.FC<Props> = ({
       const livePrice = entry?.price ?? item.basePrice;
       const sellUnit = Math.max(
         1,
-        Math.round(livePrice * purity * policyMult * (1 - heatFx.brokerTax))
+        Math.round(livePrice * purity * policyMult * (1 - brokerTax))
       );
       const totalWeight = Math.round(inv.qty * item.weight * 100) / 100;
       const totalBookCost = Math.round(inv.qty * inv.avgCost);

@@ -90,6 +90,7 @@ import {
   doesCustomsBribeApply,
   generateCityPrices,
   getCustomsBribeCost,
+  getEffectiveBrokerTax,
   getHeatEffects,
   getNetWorth,
   isCrossBorderRoute,
@@ -127,6 +128,7 @@ import {
   executeBlackmailOfficial,
   executeDirectThreat,
   gatherAgencyIntel,
+  isWantedNoFlyActive,
 } from '../src/engine/wanted';
 import {
   executeFamilyExtort,
@@ -861,7 +863,7 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
       const availFunds = p.state.dirtyCash + p.state.cleanCash + p.state.bank.checking;
       const blockedByNoFly =
         crossBorder &&
-        getHeatEffects(p.state.heat).internationalBlocked &&
+        (getHeatEffects(p.state.heat).internationalBlocked || isWantedNoFlyActive(p.state)) &&
         !p.state.gang.hasFakePassport &&
         !bribeApp;
       const travelStillValid = Boolean(
@@ -1659,7 +1661,7 @@ io.on('connection', (socket) => {
           const boughtQty = prevQty - (updated ? updated.qty : 0);
           if (boughtQty > 0 && listing.isHuman && room.players[listing.sellerId]) {
             const sellerSlot = room.players[listing.sellerId];
-            const sellerBrokerTax = getHeatEffects(sellerSlot.state.heat).brokerTax;
+            const sellerBrokerTax = getEffectiveBrokerTax(sellerSlot.state);
             const netUnit = Math.max(1, Math.round(listing.unitPrice * (1 - sellerBrokerTax)));
             const rev = boughtQty * netUnit;
             const p2pProfit = (netUnit - (listing.origAvgCost ?? listing.unitPrice)) * boughtQty;
@@ -2153,7 +2155,7 @@ io.on('connection', (socket) => {
             const heatFx = getHeatEffects(slot.state.heat);
             const blockedByNoFly =
               crossBorder &&
-              heatFx.internationalBlocked &&
+              (heatFx.internationalBlocked || isWantedNoFlyActive(slot.state)) &&
               !slot.state.gang.hasFakePassport &&
               !bribeApplies;
             const bribeCost = bribeApplies
