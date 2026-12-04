@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { formatSignedMoney } from '../utils/format';
+import { subscribeNestedBack } from '../utils/nativeBridge';
 import {
   Flame,
   Lock,
@@ -290,15 +291,28 @@ export const MarketMatrixView: React.FC<Props> = ({
   const [selectedId, setSelectedId] = useState<string>(rows[0]?.c.id || 'weed');
   const [mobileSheetOpen, setMobileSheetOpen] = useState<boolean>(false);
 
-  // Close mobile ticket sheet on Escape
+  // Close mobile ticket sheet on Escape AND Android Hardware Back
   useEffect(() => {
     if (!mobileSheetOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMobileSheetOpen(false);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const unsubBack = subscribeNestedBack(() => setMobileSheetOpen(false));
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      unsubBack();
+    };
   }, [mobileSheetOpen]);
+
+  // P0 Fix: Keep useCallback strictly above early return so hook order never violates Rules of Hooks
+  const handleTileSelect = useCallback((id: string) => {
+    setSelectedId(id);
+    // On phones (< 768px), tapping any tile opens the thumb Trade Ticket sheet immediately
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setMobileSheetOpen(true);
+    }
+  }, []);
 
   if (rows.length === 0) return null;
 
@@ -322,14 +336,6 @@ export const MarketMatrixView: React.FC<Props> = ({
     maxSell,
     maxHoard,
   } = activeRow;
-
-  const handleTileSelect = useCallback((id: string) => {
-    setSelectedId(id);
-    // On phones (< 768px), tapping any tile opens the thumb Trade Ticket sheet immediately
-    if (typeof window !== 'undefined' && window.innerWidth < 768) {
-      setMobileSheetOpen(true);
-    }
-  }, []);
 
   const showHoard = Boolean(hasLocalStash && onHoardStash);
 

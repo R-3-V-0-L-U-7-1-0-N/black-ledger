@@ -13,6 +13,7 @@ export interface RoomStore {
 
 const LOCAL_STORE_PATH = path.resolve(process.cwd(), 'server', '.rooms-store.json');
 const SAVE_DEBOUNCE_MS = 1200;
+const STALE_ROOM_HOURS = 24;
 
 export function createRoomStore(): RoomStore {
   const dbUrl = process.env.DATABASE_URL?.trim();
@@ -21,10 +22,41 @@ export function createRoomStore(): RoomStore {
   let pool: Pool | null = null;
   const pendingTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const pendingPayloads = new Map<string, unknown>();
+  const roomQueues = new Map<string, Promise<void>>();
+  const deletedRooms = new Set<string>();
   let localCache: Record<string, unknown> = {};
   let localWriteQueue: Promise<void> = Promise.resolve();
 
+  const enqueueRoomOp = (code: string, task: () => Promise<void>): Promise<void> => {
+    const prev = roomQueues.get(code) ?? Promise.resolve();
+    const next = prev
+      .catch(() => {})
+      .then(task)
+      .finally(() => {
+        if (roomQueues.get(code) === next) {
+          roomQueues.delete(code);
+        }
+      });
+    roomQueues.set(code, next);
+    return next;
+  };
+
+  const writeLocalFileAtomic = (snapshot: string): Promise<void> => {
+    const tmpPath = `${LOCAL_STORE_PATH}.tmp`;
+    localWriteQueue = localWriteQueue
+      .then(async () => {
+        await fs.mkdir(path.dirname(LOCAL_STORE_PATH), { recursive: true });
+        await fs.writeFile(tmpPath, snapshot, 'utf8');
+        await fs.rename(tmpPath, LOCAL_STORE_PATH);
+      })
+      .catch((err) => {
+        console.error('[Store] Local atomic file write failed:', err);
+      });
+    return localWriteQueue;
+  };
+
   const writeRoomNow = async (code: string, data: unknown): Promise<void> => {
+    if (deletedRooms.has(code)) return;
     if (pool) {
       const payloadJson = JSON.stringify(data);
       const sql = `INSERT INTO black_ledger_rooms (code, payload, updated_at)
@@ -34,24 +66,17 @@ export function createRoomStore(): RoomStore {
       try {
         await pool.query(sql, [code, payloadJson]);
       } catch (firstErr) {
+        if (deletedRooms.has(code)) return;
         console.warn(`[Store] Transient Postgres write error for room ${code}, retrying once...`, firstErr);
         await new Promise<void>((resolve) => setTimeout(resolve, 500));
+        if (deletedRooms.has(code)) return;
         await pool.query(sql, [code, payloadJson]);
       }
       return;
     }
 
     localCache[code] = data;
-    const snapshot = JSON.stringify(localCache);
-    localWriteQueue = localWriteQueue
-      .then(async () => {
-        await fs.mkdir(path.dirname(LOCAL_STORE_PATH), { recursive: true });
-        await fs.writeFile(LOCAL_STORE_PATH, snapshot, 'utf8');
-      })
-      .catch((err) => {
-        console.error('[Store] Local file write failed:', err);
-      });
-    await localWriteQueue;
+    await writeLocalFileAtomic(JSON.stringify(localCache));
   };
 
   return {
@@ -92,13 +117,21 @@ export function createRoomStore(): RoomStore {
           localCache = {};
         }
         console.log(
-          '[Store] DATABASE_URL not set — using local file fallback (server/.rooms-store.json).'
+          '[Store] DATABASE_URL not set — using local atomic file fallback (server/.rooms-store.json).'
         );
       }
     },
 
     async loadAll<T>(): Promise<Record<string, T>> {
       if (pool) {
+        await pool
+          .query(
+            `DELETE FROM black_ledger_rooms WHERE updated_at < NOW() - ($1::int * INTERVAL '1 hour')`,
+            [STALE_ROOM_HOURS]
+          )
+          .catch((err) => {
+            console.warn('[Store] Failed to prune stale rooms:', err);
+          });
         const res = await pool.query<{ code: string; payload: T }>(
           `SELECT code, payload FROM black_ledger_rooms`
         );
@@ -112,6 +145,7 @@ export function createRoomStore(): RoomStore {
     },
 
     scheduleSave(code: string, data: unknown): void {
+      deletedRooms.delete(code);
       pendingPayloads.set(code, data);
       const existing = pendingTimers.get(code);
       if (existing) clearTimeout(existing);
@@ -120,8 +154,8 @@ export function createRoomStore(): RoomStore {
         pendingTimers.delete(code);
         const latest = pendingPayloads.get(code);
         pendingPayloads.delete(code);
-        if (latest !== undefined) {
-          writeRoomNow(code, latest).catch((err) => {
+        if (latest !== undefined && !deletedRooms.has(code)) {
+          enqueueRoomOp(code, () => writeRoomNow(code, latest)).catch((err) => {
             console.error(`[Store] Failed to persist room ${code}:`, err);
           });
         }
@@ -130,6 +164,7 @@ export function createRoomStore(): RoomStore {
     },
 
     async deleteRoom(code: string): Promise<void> {
+      deletedRooms.add(code);
       const existing = pendingTimers.get(code);
       if (existing) {
         clearTimeout(existing);
@@ -137,34 +172,27 @@ export function createRoomStore(): RoomStore {
       }
       pendingPayloads.delete(code);
 
-      if (pool) {
-        await pool.query(`DELETE FROM black_ledger_rooms WHERE code = $1`, [code]);
-        return;
-      }
-
-      delete localCache[code];
-      const snapshot = JSON.stringify(localCache);
-      localWriteQueue = localWriteQueue
-        .then(async () => {
-          await fs.mkdir(path.dirname(LOCAL_STORE_PATH), { recursive: true });
-          await fs.writeFile(LOCAL_STORE_PATH, snapshot, 'utf8');
-        })
-        .catch(() => {});
-      await localWriteQueue;
+      await enqueueRoomOp(code, async () => {
+        if (pool) {
+          await pool.query(`DELETE FROM black_ledger_rooms WHERE code = $1`, [code]);
+          return;
+        }
+        delete localCache[code];
+        await writeLocalFileAtomic(JSON.stringify(localCache));
+      });
     },
 
     async flushAll(): Promise<void> {
-      const tasks: Promise<void>[] = [];
       for (const [code, timer] of pendingTimers.entries()) {
         clearTimeout(timer);
         pendingTimers.delete(code);
         const payload = pendingPayloads.get(code);
         pendingPayloads.delete(code);
-        if (payload !== undefined) {
-          tasks.push(writeRoomNow(code, payload));
+        if (payload !== undefined && !deletedRooms.has(code)) {
+          void enqueueRoomOp(code, () => writeRoomNow(code, payload));
         }
       }
-      await Promise.allSettled(tasks);
+      await Promise.allSettled([localWriteQueue, ...Array.from(roomQueues.values())]);
       if (pool) {
         await pool.end().catch(() => {});
       }

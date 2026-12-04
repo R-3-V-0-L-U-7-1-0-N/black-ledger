@@ -20,6 +20,7 @@ import {
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { GameState, Lang } from '../engine/types';
 import { getLoanSharkStatus } from '../engine/loanShark';
+import { isLayingLow } from '../engine/heatOps';
 import { CITY_MAP } from '../data/cities';
 import {
   getActiveCityEvent,
@@ -106,7 +107,10 @@ export const BankFrontTab: React.FC<Props> = ({
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
 
   const isCrisis =
-    state.gameOver || Boolean(state.activeRaid) || Boolean(state.activeTrial);
+    state.gameOver ||
+    Boolean(state.activeRaid) ||
+    Boolean(state.activeTrial) ||
+    Boolean(state.council?.electionPending);
   const totalAllFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
   const bankInvestable = state.cleanCash + state.bank.checking;
 
@@ -142,14 +146,18 @@ export const BankFrontTab: React.FC<Props> = ({
   );
 
   const loanStatus = getLoanSharkStatus(state);
+  const hasStashStock = Object.values(state.stashHouses || {}).some((h) =>
+    Object.values(h?.items || {}).some((it) => it && it.qty > 0)
+  );
   const canStreetHustle =
     !isCrisis &&
-    !state.council?.electionPending &&
+    !isLayingLow(state) &&
     diff.allowStreetHustle &&
     !state.hustledToday &&
     state.dirtyCash + state.cleanCash + (state.bank.checking || 0) + (state.bank.offshore || 0) < 500 &&
     Object.keys(state.inventory).length === 0 &&
-    (state.assets?.length ?? 0) === 0;
+    (state.assets?.length ?? 0) === 0 &&
+    !hasStashStock;
 
   return (
     <div className="space-y-4 text-xs">

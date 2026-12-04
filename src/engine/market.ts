@@ -6,6 +6,8 @@ import {
   FRONT_UPGRADES,
   RUNNER_RANKS,
   RUNNER_TIERS,
+  getDistributionDemandBoost,
+  getSyndicateCustomsCover,
   normalizeGangState,
 } from '../data/upgrades';
 import {
@@ -216,7 +218,8 @@ export function generateCityPrices(
   difficulty: DifficultyLevel = 'medium',
   isDayOne: boolean = false,
   thirstMap?: Record<string, Record<string, number>>,
-  mapEvents?: GlobalMapEvent[]
+  mapEvents?: GlobalMapEvent[],
+  gang?: GameState['gang']
 ): { prices: Record<string, MarketPriceEntry>; nextPrng: number } {
   const city = CITY_MAP[cityId] || CITY_MAP.bronx;
   const diff = DIFFICULTY_CONFIGS[difficulty] || DIFFICULTY_CONFIGS.medium;
@@ -322,10 +325,12 @@ export function generateCityPrices(
 
     const maxStock = status === 'crackdown' ? 0 : Math.max(2, Math.round(rawStock));
 
+    const runnerDemandMult = 1 + getDistributionDemandBoost(gang);
     let rawDemand =
       (city.marketCapacity / valueDivisor) *
       demandAffinity *
       evMod.demandMult *
+      runnerDemandMult *
       (0.78 + (1 - rQty.value) * 0.5);
 
     if (status === 'surplus') rawDemand *= 0.65;
@@ -405,12 +410,14 @@ export function decayAllSaturation(
 
 export function decayRouteHeat(
   routeHeat: Record<string, number> | undefined,
-  daysPassed: number
+  daysPassed: number,
+  bonusDecayPerDay: number = 0
 ): Record<string, number> {
   if (!routeHeat) return {};
+  const perDay = 3 + Math.max(0, bonusDecayPerDay);
   const next: Record<string, number> = {};
   for (const [key, val] of Object.entries(routeHeat)) {
-    const decayed = Math.max(0, val - 3 * daysPassed);
+    const decayed = Math.max(0, val - perDay * daysPassed);
     if (decayed > 0) next[key] = decayed;
   }
   return next;
@@ -462,14 +469,10 @@ export function calculateCustomsRisk(
     diff.customsRiskMult *
     evCustoms.riskMult;
 
-  const normGang = normalizeGangState(state.gang);
   const frontRed = FRONT_UPGRADES[state.frontLevel]?.customsReduction ?? 0;
   const cargoRed = CARGO_UPGRADES[state.cargoLevel]?.customsReduction ?? 0;
-  const syndicateCover = Math.min(
-    0.16,
-    normGang.runnerUnits.lieutenants * 0.015 + normGang.runnerUnits.capos * 0.03
-  );
-  risk *= Math.max(0.24, 1 - frontRed - cargoRed - syndicateCover);
+  const syndicateCover = getSyndicateCustomsCover(state.gang);
+  risk *= Math.max(0.2, 1 - frontRed - cargoRed - syndicateCover);
 
   if (withBribe) {
     risk *= 0.45;
@@ -482,6 +485,12 @@ export function getCustomsBribeCost(state: GameState, targetCityId: string): num
   if (!doesCustomsBribeApply(state, targetCityId)) return 0;
   const target = CITY_MAP[targetCityId];
   const cargoUsed = getCargoUsed(state.inventory);
+  let cargoBaseValue = 0;
+  for (const [id, item] of Object.entries(state.inventory || {})) {
+    if (item && item.qty > 0 && COMMODITY_MAP[id]) {
+      cargoBaseValue += item.qty * COMMODITY_MAP[id].basePrice * (item.purity ?? 1);
+    }
+  }
   const heatFx = getHeatEffects(state.heat);
   const routeKey = getRouteKey(state.cityId, targetCityId);
   const rHeat = state.routeHeat?.[routeKey] ?? 0;
@@ -489,11 +498,14 @@ export function getCustomsBribeCost(state: GameState, targetCityId: string): num
 
   const cityBribeMult = target.traits?.bribeCostMult ?? 1.0;
   const evCustoms = getCityCustomsEventModifiers(state.mapEvents, targetCityId);
+  const syndicateBribeMult = 1 - getSyndicateCustomsCover(state.gang);
+  const valueCut = cargoBaseValue * 0.042;
   const base =
-    (target.travelCost * 0.85 + cargoUsed * 16) *
+    (target.travelCost * 0.85 + cargoUsed * 16 + valueCut) *
     heatFx.bribeMult *
     routeMult *
     cityBribeMult *
-    evCustoms.bribeMult;
+    evCustoms.bribeMult *
+    syndicateBribeMult;
   return Math.max(1000, Math.round(base / 100) * 100);
 }

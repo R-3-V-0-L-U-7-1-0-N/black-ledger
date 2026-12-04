@@ -30,6 +30,7 @@ import {
   decayAllSaturation,
   decayRouteHeat,
   generateCityPrices,
+  getCargoCapacity,
   getCargoUsed,
   getNetWorth,
 } from './market';
@@ -414,9 +415,11 @@ function applyRelocationAndTime(
   | 'saturation'
   | 'routeHeat'
   | 'mapEvents'
+  | 'wholesaleListings'
   | 'prices'
   | 'prngState'
   | 'launderedToday'
+  | 'bankDepositedToday'
   | 'hustledToday'
   | 'gameOver'
   | 'victory'
@@ -429,12 +432,19 @@ function applyRelocationAndTime(
 
   const nextSat =
     daysElapsed > 0 ? decayAllSaturation(state.saturation, daysElapsed) : state.saturation;
+  const driverBonus = state.gang?.hasDriver ? 1 : 0;
   const nextRouteHeat =
-    daysElapsed > 0 ? decayRouteHeat(state.routeHeat, daysElapsed) : state.routeHeat;
+    daysElapsed > 0 ? decayRouteHeat(state.routeHeat, daysElapsed, driverBonus) : state.routeHeat;
   const nextMapEvents =
     daysElapsed > 0
       ? (state.mapEvents || []).filter((ev) => ev.expiresDay > nextDay)
       : state.mapEvents || [];
+  const nextListings =
+    daysElapsed > 0
+      ? (state.wholesaleListings || []).filter(
+          (l) => l.qty > 0 && (l.isHuman || l.expiresDay > nextDay)
+        )
+      : state.wholesaleListings || [];
 
   const pRes = generateCityPrices(
     targetCityId,
@@ -444,7 +454,8 @@ function applyRelocationAndTime(
     state.difficulty || 'medium',
     false,
     state.thirst,
-    nextMapEvents
+    nextMapEvents,
+    state.gang
   );
 
   return {
@@ -453,9 +464,11 @@ function applyRelocationAndTime(
     saturation: nextSat,
     routeHeat: nextRouteHeat,
     mapEvents: nextMapEvents,
+    wholesaleListings: nextListings,
     prices: pRes.prices,
     prngState: pRes.nextPrng,
     launderedToday: daysElapsed > 0 ? 0 : state.launderedToday,
+    bankDepositedToday: daysElapsed > 0 ? 0 : state.bankDepositedToday ?? 0,
     hustledToday: daysElapsed > 0 ? false : state.hustledToday,
     gameOver: reachedMax ? true : state.gameOver,
     victory: reachedMax ? !isConviction : state.victory,
@@ -531,12 +544,12 @@ export function createRaidEncounter(
     ? Math.min(10, Math.max(5, Math.round(state.heat / 10)))
     : Math.min(6, Math.max(2, Math.round(state.heat / 16)));
 
-  // Rebalanced Combat ROI curve (v9.2): proportional scaling on Easy/Medium, still brutal on Hard/Legendary
+  // Rebalanced Combat ROI curve: armed cartels reliably outgun Police & compete fiercely vs FBI
   const wealthScale = isFBI
-    ? Math.min(2200, Math.floor(Math.sqrt(Math.max(0, netWorth) / 1000) * 10.5))
-    : Math.min(220, Math.floor(Math.sqrt(Math.max(0, netWorth) / 1000) * 2.8));
+    ? Math.min(1400, Math.floor(Math.sqrt(Math.max(0, netWorth) / 1000) * 7.5))
+    : Math.min(180, Math.floor(Math.sqrt(Math.max(0, netWorth) / 1000) * 2.3));
 
-  const baseReq = isFBI ? 90 + severity * 38 + wealthScale : 20 + severity * 18 + wealthScale;
+  const baseReq = isFBI ? 75 + severity * 30 + wealthScale : 18 + severity * 16 + wealthScale;
   const requiredFirepower = Math.round(baseReq * diff.raidPowerMult);
 
   const deployment = computeCombatDeployment(state);
@@ -720,10 +733,23 @@ function applyFirefightAttrition(
     const targetDeaths = Math.min(deployment.totalFighters, baseLoss);
     let deathsLeft = targetDeaths;
 
+    // Only fighters locally deployed (not garrisoned in remote cities) can take local firefight casualties
+    let remoteGarrison = (state.assets || []).reduce(
+      (sum, a) => (a.cityId !== state.cityId ? sum + Math.max(0, a.garrison || 0) : sum),
+      0
+    );
+    const localAvailCombat: Record<CombatRankId, number> = { ...nextCombat };
     const casualtyOrder: CombatRankId[] = ['soldiers', 'sicarios', 'militia', 'specops'];
+    for (const rId of casualtyOrder) {
+      if (remoteGarrison <= 0) break;
+      const take = Math.min(remoteGarrison, localAvailCombat[rId] || 0);
+      localAvailCombat[rId] = Math.max(0, (localAvailCombat[rId] || 0) - take);
+      remoteGarrison -= take;
+    }
+
     for (const rankId of casualtyOrder) {
       if (deathsLeft <= 0) break;
-      const avail = nextCombat[rankId];
+      const avail = localAvailCombat[rankId];
       if (avail <= 0) continue;
 
       const rankCfg = COMBAT_RANK_MAP[rankId];
@@ -900,13 +926,15 @@ export function resolveRaidChoice(
       // Break Police Win -> Heat 100% FBI death spiral without ever REDUCING Heat if already > 82% (S1.8)
       const nextWinHeat =
         raid.agency === 'fbi'
-          ? Math.min(100, Math.max(92, Math.round((state.heat + 10) * 10) / 10))
+          ? Math.min(100, Math.max(88, Math.round((state.heat + 6) * 10) / 10))
           : Math.min(100, Math.max(state.heat, Math.min(82, Math.round((state.heat + 18) * 10) / 10)));
+      const immunityDays = raid.agency === 'fbi' ? 4 : 3;
 
       let winState: GameState = {
         ...state,
         prngState: attr.nextPrng,
         heat: nextWinHeat,
+        raidImmunityUntilDay: Math.max(state.raidImmunityUntilDay ?? 0, state.day + immunityDays),
         gang: attr.nextGang,
         assets: clampAssetGarrisons(state.assets, attr.nextGang.enforcers),
         activeRaid: null,
@@ -1049,6 +1077,27 @@ export function resolveRaidChoice(
         ? ` ($${paid.usedFromChecking.toLocaleString()} drawn from Checking)`
         : '';
 
+    const nextInvFg = { ...state.inventory };
+    const newCapFg = getCargoCapacity({ ...state, gang: syncedGang });
+    let excessFg = Math.round((getCargoUsed(nextInvFg) - newCapFg) * 100) / 100;
+    if (excessFg > 0) {
+      const remIds = Object.keys(nextInvFg).sort(
+        (a, b) => (COMMODITY_MAP[b]?.weight ?? 1) - (COMMODITY_MAP[a]?.weight ?? 1)
+      );
+      for (const cid of remIds) {
+        if (excessFg <= 0) break;
+        const inv = nextInvFg[cid];
+        const w = COMMODITY_MAP[cid]?.weight ?? 1;
+        if (!inv || inv.qty <= 0 || w <= 0) continue;
+        const needUnits = Math.min(inv.qty, Math.ceil(excessFg / w));
+        if (needUnits <= 0) continue;
+        excessFg = Math.round((excessFg - needUnits * w) * 100) / 100;
+        const rem = inv.qty - needUnits;
+        if (rem <= 0) delete nextInvFg[cid];
+        else nextInvFg[cid] = { ...inv, qty: rem };
+      }
+    }
+
     const heatFloorFg = getPlayerHeatFloor(state, actorId);
     const fgState = penalizeReputation(
       {
@@ -1056,6 +1105,7 @@ export function resolveRaidChoice(
         prngState: rng,
         dirtyCash: paid.dirtyCash,
         cleanCash: paid.cleanCash,
+        inventory: nextInvFg,
         bank: { ...state.bank, checking: paid.checking },
         heat: Math.max(heatFloorFg, Math.max(15, state.heat - 35)),
         gang: syncedGang,
@@ -1397,7 +1447,7 @@ export function resolveTrialChoice(
           en: 'Case dismissed for insufficient evidence! Acquitted with zero fine or jail time.',
         };
       }
-      const fine = Math.min(state.cleanCash + state.bank.checking, 2500);
+      const fine = Math.min(state.dirtyCash + state.cleanCash + state.bank.checking, 2500);
       const paid = spendCashOrChecking(state, fine);
       const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 3);
       const spanAr = deferTimeAdvance ? '3 أيام احتجاز' : `3 أيام احتجاز (يوم ${state.day} ← ${relocated.day})`;

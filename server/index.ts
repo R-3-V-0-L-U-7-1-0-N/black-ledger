@@ -88,11 +88,27 @@ import {
 import { resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
 import {
   doesCustomsBribeApply,
+  generateCityPrices,
   getCustomsBribeCost,
   getHeatEffects,
   getNetWorth,
   isCrossBorderRoute,
 } from '../src/engine/market';
+import { getParamilitaryCouncilInfluence } from '../src/data/upgrades';
+import {
+  RoomGovernanceState,
+  applyDemoteAdmin,
+  applyKickPlayer,
+  applyPromoteAdmin,
+  applyToggleRoomLock,
+  applyTransferHost,
+  canSetRoomPassword,
+  getPlayerRole,
+  isRoomManager,
+  normalizeAdminIds,
+  normalizeKickedIds,
+  pickSuccessorHost,
+} from '../src/engine/roomGovernance';
 import {
   awardReputation,
   computeTradeProfitRp,
@@ -196,7 +212,14 @@ function getClientIp(socket: {
 }): string {
   const xff = socket.handshake.headers['x-forwarded-for'];
   if (typeof xff === 'string' && xff.trim()) {
-    return xff.split(',')[0].trim().slice(0, 64);
+    const parts = xff
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length > 0) {
+      // Render/reverse-proxy appends the real client IP at the right end (prevents left-side header spoofing)
+      return parts[parts.length - 1].slice(0, 64);
+    }
   }
   return (socket.handshake.address || 'unknown').slice(0, 64);
 }
@@ -258,6 +281,17 @@ function verifySlotToken(slot: PlayerSlot, provided?: string): boolean {
   return tokensMatch(slot.authTokenHash, hashAuthToken(provided));
 }
 
+function hashRoomPassword(password: string, salt: string): string {
+  return crypto.scryptSync(password, salt, 32).toString('hex');
+}
+
+function verifyRoomPassword(room: Room, provided?: string): boolean {
+  if (!room.passwordHash || !room.passwordSalt) return true;
+  if (typeof provided !== 'string' || !provided) return false;
+  const candidate = hashRoomPassword(provided.trim().slice(0, 32), room.passwordSalt);
+  return tokensMatch(room.passwordHash, candidate);
+}
+
 function posInt(val: unknown, max: number = 1_000_000_000_000): number | null {
   const n = Number(val);
   if (!Number.isFinite(n) || n <= 0) return null;
@@ -308,6 +342,11 @@ interface PlayerSlot {
 interface Room {
   code: string;
   hostPlayerId: string;
+  adminPlayerIds: string[];
+  isLocked: boolean;
+  passwordSalt: string | null;
+  passwordHash: string | null;
+  kickedPlayerIds: string[];
   durationMode: DurationMode;
   difficulty: DifficultyLevel;
   sandbox: boolean;
@@ -421,10 +460,37 @@ function authenticatePlayerSlot(
   return slot;
 }
 
+function getRoomGov(room: Room): RoomGovernanceState {
+  return {
+    hostPlayerId: room.hostPlayerId,
+    adminPlayerIds: normalizeAdminIds(
+      room.hostPlayerId,
+      room.adminPlayerIds,
+      Object.keys(room.players)
+    ),
+    isLocked: Boolean(room.isLocked),
+    hasPassword: Boolean(room.passwordHash),
+    kickedPlayerIds: normalizeKickedIds(room.kickedPlayerIds),
+  };
+}
+
+function applyRoomGov(room: Room, next: RoomGovernanceState): void {
+  room.hostPlayerId = next.hostPlayerId;
+  room.adminPlayerIds = next.adminPlayerIds;
+  room.isLocked = next.isLocked;
+  room.kickedPlayerIds = next.kickedPlayerIds;
+}
+
+function purgePlayerListings(room: Room, playerId: string): void {
+  room.sharedWholesaleListings = (room.sharedWholesaleListings || []).filter(
+    (l) => !(l.isHuman && l.sellerId === playerId)
+  );
+}
+
 function canUseSandbox(room: Room, slot: PlayerSlot): boolean {
   if (!room.sandbox) return false;
   if (room.sandboxPolicy === 'open') return true;
-  return room.hostPlayerId === slot.playerId;
+  return isRoomManager(getRoomGov(room), slot.playerId);
 }
 
 function clearElectionTimer(room: Room) {
@@ -445,7 +511,10 @@ function buildElectionCandidates(room: Room): ElectionCandidate[] {
       netWorth: getNetWorth(p.state, p.playerId),
       influence: Math.max(
         5,
-        15 + p.state.frontLevel * 10 + getReputationEffects(p.state, p.playerId).councilInfluenceBonus
+        15 +
+          p.state.frontLevel * 10 +
+          getReputationEffects(p.state, p.playerId).councilInfluenceBonus +
+          getParamilitaryCouncilInfluence(p.state.gang)
       ),
     }));
 
@@ -568,11 +637,13 @@ function broadcastRoom(room: Room) {
   const allPlayers = Object.values(room.players);
   const activePlayers = allPlayers.filter((p) => !p.state.gameOver);
 
+  const gov = getRoomGov(room);
   const baseLeaderboard = allPlayers.map((p) => {
     const repFx = getReputationEffects(p.state, p.playerId);
     return {
       socketId: p.playerId,
       name: p.connected ? p.name : `${p.name} (Offline)`,
+      role: getPlayerRole(gov, p.playerId),
       ready: p.ready,
       gameOver: p.state.gameOver,
       cityId: p.state.cityId,
@@ -610,7 +681,10 @@ function broadcastRoom(room: Room) {
     );
     io.to(p.socketId).emit('room_update', {
       code: room.code,
-      hostPlayerId: room.hostPlayerId,
+      hostPlayerId: gov.hostPlayerId,
+      adminPlayerIds: gov.adminPlayerIds,
+      isLocked: gov.isLocked,
+      hasPassword: gov.hasPassword,
       difficulty: room.difficulty,
       sandbox: room.sandbox,
       sandboxPolicy: room.sandboxPolicy,
@@ -667,6 +741,7 @@ function checkAndFinalizeSharedElection(
     frontLevel: p.state.frontLevel,
     bribedRivalIds: p.bribedRivals,
     reputationBonus: getReputationEffects(p.state, p.playerId).councilInfluenceBonus,
+    paramilitaryBonus: getParamilitaryCouncilInfluence(p.state.gang),
   }));
 
   const res = resolveMultiplayerElection(
@@ -717,9 +792,13 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
   const activePlayers = Object.values(room.players).filter(
     (p) => !p.state.gameOver
   );
+  const anyBlockedByCrisis = activePlayers.some(
+    (p) => Boolean(p.state.activeRaid) || Boolean(p.state.activeTrial)
+  );
   const everyoneReady =
     activePlayers.length > 0 &&
     !room.council.electionPending &&
+    !anyBlockedByCrisis &&
     (force || activePlayers.every((p) => p.ready));
 
   if (!everyoneReady) return false;
@@ -730,11 +809,12 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
     const p = activePlayers[idx];
     let arriveCityId: string | undefined;
     let arriveWithBribe = false;
-
     let skipTravelCost = false;
+    let isExternalTransitOrCustody = false;
 
     // S0.4: Synchronized 1-day-per-turn custody / prison sentence (keeps ALL players locked on room.day!)
     if ((p.inCustodyDaysLeft ?? 0) > 0) {
+      isExternalTransitOrCustody = true;
       p.inCustodyDaysLeft = Math.max(0, (p.inCustodyDaysLeft ?? 0) - 1);
       if (p.inCustodyDaysLeft === 0) {
         p.state = appendLog(
@@ -752,30 +832,72 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
         skipTravelCost = Boolean(p.inTransit.paidUpfront);
         p.inTransit = null;
       } else {
+        isExternalTransitOrCustody = true;
         p.inTransit = { ...p.inTransit, daysLeft: rem };
       }
     } else if (p.pendingTravel) {
       const dest = CITY_MAP[p.pendingTravel.cityId];
       const tDays = Math.max(1, dest?.travelDays ?? 1);
-      if (tDays <= 1) {
-        arriveCityId = p.pendingTravel.cityId;
-        arriveWithBribe = p.pendingTravel.withBribe;
+      const nw = getNetWorth(p.state, p.playerId);
+      const crossBorder = dest ? isCrossBorderRoute(p.state.cityId, dest.id) : false;
+      const bribeApp = Boolean(
+        dest && p.pendingTravel.withBribe && doesCustomsBribeApply(p.state, dest.id)
+      );
+      const bribeCost = dest && bribeApp ? getCustomsBribeCost(p.state, dest.id) : 0;
+      const upfrontFare = dest ? dest.travelCost + bribeCost : 0;
+      const availFunds = p.state.dirtyCash + p.state.cleanCash + p.state.bank.checking;
+      const blockedByNoFly =
+        crossBorder &&
+        getHeatEffects(p.state.heat).internationalBlocked &&
+        !p.state.gang.hasFakePassport &&
+        !bribeApp;
+      const travelStillValid = Boolean(
+        dest &&
+          dest.id !== p.state.cityId &&
+          !isLayingLow(p.state) &&
+          (dest.unlockMinNetWorth <= 0 || nw >= dest.unlockMinNetWorth) &&
+          !blockedByNoFly &&
+          availFunds >= upfrontFare
+      );
+
+      if (!travelStillValid) {
+        p.state = appendLog(
+          p.state,
+          'warn',
+          'تم إلغاء السفر المحجوز بسبب تغيّر الرصيد أو حالة الحظر قبل انتهاء الدور.',
+          'Queued travel was cancelled due to changed funds or travel restrictions before turn end.'
+        );
+      } else if (tDays <= 1 && dest) {
+        arriveCityId = dest.id;
+        arriveWithBribe = bribeApp;
       } else if (dest) {
-        // S0.2: Deduct ticket + customs bribe UPFRONT on departure so mid-flight upkeep never breaks arrival!
-        const bribeApp =
-          p.pendingTravel.withBribe &&
-          doesCustomsBribeApply(p.state, p.pendingTravel.cityId);
-        const bribeCost = bribeApp ? getCustomsBribeCost(p.state, p.pendingTravel.cityId) : 0;
-        const upfrontFare = dest.travelCost + bribeCost;
         const paidUpfront = upfrontFare > 0 ? spendCash(p.state, upfrontFare, true) : p.state;
         if (paidUpfront) {
           p.state = paidUpfront;
+          isExternalTransitOrCustody = true;
           p.inTransit = {
-            cityId: p.pendingTravel.cityId,
+            cityId: dest.id,
             daysLeft: tDays - 1,
             withBribe: bribeApp,
             paidUpfront: true,
           };
+          if (upfrontFare > 0) {
+            p.state = recordLedger(
+              p.state,
+              {
+                category: 'empire',
+                kind: 'travel',
+                cityId: dest.id,
+                cashDelta: -upfrontFare,
+                titleAr: `سفر إلى ${dest.nameAr}${bribeCost > 0 ? ' (برشوة جمارك)' : ''}`,
+                titleEn: `Traveled to ${dest.nameEn}${bribeCost > 0 ? ' (Customs Bribed)' : ''}`,
+                detailAr: `تذكرة $${dest.travelCost.toLocaleString()}${bribeCost > 0 ? ` • رشوة جمارك $${bribeCost.toLocaleString()}` : ''}`,
+                detailEn: `Ticket $${dest.travelCost.toLocaleString()}${bribeCost > 0 ? ` • Customs bribe $${bribeCost.toLocaleString()}` : ''}`,
+                severity: 'neutral',
+              },
+              bribeCost > 0 ? { totalFinesAndBribes: bribeCost } : undefined
+            );
+          }
           p.state = appendLog(
             p.state,
             'info',
@@ -805,7 +927,8 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
       arriveWithBribe,
       p.playerId,
       idx === 0,
-      skipTravelCost
+      skipTravelCost,
+      isExternalTransitOrCustody
     );
 
     room.sharedSaturation = p.state.saturation;
@@ -815,9 +938,12 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
       room.sharedMapEvents = p.state.mapEvents || [];
     }
     p.pendingTravel = null;
-    if (p.state.activeRaid || p.state.activeTrial || p.state.gameOver) {
+    if (p.state.gameOver) {
       p.inTransit = null;
       p.inCustodyDaysLeft = 0;
+      p.ready = false;
+      purgePlayerListings(room, p.playerId);
+    } else if (p.state.activeRaid || p.state.activeTrial) {
       p.ready = false;
     } else {
       p.ready = Boolean(p.inTransit) || (p.inCustodyDaysLeft ?? 0) > 0;
@@ -850,14 +976,33 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
   }
 
   const humanGodfather = room.players[room.council.godfatherId];
+  const alreadyPaidInIdx0 = activePlayers[0]?.playerId === room.council.godfatherId;
   if (
     humanGodfather &&
+    !alreadyPaidInIdx0 &&
     !humanGodfather.state.gameOver &&
     room.day <= room.council.marketTaxActiveUntil
   ) {
     const totalRivalWealth = room.rivals.reduce((sum, r) => sum + r.netWorth, 0);
     const tribute = Math.min(25000, Math.round(totalRivalWealth * 0.008));
-    humanGodfather.state.dirtyCash += tribute;
+    humanGodfather.state = recordLedger(
+      {
+        ...humanGodfather.state,
+        dirtyCash: humanGodfather.state.dirtyCash + tribute,
+      },
+      {
+        category: 'empire',
+        kind: 'council_tribute',
+        cityId: humanGodfather.state.cityId,
+        cashDelta: tribute,
+        titleAr: `إتاوة العرّاب اليومية (+$${tribute.toLocaleString()})`,
+        titleEn: `Daily Godfather Tribute (+$${tribute.toLocaleString()})`,
+        detailAr: 'عائد إتاوة السوق من المنافسين',
+        detailEn: 'Market Tax tribute from rival syndicates',
+        severity: 'positive',
+      },
+      { totalPassiveIncome: tribute }
+    );
   }
 
   const stillActive = Object.values(room.players).filter((p) => !p.state.gameOver);
@@ -886,6 +1031,7 @@ setInterval(() => {
       ) {
         delete room.players[pid];
         delete room.electionVotes[pid];
+        purgePlayerListings(room, pid);
         changed = true;
       }
     }
@@ -898,8 +1044,16 @@ setInterval(() => {
 
     if (changed) {
       if (!room.players[room.hostPlayerId]) {
-        room.hostPlayerId = remainingIds[0];
+        room.hostPlayerId = pickSuccessorHost(
+          getRoomGov(room),
+          Object.values(room.players).map((pl) => ({
+            playerId: pl.playerId,
+            connected: pl.connected,
+          }))
+        );
       }
+      room.adminPlayerIds = normalizeAdminIds(room.hostPlayerId, room.adminPlayerIds, remainingIds);
+      syncSharedEconomyToPlayers(room);
       if (room.council.electionPending) {
         room.council.candidates = buildElectionCandidates(room);
         checkAndFinalizeSharedElection(room);
@@ -923,6 +1077,7 @@ io.on('connection', (socket) => {
         sandbox,
         sandboxPolicy,
         playerId,
+        password,
       } = asRecord(raw);
       if (!allowRate(clientIp, 'create_room', 5, 60_000)) {
         socket.emit('room_error', 'طلبات كثيرة جدًا، حاول بعد لحظة / Too many requests');
@@ -947,9 +1102,19 @@ io.on('connection', (socket) => {
       const roomDur = sanitizeDuration(durationMode);
       const initial = createInitialState(roomDur, seed, roomDiff);
 
+      const cleanPassword = cleanStr(password, 32);
+      const passwordSalt = cleanPassword ? crypto.randomBytes(16).toString('hex') : null;
+      const passwordHash =
+        cleanPassword && passwordSalt ? hashRoomPassword(cleanPassword, passwordSalt) : null;
+
       const room: Room = {
         code,
         hostPlayerId: pid,
+        adminPlayerIds: [],
+        isLocked: false,
+        passwordSalt,
+        passwordHash,
+        kickedPlayerIds: [],
         durationMode: roomDur,
         difficulty: roomDiff,
         sandbox: Boolean(sandbox),
@@ -995,7 +1160,7 @@ io.on('connection', (socket) => {
   );
 
   socket.on('join_room', (raw: unknown) => {
-      const { code, playerName, playerId, authToken } = asRecord(raw);
+      const { code, playerName, playerId, authToken, password } = asRecord(raw);
       if (!allowRate(clientIp, 'join_room', 10, 60_000)) {
         socket.emit('room_error', 'طلبات كثيرة جدًا / Too many join attempts');
         return;
@@ -1037,6 +1202,18 @@ io.on('connection', (socket) => {
         pid = generateFallbackPlayerId();
       }
 
+      if ((room.kickedPlayerIds || []).includes(pid)) {
+        socket.emit('room_error', 'تم طردك من هذه الغرفة / You were kicked from this room');
+        return;
+      }
+      if (room.isLocked) {
+        socket.emit('room_error', 'الغرفة مغلقة ولا تقبل لاعبين جدد / Room is locked');
+        return;
+      }
+      if (!verifyRoomPassword(room, typeof password === 'string' ? password : undefined)) {
+        socket.emit('room_error', 'كلمة سر الغرفة غير صحيحة / Incorrect room password');
+        return;
+      }
       if (Object.keys(room.players).length >= MAX_PLAYERS_PER_ROOM) {
         socket.emit('room_error', 'الغرفة ممتلئة / Room is full');
         return;
@@ -1052,6 +1229,21 @@ io.on('connection', (socket) => {
       initial.thirst = room.sharedThirst;
       initial.wholesaleListings = room.sharedWholesaleListings;
       initial.mapEvents = room.sharedMapEvents || [];
+      if (room.day > 1) {
+        const liveGen = generateCityPrices(
+          initial.cityId,
+          room.sharedSaturation,
+          null,
+          initial.prngState,
+          room.difficulty,
+          false,
+          room.sharedThirst,
+          room.sharedMapEvents || [],
+          initial.gang
+        );
+        initial.prices = liveGen.prices;
+        initial.prngState = liveGen.nextPrng;
+      }
 
       const newAuthToken = generateAuthToken();
       room.players[pid] = {
@@ -1133,8 +1325,15 @@ io.on('connection', (socket) => {
       syncSharedEconomyToPlayers(room);
 
       if (room.hostPlayerId === slot.playerId) {
-        room.hostPlayerId = remainingIds[0];
+        room.hostPlayerId = pickSuccessorHost(
+          getRoomGov(room),
+          Object.values(room.players).map((pl) => ({
+            playerId: pl.playerId,
+            connected: pl.connected,
+          }))
+        );
       }
+      room.adminPlayerIds = normalizeAdminIds(room.hostPlayerId, room.adminPlayerIds, remainingIds);
 
       if (room.council.electionPending) {
         room.council.candidates = buildElectionCandidates(room);
@@ -1194,8 +1393,17 @@ io.on('connection', (socket) => {
       // S0.2 & S0.4: Lock actions while in mid-flight transit or serving synchronized custody days
       const isLockedInTransitOrCustody =
         Boolean(slot.inTransit) || (slot.inCustodyDaysLeft ?? 0) > 0;
+      const isGovernanceAction =
+        type === 'kick_player' ||
+        type === 'toggle_room_lock' ||
+        type === 'set_room_password' ||
+        type === 'promote_admin' ||
+        type === 'demote_admin' ||
+        type === 'transfer_host';
+
       if (
         isLockedInTransitOrCustody &&
+        !isGovernanceAction &&
         type !== 'surrender' &&
         type !== 'council_vote' &&
         type !== 'council_set_autovote' &&
@@ -1203,6 +1411,18 @@ io.on('connection', (socket) => {
         type !== 'sandbox_force_turn'
       ) {
         return;
+      }
+
+      // Clear queued travel if player modifies state after queueing (prevents stale travel Day Desync)
+      if (
+        slot.pendingTravel &&
+        !isGovernanceAction &&
+        type !== 'queue_travel' &&
+        type !== 'toggle_ready' &&
+        type !== 'council_set_autovote'
+      ) {
+        slot.pendingTravel = null;
+        slot.ready = false;
       }
 
       switch (type) {
@@ -1343,14 +1563,25 @@ io.on('connection', (socket) => {
           const boughtQty = prevQty - (updated ? updated.qty : 0);
           if (boughtQty > 0 && listing.isHuman && room.players[listing.sellerId]) {
             const sellerSlot = room.players[listing.sellerId];
-            const rev = boughtQty * listing.unitPrice;
-            const p2pProfit = (listing.unitPrice - (listing.origAvgCost ?? listing.unitPrice)) * boughtQty;
+            const sellerBrokerTax = getHeatEffects(sellerSlot.state.heat).brokerTax;
+            const netUnit = Math.max(1, Math.round(listing.unitPrice * (1 - sellerBrokerTax)));
+            const rev = boughtQty * netUnit;
+            const p2pProfit = (netUnit - (listing.origAvgCost ?? listing.unitPrice)) * boughtQty;
             const item = COMMODITY_MAP[listing.commodityId];
+            const p2pHeat = Math.min(
+              4,
+              Number((boughtQty * (item?.weight ?? 1) * 0.045 * (item?.heatFactor ?? 1)).toFixed(2))
+            );
+            const nextSellerHeat = Math.min(
+              100,
+              Math.round((sellerSlot.state.heat + p2pHeat) * 10) / 10
+            );
             let nextSeller = recordLedger(
               appendLog(
                 {
                   ...sellerSlot.state,
                   dirtyCash: sellerSlot.state.dirtyCash + rev,
+                  heat: nextSellerHeat,
                 },
                 'success',
                 `صفقة جملة P2P! اشترى ${slot.name} كمية ${boughtQty} ${
@@ -1366,8 +1597,10 @@ io.on('connection', (socket) => {
                 cityId: listing.cityId,
                 itemId: listing.commodityId,
                 qty: boughtQty,
-                unitPrice: listing.unitPrice,
+                unitPrice: netUnit,
                 cashDelta: rev,
+                profit: p2pProfit,
+                heatDelta: p2pHeat > 0 ? p2pHeat : undefined,
                 titleAr: `بيع جملة P2P: ${boughtQty} ${item?.nameAr || ''}`,
                 titleEn: `P2P Wholesale Sale: ${boughtQty}x ${item?.nameEn || ''}`,
                 detailAr: `المشتري: ${slot.name} • +$${rev.toLocaleString()}`,
@@ -1406,7 +1639,7 @@ io.on('connection', (socket) => {
           const rivalId = cleanStr(p.rivalId, 32);
           if (!rivalId) break;
           slot.state.wholesaleListings = room.sharedWholesaleListings;
-          slot.state = sabotageRivalSupply(slot.state, rivalId);
+          slot.state = sabotageRivalSupply(slot.state, rivalId, slot.playerId);
           slot.rivalRelations = Object.fromEntries(
             slot.state.rivals.map((r) => [r.id, r.relation])
           );
@@ -1515,6 +1748,10 @@ io.on('connection', (socket) => {
           slot.state = surrenderGame(slot.state);
           slot.ready = false;
           slot.pendingTravel = null;
+          slot.inTransit = null;
+          slot.inCustodyDaysLeft = 0;
+          purgePlayerListings(room, slot.playerId);
+          syncSharedEconomyToPlayers(room);
           delete room.electionVotes[slot.playerId];
           if (room.council.electionPending) {
             room.council.candidates = buildElectionCandidates(room);
@@ -1643,15 +1880,28 @@ io.on('connection', (socket) => {
           break;
         }
         case 'force_tally_election': {
-          const isHostCaller = room.hostPlayerId === slot.playerId;
+          const isManagerCaller = isRoomManager(getRoomGov(room), slot.playerId);
           const deadlinePassed =
             !room.council.electionDeadlineTs ||
             Date.now() >= room.council.electionDeadlineTs;
           if (
             room.council.electionPending &&
             !slot.state.gameOver &&
-            (isHostCaller || deadlinePassed)
+            (isManagerCaller || deadlinePassed)
           ) {
+            if (deadlinePassed) {
+              const ids = (room.council.candidates || buildElectionCandidates(room)).map((c) => c.id);
+              for (const pl of Object.values(room.players)) {
+                if (!pl.state.gameOver && !room.electionVotes[pl.playerId]) {
+                  room.electionVotes[pl.playerId] = pickAutoVoteTarget(
+                    ids,
+                    pl.playerId,
+                    pl.autoVoteMode === 'random' ? 'random' : 'self',
+                    room.prngState ^ room.day
+                  );
+                }
+              }
+            }
             checkAndFinalizeSharedElection(room, true);
           }
           break;
@@ -1723,7 +1973,7 @@ io.on('connection', (socket) => {
         case 'bank_deposit_offshore': {
           const amt = posInt(p.amount);
           if (!amt) break;
-          slot.state = depositOffshore(slot.state, amt);
+          slot.state = depositOffshore(slot.state, amt, slot.playerId);
           break;
         }
         case 'bank_withdraw_offshore': {
@@ -1742,7 +1992,10 @@ io.on('connection', (socket) => {
             break;
           }
           const res = resolveRaidChoice(slot.state, p.choice, slot.playerId, true);
-          slot.state = appendLog(res.nextState, res.logType, res.ar, res.en);
+          slot.state =
+            res.ar || res.en
+              ? appendLog(res.nextState, res.logType, res.ar, res.en)
+              : res.nextState;
           if ((res.deferredDays ?? 0) > 0) {
             slot.inCustodyDaysLeft = (slot.inCustodyDaysLeft ?? 0) + (res.deferredDays ?? 0);
             slot.ready = true;
@@ -1759,7 +2012,10 @@ io.on('connection', (socket) => {
             slot.playerId,
             true
           );
-          slot.state = appendLog(res.nextState, res.logType, res.ar, res.en);
+          slot.state =
+            res.ar || res.en
+              ? appendLog(res.nextState, res.logType, res.ar, res.en)
+              : res.nextState;
           if ((res.deferredDays ?? 0) > 0) {
             slot.inCustodyDaysLeft = (slot.inCustodyDaysLeft ?? 0) + (res.deferredDays ?? 0);
             slot.ready = true;
@@ -1774,6 +2030,7 @@ io.on('connection', (socket) => {
               relation: prevRelById.get(r.id) ?? r.relation,
               bribedForElection: false,
             }));
+            room.sharedWholesaleListings = slot.state.wholesaleListings || [];
             syncRoomCouncilToPlayers(room);
           }
           break;
@@ -1830,8 +2087,178 @@ io.on('connection', (socket) => {
             !slot.state.gameOver
           ) {
             slot.ready = !slot.ready;
+            if (!slot.ready) {
+              slot.pendingTravel = null;
+            }
           }
           break;
+        case 'kick_player': {
+          const targetId = cleanStr(p.targetPlayerId, 48);
+          const targetSlot = targetId ? room.players[targetId] : undefined;
+          if (!targetId || !targetSlot) break;
+          const nextGov = applyKickPlayer(
+            getRoomGov(room),
+            slot.playerId,
+            targetId,
+            Object.keys(room.players)
+          );
+          if (!nextGov) {
+            socket.emit('room_error', 'لا تملك صلاحية طرد هذا اللاعب / Not authorized to kick this player');
+            break;
+          }
+          const kickedName = targetSlot.name;
+          const kickedSocketId = targetSlot.socketId;
+          delete room.players[targetId];
+          delete room.electionVotes[targetId];
+          purgePlayerListings(room, targetId);
+          applyRoomGov(room, nextGov);
+          if (kickedSocketId) {
+            io.to(kickedSocketId).emit(
+              'room_kicked',
+              `تم طردك من الغرفة بواسطة ${slot.name} / You were kicked from the room by ${slot.name}`
+            );
+            const targetSock = io.sockets.sockets.get(kickedSocketId);
+            targetSock?.leave(room.code);
+          }
+          for (const pl of Object.values(room.players)) {
+            pl.state = appendLog(
+              pl.state,
+              'warn',
+              `تم طرد ${kickedName} من الغرفة بواسطة ${slot.name}.`,
+              `${kickedName} was kicked from the room by ${slot.name}.`
+            );
+          }
+          syncSharedEconomyToPlayers(room);
+          if (room.council.electionPending) {
+            room.council.candidates = buildElectionCandidates(room);
+            checkAndFinalizeSharedElection(room);
+          }
+          break;
+        }
+        case 'toggle_room_lock': {
+          const nextGov = applyToggleRoomLock(getRoomGov(room), slot.playerId);
+          if (!nextGov) {
+            socket.emit('room_error', 'هذه الصلاحية للهوست والـ Admins فقط / Host or Admin only');
+            break;
+          }
+          applyRoomGov(room, nextGov);
+          for (const pl of Object.values(room.players)) {
+            pl.state = appendLog(
+              pl.state,
+              'info',
+              nextGov.isLocked
+                ? `تم قفل الغرفة بواسطة ${slot.name} (لا دخول للاعبين جدد).`
+                : `تم فتح الغرفة بواسطة ${slot.name} لاستقبال لاعبين جدد.`,
+              nextGov.isLocked
+                ? `Room locked by ${slot.name} (no new players can join).`
+                : `Room unlocked by ${slot.name} (open for new players).`
+            );
+          }
+          break;
+        }
+        case 'set_room_password': {
+          if (!canSetRoomPassword(getRoomGov(room), slot.playerId)) {
+            socket.emit('room_error', 'هذه الصلاحية للهوست والـ Admins فقط / Host or Admin only');
+            break;
+          }
+          const nextPass = cleanStr(p.password, 32);
+          if (nextPass) {
+            const salt = crypto.randomBytes(16).toString('hex');
+            room.passwordSalt = salt;
+            room.passwordHash = hashRoomPassword(nextPass, salt);
+          } else {
+            room.passwordSalt = null;
+            room.passwordHash = null;
+          }
+          for (const pl of Object.values(room.players)) {
+            pl.state = appendLog(
+              pl.state,
+              'info',
+              nextPass
+                ? `تم تعيين/تحديث كلمة سر الغرفة بواسطة ${slot.name}.`
+                : `تمت إزالة كلمة سر الغرفة بواسطة ${slot.name}.`,
+              nextPass
+                ? `Room password was updated by ${slot.name}.`
+                : `Room password was removed by ${slot.name}.`
+            );
+          }
+          break;
+        }
+        case 'promote_admin': {
+          const targetId = cleanStr(p.targetPlayerId, 48);
+          const targetSlot = targetId ? room.players[targetId] : undefined;
+          if (!targetId || !targetSlot) break;
+          const nextGov = applyPromoteAdmin(
+            getRoomGov(room),
+            slot.playerId,
+            targetId,
+            Object.keys(room.players)
+          );
+          if (!nextGov) {
+            socket.emit('room_error', 'ترقية الـ Admin حصرية لصاحب الغرفة فقط / Host only');
+            break;
+          }
+          applyRoomGov(room, nextGov);
+          for (const pl of Object.values(room.players)) {
+            pl.state = appendLog(
+              pl.state,
+              'success',
+              `تمت ترقية ${targetSlot.name} إلى Admin بكامل صلاحيات الإدارة!`,
+              `${targetSlot.name} was promoted to Room Admin with full management privileges!`
+            );
+          }
+          break;
+        }
+        case 'demote_admin': {
+          const targetId = cleanStr(p.targetPlayerId, 48);
+          const targetSlot = targetId ? room.players[targetId] : undefined;
+          if (!targetId || !targetSlot) break;
+          const nextGov = applyDemoteAdmin(
+            getRoomGov(room),
+            slot.playerId,
+            targetId,
+            Object.keys(room.players)
+          );
+          if (!nextGov) {
+            socket.emit('room_error', 'تنزيل الـ Admin حصري لصاحب الغرفة فقط / Host only');
+            break;
+          }
+          applyRoomGov(room, nextGov);
+          for (const pl of Object.values(room.players)) {
+            pl.state = appendLog(
+              pl.state,
+              'info',
+              `تم سحب صلاحيات Admin من ${targetSlot.name}.`,
+              `${targetSlot.name} was demoted from Room Admin.`
+            );
+          }
+          break;
+        }
+        case 'transfer_host': {
+          const targetId = cleanStr(p.targetPlayerId, 48);
+          const targetSlot = targetId ? room.players[targetId] : undefined;
+          if (!targetId || !targetSlot) break;
+          const nextGov = applyTransferHost(
+            getRoomGov(room),
+            slot.playerId,
+            targetId,
+            Object.keys(room.players)
+          );
+          if (!nextGov) {
+            socket.emit('room_error', 'نقل ملكية الغرفة حصري لصاحب الغرفة فقط / Host only');
+            break;
+          }
+          applyRoomGov(room, nextGov);
+          for (const pl of Object.values(room.players)) {
+            pl.state = appendLog(
+              pl.state,
+              'success',
+              `تم نقل قيادة الغرفة (Host) إلى ${targetSlot.name}!`,
+              `Room Host ownership transferred to ${targetSlot.name}!`
+            );
+          }
+          break;
+        }
       }
 
       if (type !== 'sandbox_action') {
@@ -1840,6 +2267,10 @@ io.on('connection', (socket) => {
         if (!wasOver && slot.state.gameOver) {
           slot.ready = false;
           slot.pendingTravel = null;
+          slot.inTransit = null;
+          slot.inCustodyDaysLeft = 0;
+          purgePlayerListings(room, slot.playerId);
+          syncSharedEconomyToPlayers(room);
           delete room.electionVotes[slot.playerId];
           if (room.council.electionPending) {
             room.council.candidates = buildElectionCandidates(room);
@@ -1893,6 +2324,15 @@ async function bootstrap() {
 
     const restoredRoom: Room = {
       ...data,
+      adminPlayerIds: normalizeAdminIds(
+        data.hostPlayerId,
+        data.adminPlayerIds,
+        Object.keys(restoredPlayers)
+      ),
+      isLocked: Boolean(data.isLocked),
+      passwordSalt: data.passwordSalt ?? null,
+      passwordHash: data.passwordHash ?? null,
+      kickedPlayerIds: normalizeKickedIds(data.kickedPlayerIds),
       sharedMapEvents: data.sharedMapEvents || [],
       players: restoredPlayers,
       electionTimer: null,

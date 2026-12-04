@@ -38,12 +38,13 @@ import {
   LedgerEntry,
   LedgerFactor,
 } from '../engine/types';
-import { formatSignedMoney } from '../utils/format';
+import { formatMoney, formatSignedMoney } from '../utils/format';
 
 interface Props {
   open: boolean;
   state: GameState;
   lang: Lang;
+  myActorId?: string;
   onClose: () => void;
 }
 
@@ -295,20 +296,26 @@ const TrajectorySparkline: React.FC<{
 
       <div className="flex items-center justify-between text-[10px] font-mono text-zinc-500">
         <span>
-          {isAr ? 'الأدنى:' : 'Min:'} ${minNw.toLocaleString()}
+          {isAr ? 'الأدنى:' : 'Min:'} {formatMoney(minNw)}
         </span>
         <span>
-          {isAr ? 'الأعلى:' : 'Peak:'} ${maxNw.toLocaleString()}
+          {isAr ? 'الأعلى:' : 'Peak:'} {formatMoney(maxNw)}
         </span>
         <span>
-          {isAr ? 'الحالي:' : 'Now:'} ${last.netWorth.toLocaleString()}
+          {isAr ? 'الحالي:' : 'Now:'} {formatMoney(last.netWorth)}
         </span>
       </div>
     </div>
   );
 };
 
-export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => {
+export const LedgerModal: React.FC<Props> = ({
+  open,
+  state,
+  lang,
+  myActorId = 'player',
+  onClose,
+}) => {
   const [mainView, setMainView] = useState<MainView>('dossier');
   const [tab, setTab] = useState<FilterTab>('all');
   const [crisesOnly, setCrisesOnly] = useState(false);
@@ -319,17 +326,22 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
+  // Reset pagination/scroll ONLY when modal opens (not when parent re-renders with new onClose)
   useEffect(() => {
     if (!open) return;
     setVisibleCount(PAGE_SIZE);
     setExpandedDay(state.day);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [open, state.day]);
+
+  useEffect(() => {
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose, state.day]);
+  }, [open, onClose]);
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
@@ -341,10 +353,13 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
     [open, state.ledger]
   );
   const analytics = useMemo(
-    () => (open ? computeEmpireAnalytics(state) : null),
-    [open, state]
+    () => (open ? computeEmpireAnalytics(state, myActorId) : null),
+    [open, state, myActorId]
   );
-  const liveNetWorth = useMemo(() => (open ? getNetWorth(state) : 0), [open, state]);
+  const liveNetWorth = useMemo(
+    () => (open ? getNetWorth(state, myActorId) : 0),
+    [open, state, myActorId]
+  );
   const liveCashBank = useMemo(
     () => (open ? getTotalLiquidAndBank(state) : 0),
     [open, state]
@@ -843,7 +858,7 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
                       {isAr ? 'صافي الثروة (Net Worth)' : 'Net Worth Bridge'}
                     </div>
                     <div className="text-[10px] text-zinc-400 mt-0.5">
-                      ${snap.netWorthStart.toLocaleString()} → ${snap.netWorth.toLocaleString()}
+                      {formatMoney(snap.netWorthStart)} → {formatMoney(snap.netWorth)}
                     </div>
                     <div
                       className={`font-black text-sm mt-0.5 ${
@@ -917,8 +932,8 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
                 </span>
                 {d.isLiveToday && (
                   <span className="font-mono text-zinc-200 font-bold">
-                    {isAr ? 'الثروة الآن:' : 'Live NW:'} ${liveNetWorth.toLocaleString()} •{' '}
-                    {isAr ? 'سيولة+بنك:' : 'Cash+Bank:'} ${liveCashBank.toLocaleString()}
+                    {isAr ? 'الثروة الآن:' : 'Live NW:'} {formatMoney(liveNetWorth)} •{' '}
+                    {isAr ? 'سيولة+بنك:' : 'Cash+Bank:'} {formatMoney(liveCashBank)}
                   </span>
                 )}
               </div>
@@ -958,7 +973,7 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
         role="dialog"
         aria-modal="true"
         aria-label={isAr ? 'السجل الأسود الشامل' : 'Black Ledger Intelligence Dossier'}
-        className="w-full max-w-4xl h-[92dvh] sm:h-[88dvh] bg-zinc-950 border border-zinc-800 rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden text-xs"
+        className="w-full max-w-4xl h-[92dvh] sm:h-[88dvh] bg-zinc-950 border border-zinc-800 rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden text-xs pb-safe"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-zinc-800 bg-zinc-900/95 shrink-0">
@@ -1258,23 +1273,23 @@ export const LedgerModal: React.FC<Props> = ({ open, state, lang, onClose }) => 
 
                 <div className="flex flex-wrap gap-1.5 font-mono text-[10px] text-zinc-400">
                   <span>
-                    {isAr ? 'واجهة:' : 'Front:'} -${analytics.burn.frontUpkeep.toLocaleString()}
+                    {isAr ? 'واجهة:' : 'Front:'} {formatOutflow(analytics.burn.frontUpkeep)}
                   </span>
                   <span>•</span>
                   <span>
-                    {isAr ? 'شحن:' : 'Cargo:'} -${analytics.burn.cargoUpkeep.toLocaleString()}
+                    {isAr ? 'شحن:' : 'Cargo:'} {formatOutflow(analytics.burn.cargoUpkeep)}
                   </span>
                   <span>•</span>
                   <span>
-                    {isAr ? 'عصابة:' : 'Crew:'} -${analytics.burn.gangWages.toLocaleString()}
+                    {isAr ? 'عصابة:' : 'Crew:'} {formatOutflow(analytics.burn.gangWages)}
                   </span>
                   <span>•</span>
                   <span>
-                    {isAr ? 'مخازن:' : 'Stash:'} -${analytics.burn.stashUpkeep.toLocaleString()}
+                    {isAr ? 'مخازن:' : 'Stash:'} {formatOutflow(analytics.burn.stashUpkeep)}
                   </span>
                   <span>•</span>
                   <span>
-                    {isAr ? 'مصانع:' : 'Assets:'} -${analytics.burn.assetOpEx.toLocaleString()}
+                    {isAr ? 'مصانع:' : 'Assets:'} {formatOutflow(analytics.burn.assetOpEx)}
                   </span>
                   {analytics.burn.hideoutUpkeep > 0 && (
                     <>

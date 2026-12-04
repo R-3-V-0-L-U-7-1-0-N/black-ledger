@@ -2,6 +2,7 @@ import { BANK_CONSTANTS, CD_OPTIONS } from '../data/upgrades';
 import { GameState } from './types';
 import { nextRand } from './prng';
 import { LedgerEntryInput, recordLedger } from './ledger';
+import { reconcileReputationRank } from './reputation';
 import {
   getEffectiveCityOffshoreFeeRate,
   getEffectiveOffshoreRepatriationRate,
@@ -45,17 +46,22 @@ function spendCleanOrChecking(
 }
 
 export function depositChecking(state: GameState, amount: number): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   if (!Number.isFinite(amount) || amount <= 0) return state;
   const amt = Math.floor(Math.min(amount, state.cleanCash));
   if (amt <= 0) return state;
-  const ctrBump =
-    amt >= BANK_CONSTANTS.ctrDepositThreshold ? BANK_CONSTANTS.ctrSuspicionBump : 0;
+  const prevDeposited = Math.max(0, state.bankDepositedToday ?? 0);
+  const nextDeposited = prevDeposited + amt;
+  const prevBrackets = Math.floor(prevDeposited / BANK_CONSTANTS.ctrDepositThreshold);
+  const nextBrackets = Math.floor(nextDeposited / BANK_CONSTANTS.ctrDepositThreshold);
+  const crossedBrackets = Math.max(0, nextBrackets - prevBrackets);
+  const ctrBump = crossedBrackets * BANK_CONSTANTS.ctrSuspicionBump;
 
   return recordLedger(
     {
       ...state,
       cleanCash: state.cleanCash - amt,
+      bankDepositedToday: nextDeposited,
       suspicion: Math.min(100, state.suspicion + ctrBump),
       bank: { ...state.bank, checking: state.bank.checking + amt },
     },
@@ -80,7 +86,7 @@ export function depositChecking(state: GameState, amount: number): GameState {
 }
 
 export function withdrawChecking(state: GameState, amount: number): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   if (!Number.isFinite(amount) || amount <= 0) return state;
   const amt = Math.floor(Math.min(amount, state.bank.checking));
   if (amt <= 0) return state;
@@ -112,7 +118,7 @@ export function openCD(
   amount: number,
   termDays: number
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   if (!Number.isFinite(amount) || amount <= 0) return state;
   const opt = CD_OPTIONS.find((o) => o.termDays === termDays);
   const available = state.cleanCash + state.bank.checking;
@@ -159,7 +165,7 @@ export function openCD(
 }
 
 export function breakCD(state: GameState, cdId: string): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const cd = state.bank.cds.find((c) => c.id === cdId);
   if (!cd) return state;
 
@@ -193,7 +199,7 @@ export function buyBond(
   kind: 'gov' | 'corp',
   amount: number
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   if (!Number.isFinite(amount) || amount <= 0) return state;
   const available = state.cleanCash + state.bank.checking;
   const amt = Math.floor(Math.min(amount, available));
@@ -245,7 +251,7 @@ export function buyBond(
 }
 
 export function sellBondEarly(state: GameState, bondId: string): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const bond = state.bank.bonds.find((b) => b.id === bondId);
   if (!bond) return state;
 
@@ -277,7 +283,7 @@ export function sellBondEarly(state: GameState, bondId: string): GameState {
 }
 
 export function unlockOffshore(state: GameState): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   if (state.bank.offshoreUnlocked) return state;
   const paid = spendCleanOrChecking(state, BANK_CONSTANTS.offshoreUnlockCost);
   if (!paid) return state;
@@ -301,10 +307,13 @@ export function unlockOffshore(state: GameState): GameState {
   );
 }
 
-export function depositOffshore(state: GameState, amount: number): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+export function depositOffshore(
+  state: GameState,
+  amount: number,
+  actorId: string = 'player'
+): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   if (!state.bank.offshoreUnlocked || !Number.isFinite(amount) || amount <= 0) return state;
-  // Realistic banking pipeline: Offshore wires MUST originate from Bank Checking
   const amt = Math.floor(Math.min(amount, state.bank.checking));
   if (amt < 1000) return state;
 
@@ -313,7 +322,7 @@ export function depositOffshore(state: GameState, amount: number): GameState {
   const net = amt - fee;
   const feePct = Math.round(feeRate * 100);
 
-  return recordLedger(
+  const logged = recordLedger(
     {
       ...state,
       bank: {
@@ -339,10 +348,11 @@ export function depositOffshore(state: GameState, amount: number): GameState {
     },
     { totalLaunderFees: fee }
   );
+  return reconcileReputationRank(logged, actorId);
 }
 
 export function withdrawOffshore(state: GameState, amount: number): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   if (!state.bank.offshoreUnlocked || !Number.isFinite(amount) || amount <= 0) return state;
   const amt = Math.floor(Math.min(amount, state.bank.offshore));
   if (amt <= 0) return state;

@@ -19,6 +19,7 @@ import {
   WEAPON_MAP,
   createDefaultGangState,
   deductCombatUnits,
+  getActiveRaidDeterrence,
   getDistributionStealthReduction,
   getGangDailyWages,
   getMaxEnforcers,
@@ -67,7 +68,7 @@ import {
   processLivingEconomyTick,
 } from './economy';
 import { processDailyBankTick } from './bank';
-import { createRaidEncounter } from './combat';
+import { createRaidEncounter, getActiveFirepower } from './combat';
 import {
   createInitialCouncil,
   createInitialRivals,
@@ -102,6 +103,7 @@ import {
 import {
   HEAT_OPS_CONFIG,
   createInitialHeatOps,
+  getEffectiveGoDarkDailyCool,
   isLayingLow,
   normalizeHeatOpsState,
 } from './heatOps';
@@ -176,7 +178,9 @@ export function createInitialState(
     heat: 5,
     suspicion: 0,
     launderedToday: 0,
+    bankDepositedToday: 0,
     hustledToday: false,
+    raidImmunityUntilDay: 0,
 
     frontLevel: 0,
     cargoLevel: 0,
@@ -248,7 +252,11 @@ export function isBankrupt(
   if (state.gameOver || state.activeRaid || state.activeTrial) return false;
 
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
-  if (diff.allowLoanShark || diff.allowStreetHustle) return false;
+  if (diff.allowStreetHustle) return false;
+  if (diff.allowLoanShark) {
+    const loanSt = getLoanSharkStatus(state);
+    if (loanSt.allowed && state.debt < loanSt.maxDebt) return false;
+  }
 
   // 1. Recoverable cargo inventory
   if (Object.values(state.inventory || {}).some((item) => item && item.qty > 0)) {
@@ -1101,26 +1109,31 @@ export function downgradeFront(state: GameState): GameState {
 
   const prev = FRONT_UPGRADES[st.targetLevel];
   const sold = FRONT_UPGRADES[state.frontLevel];
-  // Selling a legitimate business front credits Clean Cash!
+  // Selling a legitimate business front credits Clean Cash, but leaves a +8% IRS audit trail (closes 0-suspicion cap bypass)
+  const suspGain = 8;
+  const nextSusp = Math.min(100, Math.round((state.suspicion + suspGain) * 10) / 10);
+  const actualSuspDelta = Math.round((nextSusp - state.suspicion) * 10) / 10;
   const next = appendLog(
     {
       ...state,
       cleanCash: state.cleanCash + st.refund,
+      suspicion: nextSusp,
       frontLevel: st.targetLevel,
     },
     'info',
-    `بعت/خفّضت الواجهة الشرعية (${sold.nameAr} ← ${prev.nameAr}) واسترددت +$${st.refund.toLocaleString()} كاش نضيف.`,
-    `Downgraded Legal Front (${sold.nameEn} → ${prev.nameEn}) for +$${st.refund.toLocaleString()} Clean Cash.`
+    `بعت/خفّضت الواجهة الشرعية (${sold.nameAr} ← ${prev.nameAr}) واسترددت +$${st.refund.toLocaleString()} كاش نضيف (+${suspGain}% شك ضريبي).`,
+    `Downgraded Legal Front (${sold.nameEn} → ${prev.nameEn}) for +$${st.refund.toLocaleString()} Clean Cash (+${suspGain}% Audit Suspicion).`
   );
   return recordLedger(next, {
     category: 'empire',
     kind: 'downgrade_front',
     cityId: state.cityId,
     cashDelta: st.refund,
+    suspicionDelta: actualSuspDelta > 0 ? actualSuspDelta : undefined,
     titleAr: `تخفيض الواجهة الشرعية: ${prev.nameAr}`,
     titleEn: `Downgraded Legal Front: ${prev.nameEn}`,
-    detailAr: `تصفية 55% إلى الكاش النظيف: +$${st.refund.toLocaleString()} • التشغيل الجديد $${prev.dailyUpkeep.toLocaleString()}/يوم`,
-    detailEn: `55% sale to Clean Cash: +$${st.refund.toLocaleString()} • new upkeep $${prev.dailyUpkeep.toLocaleString()}/d`,
+    detailAr: `تصفية 55% إلى الكاش النظيف: +$${st.refund.toLocaleString()} • أثر ضريبي +${suspGain}% شك`,
+    detailEn: `55% sale to Clean Cash: +$${st.refund.toLocaleString()} • +${suspGain}% audit trail`,
     severity: 'neutral',
   });
 }
@@ -2159,7 +2172,8 @@ export function advanceDays(
   withCustomsBribe: boolean = false,
   actorId: string = 'player',
   generateMarketMakers: boolean = true,
-  skipTravelCost: boolean = false
+  skipTravelCost: boolean = false,
+  isExternalTransitOrCustody: boolean = false
 ): GameState {
   if (
     state.gameOver ||
@@ -2320,11 +2334,12 @@ export function advanceDays(
 
     current.day += 1;
     current.launderedToday = 0;
+    current.bankDepositedToday = 0;
     current.hustledToday = false;
     const diff = DIFFICULTY_CONFIGS[current.difficulty || 'medium'];
 
     // ENG-58: Switch cityId ONLY upon arrival day so destination city traits never apply mid-flight
-    const isInTransitToday = pendingArrival !== null && i < days - 1;
+    const isInTransitToday = (pendingArrival !== null && i < days - 1) || isExternalTransitOrCustody;
     if (pendingArrival && i === days - 1) {
       current.cityId = pendingArrival.cityId;
     }
@@ -2554,13 +2569,16 @@ export function advanceDays(
         ? diff.heatFloorMillion
         : 0;
 
+    // Capture Heat BEFORE tonight's cooling so 85%+ FBI Manhunts cannot be dodged via +7d or Go Dark cooling order
+    const preCoolHeat = current.heat;
+
     // ENG-58: Do not grant destination or street city traits while mid-flight in transit
     const activeCityTraits = isInTransitToday ? undefined : CITY_MAP[current.cityId]?.traits;
     const cityCoolBonus = activeCityTraits?.heatDecayBonus ?? 0;
     const suspDecayMult = activeCityTraits?.suspicionDecayMult ?? 1.0;
     const lawyerCool = current.gang.hasLawyer ? 1.5 : 0;
     const godfatherCool = current.council.godfatherId === actorId ? 1.2 : 0;
-    const goDarkCool = layingLowToday ? HEAT_OPS_CONFIG.goDarkDailyCool : 0;
+    const goDarkCool = layingLowToday ? getEffectiveGoDarkDailyCool(current) : 0;
     const heatDecay =
       2.0 + front.heatDecayBonus + lawyerCool + godfatherCool + goDarkCool + cityCoolBonus;
     const rawCooledHeat = Math.round((current.heat - heatDecay) * 10) / 10;
@@ -2570,14 +2588,18 @@ export function advanceDays(
       0,
       Math.round((current.suspicion - 3 * suspDecayMult) * 10) / 10
     );
-    current.routeHeat = decayRouteHeat(current.routeHeat, 1);
+    current.routeHeat = decayRouteHeat(
+      current.routeHeat,
+      1,
+      current.gang.hasDriver ? 1 : 0
+    );
 
     // Saturation decay & 7 Rivals (Market Makers) + Godfather Council turn (once per room turn!)
     let councilDirtyCashDelta = 0;
     let councilHeatDelta = 0;
     if (generateMarketMakers) {
       current.saturation = decayAllSaturation(current.saturation, 1);
-      const councilRes = processRivalsAndCouncilTurn(current);
+      const councilRes = processRivalsAndCouncilTurn(current, actorId);
       current.rivals = councilRes.nextRivals;
       current.council = councilRes.nextCouncil;
       current.saturation = councilRes.nextSaturation;
@@ -2702,6 +2724,10 @@ export function advanceDays(
         assetOpExAndInputs: dayAssetOpEx + dayAssetInputs,
         stashUpkeep: ecoRes.stashUpkeepTotal,
         wholesaleCarryFees: ecoRes.wholesaleCarryFeesTotal,
+        actualEcoUpkeepPaid: Math.max(
+          0,
+          ecoRes.stashUpkeepTotal + ecoRes.wholesaleCarryFeesTotal - unpaidEcoUpkeep
+        ),
         unpaidUpkeepShortfall: totalUnpaidUpkeep,
         collectorCashSeized: 0,
         taxAuditActualFine: 0,
@@ -2775,6 +2801,10 @@ export function advanceDays(
         assetOpExAndInputs: dayAssetOpEx + dayAssetInputs,
         stashUpkeep: ecoRes.stashUpkeepTotal,
         wholesaleCarryFees: ecoRes.wholesaleCarryFeesTotal,
+        actualEcoUpkeepPaid: Math.max(
+          0,
+          ecoRes.stashUpkeepTotal + ecoRes.wholesaleCarryFeesTotal - unpaidEcoUpkeep
+        ),
         unpaidUpkeepShortfall: totalUnpaidUpkeep,
         collectorCashSeized,
         taxAuditActualFine,
@@ -2852,7 +2882,8 @@ export function advanceDays(
       current.difficulty,
       false,
       current.thirst,
-      current.mapEvents
+      current.mapEvents,
+      current.gang
     );
     current.prices = pRes.prices;
     current.prngState = pRes.nextPrng;
@@ -2977,15 +3008,22 @@ export function advanceDays(
       }
     }
 
-    if (current.heat >= 55) {
+    const raidHeatRef = preCoolHeat >= 85 ? preCoolHeat : current.heat;
+    const hasRaidImmunity = current.day < (current.raidImmunityUntilDay ?? 0);
+    if (!isInTransitToday && !hasRaidImmunity && raidHeatRef >= 55) {
       const rRaid = nextRand(current.prngState);
       current.prngState = rRaid.nextState;
-      const baseRaidProb = current.heat >= 85 ? 0.36 : current.heat >= 70 ? 0.22 : 0.13;
-      const rawRaidProb = Math.min(0.65, baseRaidProb * diff.raidProbMult);
-      const raidProb = layingLowToday ? rawRaidProb * HEAT_OPS_CONFIG.goDarkRaidMult : rawRaidProb;
+      const baseRaidProb = raidHeatRef >= 85 ? 0.36 : raidHeatRef >= 70 ? 0.22 : 0.13;
+      const deterrenceMult = 1 - getActiveRaidDeterrence(getActiveFirepower(current));
+      const rawRaidProb = Math.min(0.65, baseRaidProb * diff.raidProbMult * deterrenceMult);
+      const hideMult =
+        raidHeatRef >= 80
+          ? HEAT_OPS_CONFIG.goDarkManhuntRaidMult
+          : HEAT_OPS_CONFIG.goDarkRaidMult;
+      const raidProb = layingLowToday ? rawRaidProb * hideMult : rawRaidProb;
 
       if (rRaid.value < raidProb) {
-        const isFBI = current.heat >= 76;
+        const isFBI = raidHeatRef >= 76;
         current.activeRaid = createRaidEncounter(
           current,
           isFBI ? 'fbi' : 'police',

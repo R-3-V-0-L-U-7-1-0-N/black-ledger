@@ -212,15 +212,22 @@ export const SaveLoadModal: React.FC<Props> = ({
       setFeedback({
         type: 'ok',
         text: isAr
-          ? 'تم تجهيز ملف الحفظ (.blsave) للمشاركة أو الحفظ على الجهاز.'
-          : 'Save file (.blsave) shared / saved via native share sheet.',
+          ? 'تم تجهيز ملف الحفظ (.blsave.json) للمشاركة أو الحفظ على الجهاز.'
+          : 'Save file (.blsave.json) shared / saved via native share sheet.',
+      });
+    } else if (res.method === 'native_file') {
+      setFeedback({
+        type: 'ok',
+        text: isAr
+          ? `تم حفظ ملف النسخة الاحتياطية على الجهاز: ${res.savedPath || 'Documents/BlackLedger'}`
+          : `Saved backup file on device: ${res.savedPath || 'Documents/BlackLedger'}`,
       });
     } else if (res.method === 'clipboard') {
       setFeedback({
         type: 'ok',
         text: isAr
-          ? 'تم نسخ بيانات الحفظ إلى الحافظة (Clipboard) كنسخة احتياطية.'
-          : 'Save JSON copied to clipboard as a portable backup.',
+          ? `تم نسخ بيانات الحفظ إلى الحافظة (Clipboard)${res.detail ? ` — (${res.detail})` : '.'}`
+          : `Save JSON copied to clipboard${res.detail ? ` — (${res.detail})` : '.'}`,
       });
     } else {
       setFeedback({
@@ -412,7 +419,7 @@ export const SaveLoadModal: React.FC<Props> = ({
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".blsave,.json,application/json"
+                    accept=".blsave,.json,application/json,text/plain,*/*"
                     onChange={handleImportFile}
                     className="hidden"
                   />

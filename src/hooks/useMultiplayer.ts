@@ -5,10 +5,10 @@ import { SandboxPolicy } from '../engine/sandbox';
 import { ChatMessage, LeaderboardEntry } from '../components/PagerPanel';
 import { ElectionStatus } from '../components/ElectionModal';
 import { SFX } from '../utils/sound';
+import { getServerUrl } from '../utils/serverConfig';
 
 const PLAYER_ID_KEY = 'black_ledger_mp_player_id';
 const AUTH_TOKENS_KEY = 'black_ledger_mp_auth_tokens';
-const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:3001';
 
 export interface MpRoomState {
   code: string;
@@ -16,6 +16,9 @@ export interface MpRoomState {
   sandbox: boolean;
   sandboxPolicy: SandboxPolicy;
   hostPlayerId: string;
+  adminPlayerIds: string[];
+  isLocked: boolean;
+  hasPassword: boolean;
   myPlayerId: string;
   myAuthToken: string;
   myName: string;
@@ -44,10 +47,14 @@ function createSecurePlayerId(): string {
 
 function getOrCreatePlayerId(): string {
   try {
-    const existing = sessionStorage.getItem(PLAYER_ID_KEY);
-    if (existing) return existing;
+    const existing =
+      localStorage.getItem(PLAYER_ID_KEY) || sessionStorage.getItem(PLAYER_ID_KEY);
+    if (existing) {
+      localStorage.setItem(PLAYER_ID_KEY, existing);
+      return existing;
+    }
     const generated = createSecurePlayerId();
-    sessionStorage.setItem(PLAYER_ID_KEY, generated);
+    localStorage.setItem(PLAYER_ID_KEY, generated);
     return generated;
   } catch {
     return createSecurePlayerId();
@@ -56,7 +63,8 @@ function getOrCreatePlayerId(): string {
 
 function readStoredTokens(): Record<string, string> {
   try {
-    const raw = sessionStorage.getItem(AUTH_TOKENS_KEY);
+    const raw =
+      localStorage.getItem(AUTH_TOKENS_KEY) || sessionStorage.getItem(AUTH_TOKENS_KEY);
     return raw ? (JSON.parse(raw) as Record<string, string>) : {};
   } catch {
     return {};
@@ -68,7 +76,7 @@ function writeStoredToken(code: string, token: string): void {
   try {
     const map = readStoredTokens();
     map[code.toUpperCase()] = token;
-    sessionStorage.setItem(AUTH_TOKENS_KEY, JSON.stringify(map));
+    localStorage.setItem(AUTH_TOKENS_KEY, JSON.stringify(map));
   } catch {
     // ignore storage quota
   }
@@ -114,6 +122,29 @@ export function useMultiplayer({
     activeRoomCodeRef.current = mpRoom?.code ?? null;
     activeAuthTokenRef.current = mpRoom?.myAuthToken ?? '';
   }, [mpRoom?.code, mpRoom?.myAuthToken]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      const sock = socketRef.current;
+      const code = activeRoomCodeRef.current;
+      if (!sock || !code) return;
+      if (!sock.connected) {
+        sock.connect();
+      } else {
+        const token = activeAuthTokenRef.current || getStoredToken(code);
+        if (token) {
+          sock.emit('rejoin_room', {
+            code,
+            playerId: playerIdRef.current,
+            authToken: token,
+          });
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -169,7 +200,7 @@ export function useMultiplayer({
       return socketRef.current;
     }
 
-    const socket = io(SERVER_URL);
+    const socket = io(getServerUrl());
 
     socket.on('connect', () => {
       if (activeRoomCodeRef.current) {
@@ -228,7 +259,7 @@ export function useMultiplayer({
       if (data.myPlayerId) {
         playerIdRef.current = data.myPlayerId;
         try {
-          sessionStorage.setItem(PLAYER_ID_KEY, data.myPlayerId);
+          localStorage.setItem(PLAYER_ID_KEY, data.myPlayerId);
         } catch {
           // ignore
         }
@@ -281,6 +312,9 @@ export function useMultiplayer({
         sandbox: Boolean(data.sandbox),
         sandboxPolicy: data.sandboxPolicy === 'host_gm' ? 'host_gm' : 'open',
         hostPlayerId: data.hostPlayerId || '',
+        adminPlayerIds: Array.isArray(data.adminPlayerIds) ? data.adminPlayerIds : [],
+        isLocked: Boolean(data.isLocked),
+        hasPassword: Boolean(data.hasPassword),
         myPlayerId: data.myPlayerId || playerIdRef.current,
         myAuthToken: token,
         myName: data.myName || 'Player',
@@ -293,6 +327,24 @@ export function useMultiplayer({
         chatMessages: msgs,
         state: data.myState,
       });
+    });
+
+    socket.on('room_kicked', (msg: string) => {
+      const safeMsg =
+        typeof msg === 'string'
+          ? msg
+          : 'تم طردك من الغرفة / You were kicked from the room';
+      activeRoomCodeRef.current = null;
+      activeAuthTokenRef.current = '';
+      chatInitRoomRef.current = null;
+      lastSeenChatIdRef.current = null;
+      lastMpDayRef.current = null;
+      pendingSandboxCreateRef.current = false;
+      setSandboxMismatchWarn(false);
+      setMpRoom(null);
+      setMpError(safeMsg);
+      setMpModalOpen(true);
+      onLeaveCleanup();
     });
 
     socket.on('room_error', (msg: string) => {
@@ -316,10 +368,11 @@ export function useMultiplayer({
 
   const emitMp = (type: string, payload?: unknown) => {
     if (!mpRoom || !socketRef.current) return;
+    const latestToken = activeAuthTokenRef.current || mpRoom.myAuthToken;
     socketRef.current.emit('player_action', {
       code: mpRoom.code,
       playerId: mpRoom.myPlayerId,
-      authToken: mpRoom.myAuthToken,
+      authToken: latestToken,
       type,
       payload,
     });
@@ -330,7 +383,8 @@ export function useMultiplayer({
     durationMode: DurationMode,
     difficulty: DifficultyLevel,
     sandbox: boolean,
-    sandboxPolicy: SandboxPolicy
+    sandboxPolicy: SandboxPolicy,
+    password?: string
   ) => {
     setMpError('');
     setSandboxMismatchWarn(false);
@@ -342,17 +396,19 @@ export function useMultiplayer({
       difficulty,
       sandbox,
       sandboxPolicy,
+      password: password?.trim() || undefined,
       playerId: playerIdRef.current,
     });
   };
 
-  const handleJoinRoom = (code: string, playerName: string) => {
+  const handleJoinRoom = (code: string, playerName: string, password?: string) => {
     setMpError('');
     const s = ensureSocket();
     const cleanCode = code.trim().toUpperCase();
     s.emit('join_room', {
       code: cleanCode,
       playerName,
+      password: password?.trim() || undefined,
       playerId: playerIdRef.current,
       authToken: getStoredToken(cleanCode),
     });
@@ -360,21 +416,23 @@ export function useMultiplayer({
 
   const handleSendChat = (text: string) => {
     if (!mpRoom || !socketRef.current) return;
+    const latestToken = activeAuthTokenRef.current || mpRoom.myAuthToken;
     socketRef.current.emit('send_chat', {
       code: mpRoom.code,
       playerId: mpRoom.myPlayerId,
-      authToken: mpRoom.myAuthToken,
+      authToken: latestToken,
       text,
     });
   };
 
   const handleLeaveRoom = () => {
     const closingSocket = socketRef.current;
+    const latestToken = activeAuthTokenRef.current || mpRoom?.myAuthToken || '';
     if (mpRoom && closingSocket) {
       closingSocket.emit('leave_room', {
         code: mpRoom.code,
         playerId: mpRoom.myPlayerId,
-        authToken: mpRoom.myAuthToken,
+        authToken: latestToken,
       });
       setTimeout(() => {
         closingSocket.disconnect();

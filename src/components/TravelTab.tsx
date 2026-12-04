@@ -107,7 +107,15 @@ export const TravelTab: React.FC<Props> = ({
   const currentCity = CITY_MAP[state.cityId];
   const layingLow = isLayingLow(state);
   const cargoUsed = getCargoUsed(state.inventory);
-  const activeEvents = normalizeMapEvents(state.mapEvents);
+  const isCrisis = Boolean(
+    state.gameOver ||
+      state.activeRaid ||
+      state.activeTrial ||
+      state.council?.electionPending
+  );
+  const activeEvents = normalizeMapEvents(state.mapEvents).filter(
+    (ev) => ev.expiresDay > state.day
+  );
 
   const visibleGroups =
     groupFilter === 'all' ? GROUPS : GROUPS.filter((g) => g.type === groupFilter);
@@ -282,7 +290,7 @@ export const TravelTab: React.FC<Props> = ({
 
                 const canAfford = totalFunds >= totalFare;
                 const canTravel =
-                  !isHere && !lockedByWealth && !noFlyBlocked && canAfford;
+                  !isCrisis && !isHere && !lockedByWealth && !noFlyBlocked && canAfford;
 
                 const cityEv = getActiveCityEvent(activeEvents, city.id);
                 const cargoPreview =

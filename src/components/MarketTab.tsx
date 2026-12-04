@@ -516,7 +516,7 @@ export const MarketTab: React.FC<Props> = ({
               lang={lang}
               brokerTax={heatFx.brokerTax}
               hasLocalStash={Boolean(localStash)}
-              locked={layingLow}
+              locked={layingLow || isCrisis}
               onBuy={onBuy}
               onSell={onSell}
               onHoardStash={onHoardStash}
@@ -1437,14 +1437,40 @@ export const MarketTab: React.FC<Props> = ({
                       </div>
 
                       {isMine ? (
-                        onCancelWholesale && (
-                          <button
-                            onClick={() => onCancelWholesale(l.id)}
-                            className="w-full sm:w-auto min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-xl sm:rounded-lg bg-rose-950 hover:bg-rose-900 text-rose-300 border border-rose-500/40 font-semibold cursor-pointer"
-                          >
-                            {isAr ? 'سحب العرض' : 'Cancel'}
-                          </button>
-                        )
+                        onCancelWholesale && (() => {
+                          const needW = l.qty * item.weight;
+                          const fitsInStash = Boolean(localStash && stashFreeW >= needW);
+                          const fitsInCargo = freeCargo >= needW;
+                          const safeReturn = fitsInStash || fitsInCargo;
+                          const ck = `cancel_local_wl_${l.id}`;
+                          return (
+                            <button
+                              type="button"
+                              disabled={isCrisis}
+                              onClick={() => {
+                                if (safeReturn || confirmKey === ck) {
+                                  setConfirmKey(null);
+                                  onCancelWholesale(l.id);
+                                } else {
+                                  setConfirmKey(ck);
+                                }
+                              }}
+                              className={`w-full sm:w-auto min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-xl sm:rounded-lg border font-semibold cursor-pointer disabled:opacity-35 ${
+                                confirmKey === ck
+                                  ? 'bg-rose-600 text-white border-rose-400'
+                                  : 'bg-rose-950 hover:bg-rose-900 text-rose-300 border-rose-500/40'
+                              }`}
+                            >
+                              {confirmKey === ck
+                                ? isAr
+                                  ? 'تأكيد (تصفية الفائض 65%)؟'
+                                  : 'Confirm (65% Overflow Liq)?'
+                                : isAr
+                                ? 'سحب العرض'
+                                : 'Cancel'}
+                            </button>
+                          );
+                        })()
                       ) : (
                         onBuyWholesale && (
                           <button
@@ -1493,14 +1519,20 @@ export const MarketTab: React.FC<Props> = ({
                         {isAr ? item?.nameAr : item?.nameEn} @ ${l.unitPrice.toLocaleString()}
                       </span>
                       {onCancelWholesale && (() => {
-                        const hasRemoteStash = Boolean(state.stashHouses?.[l.cityId]);
+                        const remoteHouse = state.stashHouses?.[l.cityId];
+                        const remoteFreeW = remoteHouse
+                          ? Math.max(0, remoteHouse.capacity - getStashUsedWeight(remoteHouse))
+                          : 0;
+                        const fitsRemoteStash = Boolean(
+                          remoteHouse && item && remoteFreeW >= l.qty * item.weight
+                        );
                         const ck = `cancel_wl_${l.id}`;
                         return (
                           <button
                             type="button"
                             disabled={isCrisis}
                             onClick={() => {
-                              if (hasRemoteStash || confirmKey === ck) {
+                              if (fitsRemoteStash || confirmKey === ck) {
                                 setConfirmKey(null);
                                 onCancelWholesale(l.id);
                               } else {

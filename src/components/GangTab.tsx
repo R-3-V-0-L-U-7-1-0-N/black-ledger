@@ -5,6 +5,7 @@ import {
   ArrowUpCircle,
   Boxes,
   Crosshair,
+  EyeOff,
   HeartHandshake,
   Lock,
   Package,
@@ -148,6 +149,17 @@ export const GangTab: React.FC<Props> = ({
 
   return (
     <div className="space-y-4 text-xs">
+      {layingLow && (
+        <div className="flex items-center gap-2 bg-sky-950/45 border border-sky-500/50 text-sky-200 px-3 py-2.5 rounded-xl text-xs">
+          <EyeOff className="w-4 h-4 text-sky-300 shrink-0" />
+          <span>
+            {isAr
+              ? `أنت مختبئ في المخبأ السري (متبقي ${state.heatOps?.layingLowDaysLeft} يوم): التجنيد وتجارة السلاح والذخيرة مغلقة مؤقتًا حتى تخرج من الاختفاء.`
+              : `Laying Low in Safe House (${state.heatOps?.layingLowDaysLeft}d left): Recruiting and arms/ammo trading are paused until you break cover.`}
+          </span>
+        </div>
+      )}
+
       {/* Executive War-Room Summary */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
@@ -480,7 +492,7 @@ export const GangTab: React.FC<Props> = ({
                         <button
                           type="button"
                           data-tour={`gang-hire-${rank.id}`}
-                          disabled={isCrisis || atCap || totalFunds < rank.hireCost}
+                          disabled={isCrisis || layingLow || atCap || totalFunds < rank.hireCost}
                           onClick={() => onAction(`hire_combat:${rank.id}`)}
                           className="bg-rose-600 hover:bg-rose-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
                         >
@@ -586,7 +598,7 @@ export const GangTab: React.FC<Props> = ({
                       ) : (
                         <button
                           type="button"
-                          disabled={isCrisis || atCap || totalFunds < rank.hireCost}
+                          disabled={isCrisis || layingLow || atCap || totalFunds < rank.hireCost}
                           onClick={() => onAction(`hire_runner_rank:${rank.id}`)}
                           className="bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
                         >
@@ -961,7 +973,7 @@ export const GangTab: React.FC<Props> = ({
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                         <button
                           type="button"
-                          disabled={isCrisis || armoryFull || totalFunds < weaponBuyCost}
+                          disabled={isCrisis || layingLow || armoryFull || totalFunds < weaponBuyCost}
                           onClick={() => onAction(`buy_weapon:${w.id}`)}
                           className="col-span-2 sm:col-span-1 min-h-[40px] sm:min-h-0 bg-rose-600 hover:bg-rose-500 disabled:opacity-30 text-white py-1.5 px-2 rounded-lg font-bold cursor-pointer"
                         >
@@ -976,7 +988,7 @@ export const GangTab: React.FC<Props> = ({
                           const addRounds = Math.min(w.ammoPackSize, freeAmmoSpace);
                           const proratedCost =
                             addRounds > 0
-                              ? Math.max(25, Math.round((restockCost * addRounds) / w.ammoPackSize))
+                              ? Math.max(20, Math.round((restockCost * addRounds) / w.ammoPackSize))
                               : restockCost;
                           return (
                             <button
@@ -1013,7 +1025,7 @@ export const GangTab: React.FC<Props> = ({
                           <div className="grid grid-cols-2 gap-1.5">
                             <button
                               type="button"
-                              disabled={isCrisis || st.qty <= 0}
+                              disabled={isCrisis || layingLow || st.qty <= 0}
                               onClick={() => triggerConfirm(`sell_w_${w.id}`, `sell_weapon:${w.id}`)}
                               className={`min-h-[34px] sm:min-h-0 py-1 px-2 rounded-lg border font-bold cursor-pointer transition disabled:opacity-25 ${
                                 confirmKey === `sell_w_${w.id}`
@@ -1028,7 +1040,7 @@ export const GangTab: React.FC<Props> = ({
 
                             <button
                               type="button"
-                              disabled={isCrisis || st.ammo <= 0}
+                              disabled={isCrisis || layingLow || st.ammo <= 0}
                               onClick={() => triggerConfirm(`sell_a_${w.id}`, `sell_ammo:${w.id}`)}
                               className={`min-h-[34px] sm:min-h-0 py-1 px-2 rounded-lg border font-bold cursor-pointer transition disabled:opacity-25 ${
                                 confirmKey === `sell_a_${w.id}`
@@ -1092,7 +1104,7 @@ export const GangTab: React.FC<Props> = ({
               ) : (
                 <button
                   type="button"
-                  disabled={isCrisis || totalFunds < GANG_PRICES.driverHire}
+                  disabled={isCrisis || layingLow || totalFunds < GANG_PRICES.driverHire}
                   onClick={() => onAction('hire_driver')}
                   className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
                 >
@@ -1133,7 +1145,7 @@ export const GangTab: React.FC<Props> = ({
               ) : (
                 <button
                   type="button"
-                  disabled={isCrisis || totalFunds < GANG_PRICES.lawyerHire}
+                  disabled={isCrisis || layingLow || totalFunds < GANG_PRICES.lawyerHire}
                   onClick={() => onAction('hire_lawyer')}
                   className="bg-purple-600 hover:bg-purple-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
                 >
@@ -1175,7 +1187,7 @@ export const GangTab: React.FC<Props> = ({
                 ) : (
                   <button
                     type="button"
-                    disabled={isCrisis || totalFunds < GANG_PRICES.safeHouseCost}
+                    disabled={isCrisis || layingLow || totalFunds < GANG_PRICES.safeHouseCost}
                     onClick={() => onAction('buy_safehouse')}
                     className="w-full py-1 px-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white font-mono font-bold text-[11px] cursor-pointer"
                   >
@@ -1199,7 +1211,7 @@ export const GangTab: React.FC<Props> = ({
                 ) : (
                   <button
                     type="button"
-                    disabled={isCrisis || totalFunds < GANG_PRICES.fakePassportCost}
+                    disabled={isCrisis || layingLow || totalFunds < GANG_PRICES.fakePassportCost}
                     onClick={() => onAction('buy_passport')}
                     className="w-full py-1 px-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white font-mono font-bold text-[11px] cursor-pointer"
                   >
@@ -1234,7 +1246,7 @@ export const GangTab: React.FC<Props> = ({
                 ) : (
                   <button
                     type="button"
-                    disabled={isCrisis || totalFunds < GANG_PRICES.escapeVehicleCost}
+                    disabled={isCrisis || layingLow || totalFunds < GANG_PRICES.escapeVehicleCost}
                     onClick={() => onAction('buy_vehicle')}
                     className="w-full py-1 px-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 font-mono font-bold text-[11px] cursor-pointer"
                   >

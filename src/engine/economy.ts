@@ -225,7 +225,7 @@ function spendAnyCash(
 // === 1. Stash House Actions ===
 
 export function openOrUpgradeStashHouse(state: GameState): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const houses = state.stashHouses || {};
   const existing = houses[state.cityId];
   const curLvl = existing?.level ?? 0;
@@ -286,7 +286,10 @@ export function getStashDowngradeInfo(state: GameState): {
     return { eligible: false, isClose: false, refund: 0, reasonAr: '', reasonEn: '' };
   }
   const isBlocked =
-    state.gameOver || Boolean(state.activeRaid) || Boolean(state.activeTrial);
+    state.gameOver ||
+    Boolean(state.activeRaid) ||
+    Boolean(state.activeTrial) ||
+    Boolean(state.council?.electionPending);
   const curCost = getStashOpenOrUpgradeCost(state.cityId, house.level - 1) ?? 0;
   const refund = Math.round(curCost * 0.55);
   const usedWeight = getStashUsedWeight(house);
@@ -531,7 +534,7 @@ export function depositCargoToStash(
   qty: number
 ): GameState {
   const safeQty = safePosInt(qty);
-  if (safeQty <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (safeQty <= 0 || state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const house = state.stashHouses?.[state.cityId];
   const item = COMMODITY_MAP[commodityId];
   const owned = state.inventory[commodityId];
@@ -585,7 +588,7 @@ export function withdrawStashToCargo(
   qty: number
 ): GameState {
   const safeQty = safePosInt(qty);
-  if (safeQty <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (safeQty <= 0 || state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const house = state.stashHouses?.[state.cityId];
   const item = COMMODITY_MAP[commodityId];
   const stashed = house?.items?.[commodityId];
@@ -621,7 +624,7 @@ export function withdrawStashToCargo(
 }
 
 export function toggleStashDrip(state: GameState, commodityId: string): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const house = state.stashHouses?.[state.cityId];
   const stashed = house?.items?.[commodityId];
   if (!house || !stashed) return state;
@@ -645,7 +648,7 @@ export function setCartelPolicy(
   state: GameState,
   policy: CartelPricingPolicy
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   return { ...state, cartelPolicy: policy };
 }
 
@@ -690,7 +693,21 @@ export function peakDumpStash(state: GameState, commodityId: string, actorId: st
 
   const nextThirst = adjustCityThirst(state.thirst, state.cityId, commodityId, -45);
   const nextSat = applyTradeSaturation(state.saturation, state.cityId, commodityId, sellQty * 1.15);
-  const heatGain = Math.min(18, Math.round((sellQty * item.weight * 0.14 + 3) * item.heatFactor));
+  const city = CITY_MAP[state.cityId];
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+  const stealthMult = 1 - getDistributionStealthReduction(state.gang);
+  const evPolMult = getCityCustomsEventModifiers(state.mapEvents, state.cityId).policeMult;
+  const volumeHeat = sellQty * item.weight * 0.12;
+  const valueHeat = Math.pow(revenue / 10000, 0.8) * 4.0;
+  const heatGain = Math.round(
+    (volumeHeat + valueHeat) *
+      item.heatFactor *
+      (city?.policeMult ?? 1.0) *
+      evPolMult *
+      diff.heatGainMult *
+      stealthMult *
+      10
+  ) / 10;
   const thirstAfter = nextThirst[state.cityId]?.[commodityId] ?? 0;
   const satAfter = nextSat[state.cityId]?.[commodityId] ?? entry.saturation;
   const crashFactor = Math.max(
@@ -776,7 +793,7 @@ export function peakDumpStash(state: GameState, commodityId: string, actorId: st
 
 export function buyPrecursors(state: GameState, drums: number): GameState {
   const safeDrums = safePosInt(drums);
-  if (safeDrums <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (safeDrums <= 0 || state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const unitPrice = getPrecursorCityPrice(state.cityId);
   if (!unitPrice) return state;
 
@@ -818,7 +835,7 @@ export function buyPrecursors(state: GameState, drums: number): GameState {
 
 export function sellPrecursors(state: GameState, drums: number): GameState {
   const safeDrums = safePosInt(drums);
-  if (safeDrums <= 0 || state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (safeDrums <= 0 || state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const unitBuy = getPrecursorCityPrice(state.cityId);
   if (!unitBuy) return state;
 
@@ -868,7 +885,7 @@ export function postWholesaleListing(
   sellerNameEn: string = 'You (Cartel)'
 ): GameState {
   const safeQty = safePosInt(qty);
-  if (safeQty <= 0 || state.gameOver || state.activeRaid || state.activeTrial || isLayingLow(state)) return state;
+  if (safeQty <= 0 || state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || isLayingLow(state)) return state;
   if (!WHOLESALE_TIER_MULT[priceTier]) return state;
   const entry = state.prices[commodityId];
   const item = COMMODITY_MAP[commodityId];
@@ -944,7 +961,7 @@ export function buyWholesaleListing(
   qty?: number,
   buyerId: string = 'player'
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || isLayingLow(state)) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || isLayingLow(state)) return state;
   const list = state.wholesaleListings || [];
   const listing = list.find((l) => l.id === listingId);
   if (!listing || listing.cityId !== state.cityId || listing.qty <= 0) return state;
@@ -1032,7 +1049,7 @@ export function cancelWholesaleListing(
   listingId: string,
   sellerId: string = 'player'
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const list = state.wholesaleListings || [];
   const listing = list.find((l) => l.id === listingId && l.sellerId === sellerId);
   if (!listing) return state;
@@ -1604,10 +1621,13 @@ export function processLivingEconomyTick(
     : nextThirst;
   if (generateMarketMakers) for (const [cityId, items] of Object.entries(nextThirst)) {
     const nextCityMap: Record<string, number> = {};
+    // Pass 1: Natural daily Thirst cooling (-4/d)
     for (const [itemId, val] of Object.entries(items)) {
       const nextVal = Math.max(0, Math.round((val - 4) * 10) / 10);
       if (nextVal > 0) nextCityMap[itemId] = nextVal;
-      // High thirst bleeds onto a cheaper substitute in the same category
+    }
+    // Pass 2: Substitution Bleed (+6 onto cheaper substitute) without being overwritten by Pass 1
+    for (const [itemId, val] of Object.entries(items)) {
       if (val >= 68) {
         const cur = COMMODITY_MAP[itemId];
         if (cur) {
@@ -1615,7 +1635,7 @@ export function processLivingEconomyTick(
             (x) => x.category === cur.category && x.id !== cur.id && x.basePrice < cur.basePrice
           );
           if (alt) {
-            nextCityMap[alt.id] = Math.min(100, (nextCityMap[alt.id] ?? 0) + 6);
+            nextCityMap[alt.id] = Math.min(100, Math.round(((nextCityMap[alt.id] ?? 0) + 6) * 10) / 10);
           }
         }
       }
