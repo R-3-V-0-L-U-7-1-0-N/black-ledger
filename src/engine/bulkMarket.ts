@@ -33,8 +33,8 @@ export const BULK_MARKET_CONFIG = {
   baseEscortFee: 6_000,
   infamousEscortDiscount: 0.25,
   infamousAmbushDeterrence: 0.15,
-  reveredPayoutBonus: 0.05,
-  vipMinReveredScore: 75,
+  honorApexPayoutBonus: 0.06,
+  vipMinHonorScore: 875,
   vipFallbackMinRank: 8,
   standardMinRank: 3,
 };
@@ -195,7 +195,7 @@ export function refreshBulkTenders(state: GameState, force: boolean = false): Ga
   const cityHubMatch = BULK_HUB_SPECS.find((h) => h.cityId === state.cityId);
 
   // Build 4 fresh tenders: 2 in player's current city (for immediate utility) + 2 major global hubs
-  // Includes 1 exclusive VIP Bulk Tender (The Revered +75 or Rank 8+)
+  // Includes 1 exclusive VIP Bulk Tender (The Patron +875 / The Untouchable +1300, or Rank 8+)
   const slots: { hub: BulkHubSpec; kind: BulkTenderKind; vipOnly: boolean }[] = [
     {
       hub: cityHubMatch || {
@@ -383,13 +383,13 @@ export function getBulkTenderPreview(
   const escortFee = useEscort
     ? Math.round(
         BULK_MARKET_CONFIG.baseEscortFee *
-          (uw.tier === 'infamous' ? 1 - BULK_MARKET_CONFIG.infamousEscortDiscount : 1)
+          (uw.isApexInfamy ? 1 - BULK_MARKET_CONFIG.infamousEscortDiscount : 1)
       )
     : 0;
 
   const bonusMult =
-    tender.kind === 'sell_contract' && uw.tier === 'revered'
-      ? 1 + BULK_MARKET_CONFIG.reveredPayoutBonus
+    tender.kind === 'sell_contract' && uw.isApexHonor
+      ? 1 + BULK_MARKET_CONFIG.honorApexPayoutBonus
       : 1;
   const totalValue = Math.round(tender.qty * tender.unitPrice * bonusMult);
 
@@ -400,7 +400,7 @@ export function getBulkTenderPreview(
       : 0;
   const escortMitigation = escortCoverage * 0.75;
   const infamousMitigation =
-    uw.tier === 'infamous' ? BULK_MARKET_CONFIG.infamousAmbushDeterrence : 0;
+    uw.isApexInfamy ? BULK_MARKET_CONFIG.infamousAmbushDeterrence : 0;
   const deaMoleSupp = getAgencySuppression(state, 'customs_dea');
 
   const rawRisk =
@@ -439,8 +439,8 @@ export function getBulkTenderPreview(
     lockReasonAr = `سافر إلى ${c?.nameAr || tender.cityId} لتنفيذ العقد.`;
     lockReasonEn = `Travel to ${c?.nameEn || tender.cityId} to execute.`;
   } else if (tender.vipOnly && !vipEligible) {
-    lockReasonAr = 'حصري لقطب The Revered (+75) أو رتبة Rank 8+.';
-    lockReasonEn = 'Exclusive to The Revered (+75) or Rank 8+.';
+    lockReasonAr = 'حصري لرتبة الراعي الكبير (+875) فما فوق أو Rank 8+.';
+    lockReasonEn = 'Exclusive to The Patron (+875 UP) or Rank 8+.';
   } else if (!tender.vipOnly && rep.rank < tender.minRank) {
     lockReasonAr = `يتطلب رتبة Rank ${tender.minRank}+.`;
     lockReasonEn = `Requires Syndicate Rank ${tender.minRank}+.`;
@@ -612,7 +612,7 @@ export function executeBulkTender(
       heat: Math.min(100, Math.round((next.heat + heatGain) * 10) / 10),
     };
     if (intercepted) {
-      next = addWantedPoints(next, 45, {
+      next = addWantedPoints(next, 75, {
         frontCoverApplies: true,
         godfatherApplies: true,
         actorId,
@@ -621,7 +621,7 @@ export function executeBulkTender(
     } else {
       next = shiftUnderworldRep(
         next,
-        3,
+        25,
         `استلام حاوية كارتيل نظيفة (${deliveredQty} ${item.nameAr})`,
         `Clean Cartel container import (${deliveredQty}x ${item.nameEn})`
       );
@@ -739,7 +739,7 @@ export function executeBulkTender(
   };
 
   if (intercepted) {
-    next = addWantedPoints(next, 55, {
+    next = addWantedPoints(next, 95, {
       frontCoverApplies: true,
       godfatherApplies: true,
       actorId,
@@ -748,7 +748,7 @@ export function executeBulkTender(
   } else {
     next = shiftUnderworldRep(
       next,
-      tender.vipOnly ? 8 : 5,
+      tender.vipOnly ? 75 : 45,
       `تنفيذ عقد تصدير حاويات (${tender.qty} ${item.nameAr})`,
       `Fulfilled Cartel Export Contract (${tender.qty}x ${item.nameEn})`
     );

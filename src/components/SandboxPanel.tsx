@@ -1139,26 +1139,26 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'set_wanted', points: 520, identified: true, clearCooldowns: true })}
+                        onClick={() => onAction({ kind: 'set_wanted', points: 700, identified: true, clearCooldowns: true })}
                         className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-amber-500/40 text-amber-300 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
                       >
-                        3★ FBI
+                        3★ FBI (700)
                       </button>
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'set_wanted', points: 900, identified: true, clearCooldowns: true })}
+                        onClick={() => onAction({ kind: 'set_wanted', points: 2150, identified: true, clearCooldowns: true })}
                         className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-rose-500/40 text-rose-300 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
                       >
-                        5★ Interpol
+                        5★ Interpol (2150)
                       </button>
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'set_underworld_rep', score: -85, clearCooldowns: true })}
+                        onClick={() => onAction({ kind: 'set_underworld_rep', score: -1350, clearCooldowns: true })}
                         className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-rose-500/40 text-rose-300 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
-                        Infamous (-85)
+                        Infamous (-1350)
                       </button>
                       <button
                         type="button"
@@ -1166,15 +1166,15 @@ export const SandboxPanel: React.FC<Props> = ({
                         onClick={() => onAction({ kind: 'set_underworld_rep', score: 0, clearCooldowns: true })}
                         className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-zinc-700 text-zinc-200 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
-                        Neutral (0)
+                        Unmarked (0)
                       </button>
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'set_underworld_rep', score: 85, clearCooldowns: true })}
+                        onClick={() => onAction({ kind: 'set_underworld_rep', score: 1350, clearCooldowns: true })}
                         className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-emerald-500/40 text-emerald-300 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
-                        Revered (+85)
+                        Untouchable (+1350)
                       </button>
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">

@@ -41,6 +41,7 @@ import { getAssetDailyOpEx, getAssetMaxStorage } from './assets';
 import { ELECTION_WINDOW_SECONDS } from './council';
 import { HEAT_OPS_CONFIG, getEffectiveGoDarkDailyCool, getPlayerHeatFloor, isLayingLow } from './heatOps';
 import {
+  UNIDENTIFIED_WP_CAP,
   WANTED_MAX_POINTS,
   getPlayerWantedStars,
   normalizeWantedState,
@@ -834,12 +835,12 @@ export function applySandboxAction(
         action.points !== undefined && Number.isFinite(action.points)
           ? Math.max(0, Math.min(WANTED_MAX_POINTS, Math.round(action.points)))
           : cur.points;
-      const effectiveIdentified = nextIdentified || nextPoints >= 200;
+      const effectiveIdentified = nextIdentified || nextPoints > UNIDENTIFIED_WP_CAP;
       return {
         ...state,
         wanted: {
           ...cur,
-          points: effectiveIdentified ? nextPoints : Math.min(199, nextPoints),
+          points: effectiveIdentified ? nextPoints : Math.min(UNIDENTIFIED_WP_CAP, nextPoints),
           identified: effectiveIdentified,
           ...(action.clearCooldowns
             ? {
@@ -936,13 +937,13 @@ export function applySandboxAction(
           bank: { ...next.bank, checking: 250000, offshoreUnlocked: true, offshore: 120000 },
           wanted: {
             ...normalizeWantedState(next.wanted),
-            points: 880,
+            points: 2150,
             identified: true,
             timesArrested: 2,
           },
           underworldRep: {
             ...normalizeUnderworldRepState(next.underworldRep),
-            score: -82,
+            score: -1350,
           },
         };
         next = applySandboxAction(next, { kind: 'max_gang_gear' });
@@ -960,7 +961,7 @@ export function applySandboxAction(
           bank: { ...next.bank, checking: 1_000_000, offshoreUnlocked: true, offshore: 750_000 },
           underworldRep: {
             ...normalizeUnderworldRepState(next.underworldRep),
-            score: 82,
+            score: 1350,
           },
         };
         next = applySandboxAction(next, { kind: 'max_gang_gear' });

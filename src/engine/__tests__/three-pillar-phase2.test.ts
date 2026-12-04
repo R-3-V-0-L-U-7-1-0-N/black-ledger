@@ -95,10 +95,10 @@ describe('3-Pillar Architecture Phase 2 — Law Enforcement Hub, Blackmail/Threa
     base = gangAction(base, 'hire_combat:soldiers');
     base = gangAction(base, 'buy_weapon:shotgun_tac');
 
-    const revered = shiftUnderworldRep(base, 85, 'وفاء', 'Revered');
-    const infamous = shiftUnderworldRep(base, -85, 'قسوة', 'Infamous');
+    const honorApex = shiftUnderworldRep(base, 1350, 'وفاء', 'The Untouchable');
+    const infamous = shiftUnderworldRep(base, -1350, 'قسوة', 'The Infamous');
 
-    const pdRev = getDirectThreatPreview(revered, 'local_pd');
+    const pdRev = getDirectThreatPreview(honorApex, 'local_pd');
     const pdInf = getDirectThreatPreview(infamous, 'local_pd');
     const fbiInf = getDirectThreatPreview(infamous, 'fbi');
 
@@ -117,50 +117,50 @@ describe('3-Pillar Architecture Phase 2 — Law Enforcement Hub, Blackmail/Threa
     s = gangAction(s, 'hire_combat:soldiers');
     s = gangAction(s, 'hire_combat:soldiers');
 
-    // Blood Statement -> shifts toward The Infamous
+    // Blood Statement -> shifts -150 UP toward Infamy
     const blood = washUnderworldReputation(s, 'infamous');
-    expect(blood.underworldRep!.score).toBe(-20);
+    expect(blood.underworldRep!.score).toBe(-150);
     expect(blood.heat).toBeGreaterThan(s.heat);
 
-    // After cooldown, Underworld Tribute -> shifts toward The Revered & boosts family relations
+    // After cooldown, Underworld Tribute -> shifts +140 UP toward Honor & boosts family relations
     const cooled = { ...blood, day: blood.day + 5 };
     const prevMarcoRel = cooled.rivals[0].relation;
-    const tribute = washUnderworldReputation(cooled, 'revered');
-    expect(tribute.underworldRep!.score).toBe(-2);
+    const tribute = washUnderworldReputation(cooled, 'honor');
+    expect(tribute.underworldRep!.score).toBe(-10);
     expect(tribute.rivals[0].relation).toBe(prevMarcoRel + 4);
 
-    // Family Gift & Family Extort
+    // Family Gift (+45 UP) & Family Extort (-85 UP)
     const gifted = executeFamilyGift(tribute, 'marco');
     expect(gifted.rivals.find((r) => r.id === 'marco')!.relation).toBe(prevMarcoRel + 22);
-    expect(gifted.underworldRep!.score).toBe(3);
+    expect(gifted.underworldRep!.score).toBe(35);
 
     const readyExtort = { ...gifted, day: gifted.day + 4 };
     const extorted = executeFamilyExtort(readyExtort, 'marco');
     expect(extorted.dirtyCash).toBeGreaterThan(readyExtort.dirtyCash);
-    expect(extorted.underworldRep!.score).toBe(-7);
+    expect(extorted.underworldRep!.score).toBe(-50);
 
-    // Infamous -15% Combat Hire Discount check
+    // The Infamous (-1350 UP) grants -16% Combat Hire Discount
     const infamousState = shiftUnderworldRep(
       { ...createInitialState('90d', 9205, 'medium'), dirtyCash: 50_000, frontLevel: 1 },
-      -85,
+      -1350,
       'جزار',
-      'Infamous'
+      'The Infamous'
     );
-    expect(getPlayerUnderworldAlignment(infamousState).combatHireDiscount).toBe(0.15);
+    expect(getPlayerUnderworldAlignment(infamousState).combatHireDiscount).toBe(0.16);
     const hired = gangAction(infamousState, 'hire_combat:soldiers');
     const spent = 50_000 - hired.dirtyCash;
-    expect(spent).toBe(Math.round(COMBAT_RANK_MAP.soldiers.hireCost * 0.85));
+    expect(spent).toBe(Math.round(COMBAT_RANK_MAP.soldiers.hireCost * 0.84));
 
-    // Revered integrated Council election runs cleanly without crash
+    // The Untouchable (+1350 UP) integrated Council election runs cleanly without crash
     const electState = shiftUnderworldRep(
       {
         ...createInitialState('90d', 9206, 'medium'),
         dirtyCash: 500_000,
         council: { ...s.council, electionPending: true },
       },
-      85,
-      'عراب نبيل',
-      'Revered'
+      1350,
+      'فوق الشبهات',
+      'The Untouchable'
     );
     const voted = castElectionVote(electState, 'player');
     expect(voted.council.electionPending).toBe(false);

@@ -87,21 +87,23 @@ describe('3-Pillar Architecture Phase 1 — Heat 3.0, Bipolar Reputation, Wanted
     const arrested = resolveRaidChoice({ ...armed, activeRaid: lostRaid }, 'escape').nextState;
     expect(arrested.wanted?.identified).toBe(true);
     expect(arrested.wanted?.timesArrested).toBe(1);
-    const highWanted = addWantedPoints(arrested, 500, { frontCoverApplies: false });
+    const highWanted = addWantedPoints(arrested, 700, { frontCoverApplies: false });
     expect(getWantedStars(highWanted.wanted!.points)).toBeGreaterThanOrEqual(3);
     expect(isWantedNoFlyActive(highWanted)).toBe(true);
     expect(isWantedNoFlyActive({ ...highWanted, gang: { ...highWanted.gang, hasFakePassport: true } })).toBe(false);
   });
 
-  it('Bipolar Underworld Reputation shifts broker tax and alignment between The Infamous and The Revered', () => {
+  it('Symmetric 5x5 Underworld Reputation shifts broker tax & titles between The Infamous and The Untouchable', () => {
     const base = { ...createInitialState('90d', 9104, 'medium'), heat: 65 }; // base heat brokerTax = 0.10
-    const infamous = shiftUnderworldRep(base, -85, 'عنف', 'Ruthless violence');
-    const revered = shiftUnderworldRep(base, 85, 'وفاء', 'Honorable dealings');
+    const infamous = shiftUnderworldRep(base, -1350, 'عنف', 'Ruthless violence');
+    const untouchable = shiftUnderworldRep(base, 1350, 'وفاء', 'Honorable dealings');
 
-    expect(getPlayerUnderworldAlignment(infamous).tier).toBe('infamous');
-    expect(getPlayerUnderworldAlignment(revered).tier).toBe('revered');
-    expect(getEffectiveBrokerTax(infamous)).toBeCloseTo(0.22, 3);
-    expect(getEffectiveBrokerTax(revered)).toBeCloseTo(0.02, 3);
+    expect(getPlayerUnderworldAlignment(infamous).tier).toBe('infamy_5');
+    expect(getPlayerUnderworldAlignment(infamous).nameEn).toBe('The Infamous');
+    expect(getPlayerUnderworldAlignment(untouchable).tier).toBe('honor_5');
+    expect(getPlayerUnderworldAlignment(untouchable).nameEn).toBe('The Untouchable');
+    expect(getEffectiveBrokerTax(infamous)).toBeCloseTo(0.23, 3);
+    expect(getEffectiveBrokerTax(untouchable)).toBeCloseTo(0.01, 3);
   });
 
   it('30d Legendary caps daily debt interest at 3.5%/d with 4-day half-interest opening grace & AML Offshore cap', () => {

@@ -1722,7 +1722,7 @@ export const MarketTab: React.FC<Props> = ({
                           </span>
                           {t.vipOnly && (
                             <span className="text-[10px] font-mono font-black bg-amber-500/25 text-amber-300 px-1.5 py-0.5 rounded">
-                              VIP • REVERED
+                              VIP • PATRON+
                             </span>
                           )}
                         </div>

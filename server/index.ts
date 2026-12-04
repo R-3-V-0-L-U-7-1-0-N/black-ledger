@@ -1526,7 +1526,7 @@ io.on('connection', (socket) => {
         }
         case 'mafia_wash_rep': {
           const dir = cleanStr(p.direction, 24);
-          if (dir === 'revered' || dir === 'infamous') {
+          if (dir === 'honor' || dir === 'revered' || dir === 'infamous') {
             slot.state = washUnderworldReputation(slot.state, dir);
             slot.rivalRelations = Object.fromEntries(
               slot.state.rivals.map((r) => [r.id, r.relation])

@@ -152,6 +152,6 @@ describe('Counter-Surveillance & Heat Countermeasures (v7)', () => {
 
     const afterBurn = burnFederalDossier(leg);
     expect(afterBurn.heat).toBe(25); // Clamped to temporary Post-Firefight Aftermath floor
-    expect(afterBurn.wanted!.points).toBe(240); // Burn Dossier also cuts -160 Wanted Points
+    expect(afterBurn.wanted!.points).toBe(180); // Burn Dossier also cuts -220 Wanted Points
   });
 });

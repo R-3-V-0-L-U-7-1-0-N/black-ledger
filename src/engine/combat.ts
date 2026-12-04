@@ -884,7 +884,7 @@ export function resolveRaidChoice(
           heatOps: clearLayingLowState(state),
           activeRaid: null,
         },
-        raid.agency === 'fbi' ? 40 : 20,
+        raid.agency === 'fbi' ? 55 : 25,
         { identifyOnAdd: false, frontCoverApplies: true, godfatherApplies: true, actorId }
       );
       const escapedState = recordLedger(
@@ -951,7 +951,7 @@ export function resolveRaidChoice(
         activeRaid: null,
       };
       winState = applyPostFirefightAftermath(winState, raid.agency);
-      winState = addWantedPoints(winState, raid.agency === 'fbi' ? 90 : 45, {
+      winState = addWantedPoints(winState, raid.agency === 'fbi' ? 130 : 60, {
         identifyOnAdd: false,
         frontCoverApplies: true,
         godfatherApplies: true,
@@ -959,7 +959,7 @@ export function resolveRaidChoice(
       });
       winState = shiftUnderworldRep(
         winState,
-        raid.agency === 'fbi' ? -14 : -8,
+        raid.agency === 'fbi' ? -120 : -70,
         raid.agency === 'fbi' ? 'اشتباك دموي ضد الـ FBI' : 'اشتباك مسلح ضد الشرطة',
         raid.agency === 'fbi' ? 'Bloody firefight victory vs FBI' : 'Armed firefight victory vs Police'
       );
@@ -1144,8 +1144,8 @@ export function resolveRaidChoice(
       }
     );
     const fg3Pillar = shiftUnderworldRep(
-      reduceWantedPoints(fgState, 120),
-      -15,
+      reduceWantedPoints(fgState, 180),
+      -120,
       'التضحية بكبش فداء من عصابتك',
       'Sacrificed crew member as Fall Guy'
     );
@@ -1350,7 +1350,7 @@ function initiateLegalCase(
       activeRaid: null,
       activeTrial: legalCase,
     },
-    isFBI ? 180 : 95,
+    isFBI ? 260 : 120,
     { identifyOnAdd: true, countArrest: true, frontCoverApplies: true }
   );
   const arrestedState = recordLedger(
@@ -1642,8 +1642,8 @@ export function resolveTrialChoice(
     const normGang = normalizeGangState(state.gang);
 
     const flippedBase = shiftUnderworldRep(
-      reduceWantedPoints(state, 140),
-      -35,
+      reduceWantedPoints(state, 220),
+      -280,
       `وشاية فيدرالية ضد ${target.nameAr}`,
       `Turned informant against ${target.nameEn}`
     );
@@ -1811,7 +1811,7 @@ export function resolveTrialChoice(
         actorId,
       }
     );
-    prisonState = addWantedPoints(prisonState, 120, {
+    prisonState = addWantedPoints(prisonState, 220, {
       identifyOnAdd: true,
       frontCoverApplies: false,
     });

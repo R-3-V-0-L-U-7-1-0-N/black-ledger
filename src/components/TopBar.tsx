@@ -13,8 +13,12 @@ import {
   Package,
   RefreshCw,
   Save,
+  Scale,
   ScrollText,
   ShieldAlert,
+  ShieldCheck,
+  Skull,
+  Star,
   Wallet,
   Wifi,
   X,
@@ -28,6 +32,10 @@ import { getCargoCapacity, getCargoUsed, getNetWorth } from '../engine/market';
 import { isBankrupt } from '../engine/turnProcessor';
 import { getReputationEffects } from '../engine/reputation';
 import { getPlayerWantedStars, normalizeWantedState } from '../engine/wanted';
+import {
+  getPlayerUnderworldAlignment,
+  normalizeUnderworldRepState,
+} from '../engine/underworld';
 import { RankEmblem } from './RankEmblem';
 import { formatMoney } from '../utils/format';
 import { subscribeNestedBack } from '../utils/nativeBridge';
@@ -54,6 +62,8 @@ interface Props {
   onOpenCargo: () => void;
   onOpenLedger: () => void;
   onOpenHeat: () => void;
+  onOpenLaw?: () => void;
+  onOpenMafia?: () => void;
   onNewGame: (mode: DurationMode) => void;
   onPayDebt: (amount: number) => void;
   onSurrender: () => void;
@@ -90,6 +100,8 @@ export const TopBar: React.FC<Props> = ({
   onOpenCargo,
   onOpenLedger,
   onOpenHeat,
+  onOpenLaw,
+  onOpenMafia,
   onNewGame,
   onPayDebt,
   onSurrender,
@@ -109,6 +121,8 @@ export const TopBar: React.FC<Props> = ({
   const layLowDays = state.heatOps?.layingLowDaysLeft ?? 0;
   const wantedState = normalizeWantedState(state.wanted);
   const wantedStars = getPlayerWantedStars(state);
+  const uwState = normalizeUnderworldRepState(state.underworldRep);
+  const uwAlign = getPlayerUnderworldAlignment(state);
 
   const totalCash = state.dirtyCash + state.cleanCash;
   const maxPayable = Math.floor(Math.min(state.debt, totalCash));
@@ -267,7 +281,7 @@ export const TopBar: React.FC<Props> = ({
                 type="button"
                 data-tour="topbar-heat"
                 onClick={onOpenHeat}
-                title={isAr ? 'غرفة التمويه ومكافحة المراقبة' : 'Counter-Surveillance & Heat Ops'}
+                title={isAr ? 'التبريد الميداني (Heat)' : 'Tactical Heat Ops'}
                 className={`flex items-center gap-1 border rounded-md px-1.5 py-1 text-[11px] font-mono font-bold cursor-pointer transition ${
                   layLowDays > 0
                     ? 'bg-sky-950/75 border-sky-500/70 text-sky-200'
@@ -280,13 +294,64 @@ export const TopBar: React.FC<Props> = ({
                   <Flame className="w-3 h-3 shrink-0" />
                 )}
                 <span>{Math.round(state.heat)}%</span>
-                {wantedStars > 0 && (
-                  <span className="text-[10px] text-amber-300 font-black">
-                    {wantedStars}★
-                  </span>
-                )}
                 {layLowDays > 0 && <span className="text-[9px]">{layLowDays}d</span>}
               </button>
+
+              {onOpenLaw && (
+                <button
+                  type="button"
+                  data-tour="topbar-wanted"
+                  onClick={onOpenLaw}
+                  title={
+                    isAr
+                      ? `المطلوبية: ${wantedStars}★ (${wantedState.points} WP) — فتح قسم القانون`
+                      : `Wanted: ${wantedStars}★ (${wantedState.points} WP) — Open Law Enforcement`
+                  }
+                  className={`flex items-center gap-0.5 border rounded-md px-1.5 py-1 text-[11px] font-mono font-bold cursor-pointer transition ${
+                    wantedStars >= 3
+                      ? 'bg-rose-950/80 border-rose-500/60 text-rose-200'
+                      : wantedStars > 0
+                      ? 'bg-amber-950/75 border-amber-500/55 text-amber-300'
+                      : 'bg-zinc-900 border-zinc-700/80 text-zinc-300'
+                  }`}
+                >
+                  <Star
+                    className={`w-3 h-3 shrink-0 ${
+                      wantedStars > 0 ? 'fill-amber-400 text-amber-400' : 'text-zinc-500'
+                    }`}
+                  />
+                  <span>{wantedStars}★</span>
+                </button>
+              )}
+
+              {onOpenMafia && (
+                <button
+                  type="button"
+                  data-tour="topbar-underworld"
+                  onClick={onOpenMafia}
+                  title={
+                    isAr
+                      ? `سمعة المافيا: ${uwAlign.nameAr} (${uwState.score} UP)`
+                      : `Underworld Standing: ${uwAlign.nameEn} (${uwState.score} UP)`
+                  }
+                  className={`flex items-center gap-0.5 border rounded-md px-1.5 py-1 text-[11px] font-mono font-bold cursor-pointer transition ${
+                    uwAlign.side === 'infamy'
+                      ? 'bg-rose-950/75 border-rose-500/55 text-rose-300'
+                      : uwAlign.side === 'honor'
+                      ? 'bg-emerald-950/75 border-emerald-500/55 text-emerald-300'
+                      : 'bg-zinc-900 border-zinc-700/80 text-zinc-300'
+                  }`}
+                >
+                  {uwAlign.side === 'infamy' ? (
+                    <Skull className="w-3 h-3 shrink-0" />
+                  ) : uwAlign.side === 'honor' ? (
+                    <ShieldCheck className="w-3 h-3 shrink-0" />
+                  ) : (
+                    <Scale className="w-3 h-3 shrink-0 text-amber-400" />
+                  )}
+                  <span>{uwState.score > 0 ? `+${uwState.score}` : uwState.score}</span>
+                </button>
+              )}
 
               {state.suspicion > 0 && (
                 <div className="flex items-center gap-0.5 bg-purple-950/60 border border-purple-600/60 text-purple-300 rounded-md px-1.5 py-1 text-[11px] font-mono font-bold">
@@ -674,8 +739,8 @@ export const TopBar: React.FC<Props> = ({
                   onClick={onOpenHeat}
                   title={
                     isAr
-                      ? 'اضغط لفتح غرفة التمويه وتقليل الـ Heat'
-                      : 'Click to open Counter-Surveillance & Heat Ops'
+                      ? 'التبريد الميداني وغرفة التمويه السريعة'
+                      : 'Quick Tactical Heat & Counter-Surveillance'
                   }
                   className={`border rounded-lg px-2.5 py-1 flex items-center gap-1.5 cursor-pointer transition hover:brightness-115 ${
                     layLowDays > 0
@@ -688,31 +753,92 @@ export const TopBar: React.FC<Props> = ({
                   ) : (
                     <Flame className="w-3.5 h-3.5 shrink-0" />
                   )}
-                  <span className="text-[11px] opacity-80">Heat:</span>
+                  <span className="text-[11px] opacity-80">Heat</span>
                   <span className="font-mono font-bold">{Math.round(state.heat)}%</span>
-                  <span
-                    className={`text-[10px] font-mono px-1 rounded ${
-                      wantedStars >= 3
-                        ? 'bg-rose-500/30 text-rose-200 font-black'
-                        : wantedStars > 0
-                        ? 'bg-amber-500/25 text-amber-200 font-bold'
-                        : 'bg-zinc-800/80 text-zinc-400'
-                    }`}
-                  >
-                    {wantedStars > 0
-                      ? `${wantedStars}★`
-                      : wantedState.identified
-                      ? '0★'
-                      : isAr
-                      ? 'شبح'
-                      : 'GHOST'}
-                  </span>
                   {layLowDays > 0 && (
                     <span className="text-[10px] font-mono bg-sky-500/25 px-1 rounded">
                       {isAr ? `مختبئ ${layLowDays}ي` : `DARK ${layLowDays}d`}
                     </span>
                   )}
                 </button>
+
+                {onOpenLaw && (
+                  <button
+                    type="button"
+                    data-tour="topbar-wanted"
+                    onClick={onOpenLaw}
+                    title={
+                      isAr
+                        ? `المطلوبية المؤسسية: ${wantedStars}★ (${wantedState.points.toLocaleString()} WP) — فتح قسم الجهات القانونية`
+                        : `Wanted Level: ${wantedStars}★ (${wantedState.points.toLocaleString()} WP) — Open Law Enforcement`
+                    }
+                    className={`border rounded-lg px-2.5 py-1 flex items-center gap-1.5 cursor-pointer transition hover:brightness-115 ${
+                      wantedStars >= 3
+                        ? 'bg-rose-950/70 border-rose-500/55 text-rose-200'
+                        : wantedStars > 0
+                        ? 'bg-amber-950/60 border-amber-500/50 text-amber-200'
+                        : 'bg-zinc-900/90 border-zinc-700/80 text-zinc-300 hover:border-amber-500/45'
+                    }`}
+                  >
+                    <div className="flex items-center gap-0.5">
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <Star
+                          key={n}
+                          className={`w-2.5 h-2.5 ${
+                            n <= wantedStars
+                              ? wantedStars >= 4
+                                ? 'text-rose-400 fill-rose-400'
+                                : 'text-amber-400 fill-amber-400'
+                              : 'text-zinc-700'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <span className="font-mono font-bold text-[11px]">
+                      {wantedState.points > 0
+                        ? `${wantedState.points} WP`
+                        : wantedState.identified
+                        ? '0 WP'
+                        : isAr
+                        ? 'شبح'
+                        : 'GHOST'}
+                    </span>
+                  </button>
+                )}
+
+                {onOpenMafia && (
+                  <button
+                    type="button"
+                    data-tour="topbar-underworld"
+                    onClick={onOpenMafia}
+                    title={
+                      isAr
+                        ? `سمعة عالم المافيا: ${uwAlign.nameAr} (${uwState.score} UP) — فتح قسم المافيا`
+                        : `Underworld Reputation: ${uwAlign.nameEn} (${uwState.score} UP) — Open Mafia Hub`
+                    }
+                    className={`border rounded-lg px-2.5 py-1 flex items-center gap-1.5 cursor-pointer transition hover:brightness-115 ${
+                      uwAlign.side === 'infamy'
+                        ? 'bg-rose-950/65 border-rose-500/50 text-rose-200'
+                        : uwAlign.side === 'honor'
+                        ? 'bg-emerald-950/65 border-emerald-500/50 text-emerald-200'
+                        : 'bg-zinc-900/90 border-zinc-700/80 text-zinc-300 hover:border-emerald-500/45'
+                    }`}
+                  >
+                    {uwAlign.side === 'infamy' ? (
+                      <Skull className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                    ) : uwAlign.side === 'honor' ? (
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    ) : (
+                      <Scale className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    )}
+                    <span className="text-[11px] font-bold">
+                      {isAr ? uwAlign.shortAr : uwAlign.shortEn}
+                    </span>
+                    <span className="font-mono text-[10px] opacity-85">
+                      {uwState.score > 0 ? `+${uwState.score}` : uwState.score}
+                    </span>
+                  </button>
+                )}
 
                 {state.suspicion > 0 && (
                   <div className="bg-purple-950/50 border border-purple-700/50 text-purple-300 rounded-lg px-2.5 py-1 flex items-center gap-1">

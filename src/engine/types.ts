@@ -540,7 +540,7 @@ export interface CompromisedOfficial {
 }
 
 export interface WantedState {
-  /** Institutional Wanted Points (0..1000) -> derives 0★..5★ */
+  /** Institutional Wanted Points (0..2500 escalating curve) -> derives 0★..5★ */
   points: number;
   /** Identification Gate: only true after an actual arrest/identification */
   identified: boolean;
@@ -567,11 +567,17 @@ export interface WantedState {
 }
 
 export type UnderworldAlignmentTier =
-  | 'infamous'
-  | 'ruthless'
+  | 'infamy_5'
+  | 'infamy_4'
+  | 'infamy_3'
+  | 'infamy_2'
+  | 'infamy_1'
   | 'neutral'
-  | 'trusted'
-  | 'revered';
+  | 'honor_1'
+  | 'honor_2'
+  | 'honor_3'
+  | 'honor_4'
+  | 'honor_5';
 
 export interface UnderworldRepEvent {
   id: string;
@@ -582,7 +588,7 @@ export interface UnderworldRepEvent {
 }
 
 export interface UnderworldRepState {
-  /** Bipolar underworld standing: -100 (The Infamous) <-- 0 (Neutral) --> +100 (The Revered) */
+  /** Bipolar underworld standing: -1500 (The Infamous) to 0 (Unmarked) to +1500 (The Untouchable) */
   score: number;
   history: UnderworldRepEvent[];
   /** Cooldown day for Underworld Tribute / Blood Statement washing */

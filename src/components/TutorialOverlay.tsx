@@ -62,7 +62,8 @@ const TAB_LABELS: Record<TutorialTabId, { ar: string; en: string }> = {
   assets: { ar: 'الأصول (Assets)', en: 'Assets' },
   bank: { ar: 'البنك (Bank)', en: 'Bank' },
   gang: { ar: 'العصابة (Gang)', en: 'Gang' },
-  council: { ar: 'مجلس العرّاب (Council)', en: 'Council' },
+  council: { ar: 'المافيا والمجلس (Mafia)', en: 'Mafia' },
+  law: { ar: 'الجهات القانونية (Law)', en: 'Law Enforcement' },
 };
 
 const MODAL_LABELS: Record<Exclude<TutorialModalId, null>, { ar: string; en: string }> = {

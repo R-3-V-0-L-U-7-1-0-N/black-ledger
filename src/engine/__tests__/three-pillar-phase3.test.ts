@@ -120,7 +120,7 @@ describe('3-Pillar Architecture Phase 3 — Endgame Assets, Weighted Garrisons &
     expect(executed.bulkMarket!.completedCount).toBe(1);
   });
 
-  it('VIP Bulk Tenders gate on The Revered (+75) or Rank 8+ and hydrate cleanly from legacy saves', () => {
+  it('VIP Bulk Tenders gate on The Patron (+875 UP) / The Untouchable (+1300 UP) or Rank 8+ and hydrate cleanly', () => {
     let s: GameState = {
       ...createInitialState('90d', 9304, 'medium'),
       dirtyCash: 2_000_000,
@@ -144,11 +144,11 @@ describe('3-Pillar Architecture Phase 3 — Endgame Assets, Weighted Garrisons &
     // Neutral Rank 4 -> locked out of VIP tender
     expect(getBulkTenderPreview(atVipCity, vipTender, false).canExecute).toBe(false);
 
-    // The Revered (+80) -> unlocks VIP tender + gets +5% payout bonus!
-    const reveredState = shiftUnderworldRep(atVipCity, 80, 'وفاء', 'The Revered');
-    const revPrev = getBulkTenderPreview(reveredState, vipTender, false);
+    // The Untouchable (+1350 UP) -> unlocks VIP tender + gets +6% payout bonus!
+    const honorApex = shiftUnderworldRep(atVipCity, 1350, 'وفاء', 'The Untouchable');
+    const revPrev = getBulkTenderPreview(honorApex, vipTender, false);
     expect(revPrev.canExecute).toBe(true);
-    expect(revPrev.totalValue).toBe(Math.round(vipTender.qty * vipTender.unitPrice * 1.05));
+    expect(revPrev.totalValue).toBe(Math.round(vipTender.qty * vipTender.unitPrice * 1.06));
 
     // Legacy save hydration & day tick sanity check
     const legacy: GameState = { ...s };

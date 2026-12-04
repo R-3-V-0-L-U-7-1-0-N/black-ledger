@@ -8,6 +8,7 @@ import {
   Landmark,
   Plane,
   Radio,
+  Scale,
   ShieldAlert,
   ShoppingBag,
   SkipForward,
@@ -145,6 +146,9 @@ const GangTab = lazy(() =>
 const CouncilTab = lazy(() =>
   import('./components/CouncilTab').then((m) => ({ default: m.CouncilTab }))
 );
+const LawEnforcementTab = lazy(() =>
+  import('./components/LawEnforcementTab').then((m) => ({ default: m.LawEnforcementTab }))
+);
 const AssetsTab = lazy(() =>
   import('./components/AssetsTab').then((m) => ({ default: m.AssetsTab }))
 );
@@ -213,7 +217,7 @@ import {
   TutorialUiSnapshot,
 } from './tutorial/types';
 
-type TabId = 'market' | 'travel' | 'assets' | 'bank' | 'gang' | 'council';
+type TabId = 'market' | 'travel' | 'assets' | 'bank' | 'gang' | 'council' | 'law';
 
 const NAV_TABS = [
   { id: 'market', icon: ShoppingBag, ar: 'السوق (20)', en: 'Market (20)', shortAr: 'السوق', shortEn: 'Market' },
@@ -221,7 +225,8 @@ const NAV_TABS = [
   { id: 'assets', icon: Factory, ar: 'الأصول', en: 'Assets', shortAr: 'الأصول', shortEn: 'Assets' },
   { id: 'bank', icon: Landmark, ar: 'البنك', en: 'Bank', shortAr: 'البنك', shortEn: 'Bank' },
   { id: 'gang', icon: Users, ar: 'العصابة', en: 'Gang', shortAr: 'العصابة', shortEn: 'Gang' },
-  { id: 'council', icon: Crown, ar: 'المافيا والمجلس', en: 'Mafia', shortAr: 'المافيا', shortEn: 'Mafia' },
+  { id: 'council', icon: Crown, ar: 'المافيا', en: 'Mafia', shortAr: 'المافيا', shortEn: 'Mafia' },
+  { id: 'law', icon: Scale, ar: 'القانون', en: 'Law', shortAr: 'القانون', shortEn: 'Law' },
 ] as const;
 
 export default function App() {
@@ -1071,6 +1076,8 @@ export default function App() {
         onOpenCargo={() => setCargoModalOpen(true)}
         onOpenLedger={() => setLedgerModalOpen(true)}
         onOpenHeat={() => setHeatModalOpen(true)}
+        onOpenLaw={() => handleSelectTab('law', true)}
+        onOpenMafia={() => handleSelectTab('council', true)}
         onNewGame={(mode) => handleNewGame(mode)}
         onPayDebt={(amt) => {
           SFX.cash();
@@ -1481,6 +1488,54 @@ export default function App() {
               }}
             />
           )}
+
+          {tab === 'law' && (
+            <LawEnforcementTab
+              state={state}
+              lang={lang}
+              myActorId={myActorId}
+              onGoDark={() => {
+                SFX.pager();
+                if (mpRoom) emitMp('heat_go_dark');
+                else setLocalState((s) => activateGoDark(s, 'player'));
+              }}
+              onBreakCover={() => {
+                SFX.pager();
+                if (mpRoom) emitMp('heat_break_cover');
+                else setLocalState((s) => breakCoverEarly(s));
+              }}
+              onBurnDossier={() => {
+                SFX.cash();
+                if (mpRoom) emitMp('heat_burn_dossier');
+                else applyLocalWithBankruptcy((s) => burnFederalDossier(s, 'player'));
+              }}
+              onScapegoat={() => {
+                SFX.danger();
+                if (mpRoom) emitMp('heat_scapegoat');
+                else applyLocalWithBankruptcy((s) => executePreemptiveScapegoat(s, 'player'));
+              }}
+              onBuyLawPerk={(perkId) => {
+                SFX.cash();
+                if (mpRoom) emitMp('law_buy_perk', { perkId });
+                else applyLocalWithBankruptcy((s) => buyLawPerk(s, perkId));
+              }}
+              onGatherIntel={(agency) => {
+                SFX.pager();
+                if (mpRoom) emitMp('law_gather_intel', { agency });
+                else applyLocalWithBankruptcy((s) => gatherAgencyIntel(s, agency));
+              }}
+              onBlackmail={(fileId, mode) => {
+                SFX.pager();
+                if (mpRoom) emitMp('law_blackmail', { fileId, mode });
+                else applyLocalWithBankruptcy((s) => executeBlackmailOfficial(s, fileId, mode, 'player'));
+              }}
+              onDirectThreat={(agency) => {
+                SFX.danger();
+                if (mpRoom) emitMp('law_threat', { agency });
+                else applyLocalWithBankruptcy((s) => executeDirectThreat(s, agency, 'player'));
+              }}
+            />
+          )}
           </Suspense>
         </section>
 
@@ -1668,8 +1723,8 @@ export default function App() {
           )}
         </div>
 
-        {/* 6-Tab Fixed Bottom Navigation */}
-        <nav className="grid grid-cols-6">
+        {/* 7-Tab Fixed Bottom Navigation */}
+        <nav className="grid grid-cols-7">
           {NAV_TABS.map((t) => {
             const Icon = t.icon;
             const active = tab === t.id;
@@ -1955,6 +2010,7 @@ export default function App() {
               if (mpRoom) emitMp('law_threat', { agency });
               else applyLocalWithBankruptcy((s) => executeDirectThreat(s, agency, 'player'));
             }}
+            onOpenLawSection={() => handleSelectTab('law', true)}
           />
         </Suspense>
       )}

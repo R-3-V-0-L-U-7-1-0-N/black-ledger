@@ -539,9 +539,9 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
     subtitleAr: 'احمِ ثروتك في زيورخ، تداول بالجملة، سيطر على المجلس، وحلّل إمبراطوريتك كخبير.',
     subtitleEn: 'Shield wealth Offshore in Zurich, trade Wholesale lots, dominate the Council, and master Analytics.',
     briefingAr:
-      'مرحبًا بك في مستوى النخبة! في المنظومة الثلاثية الجديدة، يبرد الـ Heat اللحظي حتى 0% عند الهدوء، بينما يصبح ملف المطلوبية (Wanted Stars) وسمعة العالم السفلي (Infamous ◄► Revered) هما التحدي الحقيقي أمام إمبراطوريتك.',
+      'مرحبًا بك في مستوى النخبة! في المنظومة الثلاثية الجديدة، يبرد الـ Heat اللحظي حتى 0% عند الهدوء، بينما يصبح ملف المطلوبية (Wanted Stars) وسمعة العالم السفلي (Infamous ◄► Untouchable) هما التحدي الحقيقي أمام إمبراطوريتك.',
     briefingEn:
-      'Welcome to Endgame Mastery! Under the 3-Pillar Architecture, tactical Heat cools all the way to 0% when calm, while Institutional Wanted Stars and Underworld Reputation (Infamous ◄► Revered) define true endgame survival.',
+      'Welcome to Endgame Mastery! Under the 3-Pillar Architecture, tactical Heat cools all the way to 0% when calm, while Institutional Wanted Stars and Underworld Reputation (Infamous ◄► Untouchable) define true endgame survival.',
     masteryTakeawaysAr: [
       'الـ Heat اللحظي يبرد حتى 0% بلا أرضية ثروة أبدية؛ لكن القبض الفعلي يفتح سجل الـ Wanted Stars الذي يرفع حساسية الملاحقة ويحظر الطيران عند 3★+ بدون جواز مزوّر.',
       'حساب الأوفشور (Offshore) هو شبكة الأمان الوحيدة ضد تجميد الـ FBI ($10k+ ينقذك من Game Over)، مع مراعاة سقف السحب الآمن لعدم إثارة الشك المالي.',
@@ -614,9 +614,9 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         titleAr: '4. ادخل قسم المافيا ومجلس العرّاب (Mafia Hub)',
         titleEn: '4. Enter the Mafia Hub & Godfather Council',
         bodyAr:
-          'يجمع قسم «المافيا» شريط السمعة الثنائي (Infamous ◄► Revered)، وعائلات المافيا السبع (هدايا، خاوة، تخريب، وشراء أصوات)، ومجلس العرّاب المدمج بداخله. افتح تبويب «المافيا (Mafia)».',
+          'يجمع قسم «المافيا» شريط السمعة الثنائي (Infamous ◄► Untouchable)، وعائلات المافيا السبع (هدايا، خاوة، تخريب، وشراء أصوات)، ومجلس العرّاب المدمج بداخله. افتح تبويب «المافيا (Mafia)».',
         bodyEn:
-          'The unified Mafia Hub combines your bipolar Underworld Reputation (Infamous ◄► Revered), 7 Mafia Families diplomacy, and the integrated Godfather Council. Switch to the Mafia tab.',
+          'The unified Mafia Hub combines your bipolar Underworld Reputation (Infamous ◄► Untouchable), 7 Mafia Families diplomacy, and the integrated Godfather Council. Switch to the Mafia tab.',
         actionPromptAr: 'افتح تبويب المافيا والمجلس (Mafia).',
         actionPromptEn: 'Switch to the Mafia tab.',
         isCompleted: (_state, _baseline, ui) => ui.activeTab === 'council',

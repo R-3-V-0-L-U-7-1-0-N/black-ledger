@@ -712,7 +712,7 @@ export function executePreemptiveScapegoat(
   next = reduceWantedPoints(next, WANTED_CONFIG.scapegoatWantedReduction);
   next = shiftUnderworldRep(
     next,
-    -18,
+    -145,
     'تسليم رجالك ككبش فداء (سمعة قاسية)',
     'Sacrificed own crew as Preemptive Scapegoat'
   );

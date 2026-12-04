@@ -8,7 +8,8 @@ export type TutorialTabId =
   | 'assets'
   | 'bank'
   | 'gang'
-  | 'council';
+  | 'council'
+  | 'law';
 
 export type TutorialModalId =
   | 'ledger'

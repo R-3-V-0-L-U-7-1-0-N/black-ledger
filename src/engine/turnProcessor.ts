@@ -731,7 +731,7 @@ export function sellCommodity(
   }
 
   if (realizedProfit >= 2000 && revenue > 0 && realizedProfit / revenue >= 0.15) {
-    const uwGain = purityMult >= 1.15 ? 2 : 1;
+    const uwGain = purityMult >= 1.15 ? 18 : 10;
     nextState = shiftUnderworldRep(
       nextState,
       uwGain,

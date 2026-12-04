@@ -21,23 +21,31 @@ import { nextRand } from './prng';
 import { recordLedger } from './ledger';
 import { getPlayerUnderworldAlignment, shiftUnderworldRep } from './underworld';
 
-export const WANTED_MAX_POINTS = 1000;
-/** Ghost Cap: While unidentified (never actually arrested), unlinked intel cannot exceed 1★ (199 WP). */
-export const UNIDENTIFIED_WP_CAP = 199;
-export const WANTED_STAR_THRESHOLDS: readonly number[] = [0, 100, 250, 450, 650, 850];
+/**
+ * Escalating Non-Linear Wanted Points Curve (0..2,500 WP):
+ *   0★ -> 1★:   100 WP (+100)
+ *   1★ -> 2★:   300 WP (+200)
+ *   2★ -> 3★:   650 WP (+350)
+ *   3★ -> 4★: 1,200 WP (+550)
+ *   4★ -> 5★: 2,000 WP (+800)  |  Max Cap: 2,500 WP
+ */
+export const WANTED_MAX_POINTS = 2500;
+/** Ghost Cap: While unidentified (never actually arrested), unlinked intel cannot exceed 1★ (299 WP). */
+export const UNIDENTIFIED_WP_CAP = 299;
+export const WANTED_STAR_THRESHOLDS: readonly number[] = [0, 100, 300, 650, 1200, 2000];
 
 export const WANTED_CONFIG = {
   calmHeatThreshold: 20,
   coldCaseStartDays: 7,
-  coldCaseBaseDailyDecay: 3,
+  coldCaseBaseDailyDecay: 6,
   coldCaseLawyerMult: 2.0,
   aftermathPoliceFloor: 18,
   aftermathPoliceDays: 2,
   aftermathFbiFloor: 25,
   aftermathFbiDays: 3,
   godfatherWpShieldPct: 0.2,
-  dossierWantedReduction: 160,
-  scapegoatWantedReduction: 180,
+  dossierWantedReduction: 220,
+  scapegoatWantedReduction: 260,
   intelCooldownDays: 3,
   intelWiretapCooldownDays: 2,
   blackmailCooldownDays: 5,
@@ -105,7 +113,7 @@ export const LAW_AGENCIES: LawAgencyConfig[] = [
     baseBlackmailChance: 65,
     baseThreatChance: 58,
     threatMaxChance: 92,
-    threatWpCut: 90,
+    threatWpCut: 110,
   },
   {
     id: 'customs_dea',
@@ -117,7 +125,7 @@ export const LAW_AGENCIES: LawAgencyConfig[] = [
     baseBlackmailChance: 58,
     baseThreatChance: 48,
     threatMaxChance: 88,
-    threatWpCut: 105,
+    threatWpCut: 150,
   },
   {
     id: 'fbi',
@@ -129,7 +137,7 @@ export const LAW_AGENCIES: LawAgencyConfig[] = [
     baseBlackmailChance: 46,
     baseThreatChance: 22,
     threatMaxChance: 65,
-    threatWpCut: 140,
+    threatWpCut: 220,
   },
   {
     id: 'interpol',
@@ -141,7 +149,7 @@ export const LAW_AGENCIES: LawAgencyConfig[] = [
     baseBlackmailChance: 38,
     baseThreatChance: 15,
     threatMaxChance: 58,
-    threatWpCut: 170,
+    threatWpCut: 280,
   },
 ];
 
@@ -238,12 +246,41 @@ export function normalizeWantedState(w?: Partial<WantedState> | null): WantedSta
 
 export function getWantedStars(points: number): WantedStars {
   const p = Math.max(0, Number(points) || 0);
-  if (p >= 850) return 5;
-  if (p >= 650) return 4;
-  if (p >= 450) return 3;
-  if (p >= 250) return 2;
-  if (p >= 100) return 1;
+  if (p >= WANTED_STAR_THRESHOLDS[5]) return 5;
+  if (p >= WANTED_STAR_THRESHOLDS[4]) return 4;
+  if (p >= WANTED_STAR_THRESHOLDS[3]) return 3;
+  if (p >= WANTED_STAR_THRESHOLDS[2]) return 2;
+  if (p >= WANTED_STAR_THRESHOLDS[1]) return 1;
   return 0;
+}
+
+export interface WantedProgressInfo {
+  stars: WantedStars;
+  points: number;
+  currentStarFloor: number;
+  nextStarThreshold: number | null;
+  wpToNextStar: number;
+  starProgressPct: number;
+}
+
+export function getWantedProgress(points: number): WantedProgressInfo {
+  const p = Math.max(0, Math.min(WANTED_MAX_POINTS, Math.round(Number(points) || 0)));
+  const stars = getWantedStars(p);
+  const currentStarFloor = WANTED_STAR_THRESHOLDS[stars];
+  const nextStarThreshold = stars < 5 ? WANTED_STAR_THRESHOLDS[stars + 1] : null;
+  const span = nextStarThreshold ? nextStarThreshold - currentStarFloor : WANTED_MAX_POINTS - currentStarFloor;
+  const starProgressPct = Math.max(
+    0,
+    Math.min(100, Math.round(((p - currentStarFloor) / Math.max(1, span)) * 100))
+  );
+  return {
+    stars,
+    points: p,
+    currentStarFloor,
+    nextStarThreshold,
+    wpToNextStar: nextStarThreshold ? Math.max(0, nextStarThreshold - p) : 0,
+    starProgressPct,
+  };
 }
 
 export function getPlayerWantedStars(state: GameState): WantedStars {
@@ -649,7 +686,7 @@ export function getBlackmailPreview(
     (w.hasMediaFixer ? 20 : 0) +
     (isGodfather ? 15 : 0);
   const successChancePct = Math.max(25, Math.min(95, Math.round(rawOdds)));
-  const baseWpCut = file.tier === 3 ? 260 : file.tier === 2 ? 190 : 120;
+  const baseWpCut = file.tier === 3 ? 420 : file.tier === 2 ? 280 : 160;
   const jurisMult = getBlackmailJurisdictionMult(file.agency, stars);
   const wpReductionExpunge = Math.round(baseWpCut * jurisMult);
   const compromiseStrengthPct = file.tier === 3 ? 55 : file.tier === 2 ? 45 : 35;
@@ -657,12 +694,12 @@ export function getBlackmailPreview(
   return {
     successChancePct,
     wpReductionExpunge,
-    wpReductionCompromise: 50,
+    wpReductionCompromise: 85,
     heatReductionExpunge: 10,
     compromiseStrengthPct,
     suspicionGain: w.hasMediaFixer ? 3 : 6,
     failHeatGain: 18,
-    failWpGain: 60,
+    failWpGain: 110,
     jurisdictionScalePct: Math.round(jurisMult * 100),
   };
 }
@@ -706,7 +743,7 @@ export function executeBlackmailOfficial(
       next = reduceWantedPoints(next, preview.wpReductionExpunge);
       next = shiftUnderworldRep(
         next,
-        -6,
+        -45,
         `ابتزاز مسؤول في ${cfg.nameAr} لشطب ملفاتك`,
         `Blackmailed ${cfg.nameEn} official to expunge files`
       );
@@ -748,7 +785,7 @@ export function executeBlackmailOfficial(
       next = reduceWantedPoints(next, preview.wpReductionCompromise);
       next = shiftUnderworldRep(
         next,
-        -5,
+        -35,
         `تجنيد مسؤول مُبتَز داخل ${cfg.nameAr}`,
         `Compromised official inside ${cfg.nameEn}`
       );
@@ -849,7 +886,7 @@ export function getDirectThreatPreview(
     wpReduction: cfg?.threatWpCut ?? 90,
     heatGainOnSuccess: 4,
     failHeatGain: Math.round(28 * backlashMult),
-    failWpGain: Math.round(120 * backlashMult),
+    failWpGain: Math.round(180 * backlashMult),
     enforcersCount: normGang.enforcers,
     threatPower,
   };
@@ -888,7 +925,7 @@ export function executeDirectThreat(
     next = reduceWantedPoints(next, preview.wpReduction);
     next = shiftUnderworldRep(
       next,
-      -12,
+      -95,
       `ترهيب وتهديد مباشر لمسؤول في ${cfg.nameAr}`,
       `Intimidated ${cfg.nameEn} official via direct threat`
     );
@@ -905,8 +942,8 @@ export function executeDirectThreat(
       heatDelta: nextHeat - state.heat,
       titleAr: `تهديد ناجح ضد ${cfg.nameAr}`,
       titleEn: `Direct Threat Succeeded (${cfg.nameEn})`,
-      detailAr: `-${preview.wpReduction} WP • +${preview.heatGainOnSuccess}% Heat • -12 سمعة (Infamous)`,
-      detailEn: `-${preview.wpReduction} WP • +${preview.heatGainOnSuccess}% Heat • -12 Infamous shift`,
+      detailAr: `-${preview.wpReduction} WP • +${preview.heatGainOnSuccess}% Heat • -95 Infamy UP`,
+      detailEn: `-${preview.wpReduction} WP • +${preview.heatGainOnSuccess}% Heat • -95 Infamy UP`,
       severity: 'warn',
     });
     return next;
@@ -921,7 +958,7 @@ export function executeDirectThreat(
   });
   next = shiftUnderworldRep(
     next,
-    -6,
+    -45,
     `تهديد فاشل ضد ${cfg.nameAr}`,
     `Failed threat against ${cfg.nameEn}`
   );

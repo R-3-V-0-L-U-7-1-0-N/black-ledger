@@ -72,7 +72,7 @@ describe('Phase 4 — Red-Team Exploit Hardening, Sandbox 3-Pillar & Long-Run St
     expect(getBlackmailJurisdictionMult('interpol', 5)).toBe(1.0);
 
     let s: GameState = createInitialState('90d', 9402, 'medium');
-    s = addWantedPoints(s, 900, { identifyOnAdd: true, frontCoverApplies: false });
+    s = addWantedPoints(s, 2100, { identifyOnAdd: true, frontCoverApplies: false });
 
     const pdPrev = getBlackmailPreview(s, {
       id: 'f_pd',
@@ -90,8 +90,8 @@ describe('Phase 4 — Red-Team Exploit Hardening, Sandbox 3-Pillar & Long-Run St
       labelAr: 'int',
       labelEn: 'int',
     });
-    expect(pdPrev.wpReductionExpunge).toBe(Math.round(260 * 0.4));
-    expect(interpPrev.wpReductionExpunge).toBe(260);
+    expect(pdPrev.wpReductionExpunge).toBe(Math.round(420 * 0.4));
+    expect(interpPrev.wpReductionExpunge).toBe(420);
 
     // Wasteful expunge guard when already 0 WP and calm Heat (<=5%)
     const cleanWithFile = applySandboxAction(
@@ -104,16 +104,16 @@ describe('Phase 4 — Red-Team Exploit Hardening, Sandbox 3-Pillar & Long-Run St
 
   it('3-Pillar Sandbox Controls, X-Ray Telemetry & Crisis Filter Integration', () => {
     let s: GameState = createInitialState('90d', 9404, 'medium');
-    s = applySandboxAction(s, { kind: 'set_wanted', points: 900, identified: true });
-    s = applySandboxAction(s, { kind: 'set_underworld_rep', score: -85 });
+    s = applySandboxAction(s, { kind: 'set_wanted', points: 2150, identified: true });
+    s = applySandboxAction(s, { kind: 'set_underworld_rep', score: -1350 });
     s = applySandboxAction(s, { kind: 'spawn_kompromat', agency: 'fbi', tier: 3 });
     s = applySandboxAction(s, { kind: 'refresh_bulk_tenders' });
 
     const xray = computeMathXRay(s);
     expect(xray.wantedStars).toBe(5);
     expect(xray.wantedIdentified).toBe(true);
-    expect(xray.underworldScore).toBe(-85);
-    expect(xray.underworldTier).toBe('infamous');
+    expect(xray.underworldScore).toBe(-1350);
+    expect(xray.underworldTier).toBe('infamy_5');
     expect(s.wanted!.leverageFiles.length).toBe(1);
     expect(s.bulkMarket!.tenders.length).toBe(4);
 

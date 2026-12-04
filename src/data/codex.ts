@@ -178,13 +178,13 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsAr: [
           '1) Heat (لحظي 0%–100%): يعتمد على ضوضاء الصفقة وحصتك من سوق المدينة (هادئ ≤15% / متوسط / إغراق >45%). لا توجد أرضية دائمة؛ فقط أرضية مؤقتة تزول فورًا بعد الاشتباكات (2–3 أيام) أو حملة أمنية بالمدينة أو حمل بضاعة ساخنة >60% من الجيب.',
           '2) Wanted Level (0★–5★ مؤسسي طويل المدى): يظل مقفلًا عند 1★ كحد أقصى طالما أنت «شبح» ولم يُقبض عليك فعليًا (الهروب أو الانتصار في اشتباك لا يكشف هويتك). النجوم ترفع حساسية الـ Heat (+12%/نجمة) وتفرض رقابة مطارات عند 3★+، وتنخفض بالتهدئة الطويلة (يضاعفها المحامي) أو طمس الملفات أو كبش الفداء.',
-          '3) Underworld Reputation (-100 إلى +100): شريط ثنائي الاتجاه من الحياد (0) نحو The Infamous (رهبة، قوة تهديد، خصم مقاتلين مقابل ضريبة وسطاء) أو The Revered (خصم وسطاء، وزن بالمجلس، وعقود كبرى).',
+          '3) Underworld Reputation (−1,500 إلى +1,500 UP): سلم تصاعدي متماثل من 5 ألقاب على كل جانب! مسار الرهبة: بارد الدم ← القاسي ← الجزار ← الوباء الأسود ← الأسطورة الدموية (The Infamous). مسار الشرف: رجل كلمة ← رجل شرف ← المستشار الموثوق ← الراعي الكبير ← فوق الشبهات (The Untouchable).',
           'فترة تنفّس عادلة: فائدة الدين اليومية مسقوفة عند 3.5%/يوم كحد أقصى، مع 4 أيام بنصف الفائدة في بدايات Hard/Legendary على 30d و90d.',
         ],
         bulletsEn: [
           '1) Tactical Heat (0%–100%): Driven by deal noise & city market share (Quiet ≤15% / Medium / Flood >45%). Zero eternal floors—only temporary situational floors after firefights (2–3d), active city crackdowns, or carrying >60% pocket hot contraband.',
           '2) Wanted Level (0★–5★ Long-Term): Capped at 1★ while you remain an unidentified Ghost (escapes & firefight wins never identify you—only actual arrests do). Stars amplify Heat sensitivity (+12%/star), trigger 3★+ No-Fly watchlists, and cool via Cold-Case Decay (2× with Lawyer), Burn Dossier, or Scapegoat.',
-          '3) Underworld Reputation (-100 to +100): Bipolar scale from Neutral (0) toward The Infamous (intimidation clout & cheaper fighters vs broker tax) or The Revered (broker discounts, Council weight & VIP tenders).',
+          '3) Underworld Reputation (−1,500 to +1,500 UP): Symmetric 5-vs-5 escalating ladder! Infamy: Cold-Blooded → The Ruthless → The Butcher → The Scourge → The Infamous. Honor: Stand-Up Guy → Man of Honor → The Consigliere → The Patron → The Untouchable.',
           'Fair Difficulty Scaling: Daily debt interest is capped at 3.5%/d across all durations, with a 4-day half-interest opening grace on 30d/90d Hard & Legendary.',
         ],
       },
@@ -591,9 +591,9 @@ export const CODEX_PAGES: CodexPage[] = [
           titleAr: 'مداهمات المواقع عند Asset Heat ≥ 65',
           titleEn: 'Site Raids at Asset Heat ≥ 65',
           textAr:
-            'عند وصول حرارة المصنع إلى 65+ يتعرض يوميًا لاحتمال مداهمة (10% Easy / 14% Medium / 19% Hard / 25% Legendary). تعتمد قوة حامية الموقع الآن على جودة رتب مقاتليك وأسلحتك المذخّرة في الترسانة (تصل نسبة الصدّ حتى 92%)! الفوز يحمي المخزون والمصنع، أما الهزيمة فتصادر المخزون وتضيف +12 حرارة عامة وتؤدي لتشميع 7 أيام أو تفكيك المصنع (35%–85%). كما يمكنك استخدام مقاتليك الأحرار لتأمين قوافل «حاويات الكارتيل (Cartel Bulk Market)» وخفض خطر الكمين حتى −75% (وتُفتح عقود الـ VIP لقطب The Revered +75 أو Rank 8+!).',
+            'عند وصول حرارة المصنع إلى 65+ يتعرض يوميًا لاحتمال مداهمة (10% Easy / 14% Medium / 19% Hard / 25% Legendary). تعتمد قوة حامية الموقع الآن على جودة رتب مقاتليك وأسلحتك المذخّرة في الترسانة (تصل نسبة الصدّ حتى 92%)! الفوز يحمي المخزون والمصنع، أما الهزيمة فتصادر المخزون وتضيف +12 حرارة عامة وتؤدي لتشميع 7 أيام أو تفكيك المصنع (35%–85%). كما يمكنك استخدام مقاتليك الأحرار لتأمين قوافل «حاويات الكارتيل (Cartel Bulk Market)» وخفض خطر الكمين حتى −75% (وتُفتح عقود الـ VIP للقب الراعي الكبير (+875 UP) أو Rank 8+!).',
           textEn:
-            'At 65+ Asset Heat, sites face daily raid checks (10% Easy / 14% Medium / 19% Hard / 25% Legendary). Garrison defense now scales with real Combat Rank quality & armed Arsenal firepower (up to 92% defend odds!). Unused fighters also escort Cartel Bulk Market container convoys—slashing ambush risk up to −75% (with exclusive VIP export tenders unlocked for The Revered +75 or Rank 8+!).',
+            'At 65+ Asset Heat, sites face daily raid checks (10% Easy / 14% Medium / 19% Hard / 25% Legendary). Garrison defense now scales with real Combat Rank quality & armed Arsenal firepower (up to 92% defend odds!). Unused fighters also escort Cartel Bulk Market container convoys—slashing ambush risk up to −75% (with exclusive VIP export tenders unlocked for The Patron (+875 UP) or Rank 8+!).',
         },
       },
     ],
@@ -750,8 +750,8 @@ export const CODEX_PAGES: CodexPage[] = [
     categoryEn: 'Politics & Rivals',
     titleAr: 'عالم المافيا، السمعة الثنائية، ومجلس العرّاب',
     titleEn: 'Mafia Hub, Bipolar Reputation & Godfather Council',
-    subtitleAr: 'شريط السمعة (Infamous ◄► Revered)، العائلات السبع، الغسيل والدبلوماسية، ومجلس العرّاب المدمج',
-    subtitleEn: 'Underworld Reputation (Infamous ◄► Revered), 7 Families diplomacy, washing, and the integrated Godfather Council',
+    subtitleAr: 'شريط السمعة (Infamous ◄► Untouchable)، العائلات السبع، الغسيل والدبلوماسية، ومجلس العرّاب المدمج',
+    subtitleEn: 'Underworld Reputation (Infamous ◄► Untouchable), 7 Families diplomacy, washing, and the integrated Godfather Council',
     sections: [
       {
         headingAr: '1. شخصيات المجلس السبع (The 7 Cartel Rivals)',
@@ -807,12 +807,12 @@ export const CODEX_PAGES: CodexPage[] = [
         },
       },
       {
-        headingAr: '3. شريط السمعة الثنائي (-----|-----) وغسيل السمعة ودبلوماسية العائلات',
-        headingEn: '3. Bipolar Reputation (-----|-----), Washing & Family Diplomacy',
+        headingAr: '3. سلم السمعة الثنائي وغسيل السمعة ودبلوماسية العائلات',
+        headingEn: '3. Bipolar Reputation, Washing & Family Diplomacy',
         bodyAr:
-          'داخل قسم «المافيا» يبدأ شريط السمعة عند الحياد (0) ويمتد بين القطب الأحمر The Infamous (−100) والقطب الأخضر The Revered (+100). يمكنك توجيه سمعتك عبر «توزيعات غسيل السمعة» (+18 نحو الأخضر) أو «استعراض قوة دموي» (−20 نحو الأحمر)، والتعامل مباشرةً مع العائلات السبع بالهدايا (+18 علاقة) أو الخاوة القسرية (كاش قذر + رهبة). كما يضاعف قطب The Revered وزنك في انتخابات مجلس العرّاب المدمج (×1.25) بينما يمنح The Infamous خصم −15% على تجنيد المقاتلين و+35% قوة تهديد.',
+          'داخل قسم «المافيا» يبدأ شريط السمعة عند الحياد (0) ويمتد بين القطب الأحمر The Infamous (−1,500 UP) والقطب الأخضر The Untouchable (+1,500 UP). يمكنك توجيه سمعتك عبر «توزيعات غسيل السمعة» (+140 نحو الشرف) أو «استعراض قوة دموي» (−150 نحو الرهبة)، والتعامل مباشرةً مع العائلات السبع بالهدايا (+18 علاقة) أو الخاوة القسرية (كاش قذر + رهبة). كما يضاعف لقب فوق الشبهات (The Untouchable) وزنك في انتخابات مجلس العرّاب المدمج (×1.30) وعقود VIP، بينما يمنح The Infamous خصم −16% على تجنيد المقاتلين و+38% قوة تهديد.',
         bodyEn:
-          'Inside the unified Mafia Hub, Underworld Reputation spans from The Infamous (−100) through Neutral (0) to The Revered (+100). Steer your standing via Underworld Tribute (+18 green) or Blood Statement (−20 red), and interact directly with the 7 Families via Goodwill Gifts (+18 relation) or Extortion (cash & Infamous dread). The Revered boosts integrated Council election clout (1.25×), while The Infamous grants −15% combat hire discounts and +35% Direct Threat power.',
+          'Inside the unified Mafia Hub, Underworld Reputation spans from The Infamous (−1,500 UP) through Neutral (0) to The Untouchable (+1,500 UP). Steer your standing via Underworld Tribute (+140 Honor) or Blood Statement (−150 Infamy), and interact directly with the 7 Families via Goodwill Gifts (+18 relation) or Extortion (cash & Infamous dread). The Untouchable boosts integrated Council election clout (1.30×) and unlocks VIP Bulk bonuses, while The Infamous grants −16% combat hire discounts and +38% Direct Threat power.',
       },
       {
         headingAr: '4. امتيازات العرّاب والمراسيم الأربعة داخل قسم المافيا (Cooldown: 3 أيام)',

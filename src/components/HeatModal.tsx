@@ -52,6 +52,7 @@ interface Props {
   onGatherIntel?: (agency: LawAgencyId) => void;
   onBlackmail?: (fileId: string, mode: BlackmailMode) => void;
   onDirectThreat?: (agency: LawAgencyId) => void;
+  onOpenLawSection?: () => void;
 }
 
 type LawSubTab = 'tactical' | 'wanted' | 'leverage';
@@ -70,6 +71,7 @@ export const HeatModal: React.FC<Props> = ({
   onGatherIntel,
   onBlackmail,
   onDirectThreat,
+  onOpenLawSection,
 }) => {
   const [confirmScapegoat, setConfirmScapegoat] = useState(false);
   const [subTab, setSubTab] = useState<LawSubTab>('tactical');
@@ -172,6 +174,26 @@ export const HeatModal: React.FC<Props> = ({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {onOpenLawSection && (
+          <div className="px-4 py-2 bg-zinc-900/60 border-b border-zinc-800/80 flex items-center justify-between gap-2 shrink-0">
+            <span className="text-[11px] text-zinc-400 truncate">
+              {isAr
+                ? 'أصبح للجهات القانونية والمطلوبية قسم مستقل بالكامل.'
+                : 'Law Enforcement & Wanted Dossier now has its own full section.'}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenLawSection();
+              }}
+              className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-bold text-[11px] cursor-pointer shrink-0 transition"
+            >
+              {isAr ? 'فتح قسم القانون ←' : 'Open Law Tab →'}
+            </button>
+          </div>
+        )}
 
         {/* Sub-Tab Switcher */}
         <div className="grid grid-cols-3 gap-1.5 px-4 pt-3 pb-2 border-b border-zinc-800/80 bg-zinc-950 shrink-0">
