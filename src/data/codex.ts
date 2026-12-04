@@ -552,13 +552,13 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsAr: [
           'المنشآت الزراعية (مزرعة القنب ومجمع الخشخاش): لا تُبنى إلا في مدنها المثالية فقط.',
           'المنشآت غير الزراعية (الفارما، التخليق، الكوكايين، الفينتانيل): يمكن بناؤها في أي مدينة مفتوحة، لكن البناء خارج المدن المثالية يرفع تكلفة مدخلات الدفعة +25% ويُخضع حرارة الموقع لشراسة شرطة المدينة بالكامل.',
-          'التخزين والاستلام (Collect): الإنتاج ينزل في مخزن الموقع (Site Storage) وليس في شنطتك مباشرة. لاستلامه يجب أن تكون موجودًا في نفس مدينة المصنع وتضغط Collect في حدود سعة شنطتك. إذا امتلأ المخزن يتوقف الإنتاج بينما يستمر خصم الـ OpEx اليومي!',
+          'التخزين والاستلام ووضع الاستعداد (Standby 30%): الإنتاج ينزل في مخزن الموقع (Site Storage) ويمكن تصريفه مباشرةً عبر «سوق حاويات الكارتيل (Cartel Bulk Market)»! وعند امتلاء المخزن يدخل المصنع تلقائيًا في وضع استعداد (Standby) يخفض مصروفه اليومي إلى 30% ويبرّد حرارة الموقع −1/يوم بدل استنزافك.',
           'تبديل السلعة: يتطلب تفريغ مخزن الموقع أولاً ويستغرق يومين تجهيز (Retooling).',
         ],
         bulletsEn: [
           'Agricultural Facilities (Cannabis Estate, Poppy Complex): Must be built in one of their Ideal Cities.',
           'Non-Agricultural Facilities (Pharma, Synthetic Lab, Cocaine Refinery, Fentanyl Lab): Can be built in any unlocked city, but non-ideal sites incur +25% batch input cost and full city police Heat scaling.',
-          'Site Storage & Collection: Output lands in Site Storage, not your pocket. Travel to the asset’s city and click Collect (bounded by free cargo). If storage fills up, production halts while daily OpEx keeps draining!',
+          'Site Storage & Standby Relief (30% OpEx): Output lands in Site Storage and can be exported directly via Cartel Bulk Market containers! When storage fills up, facilities auto-throttle to 30% Standby OpEx and cool Asset Heat −1/day instead of full upkeep bleed.',
           'Switching Commodities: Requires empty site storage and takes 2 days of Retooling.',
         ],
       },
@@ -591,9 +591,9 @@ export const CODEX_PAGES: CodexPage[] = [
           titleAr: 'مداهمات المواقع عند Asset Heat ≥ 65',
           titleEn: 'Site Raids at Asset Heat ≥ 65',
           textAr:
-            'عند وصول حرارة المصنع إلى 65+ يتعرض يوميًا لاحتمال مداهمة (10% Easy / 14% Medium / 19% Hard / 25% Legendary). حامية الموقع (Garrison) تدافع بقوة (الحراس × 16 × معامل الترقية)؛ الفوز يحمي المخزون والمصنع، أما الهزيمة فتصادر المخزون وتضيف +12 حرارة عامة وتؤدي إما لتشميع 7 أيام أو تفكيك المصنع نهائيًا (35%–85% حسب الصعوبة)! وتُوثَّق كل حالات التمرد ومداهمات المصانع تلقائيًا في السجل الأسود ضمن فلتر الأزمات.',
+            'عند وصول حرارة المصنع إلى 65+ يتعرض يوميًا لاحتمال مداهمة (10% Easy / 14% Medium / 19% Hard / 25% Legendary). تعتمد قوة حامية الموقع الآن على جودة رتب مقاتليك وأسلحتك المذخّرة في الترسانة (تصل نسبة الصدّ حتى 92%)! الفوز يحمي المخزون والمصنع، أما الهزيمة فتصادر المخزون وتضيف +12 حرارة عامة وتؤدي لتشميع 7 أيام أو تفكيك المصنع (35%–85%). كما يمكنك استخدام مقاتليك الأحرار لتأمين قوافل «حاويات الكارتيل (Cartel Bulk Market)» وخفض خطر الكمين حتى −75% (وتُفتح عقود الـ VIP لقطب The Revered +75 أو Rank 8+!).',
           textEn:
-            'At 65+ Asset Heat, a site faces daily raid checks (10% Easy / 14% Medium / 19% Hard / 25% Legendary). Assigned Garrison enforcers defend with (Garrison × 16 × EnforcerTierMult). Losing forfeits all stored stock, adds +12 global Heat, and either seals the site for 7 days or permanently dismantles it (35%–85% chance by difficulty)! All crew mutinies and site raids are permanently audited in the Ledger Crises filter.',
+            'At 65+ Asset Heat, sites face daily raid checks (10% Easy / 14% Medium / 19% Hard / 25% Legendary). Garrison defense now scales with real Combat Rank quality & armed Arsenal firepower (up to 92% defend odds!). Unused fighters also escort Cartel Bulk Market container convoys—slashing ambush risk up to −75% (with exclusive VIP export tenders unlocked for The Revered +75 or Rank 8+!).',
         },
       },
     ],

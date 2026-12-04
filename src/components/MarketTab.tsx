@@ -26,9 +26,15 @@ import {
 import {
   getCargoCapacity,
   getCargoUsed,
+  getEffectiveBrokerTax,
   getHeatEffects,
   getThirstPriceMultiplier,
 } from '../engine/market';
+import {
+  estimateConvoyEscortFp,
+  getBulkTenderPreview,
+  normalizeBulkMarketState,
+} from '../engine/bulkMarket';
 import {
   CARTEL_POLICY_CONFIG,
   getPrecursorCityPrice,
@@ -64,6 +70,8 @@ interface Props {
   ) => void;
   onBuyWholesale?: (listingId: string) => void;
   onCancelWholesale?: (listingId: string) => void;
+  onExecuteBulkTender?: (tenderId: string, useEscort: boolean) => void;
+  onRefreshBulkTenders?: () => void;
   onOpenHeat?: () => void;
 }
 
@@ -76,7 +84,7 @@ const CATEGORIES: { id: 'all' | CommodityCategory; ar: string; en: string }[] = 
   { id: 'depressants', ar: 'مهدئات', en: 'Depressants' },
 ];
 
-type SubView = 'street' | 'stash' | 'wholesale';
+type SubView = 'street' | 'stash' | 'wholesale' | 'bulk';
 type StreetLayout = 'classic' | 'matrix';
 
 const LAYOUT_STORAGE_KEY = 'black_ledger_market_layout_v1';
@@ -110,6 +118,8 @@ export const MarketTab: React.FC<Props> = ({
   onPostWholesale,
   onBuyWholesale,
   onCancelWholesale,
+  onExecuteBulkTender,
+  onRefreshBulkTenders,
   onOpenHeat,
 }) => {
   const isAr = lang === 'ar';
@@ -139,11 +149,15 @@ export const MarketTab: React.FC<Props> = ({
   const [postQty, setPostQty] = useState<number>(10);
   const [postTier, setPostTier] = useState<WholesalePriceTier>('market');
   const [postFromStash, setPostFromStash] = useState<boolean>(false);
+  const [useBulkEscort, setUseBulkEscort] = useState<boolean>(true);
 
   const totalCash = state.dirtyCash + state.cleanCash;
   const totalWithChecking = totalCash + state.bank.checking;
   const freeCargo = Math.max(0, getCargoCapacity(state) - getCargoUsed(state.inventory));
   const heatFx = getHeatEffects(state.heat);
+  const effectiveBrokerTax = getEffectiveBrokerTax(state);
+  const bulkMarket = normalizeBulkMarketState(state.bulkMarket);
+  const convoyEscortFp = estimateConvoyEscortFp(state);
   const layingLow = isLayingLow(state);
   const isCrisis = Boolean(
     state.gameOver ||
@@ -209,10 +223,10 @@ export const MarketTab: React.FC<Props> = ({
 
       const policyMult =
         thirst >= 40 ? CARTEL_POLICY_CONFIG[policy].priceMult : 1.0;
-      const buyUnitPrice = Math.round(p.price * (1 + heatFx.brokerTax));
+      const buyUnitPrice = Math.round(p.price * (1 + effectiveBrokerTax));
       const sellUnitPrice = Math.max(
         1,
-        Math.round(p.price * purity * policyMult * (1 - heatFx.brokerTax))
+        Math.round(p.price * purity * policyMult * (1 - effectiveBrokerTax))
       );
       const diffPct = Math.round(((p.price - c.basePrice) / c.basePrice) * 100);
       const unitProfit = inv ? sellUnitPrice - inv.avgCost : 0;
@@ -260,7 +274,7 @@ export const MarketTab: React.FC<Props> = ({
     state.cityId,
     state.inventory,
     policy,
-    heatFx.brokerTax,
+    effectiveBrokerTax,
     totalCash,
     freeCargo,
     localStash,
@@ -271,7 +285,7 @@ export const MarketTab: React.FC<Props> = ({
     <div className="space-y-3">
       {/* Sub-navigation: Street Market | Stash & Cartel | Wholesale Board */}
       <div className="flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-2 rounded-xl text-xs">
-        <div className="grid grid-cols-3 md:flex md:flex-wrap gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 md:flex md:flex-wrap gap-1.5">
           <button
             onClick={() => setSubView('street')}
             className={`min-h-[40px] md:min-h-0 flex items-center justify-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 rounded-lg font-bold cursor-pointer transition text-[11px] md:text-xs ${
@@ -313,6 +327,22 @@ export const MarketTab: React.FC<Props> = ({
             <span className="truncate">{isAr ? 'الجملة' : 'Wholesale'}</span>
             <span className="font-mono text-[10px] bg-black/30 px-1.5 py-0.5 rounded shrink-0">
               {localListings.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubView('bulk')}
+            className={`min-h-[40px] md:min-h-0 flex items-center justify-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 rounded-lg font-bold cursor-pointer transition text-[11px] md:text-xs ${
+              subView === 'bulk'
+                ? 'bg-fuchsia-600 text-white'
+                : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+            }`}
+          >
+            <Zap className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{isAr ? 'حاويات الكارتيل' : 'Cartel Bulk'}</span>
+            <span className="font-mono text-[10px] bg-black/30 px-1.5 py-0.5 rounded shrink-0">
+              {bulkMarket.tenders.length}
             </span>
           </button>
         </div>
@@ -1558,6 +1588,190 @@ export const MarketTab: React.FC<Props> = ({
                     </div>
                   );
                 })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================= SUBVIEW 4: CARTEL BULK MARKET (CONTAINERS & ARMED CONVOYS) ================= */}
+      {subView === 'bulk' && (
+        <div className="space-y-3 text-xs">
+          <div className="bg-zinc-900/90 border border-fuchsia-500/35 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-black text-sm text-fuchsia-300 flex items-center gap-1.5">
+                  <Zap className="w-4 h-4" />
+                  {isAr
+                    ? 'سوق الكميات وحاويات الكارتيل (Cartel Bulk Market)'
+                    : 'Cartel Bulk Market (Container Tenders & Convoys)'}
+                </h3>
+                <p className="text-[11px] text-zinc-400 mt-0.5">
+                  {isAr
+                    ? 'عقود تصدير وتوريد ضخمة (40–350 وحدة) تسحب مباشرة من مصانعك ومخازنك دون كسر سعر الشارع.'
+                    : 'Massive container tenders (40–350u) pulling directly from local Assets, Stash & Cargo without crashing street prices.'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 font-mono">
+                <span className="px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-sky-300 font-bold">
+                  {isAr ? `قوة القافلة: ${convoyEscortFp} FP` : `Escort Ready: ${convoyEscortFp} FP`}
+                </span>
+                {onRefreshBulkTenders && (
+                  <button
+                    type="button"
+                    disabled={isCrisis}
+                    onClick={onRefreshBulkTenders}
+                    className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 text-zinc-200 border border-zinc-700 font-bold cursor-pointer"
+                  >
+                    {isAr ? 'تحديث العقود' : 'Refresh'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2">
+              <label className="flex items-center gap-2 cursor-pointer text-zinc-200 font-semibold">
+                <input
+                  type="checkbox"
+                  checked={useBulkEscort}
+                  onChange={(e) => setUseBulkEscort(e.target.checked)}
+                  className="accent-fuchsia-500"
+                />
+                <span>
+                  {isAr
+                    ? 'تأمين القافلة بالمقاتلين الأحرار (يخفض خطر الكمين حتى -75%)'
+                    : 'Deploy Armed Convoy Escort (cuts interception risk up to -75%)'}
+                </span>
+              </label>
+              <span className="text-[10px] font-mono text-zinc-400">
+                {isAr
+                  ? `عقود مكتملة: ${bulkMarket.completedCount}`
+                  : `Completed: ${bulkMarket.completedCount}`}
+              </span>
+            </div>
+          </div>
+
+          {bulkMarket.tenders.length === 0 ? (
+            <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-6 text-center space-y-2">
+              <p className="text-zinc-400">
+                {isAr
+                  ? 'لا توجد عقود حاويات نشطة حاليًا — اضغط تحديث العقود أو أنهِ اليوم.'
+                  : 'No active container tenders yet — click Refresh or advance the day.'}
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {bulkMarket.tenders.map((t) => {
+                const item = COMMODITY_MAP[t.commodityId];
+                const tCity = CITY_MAP[t.cityId];
+                const prev = getBulkTenderPreview(state, t, useBulkEscort);
+                const isBuy = t.kind === 'buy_container';
+                return (
+                  <div
+                    key={t.id}
+                    className={`bg-zinc-900/90 border rounded-xl p-3.5 space-y-2.5 ${
+                      t.vipOnly
+                        ? 'border-amber-500/50'
+                        : isBuy
+                        ? 'border-sky-500/35'
+                        : 'border-emerald-500/35'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                              isBuy
+                                ? 'bg-sky-500/20 text-sky-300'
+                                : 'bg-emerald-500/20 text-emerald-300'
+                            }`}
+                          >
+                            {isBuy
+                              ? isAr
+                                ? 'شراء حاوية'
+                                : 'IMPORT CONTAINER'
+                              : isAr
+                              ? 'عقد تصدير'
+                              : 'EXPORT CONTRACT'}
+                          </span>
+                          {t.vipOnly && (
+                            <span className="text-[10px] font-mono font-black bg-amber-500/25 text-amber-300 px-1.5 py-0.5 rounded">
+                              VIP • REVERED
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-black text-sm text-zinc-100 mt-1">
+                          {t.qty}× {isAr ? item?.nameAr : item?.nameEn}
+                        </div>
+                        <div className="text-[11px] text-zinc-400">
+                          {isAr ? t.sponsorNameAr : t.sponsorNameEn} •{' '}
+                          <span className="text-zinc-300 font-semibold">
+                            {isAr ? tCity?.nameAr : tCity?.nameEn}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-end font-mono shrink-0">
+                        <div className="font-black text-emerald-400">
+                          ${prev.totalValue.toLocaleString()}
+                        </div>
+                        <div className="text-[10px] text-zinc-400">
+                          ${t.unitPrice.toLocaleString()}/u
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono text-center bg-zinc-950 border border-zinc-800 rounded-lg p-2">
+                      <div>
+                        <div className="text-zinc-500">{isAr ? 'خطر الكمين' : 'Ambush Risk'}</div>
+                        <div
+                          className={`font-bold ${
+                            prev.effectiveRiskPct <= 10
+                              ? 'text-emerald-400'
+                              : prev.effectiveRiskPct <= 22
+                              ? 'text-amber-300'
+                              : 'text-rose-400'
+                          }`}
+                        >
+                          {prev.effectiveRiskPct}%
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-zinc-500">{isAr ? 'تأمين موصى' : 'Rec. Escort'}</div>
+                        <div className="text-sky-300 font-bold">{t.recommendedEscortFp} FP</div>
+                      </div>
+                      <div>
+                        <div className="text-zinc-500">{isAr ? 'ينتهي خلال' : 'Expires'}</div>
+                        <div className="text-zinc-200 font-bold">
+                          {Math.max(1, t.expiresDay - state.day + 1)}d
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!prev.canExecute || !onExecuteBulkTender}
+                      onClick={() => onExecuteBulkTender?.(t.id, useBulkEscort)}
+                      className={`w-full min-h-[38px] rounded-xl font-bold cursor-pointer transition disabled:opacity-35 border ${
+                        isBuy
+                          ? 'bg-sky-600/25 hover:bg-sky-600/40 text-sky-200 border-sky-500/45'
+                          : 'bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border-emerald-500/45'
+                      }`}
+                    >
+                      {prev.canExecute
+                        ? isBuy
+                          ? isAr
+                            ? `شراء الحاوية ($${(prev.totalValue + prev.escortFee).toLocaleString()})`
+                            : `Buy Container ($${(prev.totalValue + prev.escortFee).toLocaleString()})`
+                          : isAr
+                          ? `تنفيذ عقد التصدير (+$${prev.totalValue.toLocaleString()})`
+                          : `Ship Export Contract (+$${prev.totalValue.toLocaleString()})`
+                        : isAr
+                        ? prev.lockReasonAr
+                        : prev.lockReasonEn}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

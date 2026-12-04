@@ -31,6 +31,7 @@ import {
   ProductionMethod,
 } from '../engine/types';
 import {
+  computeGarrisonDefenseScore,
   getAssetBatchOutput,
   getAssetDailyHeatRate,
   getAssetDailyOpEx,
@@ -40,6 +41,7 @@ import {
   getAssetUpgradeCost,
   getAvailableEnforcers,
   getTotalAssetEquity,
+  isAssetStorageStandby,
 } from '../engine/assets';
 import { getAssetPhysicsKind, getPrecursorsPerBatch } from '../engine/economy';
 import { getNetWorth } from '../engine/market';
@@ -257,6 +259,11 @@ export const AssetsTab: React.FC<Props> = ({
                             {isAr ? 'مجمّد (25% مصاريف)' : 'Mothballed (25% OpEx)'}
                           </span>
                         )}
+                        {isAssetStorageStandby(asset) && (
+                          <span className="text-[10px] bg-sky-500/20 text-sky-300 px-1.5 py-0.5 rounded font-bold">
+                            {isAr ? 'وضع استعداد (30% مصاريف)' : 'Standby (30% OpEx)'}
+                          </span>
+                        )}
                         {asset.sealedDaysLeft > 0 && (
                           <span className="text-[10px] bg-rose-600/30 text-rose-300 px-1.5 py-0.5 rounded font-bold">
                             {isAr
@@ -447,9 +454,16 @@ export const AssetsTab: React.FC<Props> = ({
                           +1 {isAr ? 'حارس' : 'Guard'}
                         </button>
                       </div>
-                      <div className="text-[10px] text-zinc-500">
-                        {isAr ? 'تصد مداهمات المصادرة والتفكيك.' : 'Defends against Site Raids & seizure.'}
-                      </div>
+                      {(() => {
+                        const gEval = computeGarrisonDefenseScore(asset, state);
+                        return (
+                          <div className="text-[10px] font-mono text-zinc-400">
+                            {isAr
+                              ? `قوة الحامية: ${gEval.defenseScore}/${gEval.requiredDefense} • صدّ المداهمة: ${gEval.defendOddsPct}%`
+                              : `Power: ${gEval.defenseScore}/${gEval.requiredDefense} • Defend: ${gEval.defendOddsPct}%`}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 

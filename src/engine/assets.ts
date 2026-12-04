@@ -8,7 +8,12 @@ import {
 import { CITY_MAP } from '../data/cities';
 import { COMMODITY_MAP } from '../data/commodities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
-import { ENFORCER_TIERS } from '../data/upgrades';
+import {
+  COMBAT_RANKS,
+  ENFORCER_TIERS,
+  WEAPON_MAP,
+  normalizeGangState,
+} from '../data/upgrades';
 import {
   AssetTypeId,
   GameState,
@@ -16,6 +21,7 @@ import {
   PagerMessage,
   ProductionAsset,
   ProductionMethod,
+  WeaponId,
 } from './types';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from './market';
 import { getAssetPhysicsKind, getPrecursorsPerBatch } from './economy';
@@ -103,12 +109,20 @@ function getCommodityVolumeScale(
   return Math.max(0.45, Math.min(3.5, Math.pow(ratio, 0.85)));
 }
 
+export function isAssetStorageStandby(asset: ProductionAsset): boolean {
+  if (asset.mothballed || asset.sealedDaysLeft > 0) return false;
+  return asset.storedQty >= getAssetMaxStorage(asset);
+}
+
 export function getAssetDailyOpEx(asset: ProductionAsset): number {
   const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
   const tierCfg = getAssetTierConfig(asset.tier);
   const methodCfg = PRODUCTION_METHODS[asset.method];
   const base = bp.baseDailyOpEx * tierCfg.opExMult * methodCfg.costMult;
-  return Math.round(asset.mothballed ? base * 0.25 : base);
+  if (asset.mothballed) return Math.round(base * 0.25);
+  // Phase 3 Endgame Relief: Full-storage idle facilities throttle to 30% Standby OpEx instead of full bleed
+  if (asset.storedQty >= getAssetMaxStorage(asset)) return Math.round(base * 0.3);
+  return Math.round(base);
 }
 
 export function getAssetBatchInputCost(asset: ProductionAsset): number {
@@ -150,7 +164,7 @@ export function getAssetMaxStorage(asset: ProductionAsset): number {
 export function getAssetUnitCostEstimate(asset: ProductionAsset): number {
   const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
   const batchOut = getAssetBatchOutput(asset);
-  const cycleOpEx = getAssetDailyOpEx({ ...asset, mothballed: false }) * bp.cycleDays;
+  const cycleOpEx = getAssetDailyOpEx({ ...asset, mothballed: false, storedQty: 0 }) * bp.cycleDays;
   const inputCost = getAssetBatchInputCost(asset);
   return Math.max(1, Math.round((cycleOpEx + inputCost) / Math.max(1, batchOut)));
 }
@@ -167,6 +181,7 @@ export function getAssetDailyHeatRate(
   state: GameState
 ): number {
   if (asset.mothballed || asset.sealedDaysLeft > 0) return -3.0;
+  if (asset.storedQty >= getAssetMaxStorage(asset)) return -1.0;
   const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
   const tierCfg = getAssetTierConfig(asset.tier);
   const methodCfg = PRODUCTION_METHODS[asset.method];
@@ -195,6 +210,80 @@ export function getTotalGarrisonedEnforcers(assets: ProductionAsset[] = []): num
 
 export function getAvailableEnforcers(state: GameState): number {
   return Math.max(0, state.gang.enforcers - getTotalGarrisonedEnforcers(state.assets));
+}
+
+export interface GarrisonDefenseAssessment {
+  defenseScore: number;
+  requiredDefense: number;
+  defendOddsPct: number;
+  perGuardPower: number;
+}
+
+/**
+ * Phase 3 Weighted Garrison Defense:
+ * Evaluates garrison strength using actual Combat Rank quality (baseFirepower, weaponSynergy)
+ * and armed arsenal firepower (WEAPON_MAP.firepower) rather than raw headcount alone.
+ */
+export function computeGarrisonDefenseScore(
+  asset: ProductionAsset,
+  state: GameState
+): GarrisonDefenseAssessment {
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+  const norm = normalizeGangState(state.gang);
+  const enforcerTierIdx = Math.max(
+    0,
+    Math.min(ENFORCER_TIERS.length - 1, (norm.enforcerTier || 1) - 1)
+  );
+  const enforcerTierMult = ENFORCER_TIERS[enforcerTierIdx].multiplier;
+
+  let totalBaseFp = 0;
+  let totalSynergy = 0;
+  let totalFighters = 0;
+  for (const r of COMBAT_RANKS) {
+    const cnt = norm.combatUnits[r.id] || 0;
+    if (cnt > 0) {
+      totalBaseFp += cnt * r.baseFirepower;
+      totalSynergy += cnt * r.weaponSynergy;
+      totalFighters += cnt;
+    }
+  }
+
+  let totalWeaponFp = 0;
+  let equippedGuns = 0;
+  for (const [wid, stock] of Object.entries(norm.arsenal || {})) {
+    const w = WEAPON_MAP[wid as WeaponId];
+    if (w && stock && stock.qty > 0 && stock.ammo > 0) {
+      const condMult = Math.max(0.4, (stock.condition ?? 100) / 100);
+      totalWeaponFp += stock.qty * w.firepower * condMult;
+      equippedGuns += stock.qty;
+    }
+  }
+
+  const avgBaseFp = totalFighters > 0 ? totalBaseFp / totalFighters : 12;
+  const avgSynergy = totalFighters > 0 ? totalSynergy / totalFighters : 1.0;
+  const avgWeaponPerFighter =
+    totalFighters > 0
+      ? (totalWeaponFp / Math.max(totalFighters, equippedGuns)) *
+        Math.min(1, equippedGuns / totalFighters)
+      : 0;
+
+  const perGuardPower = Math.max(
+    14,
+    Math.round((avgBaseFp + avgWeaponPerFighter * avgSynergy * 0.55) * enforcerTierMult)
+  );
+  const defenseScore = Math.round((asset.garrison || 0) * perGuardPower);
+  const requiredDefense = Math.round(24 + asset.tier * 20 * diff.raidPowerMult);
+  const defendOdds =
+    asset.garrison > 0
+      ? Math.min(0.92, (defenseScore / Math.max(1, requiredDefense)) * 0.78)
+      : 0;
+
+  return {
+    defenseScore,
+    requiredDefense,
+    defendOddsPct: Math.round(defendOdds * 100),
+    perGuardPower,
+  };
 }
 
 export function getTotalAssetEquity(state: GameState): number {
@@ -634,11 +723,7 @@ export function processDailyAssetsTick(state: GameState): {
   const ledgerEntries: LedgerEntryInput[] = [];
 
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
-  const enforcerTierIdx = Math.max(
-    0,
-    Math.min(ENFORCER_TIERS.length - 1, (state.gang.enforcerTier || 1) - 1)
-  );
-  const enforcerTierMult = ENFORCER_TIERS[enforcerTierIdx].multiplier;
+  // Garrison defense now uses weighted combat rank + armed arsenal firepower via computeGarrisonDefenseScore
 
   const raidProbByDiff: Record<string, number> = {
     easy: 0.1,
@@ -928,14 +1013,10 @@ export function processDailyAssetsTick(state: GameState): {
       rng = rRaid.nextState;
       const prob = raidProbByDiff[diff.id] ?? 0.14;
       if (rRaid.value < prob) {
-        const defenseScore = asset.garrison * 16 * enforcerTierMult;
-        const requiredDefense = 24 + asset.tier * 18 * diff.raidPowerMult;
+        const garrisonEval = computeGarrisonDefenseScore(asset, state);
         const rFight = nextRand(rng);
         rng = rFight.nextState;
-        const defendOdds = Math.min(
-          0.85,
-          (defenseScore / Math.max(1, requiredDefense)) * 0.72
-        );
+        const defendOdds = garrisonEval.defendOddsPct / 100;
 
         if (asset.garrison > 0 && rFight.value < defendOdds) {
           const loss = asset.garrison > 1 && rFight.value > defendOdds * 0.5 ? 1 : 0;

@@ -50,6 +50,8 @@ import {
 } from '../engine/worldEvents';
 import { CITY_MAP } from '../data/cities';
 import { getEffectiveGangBonusCost } from '../engine/reputation';
+import { getPlayerUnderworldAlignment } from '../engine/underworld';
+import { estimateConvoyEscortFp } from '../engine/bulkMarket';
 
 interface Props {
   state: GameState;
@@ -112,6 +114,8 @@ export const GangTab: React.FC<Props> = ({
   const dailyPayroll = getGangDailyWages(norm);
   const bonusCost = getEffectiveGangBonusCost(norm, netWorth, state, myActorId);
   const freeEnforcers = getAvailableEnforcers(state);
+  const uwAlign = getPlayerUnderworldAlignment(state);
+  const convoyEscortFp = estimateConvoyEscortFp(state);
   const usedCargo = getCargoUsed(state.inventory);
   const armoryDown = getArmoryDowngradeStatus(state);
   const depotDown = getAmmoDepotDowngradeStatus(state);
@@ -423,6 +427,15 @@ export const GangTab: React.FC<Props> = ({
                 {isAr
                   ? 'كل عنصر = مقاتل واحد يحمل قطعة سلاح واحدة (1:1). الواجهة الشرعية توفر غطاء الرواتب الوهمية وتفتح الرتب العليا.'
                   : '1 unit = 1 individual fighter equipped with 1 weapon (1:1). Legal Front provides no-show payroll cover & unlocks elite ranks.'}
+                {' • '}
+                <strong className="text-sky-300 font-mono">
+                  {isAr ? `قوة تأمين قوافل الحاويات: ${convoyEscortFp} FP` : `Bulk Convoy Escort Ready: ${convoyEscortFp} FP`}
+                </strong>
+                {uwAlign.combatHireDiscount > 0 && (
+                  <span className="ms-1.5 text-rose-300 font-mono font-bold">
+                    ({isAr ? `خصم سمعة -${Math.round(uwAlign.combatHireDiscount * 100)}%` : `Infamous -${Math.round(uwAlign.combatHireDiscount * 100)}%`})
+                  </span>
+                )}
               </div>
 
               {COMBAT_RANKS.map((rank) => {
@@ -430,6 +443,10 @@ export const GangTab: React.FC<Props> = ({
                 const unlocked = state.frontLevel >= rank.minFrontLevel;
                 const atCap = norm.enforcers >= maxEnforcers;
                 const effWage = rank.dailyWage + currentEnforcerTier.extraWagePerMember;
+                const effHireCost = Math.max(
+                  500,
+                  Math.round(rank.hireCost * (1 - uwAlign.combatHireDiscount))
+                );
 
                 return (
                   <div
@@ -492,11 +509,11 @@ export const GangTab: React.FC<Props> = ({
                         <button
                           type="button"
                           data-tour={`gang-hire-${rank.id}`}
-                          disabled={isCrisis || layingLow || atCap || totalFunds < rank.hireCost}
+                          disabled={isCrisis || layingLow || atCap || totalFunds < effHireCost}
                           onClick={() => onAction(`hire_combat:${rank.id}`)}
                           className="bg-rose-600 hover:bg-rose-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
                         >
-                          {atCap ? 'MAX' : `$${rank.hireCost.toLocaleString()}`}
+                          {atCap ? 'MAX' : `$${effHireCost.toLocaleString()}`}
                         </button>
                       )}
                     </div>

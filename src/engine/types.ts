@@ -591,6 +591,32 @@ export interface UnderworldRepState {
   familyActionCooldownUntil?: number;
 }
 
+// === Phase 3: Cartel Bulk Market (Container Tenders & Armed Convoys) ===
+
+export type BulkTenderKind = 'buy_container' | 'sell_contract';
+
+export interface BulkTender {
+  id: string;
+  kind: BulkTenderKind;
+  commodityId: string;
+  cityId: string;
+  qty: number;
+  unitPrice: number;
+  vipOnly: boolean;
+  minRank: number;
+  recommendedEscortFp: number;
+  baseRiskPct: number;
+  expiresDay: number;
+  sponsorNameAr: string;
+  sponsorNameEn: string;
+}
+
+export interface BulkMarketState {
+  tenders: BulkTender[];
+  lastRefreshDay: number;
+  completedCount: number;
+}
+
 export interface GameState {
   seed: number;
   prngState: number;
@@ -639,6 +665,7 @@ export interface GameState {
   heatOps?: HeatOpsState;
   wanted?: WantedState;
   underworldRep?: UnderworldRepState;
+  bulkMarket?: BulkMarketState;
   mapEvents?: GlobalMapEvent[];
 
   activeRaid: RaidEncounter | null;

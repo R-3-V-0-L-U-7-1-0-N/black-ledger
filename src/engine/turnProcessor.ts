@@ -83,6 +83,7 @@ import {
   getPlayerUnderworldAlignment,
   shiftUnderworldRep,
 } from './underworld';
+import { createInitialBulkMarket, refreshBulkTenders } from './bulkMarket';
 import {
   createInitialCouncil,
   createInitialRivals,
@@ -237,6 +238,7 @@ export function createInitialState(
     heatOps: createInitialHeatOps(),
     wanted: createInitialWanted(),
     underworldRep: createInitialUnderworldRep(),
+    bulkMarket: createInitialBulkMarket(),
     mapEvents: createInitialMapEvents(seed),
 
     activeRaid: null,
@@ -2694,6 +2696,7 @@ export function advanceDays(
       layingLow: layingLowToday,
       pacingMult: durCfg?.pacingMult ?? 1.0,
     });
+    current = refreshBulkTenders(current, false);
 
     // Anti-Passive Retirement Loophole (Power Vacuum Extortion)
     if (

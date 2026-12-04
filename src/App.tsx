@@ -112,6 +112,7 @@ import {
   executeFamilyGift,
   washUnderworldReputation,
 } from './engine/underworld';
+import { executeBulkTender, refreshBulkTenders } from './engine/bulkMarket';
 import {
   SaveEnvelope,
   readAutoSave,
@@ -1255,6 +1256,16 @@ export default function App() {
                 SFX.pager();
                 if (mpRoom) emitMp('wholesale_cancel', { listingId });
                 else setLocalState((s) => cancelWholesaleListing(s, listingId));
+              }}
+              onExecuteBulkTender={(tenderId, useEscort) => {
+                SFX.cash();
+                if (mpRoom) emitMp('bulk_execute', { tenderId, useEscort });
+                else applyLocalWithBankruptcy((s) => executeBulkTender(s, tenderId, useEscort, 'player'));
+              }}
+              onRefreshBulkTenders={() => {
+                SFX.pager();
+                if (mpRoom) emitMp('bulk_refresh');
+                else setLocalState((s) => refreshBulkTenders(s, true));
               }}
               onOpenHeat={() => setHeatModalOpen(true)}
             />

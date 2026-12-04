@@ -24,6 +24,7 @@ import { normalizeLoanSharkState } from '../engine/loanShark';
 import { normalizeHeatOpsState } from '../engine/heatOps';
 import { normalizeWantedState } from '../engine/wanted';
 import { normalizeUnderworldRepState } from '../engine/underworld';
+import { normalizeBulkMarketState } from '../engine/bulkMarket';
 import { normalizeMapEvents } from '../engine/worldEvents';
 import { DifficultyLevel, DurationMode, GameState } from '../engine/types';
 
@@ -323,6 +324,7 @@ export function hydrateSavedState(parsed: GameState): GameState {
     heatOps: normalizeHeatOpsState(parsed.heatOps),
     wanted: normalizeWantedState(parsed.wanted),
     underworldRep: normalizeUnderworldRepState(parsed.underworldRep),
+    bulkMarket: normalizeBulkMarketState(parsed.bulkMarket),
     mapEvents: normalizeMapEvents(parsed.mapEvents),
   };
 }
