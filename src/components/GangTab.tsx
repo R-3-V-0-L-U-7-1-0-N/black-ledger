@@ -164,134 +164,183 @@ export const GangTab: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Executive War-Room Summary */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
-          <div className="text-zinc-400">{isAr ? 'القوة النارية الفعلية' : 'Active Firepower'}</div>
-          <div className="text-lg font-mono font-bold text-rose-400">
-            {deployment.totalFirepower.toLocaleString()}{' '}
-            <span className="text-[11px] text-zinc-400">
-              ({currentEnforcerTier.multiplier}x)
-            </span>
+      {/* ================= LUXURY NOIR SYNDICATE WAR-ROOM HERO ================= */}
+      <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-zinc-950 shadow-[0_12px_40px_rgba(0,0,0,0.55)]">
+        <div
+          className={`pointer-events-none absolute inset-0 ${
+            subTab === 'arsenal'
+              ? 'bg-[radial-gradient(ellipse_at_top_right,_rgba(225,29,72,0.16),_transparent_58%)]'
+              : subTab === 'specialists'
+              ? 'bg-[radial-gradient(ellipse_at_top_right,_rgba(14,165,233,0.14),_transparent_58%)]'
+              : 'bg-[radial-gradient(ellipse_at_top_right,_rgba(245,158,11,0.12),_transparent_58%)]'
+          }`}
+        />
+
+        <div className="relative p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 flex items-center justify-center shrink-0">
+                <Swords className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">
+                  {isAr ? 'غرفة عمليات العصابة والترسانة' : 'SYNDICATE // WAR-ROOM & ARSENAL'}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                  <h2 className="font-black text-base text-zinc-100">
+                    {isAr
+                      ? `القوات الميدانية (${norm.enforcers + norm.runners})`
+                      : `Syndicate Forces (${norm.enforcers + norm.runners})`}
+                  </h2>
+                  <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/35 text-sky-300">
+                    {isAr ? `قافلة الحاويات: ${convoyEscortFp} FP` : `Convoy Escort: ${convoyEscortFp} FP`}
+                  </span>
+                  {uwAlign.combatHireDiscount > 0 && (
+                    <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/35 text-rose-300">
+                      {isAr
+                        ? `خصم تجنيد -${Math.round(uwAlign.combatHireDiscount * 100)}%`
+                        : `Hire -${Math.round(uwAlign.combatHireDiscount * 100)}%`}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Wealth-Scaled Loyalty Bonus — Disabled cleanly at 100% */}
+            <button
+              type="button"
+              disabled={isCrisis || isMaxLoyalty || totalFunds < bonusCost}
+              onClick={() => onAction('pay_bonus')}
+              title={
+                isMaxLoyalty
+                  ? isAr
+                    ? 'الولاء عند الحد الأقصى 100% بالفعل'
+                    : 'Loyalty is already maxed at 100%'
+                  : isAr
+                  ? 'تكلفة المكافأة تتناسب مع رواتب العصابة وثروتك'
+                  : 'Bonus scales with syndicate payroll and Net Worth'
+              }
+              className="w-full md:w-auto min-h-[38px] md:min-h-0 flex items-center justify-center gap-1.5 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-35 text-amber-200 border border-amber-500/40 px-3 py-1.5 rounded-xl font-bold cursor-pointer transition"
+            >
+              <HeartHandshake className="w-3.5 h-3.5" />
+              {isMaxLoyalty
+                ? isAr
+                  ? 'الولاء مكتمل (100%)'
+                  : 'Loyalty Maxed (100%)'
+                : isAr
+                ? `مكافأة ولاء +20% ($${bonusCost.toLocaleString()})`
+                : `Loyalty Bonus +20% ($${bonusCost.toLocaleString()})`}
+            </button>
           </div>
-          <div className="text-[10px] text-zinc-500 font-mono">
-            {isAr
-              ? `مسلّح: ${deployment.armedFighters}/${deployment.totalFighters}`
-              : `Armed: ${deployment.armedFighters}/${deployment.totalFighters}`}
+
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5">
+            <div className="bg-zinc-900/75 border border-white/[0.06] rounded-xl p-2.5">
+              <div className="text-[10px] text-zinc-400">{isAr ? 'القوة النارية' : 'Active Firepower'}</div>
+              <div className="text-base font-mono font-black text-rose-400 mt-0.5">
+                {deployment.totalFirepower.toLocaleString()}{' '}
+                <span className="text-[10px] text-zinc-400">
+                  ({currentEnforcerTier.multiplier}x)
+                </span>
+              </div>
+              <div className="text-[10px] text-zinc-500 font-mono">
+                {isAr
+                  ? `مسلّح: ${deployment.armedFighters}/${deployment.totalFighters}`
+                  : `Armed: ${deployment.armedFighters}/${deployment.totalFighters}`}
+              </div>
+            </div>
+
+            <div className="bg-zinc-900/75 border border-white/[0.06] rounded-xl p-2.5">
+              <div className="text-[10px] text-zinc-400">{isAr ? 'السلاح / الذخيرة' : 'Armory / Ammo'}</div>
+              <div className="text-sm font-mono font-black text-sky-300 mt-0.5">
+                {usedWeapons}/{armory.weaponCapacity}{' '}
+                <span className="text-zinc-600">|</span>{' '}
+                <span className="text-amber-300">
+                  {usedAmmo}/{ammoDepot.ammoCapacity}
+                </span>
+              </div>
+              <div className="text-[10px] text-zinc-500">
+                {isAr
+                  ? `مخزن L${armory.level + 1} • ذخيرة L${ammoDepot.level + 1}`
+                  : `Armory L${armory.level + 1} • Depot L${ammoDepot.level + 1}`}
+              </div>
+            </div>
+
+            <div className="bg-zinc-900/75 border border-white/[0.06] rounded-xl p-2.5">
+              <div className="text-[10px] text-zinc-400">{isAr ? 'ولاء العصابة' : 'Gang Loyalty'}</div>
+              <div className="text-base font-mono font-black text-amber-300 mt-0.5">{norm.loyalty}%</div>
+              <div className="text-[10px] text-zinc-500 font-mono">
+                {isAr ? `$${dailyPayroll.toLocaleString()}/ي` : `$${dailyPayroll.toLocaleString()}/d`}
+              </div>
+            </div>
+
+            <div className="bg-zinc-900/75 border border-white/[0.06] rounded-xl p-2.5">
+              <div className="text-[10px] text-zinc-400">{isAr ? 'هروب (FBI)' : 'FBI Escape'}</div>
+              <div className="text-base font-mono font-black text-emerald-400 mt-0.5">{escapeOdds}%</div>
+            </div>
+
+            <div className="col-span-2 md:col-span-1 bg-zinc-900/75 border border-white/[0.06] rounded-xl p-2.5">
+              <div className="text-[10px] text-zinc-400">{isAr ? 'نقل السلاح دوليًا' : 'Heavy Transit'}</div>
+              <div
+                className={`text-sm font-black mt-1 ${
+                  heavyTransit ? 'text-emerald-400' : 'text-zinc-500'
+                }`}
+              >
+                {heavyTransit ? (isAr ? 'مفعّل (دولي)' : 'UNLOCKED') : isAr ? 'محلي (HQ)' : 'HQ ONLY'}
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
-          <div className="text-zinc-400">{isAr ? 'مخزن السلاح / الذخيرة' : 'Armory / Ammo'}</div>
-          <div className="text-sm font-mono font-bold text-sky-300 mt-0.5">
-            {usedWeapons}/{armory.weaponCapacity}{' '}
-            <span className="text-zinc-500">|</span>{' '}
-            <span className="text-amber-300">
-              {usedAmmo}/{ammoDepot.ammoCapacity}
-            </span>
-          </div>
-          <div className="text-[10px] text-zinc-500">
-            {isAr
-              ? `مخزن Lv.${armory.level + 1} • ذخيرة Lv.${ammoDepot.level + 1}`
-              : `Armory Lv.${armory.level + 1} • Depot Lv.${ammoDepot.level + 1}`}
-          </div>
-        </div>
-
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
-          <div className="text-zinc-400">{isAr ? 'ولاء العصابة' : 'Gang Loyalty'}</div>
-          <div className="text-lg font-mono font-bold text-amber-300">{norm.loyalty}%</div>
-          <div className="text-[10px] text-zinc-500 font-mono">
-            {isAr ? `الرواتب: $${dailyPayroll.toLocaleString()}/d` : `Payroll: $${dailyPayroll.toLocaleString()}/d`}
-          </div>
-        </div>
-
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
-          <div className="text-zinc-400">{isAr ? 'فرصة الهروب (FBI)' : 'FBI Escape Odds'}</div>
-          <div className="text-lg font-mono font-bold text-emerald-400">{escapeOdds}%</div>
-        </div>
-
-        <div className="col-span-2 md:col-span-1 bg-zinc-900 border border-zinc-800 rounded-xl p-3">
-          <div className="text-zinc-400">{isAr ? 'نقل السلاح دوليًا' : 'Heavy Transit'}</div>
-          <div
-            className={`text-sm font-bold mt-1 ${
-              heavyTransit ? 'text-emerald-400' : 'text-zinc-500'
-            }`}
-          >
-            {heavyTransit ? (isAr ? 'مفعّل (دولي)' : 'Unlocked') : isAr ? 'محلي (HQ فقط)' : 'Local HQ Only'}
-          </div>
-        </div>
-      </div>
-
-      {/* Sub-Navigation */}
-      <div className="flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-2 rounded-xl">
-        <div className="grid grid-cols-3 md:flex md:flex-wrap gap-1.5">
+        {/* Segmented 3-Mode War-Room Switcher */}
+        <div className="grid grid-cols-3 border-t border-white/[0.07] bg-zinc-900/60">
           <button
+            type="button"
             onClick={() => setSubTab('crew')}
-            className={`min-h-[40px] md:min-h-0 flex items-center justify-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 rounded-lg font-bold cursor-pointer transition text-[11px] md:text-xs ${
+            className={`min-h-[42px] flex items-center justify-center gap-1.5 px-2 py-2.5 font-bold cursor-pointer transition text-[11px] border-b-2 ${
               subTab === 'crew'
-                ? 'bg-emerald-600 text-white'
-                : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                ? 'bg-zinc-900 text-emerald-300 border-emerald-400'
+                : 'text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-zinc-900/40'
             }`}
           >
-            <Users className="w-3.5 h-3.5" />
-            {isAr
-              ? `القوات والرتب (${norm.enforcers + norm.runners})`
-              : `Crew & Ranks (${norm.enforcers + norm.runners})`}
+            <Users className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              {isAr
+                ? `القوات (${norm.enforcers + norm.runners})`
+                : `Crew (${norm.enforcers + norm.runners})`}
+            </span>
           </button>
 
           <button
+            type="button"
             data-tour="gang-subtab-arsenal"
             onClick={() => setSubTab('arsenal')}
-            className={`min-h-[40px] md:min-h-0 flex items-center justify-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 rounded-lg font-bold cursor-pointer transition text-[11px] md:text-xs ${
+            className={`min-h-[42px] flex items-center justify-center gap-1.5 px-2 py-2.5 font-bold cursor-pointer transition text-[11px] border-b-2 ${
               subTab === 'arsenal'
-                ? 'bg-rose-600 text-white'
-                : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                ? 'bg-zinc-900 text-rose-300 border-rose-400'
+                : 'text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-zinc-900/40'
             }`}
           >
-            <Crosshair className="w-3.5 h-3.5" />
-            {isAr
-              ? `الترسانة والذخيرة (${usedWeapons})`
-              : `Arsenal & Ammo (${usedWeapons})`}
+            <Crosshair className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              {isAr ? `الترسانة (${usedWeapons})` : `Arsenal (${usedWeapons})`}
+            </span>
           </button>
 
           <button
+            type="button"
             onClick={() => setSubTab('specialists')}
-            className={`min-h-[40px] md:min-h-0 flex items-center justify-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 rounded-lg font-bold cursor-pointer transition text-[11px] md:text-xs ${
+            className={`min-h-[42px] flex items-center justify-center gap-1.5 px-2 py-2.5 font-bold cursor-pointer transition text-[11px] border-b-2 ${
               subTab === 'specialists'
-                ? 'bg-sky-600 text-white'
-                : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                ? 'bg-zinc-900 text-sky-300 border-sky-400'
+                : 'text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-zinc-900/40'
             }`}
           >
-            <ShieldAlert className="w-3.5 h-3.5" />
-            {isAr ? 'المتخصصون والهروب' : 'Specialists & Escape'}
+            <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              {isAr ? 'المتخصصون والهروب' : 'Specialists'}
+            </span>
           </button>
         </div>
-
-        {/* Wealth-Scaled Loyalty Bonus — Disabled cleanly at 100% */}
-        <button
-          type="button"
-          disabled={isCrisis || isMaxLoyalty || totalFunds < bonusCost}
-          onClick={() => onAction('pay_bonus')}
-          title={
-            isMaxLoyalty
-              ? isAr
-                ? 'الولاء عند الحد الأقصى 100% بالفعل'
-                : 'Loyalty is already maxed at 100%'
-              : isAr
-              ? 'تكلفة المكافأة تتناسب مع رواتب العصابة وثروتك'
-              : 'Bonus scales with syndicate payroll and Net Worth'
-          }
-          className="w-full md:w-auto min-h-[40px] md:min-h-0 flex items-center justify-center gap-1.5 bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-35 text-amber-300 border border-amber-500/30 px-3 py-1.5 rounded-lg font-bold cursor-pointer"
-        >
-          <HeartHandshake className="w-3.5 h-3.5" />
-          {isMaxLoyalty
-            ? isAr
-              ? 'الولاء مكتمل (100%)'
-              : 'Loyalty Maxed (100%)'
-            : isAr
-            ? `مكافأة ولاء +20% ($${bonusCost.toLocaleString()})`
-            : `Loyalty Bonus +20% ($${bonusCost.toLocaleString()})`}
-        </button>
       </div>
 
       {/* === SUB-TAB 1: HIERARCHICAL CREW & DIVISION DOCTRINES === */}
@@ -409,7 +458,7 @@ export const GangTab: React.FC<Props> = ({
           {/* Two Wings Side-by-Side */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* Paramilitary Wing (4 Ranks) */}
-            <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 space-y-2.5">
+            <div className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 space-y-2.5 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-sm text-rose-300 flex items-center gap-1.5">
                   <Swords className="w-4 h-4" />
@@ -523,7 +572,7 @@ export const GangTab: React.FC<Props> = ({
             </div>
 
             {/* Distribution Network (4 Ranks) */}
-            <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 space-y-2.5">
+            <div className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 space-y-2.5 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-sm text-sky-300 flex items-center gap-1.5">
                   <Package className="w-4 h-4" />
@@ -658,7 +707,7 @@ export const GangTab: React.FC<Props> = ({
           {/* Armory vs Ammo Depot Infrastructure Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {/* Armory (Expensive Weapons Storage) */}
-            <div className="bg-zinc-900/90 border border-rose-500/35 rounded-xl p-3.5 space-y-2">
+            <div className="bg-zinc-950/90 border border-rose-500/35 rounded-2xl p-4 space-y-2 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="font-bold text-sm text-rose-300 flex items-center gap-1.5">
@@ -1084,7 +1133,7 @@ export const GangTab: React.FC<Props> = ({
       {/* === SUB-TAB 3: SPECIALISTS & ESCAPE GEAR === */}
       {subTab === 'specialists' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 space-y-2.5">
+          <div className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 space-y-2.5 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
             <h3 className="font-bold text-sm text-zinc-100">
               {isAr ? 'المتخصصون (Specialists)' : 'Key Specialists'}
             </h3>
@@ -1172,7 +1221,7 @@ export const GangTab: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 space-y-2.5">
+          <div className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 space-y-2.5 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
             <h3 className="font-bold text-sm text-zinc-100">
               {isAr ? 'معدات الهروب التكتيكي' : 'Tactical Escape Gear'}
             </h3>

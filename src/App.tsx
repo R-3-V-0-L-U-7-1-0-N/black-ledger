@@ -10,11 +10,15 @@ import {
   Radio,
   Scale,
   ShieldAlert,
+  ShieldCheck,
   ShoppingBag,
   SkipForward,
+  Skull,
+  Star,
   Users,
   Wifi,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   AssetTypeId,
@@ -107,10 +111,12 @@ import {
   executeBlackmailOfficial,
   executeDirectThreat,
   gatherAgencyIntel,
+  getPlayerWantedStars,
 } from './engine/wanted';
 import {
   executeFamilyExtort,
   executeFamilyGift,
+  getPlayerUnderworldAlignment,
   washUnderworldReputation,
 } from './engine/underworld';
 import { executeBulkTender, manualRefreshBulkTenders } from './engine/bulkMarket';
@@ -788,6 +794,152 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [mobilePagerOpen]);
 
+  // Live Tactical Milestone Toast (Wanted Stars, 5x5 Mafia Titles, Rank Promotions, Bulk Contracts)
+  const [tacticalToast, setTacticalToast] = useState<{
+    id: number;
+    tone: 'rose' | 'emerald' | 'amber' | 'fuchsia';
+    icon: 'star' | 'skull' | 'shield' | 'crown' | 'zap';
+    titleAr: string;
+    titleEn: string;
+    subAr: string;
+    subEn: string;
+    targetTab?: TabId;
+  } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const prevMilestoneRef = useRef<{
+    seed: number;
+    stars: number;
+    uwTier: string;
+    rank: number;
+    bulkDone: number;
+  } | null>(null);
+
+  const liveWantedStars = getPlayerWantedStars(state);
+  const liveUwAlign = getPlayerUnderworldAlignment(state);
+  const liveRepRank = state.reputation?.rank ?? 1;
+  const liveBulkDone = state.bulkMarket?.completedCount ?? 0;
+
+  const pushTacticalToast = useCallback(
+    (payload: {
+      tone: 'rose' | 'emerald' | 'amber' | 'fuchsia';
+      icon: 'star' | 'skull' | 'shield' | 'crown' | 'zap';
+      titleAr: string;
+      titleEn: string;
+      subAr: string;
+      subEn: string;
+      targetTab?: TabId;
+    }) => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      setTacticalToast({ id: Date.now(), ...payload });
+      toastTimerRef.current = window.setTimeout(() => {
+        setTacticalToast(null);
+        toastTimerRef.current = null;
+      }, 3800);
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const prev = prevMilestoneRef.current;
+    // Silently seed baseline on first mount, new run, save load, or solo<->MP switch
+    if (!prev || prev.seed !== state.seed) {
+      prevMilestoneRef.current = {
+        seed: state.seed,
+        stars: liveWantedStars,
+        uwTier: liveUwAlign.tier,
+        rank: liveRepRank,
+        bulkDone: liveBulkDone,
+      };
+      return;
+    }
+
+    if (liveWantedStars !== prev.stars) {
+      const up = liveWantedStars > prev.stars;
+      pushTacticalToast({
+        tone: up ? 'rose' : 'emerald',
+        icon: 'star',
+        titleAr: up
+          ? `تصاعد المطلوبية إلى ${liveWantedStars}★!`
+          : `تراجعت مطلوبيتك إلى ${liveWantedStars}★`,
+        titleEn: up
+          ? `Wanted Escalated to ${liveWantedStars}★!`
+          : `Wanted Reduced to ${liveWantedStars}★`,
+        subAr: up
+          ? 'اضغط لمراجعة قسم الجهات القانونية'
+          : 'اضغط لمتابعة ملفك القانوني',
+        subEn: up
+          ? 'Tap to open Law Enforcement Dossier'
+          : 'Tap to view Law Enforcement Dossier',
+        targetTab: 'law',
+      });
+    } else if (liveUwAlign.tier !== prev.uwTier && liveUwAlign.tier !== 'neutral') {
+      const isInf = liveUwAlign.side === 'infamy';
+      pushTacticalToast({
+        tone: isInf ? 'rose' : 'emerald',
+        icon: isInf ? 'skull' : 'shield',
+        titleAr: `لقب مافيا جديد: ${liveUwAlign.nameAr}`,
+        titleEn: `New Mafia Title: ${liveUwAlign.nameEn}`,
+        subAr: isInf
+          ? `مسار الرهبة (${liveUwAlign.level}/5) • اضغط لفتح المافيا`
+          : `مسار الشرف (${liveUwAlign.level}/5) • اضغط لفتح المافيا`,
+        subEn: isInf
+          ? `Infamy Tier ${liveUwAlign.level}/5 • Tap to open Mafia Hub`
+          : `Honor Tier ${liveUwAlign.level}/5 • Tap to open Mafia Hub`,
+        targetTab: 'council',
+      });
+    } else if (liveRepRank > prev.rank) {
+      const rfx = getReputationEffects(state, myActorId);
+      pushTacticalToast({
+        tone: 'amber',
+        icon: 'crown',
+        titleAr: `ترقية رتبة النقابة: R${liveRepRank} ${rfx.rankConfig.nameAr}`,
+        titleEn: `Syndicate Rank Up: R${liveRepRank} ${rfx.rankConfig.nameEn}`,
+        subAr: 'ارتفعت مكانتك ونفوذك في العالم السفلي',
+        subEn: 'Your syndicate prestige & influence grew',
+      });
+    } else if (liveBulkDone > prev.bulkDone) {
+      pushTacticalToast({
+        tone: 'fuchsia',
+        icon: 'zap',
+        titleAr: `تم تنفيذ عقد حاويات الكارتيل (#${liveBulkDone})`,
+        titleEn: `Cartel Bulk Contract Completed (#${liveBulkDone})`,
+        subAr: 'سُجّلت العملية في السجل الأسود',
+        subEn: 'Logged in Black Ledger Analytics',
+      });
+    }
+
+    prevMilestoneRef.current = {
+      seed: state.seed,
+      stars: liveWantedStars,
+      uwTier: liveUwAlign.tier,
+      rank: liveRepRank,
+      bulkDone: liveBulkDone,
+    };
+  }, [
+    state.seed,
+    liveWantedStars,
+    liveUwAlign.tier,
+    liveUwAlign.side,
+    liveUwAlign.level,
+    liveUwAlign.nameAr,
+    liveUwAlign.nameEn,
+    liveRepRank,
+    liveBulkDone,
+    myActorId,
+    pushTacticalToast,
+    state,
+  ]);
+
   const applyLocalWithBankruptcy = (updater: (s: GameState) => GameState) => {
     setLocalState((s) => checkBankruptcy(updater(s), 'player'));
   };
@@ -1113,7 +1265,7 @@ export default function App() {
           {/* Desktop Top Tab Bar (hidden on Phone because Phone uses Fixed Bottom Nav) */}
           <div
             ref={desktopTabsRef}
-            className="hidden lg:flex flex-wrap items-center justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-1.5 rounded-xl"
+            className="hidden lg:flex flex-wrap items-center justify-between gap-2 bg-zinc-950/90 border border-white/[0.08] p-1.5 rounded-2xl shadow-[0_8px_24px_rgba(0,0,0,0.4)]"
           >
             <div className="flex flex-wrap gap-1.5">
               {NAV_TABS.map((t, idx) => {
@@ -2072,6 +2224,67 @@ export default function App() {
             onJoinRoom={handleJoinRoom}
           />
         </Suspense>
+      )}
+
+      {tacticalToast && !state.gameOver && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-32 lg:bottom-auto lg:top-24 inset-x-3 lg:inset-x-auto lg:end-4 z-[75] flex justify-center lg:justify-end pointer-events-none"
+        >
+          <div
+            className={`bl-slide-up pointer-events-auto max-w-sm w-full lg:w-auto rounded-2xl border backdrop-blur-xl px-3.5 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.7)] flex items-center gap-3 ${
+              tacticalToast.tone === 'rose'
+                ? 'bg-rose-950/90 border-rose-500/50 text-rose-100'
+                : tacticalToast.tone === 'emerald'
+                ? 'bg-emerald-950/90 border-emerald-500/50 text-emerald-100'
+                : tacticalToast.tone === 'fuchsia'
+                ? 'bg-fuchsia-950/90 border-fuchsia-500/50 text-fuchsia-100'
+                : 'bg-amber-950/90 border-amber-500/50 text-amber-100'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                if (tacticalToast.targetTab) {
+                  handleSelectTab(tacticalToast.targetTab, true);
+                }
+                setTacticalToast(null);
+              }}
+              className="flex items-center gap-2.5 text-start min-w-0 flex-1 cursor-pointer"
+            >
+              <div className="w-8 h-8 rounded-xl bg-black/35 border border-white/15 flex items-center justify-center shrink-0">
+                {tacticalToast.icon === 'star' ? (
+                  <Star className="w-4 h-4 fill-current" />
+                ) : tacticalToast.icon === 'skull' ? (
+                  <Skull className="w-4 h-4" />
+                ) : tacticalToast.icon === 'shield' ? (
+                  <ShieldCheck className="w-4 h-4" />
+                ) : tacticalToast.icon === 'zap' ? (
+                  <Zap className="w-4 h-4" />
+                ) : (
+                  <Crown className="w-4 h-4" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="font-black text-xs leading-snug truncate">
+                  {isAr ? tacticalToast.titleAr : tacticalToast.titleEn}
+                </div>
+                <div className="text-[10px] opacity-80 truncate">
+                  {isAr ? tacticalToast.subAr : tacticalToast.subEn}
+                </div>
+              </div>
+            </button>
+            <button
+              type="button"
+              aria-label={isAr ? 'إغلاق الإشعار' : 'Dismiss notification'}
+              onClick={() => setTacticalToast(null)}
+              className="w-6 h-6 rounded-lg bg-black/25 hover:bg-black/45 flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
       )}
 
       {exitPromptVisible && (

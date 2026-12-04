@@ -228,7 +228,7 @@ export const TopBar: React.FC<Props> = ({
 
   return (
     <>
-      <header className="bg-zinc-950/95 backdrop-blur-md border-b border-zinc-800 sticky top-0 z-30 pt-safe">
+      <header className="bg-zinc-950/95 backdrop-blur-xl border-b border-white/[0.08] sticky top-0 z-30 pt-safe shadow-[0_4px_24px_rgba(0,0,0,0.45)]">
         {/* ================= PHONE SLIM HUD (< 1024px) ================= */}
         <div className="lg:hidden px-2.5 py-2 space-y-1.5">
           {/* Row 1: Brand, Rank, Day, Full City Name, Live Badges & Menu */}

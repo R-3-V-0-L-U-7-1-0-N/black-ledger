@@ -159,52 +159,152 @@ export const BankFrontTab: React.FC<Props> = ({
     (state.assets?.length ?? 0) === 0 &&
     !hasStashStock;
 
+  const totalBankingAssets =
+    state.cleanCash +
+    state.bank.checking +
+    state.bank.offshore +
+    state.bank.cds.reduce((s, c) => s + c.principal, 0) +
+    state.bank.bonds.reduce((s, b) => s + b.principal, 0);
+
   return (
     <div className="space-y-4 text-xs">
-      {hasFinanceModifier && curCity && (
+      {/* ================= LUXURY NOIR SHADOW TREASURY HERO ================= */}
+      <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-zinc-950 shadow-[0_12px_40px_rgba(0,0,0,0.55)]">
         <div
-          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
-            isFinanceWarningOnly
-              ? 'bg-amber-950/40 border-amber-500/45 text-amber-200'
-              : 'bg-teal-950/40 border-teal-500/45 text-teal-100'
+          className={`pointer-events-none absolute inset-0 ${
+            state.suspicion >= 60
+              ? 'bg-[radial-gradient(ellipse_at_top_right,_rgba(168,85,247,0.16),_transparent_58%)]'
+              : hasFinanceModifier && !isFinanceWarningOnly
+              ? 'bg-[radial-gradient(ellipse_at_top_right,_rgba(20,184,166,0.15),_transparent_58%)]'
+              : 'bg-[radial-gradient(ellipse_at_top_right,_rgba(14,165,233,0.13),_transparent_58%)]'
           }`}
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <Landmark className="w-4 h-4 shrink-0" />
-            <span className="font-bold">
+        />
+
+        <div className="relative p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/35 text-sky-300 flex items-center justify-center shrink-0">
+                <Landmark className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">
+                  {isAr ? 'الخزينة السرية والغسيل واللوجستيات' : 'SHADOW TREASURY // BANK & FRONT'}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                  <h2 className="font-black text-base text-zinc-100">
+                    {isAr ? front.nameAr : front.nameEn}
+                  </h2>
+                  <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">
+                    Front Lv.{state.frontLevel + 1}/{FRONT_UPGRADES.length}
+                  </span>
+                  <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-300">
+                    Cargo Lv.{state.cargoLevel + 1}/{CARGO_UPGRADES.length}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <span className="font-mono text-[10px] px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-zinc-300">
               {isAr
-                ? `تأثير ${curCity.nameAr} المالي النشط:`
-                : `Active ${curCity.nameEn} Finance Modifier:`}
-            </span>
-            <span className="opacity-95">
-              {[
-                curTraits?.badgeAr && curTraits?.badgeEn
-                  ? isAr
-                    ? curTraits.badgeAr
-                    : curTraits.badgeEn
-                  : null,
-                hasShadowEvent
-                  ? isAr
-                    ? 'حدث نافذة تمويل ظل (-2% أوفشور • +30% سقف غسيل)'
-                    : 'Shadow Finance Window (-2% Offshore • +30% Launder Cap)'
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(' • ')}
+                ? `أوفشور: إيداع ${offshoreWirePct}% • سحب ${offshoreRepatPct}%`
+                : `Offshore: In ${offshoreWirePct}% • Out ${offshoreRepatPct}%`}
             </span>
           </div>
-          <span className="font-mono text-[11px] opacity-90 shrink-0">
-            {isAr
-              ? `إيداع أوفشور ${offshoreWirePct}% • سحب ${offshoreRepatPct}%`
-              : `Offshore In ${offshoreWirePct}% • Out ${offshoreRepatPct}%`}
-          </span>
+
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 font-mono">
+            <div className="bg-zinc-900/75 border border-white/[0.06] rounded-xl p-2.5">
+              <div className="text-[10px] text-zinc-400 font-sans">
+                {isAr ? 'سقف الغسيل الآمن اليوم' : 'Safe Launder Left'}
+              </div>
+              <div className="text-sm font-black text-emerald-400 mt-0.5">
+                ${safeRemaining.toLocaleString()}
+              </div>
+              <div className="text-[10px] text-zinc-500">
+                / ${effectiveDailyCap.toLocaleString()}
+              </div>
+            </div>
+
+            <div className="bg-zinc-900/75 border border-white/[0.06] rounded-xl p-2.5">
+              <div className="text-[10px] text-zinc-400 font-sans">
+                {isAr ? 'إجمالي الأصول النظيفة' : 'Clean & Bank Equity'}
+              </div>
+              <div className="text-sm font-black text-sky-300 mt-0.5">
+                ${totalBankingAssets.toLocaleString()}
+              </div>
+            </div>
+
+            <div className="bg-zinc-900/75 border border-white/[0.06] rounded-xl p-2.5">
+              <div className="text-[10px] text-zinc-400 font-sans">
+                {isAr ? 'خزنة الأوفشور' : 'Offshore Vault'}
+              </div>
+              <div className="text-sm font-black text-teal-300 mt-0.5">
+                {state.bank.offshoreUnlocked
+                  ? `$${state.bank.offshore.toLocaleString()}`
+                  : isAr
+                  ? 'مغلق'
+                  : 'LOCKED'}
+              </div>
+            </div>
+
+            <div className="bg-zinc-900/75 border border-white/[0.06] rounded-xl p-2.5">
+              <div className="text-[10px] text-zinc-400 font-sans">
+                {isAr ? 'مؤشر التدقيق المالي' : 'Audit Suspicion'}
+              </div>
+              <div
+                className={`text-sm font-black mt-0.5 ${
+                  state.suspicion >= 65
+                    ? 'text-rose-400'
+                    : state.suspicion >= 35
+                    ? 'text-purple-300'
+                    : 'text-emerald-400'
+                }`}
+              >
+                {Math.round(state.suspicion)}%
+              </div>
+            </div>
+          </div>
+
+          {hasFinanceModifier && curCity && (
+            <div
+              className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[11px] ${
+                isFinanceWarningOnly
+                  ? 'bg-amber-950/40 border-amber-500/45 text-amber-200'
+                  : 'bg-teal-950/35 border-teal-500/40 text-teal-100'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Landmark className="w-3.5 h-3.5 shrink-0" />
+                <span className="font-bold">
+                  {isAr
+                    ? `ميزة ${curCity.nameAr} المالية:`
+                    : `${curCity.nameEn} Finance Modifier:`}
+                </span>
+                <span className="opacity-95">
+                  {[
+                    curTraits?.badgeAr && curTraits?.badgeEn
+                      ? isAr
+                        ? curTraits.badgeAr
+                        : curTraits.badgeEn
+                      : null,
+                    hasShadowEvent
+                      ? isAr
+                        ? 'نافذة تمويل ظل (-2% أوفشور • +30% سقف غسيل)'
+                        : 'Shadow Finance Window (-2% Offshore • +30% Launder Cap)'
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' • ')}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
-      )}
+      </div>
 
       {/* Top Row: Front & Cargo Upgrades */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Money Laundering & Legal Front */}
-        <div data-tour="bank-front-card" className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 space-y-3">
+        <div data-tour="bank-front-card" className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 space-y-3 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-sm text-emerald-400 flex items-center gap-1.5">
               <Building2 className="w-4 h-4" />
@@ -339,7 +439,7 @@ export const BankFrontTab: React.FC<Props> = ({
         </div>
 
         {/* Logistics & Cargo Fleet */}
-        <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 space-y-3">
+        <div className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 space-y-3 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-sm text-amber-400 flex items-center gap-1.5">
               <Truck className="w-4 h-4" />
@@ -501,7 +601,7 @@ export const BankFrontTab: React.FC<Props> = ({
       </div>
 
       {/* ================= PRIVATE BANKING ACCOUNTS (ULTRA-CLEAN + DEDICATED TRANSFER MODAL) ================= */}
-      <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 space-y-3">
+      <div className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 space-y-3 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-bold text-sm text-sky-400 flex items-center gap-1.5">
@@ -649,7 +749,7 @@ export const BankFrontTab: React.FC<Props> = ({
       </div>
 
       {/* ================= INVESTMENTS PANEL (TERM CDs & BONDS) ================= */}
-      <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-4 space-y-4">
+      <div className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 space-y-4 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-bold text-sm text-emerald-400 flex items-center gap-1.5">
