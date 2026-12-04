@@ -1,4 +1,4 @@
-const CACHE_NAME = 'black-ledger-pwa-v1';
+const CACHE_NAME = 'black-ledger-pwa-v2';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -47,11 +47,33 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (req.mode === 'navigate') {
+    // Static standalone pages (e.g. /privacy.html) must NEVER overwrite the SPA /index.html cache!
+    const isStandaloneHtml =
+      url.pathname.endsWith('.html') && url.pathname !== '/index.html';
+
+    if (isStandaloneHtml) {
+      event.respondWith(
+        fetch(req)
+          .then((res) => {
+            if (res.ok) {
+              const clone = res.clone();
+              caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
+            }
+            return res;
+          })
+          .catch(() => caches.match(req))
+      );
+      return;
+    }
+
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put('/index.html', clone)).catch(() => {});
+          const contentType = res.headers.get('content-type') || '';
+          if (res.ok && contentType.includes('text/html')) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put('/index.html', clone)).catch(() => {});
+          }
           return res;
         })
         .catch(() => caches.match('/index.html'))

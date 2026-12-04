@@ -1,5 +1,6 @@
 import { CITIES, CITY_MAP } from '../data/cities';
 import { COMMODITIES } from '../data/commodities';
+import { getParamilitaryCouncilInfluence } from '../data/upgrades';
 import {
   AutoVoteMode,
   CouncilRival,
@@ -211,7 +212,10 @@ export function pickAutoVoteTarget(
   return myActorId;
 }
 
-export function processRivalsAndCouncilTurn(state: GameState): {
+export function processRivalsAndCouncilTurn(
+  state: GameState,
+  actorId: string = 'player'
+): {
   nextRivals: CouncilRival[];
   nextCouncil: CouncilState;
   nextSaturation: GameState['saturation'];
@@ -319,7 +323,7 @@ export function processRivalsAndCouncilTurn(state: GameState): {
     if (
       rival.archetype === 'snitch' &&
       r2.value < 0.08 &&
-      calculateNetWorth(state) > 100000
+      calculateNetWorth(state, actorId) > 100000
     ) {
       heatDelta += 6;
       logs.push({
@@ -344,7 +348,7 @@ export function processRivalsAndCouncilTurn(state: GameState): {
   };
 
   if (
-    nextCouncil.godfatherId === 'player' &&
+    nextCouncil.godfatherId === actorId &&
     state.day <= nextCouncil.marketTaxActiveUntil
   ) {
     const totalRivalWealth = nextRivals.reduce((s, r) => s + r.netWorth, 0);
@@ -413,6 +417,7 @@ export function castElectionVote(state: GameState, candidateId: string): GameSta
   let rng = state.prngState;
   const playerNet = calculateNetWorth(state);
   const repFx = getReputationEffects(state);
+  const gangClout = getParamilitaryCouncilInfluence(state.gang);
 
   const candidates = [
     {
@@ -424,7 +429,8 @@ export function castElectionVote(state: GameState, candidateId: string): GameSta
         5,
         Math.sqrt(Math.max(0, playerNet)) / 8 +
           state.frontLevel * 12 +
-          repFx.councilInfluenceBonus
+          repFx.councilInfluenceBonus +
+          gangClout
       ),
       votes: 0,
     },
@@ -516,6 +522,7 @@ export function resolveMultiplayerElection(
     frontLevel: number;
     bribedRivalIds: string[];
     reputationBonus?: number;
+    paramilitaryBonus?: number;
   }[],
   humanVotes: Record<string, string>,
   prngState: number
@@ -533,12 +540,16 @@ export function resolveMultiplayerElection(
       nameEn: p.name,
       isHuman: true,
       netWorth: p.netWorth,
-      influence: Math.max(5, 15 + p.frontLevel * 10 + (p.reputationBonus || 0)),
+      influence: Math.max(
+        5,
+        15 + p.frontLevel * 10 + (p.reputationBonus || 0) + (p.paramilitaryBonus || 0)
+      ),
       score: Math.max(
         6,
         Math.sqrt(Math.max(0, p.netWorth)) / 8 +
           p.frontLevel * 12 +
-          (p.reputationBonus || 0)
+          (p.reputationBonus || 0) +
+          (p.paramilitaryBonus || 0)
       ),
       votes: 0,
     })),
@@ -745,10 +756,12 @@ export function issueGodfatherDecree(
     }));
     // ENG-18: 7-day decree cooldown strictly exceeds the +5d election delay (prevents infinite dictatorship)
     const martialCooldown = state.day + 7;
-    return appendLog(
+    const nextHeat = Math.min(100, state.heat + 20);
+    const heatDelta = Math.round((nextHeat - state.heat) * 10) / 10;
+    const martialLogged = appendLog(
       {
         ...state,
-        heat: Math.min(100, state.heat + 20),
+        heat: nextHeat,
         rivals: nextRivals,
         council: {
           ...state.council,
@@ -760,6 +773,17 @@ export function issueGodfatherDecree(
       'قرار العرّاب: أعلنت الأحكام العرفية وأجّلت الانتخابات 5 أيام (+20% Heat وغضب في المجلس).',
       'Godfather Decree: Declared Martial Law — delayed elections by 5 days (+20% Heat).'
     );
+    return recordLedger(martialLogged, {
+      category: 'empire',
+      kind: 'decree_martial_law',
+      cityId: state.cityId,
+      heatDelta,
+      titleAr: 'مرسوم العرّاب: إعلان الأحكام العرفية',
+      titleEn: 'Godfather Decree: Martial Law',
+      detailAr: 'تأجيل الانتخابات +5 أيام • +20% Heat • -25 علاقة بالمجلس',
+      detailEn: 'Delayed elections +5d • +20% Heat • -25 Council relations',
+      severity: 'warn',
+    });
   }
 
   if (decree === 'fbi_tipoff' && targetRivalId) {

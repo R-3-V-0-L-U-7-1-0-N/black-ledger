@@ -309,7 +309,7 @@ export const CouncilTab: React.FC<Props> = ({
                 <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 pt-2 border-t border-zinc-800">
                   <span
                     className={`font-mono text-[11px] ${
-                      r.bribedForElection || r.relation >= 45
+                      r.bribedForElection || (!isOnline && r.relation >= 45)
                         ? 'text-emerald-400 font-bold'
                         : r.relation < 0
                         ? 'text-rose-400'

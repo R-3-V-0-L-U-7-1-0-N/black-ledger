@@ -508,6 +508,8 @@ export interface HeatOpsState {
   layingLowDaysLeft: number;      // > 0 while hiding day-by-day in Safe House
   goDarkImmediateDropped?: number; // Exact instant Heat dropped when Go Dark started (ENG-21)
   goDarkCooldownUntil: number;    // Day when Go Dark is available again
+  goDarkUseCount?: number;        // Repeat Go Dark uses within burnout window (anti-spam)
+  lastGoDarkDay?: number;         // Last day Go Dark was activated
   dossierCooldownUntil: number;   // Day when Burn Dossier is available again
   dossierBurnCount: number;       // Recent burns within escalation window
   lastDossierBurnDay: number;     // Last day Burn Dossier was used
@@ -531,7 +533,9 @@ export interface GameState {
   heat: number;
   suspicion: number;
   launderedToday: number;
+  bankDepositedToday?: number;
   hustledToday: boolean;
+  raidImmunityUntilDay?: number;
 
   frontLevel: number;
   cargoLevel: number;

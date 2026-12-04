@@ -143,6 +143,7 @@ export function buildDailyCashFactors(params: {
   assetOpExAndInputs: number;
   stashUpkeep: number;
   wholesaleCarryFees: number;
+  actualEcoUpkeepPaid?: number;
   unpaidUpkeepShortfall: number;
   collectorCashSeized: number;
   taxAuditActualFine: number;
@@ -167,24 +168,39 @@ export function buildDailyCashFactors(params: {
     out.push({ code: 'bank_yield', val: params.bankYield, unit: '$', tone: 'pos' });
   }
   if (params.actualCoreUpkeepPaid > 0) {
-    if (params.frontCargoUpkeep > 0) {
-      out.push({ code: 'front_cargo_upkeep', val: -params.frontCargoUpkeep, unit: '$', tone: 'neg' });
-    }
-    if (params.gangWages > 0) {
-      out.push({ code: 'gang_wages', val: -params.gangWages, unit: '$', tone: 'neg' });
-    }
-    if (params.hideoutUpkeep > 0) {
-      out.push({ code: 'hideout_upkeep', val: -params.hideoutUpkeep, unit: '$', tone: 'neg' });
+    let remCore = params.actualCoreUpkeepPaid;
+    const coreParts: [string, number][] = [
+      ['front_cargo_upkeep', params.frontCargoUpkeep],
+      ['gang_wages', params.gangWages],
+      ['hideout_upkeep', params.hideoutUpkeep],
+    ];
+    for (const [code, planned] of coreParts) {
+      if (planned <= 0 || remCore <= 0) continue;
+      const paid = Math.min(planned, remCore);
+      remCore -= paid;
+      out.push({ code, val: -paid, unit: '$', tone: 'neg' });
     }
   }
   if (params.assetOpExAndInputs > 0) {
     out.push({ code: 'asset_costs', val: -params.assetOpExAndInputs, unit: '$', tone: 'neg' });
   }
-  if (params.stashUpkeep > 0) {
-    out.push({ code: 'stash_upkeep', val: -params.stashUpkeep, unit: '$', tone: 'neg' });
-  }
-  if (params.wholesaleCarryFees > 0) {
-    out.push({ code: 'wl_carry_fees', val: -params.wholesaleCarryFees, unit: '$', tone: 'neg' });
+  const plannedEco = params.stashUpkeep + params.wholesaleCarryFees;
+  const ecoPaidCap =
+    params.actualEcoUpkeepPaid !== undefined
+      ? Math.max(0, Math.min(plannedEco, params.actualEcoUpkeepPaid))
+      : plannedEco;
+  if (ecoPaidCap > 0) {
+    let remEco = ecoPaidCap;
+    const ecoParts: [string, number][] = [
+      ['stash_upkeep', params.stashUpkeep],
+      ['wl_carry_fees', params.wholesaleCarryFees],
+    ];
+    for (const [code, planned] of ecoParts) {
+      if (planned <= 0 || remEco <= 0) continue;
+      const paid = Math.min(planned, remEco);
+      remEco -= paid;
+      out.push({ code, val: -paid, unit: '$', tone: 'neg' });
+    }
   }
   if (params.bondDefaultLoss > 0) {
     out.push({ code: 'bond_default_loss', val: -params.bondDefaultLoss, unit: '$', tone: 'neg' });
@@ -424,7 +440,8 @@ export function computeEmpireAnalytics(
       (e.kind === 'buy' ||
         e.kind === 'sell' ||
         e.kind === 'wholesale_buy' ||
-        e.kind === 'wholesale_sell')
+        e.kind === 'wholesale_sell' ||
+        e.kind === 'p2p_wholesale_sale')
     ) {
       const rec = commMap.get(e.itemId) || {
         commodityId: e.itemId,

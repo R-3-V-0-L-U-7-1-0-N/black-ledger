@@ -413,8 +413,12 @@ export default function App() {
   const myActorId = mpRoom ? mpRoom.myPlayerId : 'player';
   const sandboxEnabled = mpRoom ? mpRoom.sandbox : localSandbox;
   const isHost = Boolean(mpRoom && mpRoom.hostPlayerId === mpRoom.myPlayerId);
+  const isAdmin = Boolean(
+    mpRoom && !isHost && (mpRoom.adminPlayerIds || []).includes(mpRoom.myPlayerId)
+  );
+  const isRoomManager = isHost || isAdmin;
   const canControlSandbox = mpRoom
-    ? mpRoom.sandbox && (mpRoom.sandboxPolicy === 'open' || isHost)
+    ? mpRoom.sandbox && (mpRoom.sandboxPolicy === 'open' || isRoomManager)
     : localSandbox;
 
   const isTurnBlocked =
@@ -422,6 +426,26 @@ export default function App() {
     Boolean(state.activeRaid) ||
     Boolean(state.activeTrial) ||
     Boolean(state.council?.electionPending);
+
+  // Stable modal close callbacks prevent child useEffects (e.g., MultiplayerModal pingServer / LedgerModal scroll) from resetting on unrelated renders
+  const closeCodexModal = useCallback(() => setCodexOpen(false), []);
+  const closeRepModal = useCallback(() => setRepModalOpen(false), []);
+  const closeSavesModal = useCallback(() => setSavesModalOpen(false), []);
+  const closeCargoModal = useCallback(() => setCargoModalOpen(false), []);
+  const closeLedgerModal = useCallback(() => setLedgerModalOpen(false), []);
+  const closeHeatModal = useCallback(() => setHeatModalOpen(false), []);
+  const closeTutorialHub = useCallback(() => setTutorialHubOpen(false), []);
+  const closeMpModal = useCallback(() => setMpModalOpen(false), [setMpModalOpen]);
+
+  // Auto-close non-crisis modals when a Raid or Trial triggers so RaidModal/TrialModal is never obscured
+  const hasActiveCrisisModal = Boolean(state.activeRaid) || Boolean(state.activeTrial);
+  useEffect(() => {
+    if (!hasActiveCrisisModal) return;
+    setHeatModalOpen(false);
+    setCargoModalOpen(false);
+    setRepModalOpen(false);
+    setSavesModalOpen(false);
+  }, [hasActiveCrisisModal]);
 
   const activeTutorialChapter = tutorialChapterId
     ? TUTORIAL_CHAPTER_MAP[tutorialChapterId]
@@ -873,6 +897,10 @@ export default function App() {
         code: mpRoom.code,
         difficulty: mpRoom.difficulty,
         mySocketId: mpRoom.myPlayerId,
+        hostPlayerId: mpRoom.hostPlayerId,
+        adminPlayerIds: mpRoom.adminPlayerIds || [],
+        isLocked: Boolean(mpRoom.isLocked),
+        hasPassword: Boolean(mpRoom.hasPassword),
         myReady: mpRoom.myReady,
         myLockedTurn: mpRoom.myInTransitOrCustody,
         myPendingCity: mpRoom.myPendingCity,
@@ -884,6 +912,30 @@ export default function App() {
         },
         onSendChat: handleSendChat,
         onLeaveRoom: handleLeaveRoom,
+        onToggleRoomLock: () => {
+          SFX.pager();
+          emitMp('toggle_room_lock');
+        },
+        onSetRoomPassword: (password: string) => {
+          SFX.pager();
+          emitMp('set_room_password', { password });
+        },
+        onKickPlayer: (targetPlayerId: string) => {
+          SFX.pager();
+          emitMp('kick_player', { targetPlayerId });
+        },
+        onPromoteAdmin: (targetPlayerId: string) => {
+          SFX.pager();
+          emitMp('promote_admin', { targetPlayerId });
+        },
+        onDemoteAdmin: (targetPlayerId: string) => {
+          SFX.pager();
+          emitMp('demote_admin', { targetPlayerId });
+        },
+        onTransferHost: (targetPlayerId: string) => {
+          SFX.pager();
+          emitMp('transfer_host', { targetPlayerId });
+        },
       }
     : null;
 
@@ -1685,7 +1737,7 @@ export default function App() {
             enabled={sandboxEnabled}
             canControl={canControlSandbox}
             isOnline={Boolean(mpRoom)}
-            isHost={isHost}
+            isHost={isRoomManager}
             sandboxPolicy={mpRoom?.sandboxPolicy ?? 'open'}
             myActorId={myActorId}
             myActorName={mpRoom ? mpRoom.myName : isAr ? 'أنت (الزعيم)' : 'You (Boss)'}
@@ -1750,7 +1802,7 @@ export default function App() {
         }
       >
         {codexOpen && (
-          <CodexModal open={codexOpen} lang={lang} onClose={() => setCodexOpen(false)} />
+          <CodexModal open={codexOpen} lang={lang} onClose={closeCodexModal} />
         )}
       </Suspense>
 
@@ -1761,7 +1813,7 @@ export default function App() {
             state={state}
             lang={lang}
             myActorId={myActorId}
-            onClose={() => setRepModalOpen(false)}
+            onClose={closeRepModal}
           />
         </Suspense>
       )}
@@ -1774,7 +1826,7 @@ export default function App() {
             lang={lang}
             isOnline={Boolean(mpRoom)}
             sandboxUsed={sandboxEverUsed}
-            onClose={() => setSavesModalOpen(false)}
+            onClose={closeSavesModal}
             onLoadSave={handleLoadSave}
           />
         </Suspense>
@@ -1786,7 +1838,7 @@ export default function App() {
             open={cargoModalOpen}
             state={state}
             lang={lang}
-            onClose={() => setCargoModalOpen(false)}
+            onClose={closeCargoModal}
             onSell={(id, qty) => {
               SFX.cash();
               if (mpRoom) emitMp('sell', { id, qty });
@@ -1812,7 +1864,8 @@ export default function App() {
             open={ledgerModalOpen}
             state={state}
             lang={lang}
-            onClose={() => setLedgerModalOpen(false)}
+            myActorId={myActorId}
+            onClose={closeLedgerModal}
           />
         </Suspense>
       )}
@@ -1824,7 +1877,7 @@ export default function App() {
             state={state}
             lang={lang}
             myActorId={myActorId}
-            onClose={() => setHeatModalOpen(false)}
+            onClose={closeHeatModal}
             onGoDark={() => {
               SFX.pager();
               if (mpRoom) emitMp('heat_go_dark');
@@ -1905,7 +1958,7 @@ export default function App() {
             isOnline={Boolean(mpRoom)}
             activeChapterId={tutorialChapterId}
             progress={tutorialProgress}
-            onClose={() => setTutorialHubOpen(false)}
+            onClose={closeTutorialHub}
             onStartChapter={startTutorialChapter}
             onExitTutorial={exitTutorialMode}
             onResetProgress={() => setTutorialProgress(resetTutorialProgress())}
@@ -1940,7 +1993,7 @@ export default function App() {
             open={mpModalOpen}
             lang={lang}
             error={mpError}
-            onClose={() => setMpModalOpen(false)}
+            onClose={closeMpModal}
             onCreateRoom={handleCreateRoom}
             onJoinRoom={handleJoinRoom}
           />

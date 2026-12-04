@@ -2,15 +2,21 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Copy,
+  Crown,
   FastForward,
+  Lock,
   LogOut,
   MessageSquare,
   Plane,
   Radio,
   Send,
+  Shield,
+  ShieldCheck,
   SkipForward,
+  UserX,
   Users,
 } from 'lucide-react';
+import { RoomRole } from '../engine/roomGovernance';
 import { CITY_MAP } from '../data/cities';
 import { getRankConfig } from '../data/reputation';
 import { RankEmblem } from './RankEmblem';
@@ -29,6 +35,7 @@ export interface ChatMessage {
 export interface LeaderboardEntry {
   socketId: string;
   name: string;
+  role?: RoomRole;
   ready: boolean;
   gameOver?: boolean;
   cityId: string;
@@ -42,6 +49,10 @@ interface MpProps {
   code: string;
   difficulty: DifficultyLevel;
   mySocketId: string;
+  hostPlayerId: string;
+  adminPlayerIds: string[];
+  isLocked: boolean;
+  hasPassword: boolean;
   myReady: boolean;
   myLockedTurn?: boolean;
   myPendingCity: string | null;
@@ -50,6 +61,12 @@ interface MpProps {
   onToggleReady: () => void;
   onSendChat: (text: string) => void;
   onLeaveRoom: () => void;
+  onToggleRoomLock?: () => void;
+  onSetRoomPassword?: (password: string) => void;
+  onKickPlayer?: (targetPlayerId: string) => void;
+  onPromoteAdmin?: (targetPlayerId: string) => void;
+  onDemoteAdmin?: (targetPlayerId: string) => void;
+  onTransferHost?: (targetPlayerId: string) => void;
 }
 
 interface Props {
@@ -85,6 +102,15 @@ export const PagerPanel: React.FC<Props> = ({
   const isSheet = mode === 'sheet';
   const [chatText, setChatText] = useState('');
   const [copied, setCopied] = useState(false);
+  const [govConfirmKey, setGovConfirmKey] = useState<string | null>(null);
+  const [pwEditorOpen, setPwEditorOpen] = useState(false);
+  const [pwInput, setPwInput] = useState('');
+
+  useEffect(() => {
+    if (!govConfirmKey) return;
+    const t = setTimeout(() => setGovConfirmKey(null), 4000);
+    return () => clearTimeout(t);
+  }, [govConfirmKey]);
   const [sheetTab, setSheetTab] = useState<SheetSubTab>('log');
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -317,84 +343,291 @@ export const PagerPanel: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Online Players Leaderboard */}
-      {mp && showPlayers && (
+      {/* Online Players Leaderboard & Room Governance (Host + Admins) */}
+      {mp && showPlayers && (() => {
+        const amHost = mp.hostPlayerId === mp.mySocketId;
+        const amAdmin = !amHost && (mp.adminPlayerIds || []).includes(mp.mySocketId);
+        const amManager = amHost || amAdmin;
+
+        return (
         <div className="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3 space-y-2 text-xs">
-          <div className="font-bold text-sky-300 flex items-center gap-1.5">
-            <Users className="w-3.5 h-3.5" />
-            {isAr
-              ? `اللاعبون في الغرفة (${mp.leaderboard.length})`
-              : `Room Players (${mp.leaderboard.length})`}
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="font-bold text-sky-300 flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5" />
+              <span>
+                {isAr
+                  ? `اللاعبون (${mp.leaderboard.length})`
+                  : `Players (${mp.leaderboard.length})`}
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              {mp.isLocked && (
+                <span className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-950/70 border border-rose-500/40 text-rose-300">
+                  <Lock className="w-2.5 h-2.5" />
+                  {isAr ? 'مغلقة' : 'Locked'}
+                </span>
+              )}
+              {mp.hasPassword && (
+                <span className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-950/70 border border-amber-500/40 text-amber-300">
+                  <ShieldCheck className="w-2.5 h-2.5" />
+                  {isAr ? 'كلمة سر' : 'PW'}
+                </span>
+              )}
+            </div>
           </div>
-          <div className={`space-y-1.5 overflow-y-auto ${isSheet ? 'max-h-64' : 'max-h-40'}`}>
+
+          {amManager && (mp.onToggleRoomLock || mp.onSetRoomPassword) && (
+            <div className="bg-zinc-950/90 border border-zinc-800 rounded-lg p-2 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {mp.onToggleRoomLock && (
+                  <button
+                    type="button"
+                    onClick={mp.onToggleRoomLock}
+                    className={`flex-1 min-h-[30px] inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold border cursor-pointer transition ${
+                      mp.isLocked
+                        ? 'bg-rose-600/25 border-rose-500/50 text-rose-200 hover:bg-rose-600/35'
+                        : 'bg-zinc-900 border-zinc-700 text-zinc-200 hover:bg-zinc-800'
+                    }`}
+                  >
+                    <Lock className="w-3 h-3" />
+                    <span>
+                      {mp.isLocked
+                        ? isAr
+                          ? 'فتح الغرفة'
+                          : 'Unlock Room'
+                        : isAr
+                        ? 'قفل الغرفة'
+                        : 'Lock Room'}
+                    </span>
+                  </button>
+                )}
+                {mp.onSetRoomPassword && (
+                  <button
+                    type="button"
+                    onClick={() => setPwEditorOpen((v) => !v)}
+                    className="flex-1 min-h-[30px] inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-amber-300 cursor-pointer transition"
+                  >
+                    <ShieldCheck className="w-3 h-3" />
+                    <span>
+                      {mp.hasPassword
+                        ? isAr
+                          ? 'تغيير كلمة السر'
+                          : 'Change PW'
+                        : isAr
+                        ? 'تعيين كلمة سر'
+                        : 'Set Password'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {pwEditorOpen && mp.onSetRoomPassword && (
+                <div className="flex items-center gap-1 pt-1">
+                  <input
+                    type="password"
+                    maxLength={32}
+                    value={pwInput}
+                    onChange={(e) => setPwInput(e.target.value)}
+                    placeholder={isAr ? 'كلمة سر جديدة (فارغ = إزالة)' : 'New password (empty = clear)'}
+                    className="flex-1 min-w-0 bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-[11px] text-zinc-100 focus:outline-none focus:border-amber-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      mp.onSetRoomPassword?.(pwInput.trim());
+                      setPwInput('');
+                      setPwEditorOpen(false);
+                    }}
+                    className="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-[10px] cursor-pointer shrink-0"
+                  >
+                    {isAr ? 'حفظ' : 'Save'}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className={`space-y-1.5 overflow-y-auto ${isSheet ? 'max-h-72' : 'max-h-52'}`}>
             {[...mp.leaderboard]
               .sort((a, b) => b.netWorth - a.netWorth)
               .map((p) => {
                 const isMe = p.socketId === mp.mySocketId;
+                const role: RoomRole =
+                  p.role ||
+                  (p.socketId === mp.hostPlayerId
+                    ? 'host'
+                    : (mp.adminPlayerIds || []).includes(p.socketId)
+                    ? 'admin'
+                    : 'member');
                 const c = CITY_MAP[p.cityId];
+                const canKick = !isMe && (amHost || (amAdmin && role !== 'host'));
+                const canPromote = amHost && !isMe && role === 'member';
+                const canDemote = amHost && !isMe && role === 'admin';
+                const canTransfer = amHost && !isMe;
+
                 return (
                   <div
                     key={p.socketId}
-                    className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-[11px] ${
+                    className={`px-2.5 py-2 rounded-lg border text-[11px] space-y-1.5 ${
                       isMe
                         ? 'bg-emerald-950/35 border-emerald-500/40'
                         : 'bg-zinc-950 border-zinc-800'
                     }`}
                   >
-                    <div className="min-w-0">
-                      <div className="font-bold text-zinc-100 truncate flex items-center gap-1">
-                        {typeof p.rank === 'number' && (
-                          <span
-                            className={`inline-flex items-center gap-0.5 text-[9px] font-mono font-black px-1 py-0.5 rounded border shrink-0 ${
-                              p.isSnitch
-                                ? 'bg-rose-950/80 text-rose-300 border-rose-500/70'
-                                : getRankConfig(p.rank).badgeColor
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-zinc-100 truncate flex items-center gap-1">
+                          {typeof p.rank === 'number' && (
+                            <span
+                              className={`inline-flex items-center gap-0.5 text-[9px] font-mono font-black px-1 py-0.5 rounded border shrink-0 ${
+                                p.isSnitch
+                                  ? 'bg-rose-950/80 text-rose-300 border-rose-500/70'
+                                  : getRankConfig(p.rank).badgeColor
+                              }`}
+                            >
+                              <RankEmblem rank={p.rank} isSnitch={Boolean(p.isSnitch)} size={12} />
+                              <span>R{p.rank}</span>
+                            </span>
+                          )}
+                          {role === 'host' && (
+                            <span className="inline-flex items-center gap-0.5 text-[9px] font-black px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0">
+                              <Crown className="w-2.5 h-2.5" />
+                              HOST
+                            </span>
+                          )}
+                          {role === 'admin' && (
+                            <span className="inline-flex items-center gap-0.5 text-[9px] font-black px-1 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 shrink-0">
+                              <ShieldCheck className="w-2.5 h-2.5" />
+                              ADMIN
+                            </span>
+                          )}
+                          <span className="truncate">
+                            {p.name} {isMe && (isAr ? '(أنت)' : '(You)')}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-zinc-500 truncate">
+                          {c ? (isAr ? c.nameAr : c.nameEn) : p.cityId}
+                        </div>
+                      </div>
+                      <div className="text-end font-mono shrink-0">
+                        <div className="font-bold text-sky-300">
+                          {formatMoney(p.netWorth)}
+                        </div>
+                        <div
+                          className={`text-[10px] ${
+                            p.gameOver
+                              ? 'text-zinc-500'
+                              : p.ready
+                              ? 'text-emerald-400 font-bold'
+                              : 'text-amber-400'
+                          }`}
+                        >
+                          {p.gameOver
+                            ? isAr
+                              ? 'انتهى'
+                              : 'Finished'
+                            : p.ready
+                            ? isAr
+                              ? 'جاهز ✓'
+                              : 'Ready ✓'
+                            : isAr
+                            ? 'يفكّر...'
+                            : 'Playing'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {(canPromote || canDemote || canTransfer || canKick) && (
+                      <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-zinc-800/80">
+                        {canPromote && mp.onPromoteAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => mp.onPromoteAdmin?.(p.socketId)}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/40 text-sky-300 text-[10px] font-bold cursor-pointer"
+                          >
+                            <ShieldCheck className="w-2.5 h-2.5" />
+                            <span>{isAr ? 'ترقية Admin' : 'Make Admin'}</span>
+                          </button>
+                        )}
+                        {canDemote && mp.onDemoteAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => mp.onDemoteAdmin?.(p.socketId)}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-300 text-[10px] font-bold cursor-pointer"
+                          >
+                            <Shield className="w-2.5 h-2.5" />
+                            <span>{isAr ? 'سحب Admin' : 'Demote'}</span>
+                          </button>
+                        )}
+                        {canTransfer && mp.onTransferHost && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const key = `host_${p.socketId}`;
+                              if (govConfirmKey === key) {
+                                setGovConfirmKey(null);
+                                mp.onTransferHost?.(p.socketId);
+                              } else {
+                                setGovConfirmKey(key);
+                              }
+                            }}
+                            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[10px] font-bold cursor-pointer ${
+                              govConfirmKey === `host_${p.socketId}`
+                                ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                                : 'bg-amber-600/15 hover:bg-amber-600/30 border-amber-500/40 text-amber-300'
                             }`}
                           >
-                            <RankEmblem rank={p.rank} isSnitch={Boolean(p.isSnitch)} size={12} />
-                            <span>R{p.rank}</span>
-                          </span>
+                            <Crown className="w-2.5 h-2.5" />
+                            <span>
+                              {govConfirmKey === `host_${p.socketId}`
+                                ? isAr
+                                  ? 'تأكيد النقل؟'
+                                  : 'Confirm Host?'
+                                : isAr
+                                ? 'نقل الهوست'
+                                : 'Make Host'}
+                            </span>
+                          </button>
                         )}
-                        <span className="truncate">
-                          {p.name} {isMe && (isAr ? '(أنت)' : '(You)')}
-                        </span>
+                        {canKick && mp.onKickPlayer && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const key = `kick_${p.socketId}`;
+                              if (govConfirmKey === key) {
+                                setGovConfirmKey(null);
+                                mp.onKickPlayer?.(p.socketId);
+                              } else {
+                                setGovConfirmKey(key);
+                              }
+                            }}
+                            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[10px] font-bold cursor-pointer ms-auto ${
+                              govConfirmKey === `kick_${p.socketId}`
+                                ? 'bg-rose-600 text-white border-rose-400'
+                                : 'bg-rose-950/60 hover:bg-rose-900/70 border-rose-500/40 text-rose-300'
+                            }`}
+                          >
+                            <UserX className="w-2.5 h-2.5" />
+                            <span>
+                              {govConfirmKey === `kick_${p.socketId}`
+                                ? isAr
+                                  ? 'تأكيد الطرد؟'
+                                  : 'Confirm Kick?'
+                                : isAr
+                                ? 'طرد'
+                                : 'Kick'}
+                            </span>
+                          </button>
+                        )}
                       </div>
-                      <div className="text-[10px] text-zinc-500 truncate">
-                        {c ? (isAr ? c.nameAr : c.nameEn) : p.cityId}
-                      </div>
-                    </div>
-                    <div className="text-end font-mono shrink-0">
-                      <div className="font-bold text-sky-300">
-                        {formatMoney(p.netWorth)}
-                      </div>
-                      <div
-                        className={`text-[10px] ${
-                          p.gameOver
-                            ? 'text-zinc-500'
-                            : p.ready
-                            ? 'text-emerald-400 font-bold'
-                            : 'text-amber-400'
-                        }`}
-                      >
-                        {p.gameOver
-                          ? isAr
-                            ? 'انتهى'
-                            : 'Finished'
-                          : p.ready
-                          ? isAr
-                            ? 'جاهز ✓'
-                            : 'Ready ✓'
-                          : isAr
-                          ? 'يفكّر...'
-                          : 'Playing'}
-                      </div>
-                    </div>
+                    )}
                   </div>
                 );
               })}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Online Room Chat */}
       {mp && showChat && (

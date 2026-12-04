@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { FlaskConical, Loader2, Plus, RefreshCw, ShieldAlert, Users, Wifi, WifiOff, X } from 'lucide-react';
+import { Eye, EyeOff, FlaskConical, Loader2, Lock, Plus, RefreshCw, ShieldAlert, Users, Wifi, WifiOff, X } from 'lucide-react';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { DifficultyLevel, DurationMode, Lang } from '../engine/types';
 import { SandboxPolicy } from '../engine/sandbox';
@@ -15,9 +15,10 @@ interface Props {
     durationMode: DurationMode,
     difficulty: DifficultyLevel,
     sandbox: boolean,
-    sandboxPolicy: SandboxPolicy
+    sandboxPolicy: SandboxPolicy,
+    password?: string
   ) => void;
-  onJoinRoom: (code: string, playerName: string) => void;
+  onJoinRoom: (code: string, playerName: string, password?: string) => void;
 }
 
 const DURATION_OPTIONS: { id: DurationMode; ar: string; en: string }[] = [
@@ -46,6 +47,8 @@ export const MultiplayerModal: React.FC<Props> = ({
   const [sandbox, setSandbox] = useState(false);
   const [sandboxPolicy, setSandboxPolicy] = useState<SandboxPolicy>('open');
   const [roomCode, setRoomCode] = useState('');
+  const [roomPassword, setRoomPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState('');
   const [serverStatus, setServerStatus] = useState<'checking' | 'online' | 'waking' | 'offline'>('checking');
 
@@ -187,10 +190,18 @@ export const MultiplayerModal: React.FC<Props> = ({
     setLocalError('');
     setSubmitting(true);
     setTimeout(() => setSubmitting(false), 3000);
+    const trimmedPassword = roomPassword.trim();
     if (mode === 'create') {
-      onCreateRoom(trimmedName, durationMode, difficulty, sandbox, sandboxPolicy);
+      onCreateRoom(
+        trimmedName,
+        durationMode,
+        difficulty,
+        sandbox,
+        sandboxPolicy,
+        trimmedPassword || undefined
+      );
     } else {
-      onJoinRoom(trimmedCode, trimmedName);
+      onJoinRoom(trimmedCode, trimmedName, trimmedPassword || undefined);
     }
   };
 
@@ -435,6 +446,48 @@ export const MultiplayerModal: React.FC<Props> = ({
               />
             </div>
           )}
+
+          <div>
+            <label className="block text-zinc-300 font-semibold mb-1 flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5 text-amber-400" />
+              {mode === 'create'
+                ? isAr
+                  ? 'كلمة سر الغرفة (اختياري)'
+                  : 'Room Password (Optional)'
+                : isAr
+                ? 'كلمة سر الغرفة (إن وُجدت)'
+                : 'Room Password (If Required)'}
+            </label>
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                maxLength={32}
+                value={roomPassword}
+                onChange={(e) => {
+                  setRoomPassword(e.target.value);
+                  if (localError) setLocalError('');
+                }}
+                placeholder={
+                  mode === 'create'
+                    ? isAr
+                      ? 'اتركه فارغًا لغرفة مفتوحة...'
+                      : 'Leave empty for an open room...'
+                    : isAr
+                    ? 'أدخل كلمة السر إذا كانت الغرفة محمية...'
+                    : 'Enter password if room is protected...'
+                }
+                className="w-full min-h-[44px] sm:min-h-0 bg-zinc-900 border border-zinc-700 focus:border-amber-500 focus:outline-none rounded-lg ps-3 pe-10 py-2 text-base sm:text-xs text-zinc-100"
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? (isAr ? 'إخفاء كلمة السر' : 'Hide password') : (isAr ? 'إظهار كلمة السر' : 'Show password')}
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute end-2 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-200 cursor-pointer"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
 
           {displayError && (
             <div className="bg-rose-950/60 border border-rose-500/40 text-rose-300 rounded-lg px-3 py-2 font-semibold">

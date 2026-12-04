@@ -216,7 +216,7 @@ export function buildAsset(
   cityId: string,
   actorId: string = 'player'
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || isLayingLow(state)) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || isLayingLow(state)) return state;
   const bp = ASSET_BLUEPRINT_MAP[typeId];
   const city = CITY_MAP[cityId];
   if (!bp || !city) return state;
@@ -300,7 +300,7 @@ export function upgradeAsset(
   assetId: string,
   actorId: string = 'player'
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || isLayingLow(state)) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || isLayingLow(state)) return state;
   const asset = (state.assets || []).find((a) => a.id === assetId);
   if (!asset || asset.sealedDaysLeft > 0) return state;
 
@@ -368,7 +368,7 @@ export function switchAssetCommodity(
   assetId: string,
   commodityId: string
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const asset = (state.assets || []).find((a) => a.id === assetId);
   if (!asset || asset.sealedDaysLeft > 0 || asset.commodityId === commodityId) return state;
 
@@ -409,7 +409,7 @@ export function setAssetMethod(
   assetId: string,
   method: ProductionMethod
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const asset = (state.assets || []).find((a) => a.id === assetId);
   const methodCfg = PRODUCTION_METHODS[method];
   if (!asset || !methodCfg || asset.method === method) return state;
@@ -436,7 +436,7 @@ export function setAssetContract(
   assetId: string,
   contract: InputContractType
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const asset = (state.assets || []).find((a) => a.id === assetId);
   const cfg = INPUT_CONTRACTS[contract];
   if (!asset || !cfg || asset.inputContract === contract) return state;
@@ -456,7 +456,7 @@ export function setAssetContract(
 }
 
 export function toggleMothballAsset(state: GameState, assetId: string): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const asset = (state.assets || []).find((a) => a.id === assetId);
   if (!asset || asset.sealedDaysLeft > 0) return state;
   const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
@@ -485,7 +485,7 @@ export function assignAssetGarrison(
   delta: number
 ): GameState {
   const safeDelta = Number.isFinite(delta) ? Math.trunc(delta) : 0;
-  if (state.gameOver || state.activeRaid || state.activeTrial || safeDelta === 0) {
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || safeDelta === 0) {
     return state;
   }
   const asset = (state.assets || []).find((a) => a.id === assetId);
@@ -507,7 +507,7 @@ export function collectAssetOutput(
   assetId: string,
   requestedQty?: number
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || isLayingLow(state)) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || isLayingLow(state)) return state;
   const asset = (state.assets || []).find((a) => a.id === assetId);
   if (!asset || asset.storedQty <= 0) return state;
   if (asset.cityId !== state.cityId) return state;
@@ -517,11 +517,11 @@ export function collectAssetOutput(
 
   const freeCargo = Math.max(0, getCargoCapacity(state) - getCargoUsed(state.inventory));
   const maxFit = Math.floor(freeCargo / item.weight);
-  const takeQty = Math.min(
-    asset.storedQty,
-    maxFit,
-    requestedQty && requestedQty > 0 ? requestedQty : asset.storedQty
-  );
+  const safeReq =
+    typeof requestedQty === 'number' && Number.isFinite(requestedQty) && requestedQty > 0
+      ? Math.floor(requestedQty)
+      : asset.storedQty;
+  const takeQty = Math.min(asset.storedQty, maxFit, safeReq);
   if (takeQty <= 0) return state;
 
   const prev = state.inventory[asset.commodityId] || { qty: 0, avgCost: 0, purity: 1 };
@@ -569,7 +569,7 @@ export function collectAssetOutput(
 }
 
 export function liquidateAsset(state: GameState, assetId: string): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const asset = (state.assets || []).find((a) => a.id === assetId);
   if (!asset || asset.sealedDaysLeft > 0) return state;
 

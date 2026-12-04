@@ -82,7 +82,10 @@ export const AssetsTab: React.FC<Props> = ({
   const netWorth = getNetWorth(state, myActorId);
   const totalFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
   const freeEnforcers = getAvailableEnforcers(state);
-  const totalDailyOpEx = assets.reduce((sum, a) => sum + getAssetDailyOpEx(a), 0);
+  const totalDailyOpEx = assets.reduce(
+    (sum, a) => sum + (a.sealedDaysLeft > 0 ? 0 : getAssetDailyOpEx(a)),
+    0
+  );
   const totalEquity = getTotalAssetEquity(state);
   const precursors = state.precursors ?? 0;
   const layingLow = isLayingLow(state);
@@ -457,7 +460,7 @@ export const AssetsTab: React.FC<Props> = ({
                         {isAr ? 'خط الإنتاج (تجهيز يومان)' : 'Product Line (2d retool)'}
                       </label>
                       <select
-                        disabled={asset.storedQty > 0 || bp.allowedCommodities.length <= 1}
+                        disabled={asset.sealedDaysLeft > 0 || asset.storedQty > 0 || bp.allowedCommodities.length <= 1}
                         value={asset.commodityId}
                         onChange={(e) => onSwitchCommodity(asset.id, e.target.value)}
                         className="w-full min-h-[42px] md:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-2 md:py-1.5 text-sm md:text-xs text-zinc-200 disabled:opacity-50"

@@ -10,6 +10,7 @@ import {
   FRONT_UPGRADES,
   RUNNER_RANK_MAP,
   createDefaultGangState,
+  getActiveRaidDeterrence,
   getGangDailyWages,
   getMaxEnforcers,
   getMaxRunners,
@@ -34,7 +35,7 @@ import {
 } from './combat';
 import { getAssetDailyOpEx, getAssetMaxStorage } from './assets';
 import { ELECTION_WINDOW_SECONDS } from './council';
-import { HEAT_OPS_CONFIG, isLayingLow } from './heatOps';
+import { HEAT_OPS_CONFIG, getEffectiveGoDarkDailyCool, isLayingLow } from './heatOps';
 import {
   awardReputation,
   normalizeReputationState,
@@ -165,7 +166,7 @@ export function computeMathXRay(state: GameState, actorId: string = 'player'): M
       : 0;
 
   const cityHeatBonus = CITY_MAP[state.cityId]?.traits?.heatDecayBonus ?? 0;
-  const goDarkCool = layingLow ? HEAT_OPS_CONFIG.goDarkDailyCool : 0;
+  const goDarkCool = layingLow ? getEffectiveGoDarkDailyCool(state) : 0;
   const dailyHeatDecay = Number(
     (
       2.0 +
@@ -177,11 +178,16 @@ export function computeMathXRay(state: GameState, actorId: string = 'player'): M
     ).toFixed(1)
   );
 
+  const activeFirepower = getActiveFirepower(state);
   let tonightRaidProbPct = 0;
-  if (state.heat >= 55) {
+  const hasRaidImmunity = state.day < (state.raidImmunityUntilDay ?? 0);
+  if (state.heat >= 55 && !hasRaidImmunity) {
     const baseProb = state.heat >= 85 ? 0.36 : state.heat >= 70 ? 0.22 : 0.13;
-    const rawProb = Math.min(0.65, baseProb * diff.raidProbMult);
-    const effProb = layingLow ? rawProb * HEAT_OPS_CONFIG.goDarkRaidMult : rawProb;
+    const deterrenceMult = 1 - getActiveRaidDeterrence(activeFirepower);
+    const rawProb = Math.min(0.65, baseProb * diff.raidProbMult * deterrenceMult);
+    const hideMult =
+      state.heat >= 80 ? HEAT_OPS_CONFIG.goDarkManhuntRaidMult : HEAT_OPS_CONFIG.goDarkRaidMult;
+    const effProb = layingLow ? rawProb * hideMult : rawProb;
     tonightRaidProbPct = Math.round(effProb * 100);
   }
 
@@ -209,7 +215,7 @@ export function computeMathXRay(state: GameState, actorId: string = 'player'): M
     dailyHeatDecay,
     heatFloor,
     tonightRaidProbPct,
-    activeFirepower: getActiveFirepower(state),
+    activeFirepower,
     escapePolicePct: getEscapeChance(state, false),
     escapeFbiPct: getEscapeChance(state, true),
     prngState: state.prngState,
@@ -335,7 +341,8 @@ export function applySandboxAction(
         state.difficulty || 'medium',
         false,
         state.thirst,
-        state.mapEvents
+        state.mapEvents,
+        state.gang
       );
       return appendLog(
         {
@@ -510,7 +517,8 @@ export function applySandboxAction(
         state.difficulty || 'medium',
         false,
         nextThirst,
-        state.mapEvents
+        state.mapEvents,
+        state.gang
       );
       const updatedEntry = pRes.prices[action.commodityId];
       if (updatedEntry && action.status) {

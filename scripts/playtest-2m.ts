@@ -32,6 +32,7 @@ import {
   resolveRaidChoice,
   resolveTrialChoice,
 } from '../src/engine/combat';
+import { castElectionVote } from '../src/engine/council';
 import { normalizeLedgerState } from '../src/engine/ledger';
 import { computeEmpireAnalytics } from '../src/engine/ledgerAnalytics';
 import { GameState } from '../src/engine/types';
@@ -69,7 +70,11 @@ function handleCrisisIfNeeded(state: GameState): GameState {
   let cur = state;
   let guard = 0;
 
-  while (!cur.gameOver && (cur.activeRaid || cur.activeTrial) && guard < 12) {
+  while (
+    !cur.gameOver &&
+    (cur.activeRaid || cur.activeTrial || cur.council?.electionPending) &&
+    guard < 16
+  ) {
     guard += 1;
     if (cur.activeRaid) {
       const r = cur.activeRaid;
@@ -107,6 +112,8 @@ function handleCrisisIfNeeded(state: GameState): GameState {
           cur = resolveTrialChoice(cur, 'defense', undefined, 'player', false).nextState;
         }
       }
+    } else if (cur.council?.electionPending) {
+      cur = castElectionVote(cur, 'player');
     }
   }
 
@@ -322,7 +329,10 @@ export function runBotToTarget(
   let nextMilestoneIdx = 0;
   let peakHeat = state.heat;
 
+  let stalledTicks = 0;
+
   while (!state.gameOver && state.day <= maxDays) {
+    const dayBeforeTurn = state.day;
     state = handleCrisisIfNeeded(state);
     if (state.gameOver) break;
 
@@ -336,6 +346,15 @@ export function runBotToTarget(
 
     state = advanceDays(state, travelDays, targetCityId, false, 'player', true, false);
     state = handleCrisisIfNeeded(state);
+
+    if (!state.gameOver && state.day === dayBeforeTurn) {
+      stalledTicks += 1;
+      if (stalledTicks >= 5) {
+        throw new Error(`Softlock detected: day stalled at D${state.day} on seed=${seed}`);
+      }
+    } else {
+      stalledTicks = 0;
+    }
 
     if (hasAnyNan(state)) {
       throw new Error(`NaN detected in GameState on seed=${seed}, day=${state.day}`);

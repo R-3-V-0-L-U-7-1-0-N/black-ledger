@@ -241,10 +241,10 @@ export const GANG_PRICES = {
   enforcerHire: 3500,
   enforcerDailyWage: 160,
   enforcerFirepower: 14,
-  driverHire: 25000,
-  driverDailyWage: 600,
-  lawyerHire: 45000,
-  lawyerDailyWage: 900,
+  driverHire: 20000,
+  driverDailyWage: 250,
+  lawyerHire: 38000,
+  lawyerDailyWage: 450,
   bonusCostPerMember: 1500,
 
   lightWeaponCost: 1600,
@@ -283,12 +283,12 @@ export const COMBAT_RANKS: CombatRankConfig[] = [
     nameAr: 'جنود الشوارع (Halcones)',
     nameEn: 'Street Soldiers (Halcones)',
     hireCost: 3500,
-    dailyWage: 160,
-    baseFirepower: 10,
+    dailyWage: 75,
+    baseFirepower: 12,
     weaponSynergy: 1.0,
     survivability: 1.0,
-    descAr: 'خط الدفاع الأول؛ تكلفة منخفضة ويمتصون الخسائر الأولى في الاشتباكات.',
-    descEn: 'Frontline street muscle; cheap to hire and absorb early casualties.',
+    descAr: 'خط الدفاع الأول؛ أجر منخفض، ردع أمني، ويمتصون الخسائر الأولى في الاشتباكات.',
+    descEn: 'Frontline muscle; low daily wage, street deterrence & absorb early casualties.',
   },
   {
     id: 'sicarios',
@@ -296,13 +296,13 @@ export const COMBAT_RANKS: CombatRankConfig[] = [
     minFrontLevel: 1,
     nameAr: 'قتلة محترفون (Sicarios)',
     nameEn: 'Sicarios (Hitmen)',
-    hireCost: 12000,
-    dailyWage: 480,
-    baseFirepower: 24,
+    hireCost: 10000,
+    dailyWage: 210,
+    baseFirepower: 26,
     weaponSynergy: 1.25,
     survivability: 1.45,
-    descAr: 'مقاتلو شوارع محترفون؛ دقة أعلى (+25% فعالية سلاح) وعمود حراسة الأصول.',
-    descEn: 'Trained cartel hitmen; +25% weapon synergy and strong asset guards.',
+    descAr: 'مقاتلون محترفون؛ دقة أعلى (+25% فعالية سلاح)، ردع مداهمات وحراسة الأصول.',
+    descEn: 'Trained cartel hitmen; +25% weapon synergy, raid deterrence & strong asset guards.',
   },
   {
     id: 'militia',
@@ -310,13 +310,13 @@ export const COMBAT_RANKS: CombatRankConfig[] = [
     minFrontLevel: 3,
     nameAr: 'ميليشيا مسلحة (Cartel Militia)',
     nameEn: 'Cartel Militia',
-    hireCost: 38000,
-    dailyWage: 1350,
-    baseFirepower: 48,
+    hireCost: 32000,
+    dailyWage: 560,
+    baseFirepower: 52,
     weaponSynergy: 1.55,
     survivability: 2.0,
-    descAr: 'وحدات شبه عسكرية مدرعة؛ تتسلح بالأسلحة الثقيلة أولاً قبل الرتب الأدنى.',
-    descEn: 'Armored paramilitary squads; prioritized for heavy weaponry.',
+    descAr: 'وحدات شبه عسكرية مدرعة؛ تتسلح بالثقيل أولاً وتمنح نفوذًا في مجلس العرّاب.',
+    descEn: 'Armored paramilitary squads; prioritized for heavy arms & Council influence.',
   },
   {
     id: 'specops',
@@ -324,13 +324,13 @@ export const COMBAT_RANKS: CombatRankConfig[] = [
     minFrontLevel: 4,
     nameAr: 'قوات خاصة فاسدة (Ex-Commandos)',
     nameEn: 'Corrupt Special Forces',
-    hireCost: 115000,
-    dailyWage: 3600,
-    baseFirepower: 88,
+    hireCost: 95000,
+    dailyWage: 1400,
+    baseFirepower: 96,
     weaponSynergy: 1.95,
     survivability: 2.8,
-    descAr: 'النخبة العسكرية؛ الأولوية القصوى لأقوى الأسلحة (+95% فعالية) ومقاومة عالية للـ FBI.',
-    descEn: 'Elite rogue commandos; top priority for strongest weapons (+95% synergy).',
+    descAr: 'النخبة العسكرية؛ +95% فعالية سلاح، ردع قوي ضد الـ FBI ونفوذ عالٍ بالمجلس.',
+    descEn: 'Elite rogue commandos; +95% weapon synergy, strong FBI deterrence & Council clout.',
   },
 ];
 
@@ -351,6 +351,8 @@ export interface RunnerRankConfig {
   dailyWage: number;
   cargoBonus: number;
   dealHeatReduction: number; // Additive stealth per unit (capped globally)
+  demandBoost: number;       // Expands daily city street demand cap (+4%..+20% per unit)
+  customsCover: number;      // Cuts cross-border customs risk & bribe cost (-0.5%..-5% per unit)
   descAr: string;
   descEn: string;
 }
@@ -362,12 +364,14 @@ export const RUNNER_RANKS: RunnerRankConfig[] = [
     minCargoLevel: 0,
     nameAr: 'موزّعو الشوارع (Street Mules)',
     nameEn: 'Street Mules',
-    hireCost: 2500,
-    dailyWage: 110,
+    hireCost: 2000,
+    dailyWage: 50,
     cargoBonus: 35,
-    dealHeatReduction: 0.005,
-    descAr: 'توزيع محلي بسيط؛ أجر منخفض وسعة شحن مبدئية.',
-    descEn: 'Entry-level street dealers; cheap wages and starter cargo boost.',
+    dealHeatReduction: 0.008,
+    demandBoost: 0.04,
+    customsCover: 0.005,
+    descAr: 'أجر يومي خفيف (+35w سعة • +4% سقف طلب السوق يوميًا).',
+    descEn: 'Low daily wage (+35w cargo • +4% daily street demand cap).',
   },
   {
     id: 'couriers',
@@ -375,12 +379,14 @@ export const RUNNER_RANKS: RunnerRankConfig[] = [
     minCargoLevel: 1,
     nameAr: 'سعاة الجملة (Couriers)',
     nameEn: 'Wholesale Couriers',
-    hireCost: 9000,
-    dailyWage: 340,
+    hireCost: 7500,
+    dailyWage: 150,
     cargoBonus: 80,
-    dealHeatReduction: 0.015,
-    descAr: 'شبكة توصيل منظمة تخفّض حرارة الصفقات وتضاعف السعة.',
-    descEn: 'Organized bulk couriers; quieter deals and larger capacity.',
+    dealHeatReduction: 0.018,
+    demandBoost: 0.08,
+    customsCover: 0.015,
+    descAr: 'يوسّعون طلب السوق (+8%) ويخفضون خطر وتكلفة الجمارك (-1.5%).',
+    descEn: 'Expands street demand (+8%) & cuts customs risk/bribes (-1.5%).',
   },
   {
     id: 'lieutenants',
@@ -388,12 +394,14 @@ export const RUNNER_RANKS: RunnerRankConfig[] = [
     minCargoLevel: 3,
     nameAr: 'ملازمو التهريب (Tenientes)',
     nameEn: 'Lieutenants (Tenientes)',
-    hireCost: 28000,
-    dailyWage: 950,
+    hireCost: 24000,
+    dailyWage: 400,
     cargoBonus: 180,
-    dealHeatReduction: 0.025,
-    descAr: 'قيادات ميدانية لإدارة الخطوط؛ سعة ضخمة وغطاء أمني قوي.',
-    descEn: 'Field officers managing smuggling lanes; massive stealth & capacity.',
+    dealHeatReduction: 0.03,
+    demandBoost: 0.13,
+    customsCover: 0.03,
+    descAr: 'قيادات خطوط: +180w سعة، +13% طلب سوق يومي، و-3% جمارك ورشاوى.',
+    descEn: 'Smuggling officers: +180w cargo, +13% street demand & -3% customs/bribes.',
   },
   {
     id: 'capos',
@@ -401,12 +409,14 @@ export const RUNNER_RANKS: RunnerRankConfig[] = [
     minCargoLevel: 4,
     nameAr: 'زعماء المناطق (Plaza Capos)',
     nameEn: 'Plaza Bosses (Capos)',
-    hireCost: 85000,
-    dailyWage: 2600,
+    hireCost: 72000,
+    dailyWage: 1050,
     cargoBonus: 380,
-    dealHeatReduction: 0.04,
-    descAr: 'أعلى رتبة في الشبكة؛ نفوذ ميداني هائل وغطاء ضد الـ FBI.',
-    descEn: 'Top syndicate captains; huge logistics power and high-level cover.',
+    dealHeatReduction: 0.045,
+    demandBoost: 0.2,
+    customsCover: 0.05,
+    descAr: 'نخبة التوزيع: +380w سعة، +20% طلب سوق، و-5% خطر ورشوة الجمارك!',
+    descEn: 'Top plaza captains: +380w cargo, +20% street demand & -5% customs/bribes!',
   },
 ];
 
@@ -451,7 +461,7 @@ export const RUNNER_TIERS: GangTierUpgrade[] = [
     multiplier: 1.3,
     heatReduction: 0.07,
     casualtyMitigation: 0,
-    extraWagePerMember: 60,
+    extraWagePerMember: 25,
     descAr: 'يرفع كفاءة التوزيع +30% ويخفض Heat الصفقات -7% لكل الرتب.',
     descEn: '+30% logistics efficiency & -7% deal Heat across all ranks.',
   },
@@ -463,7 +473,7 @@ export const RUNNER_TIERS: GangTierUpgrade[] = [
     multiplier: 1.65,
     heatReduction: 0.14,
     casualtyMitigation: 0,
-    extraWagePerMember: 160,
+    extraWagePerMember: 65,
     descAr: 'كفاءة 1.65x وتخفيض Heat الصفقات -14% لكل الرتب.',
     descEn: '1.65x distribution power & -14% deal Heat across all ranks.',
   },
@@ -475,7 +485,7 @@ export const RUNNER_TIERS: GangTierUpgrade[] = [
     multiplier: 2.15,
     heatReduction: 0.22,
     casualtyMitigation: 0,
-    extraWagePerMember: 340,
+    extraWagePerMember: 140,
     descAr: 'ذروة الكفاءة (2.15x) وتخفيض Heat الصفقات -22% لكل الشبكة.',
     descEn: '2.15x distribution efficiency & -22% deal Heat syndicate-wide.',
   },
@@ -502,7 +512,7 @@ export const ENFORCER_TIERS: GangTierUpgrade[] = [
     multiplier: 1.3,
     heatReduction: 0,
     casualtyMitigation: 0.15,
-    extraWagePerMember: 110,
+    extraWagePerMember: 45,
     descAr: '+30% قوة نارية لجميع الوحدات وتقليل خسائر الأرواح وتآكل السلاح 15%.',
     descEn: '+30% squad firepower & -15% casualties and weapon wear.',
   },
@@ -514,7 +524,7 @@ export const ENFORCER_TIERS: GangTierUpgrade[] = [
     multiplier: 1.65,
     heatReduction: 0,
     casualtyMitigation: 0.3,
-    extraWagePerMember: 280,
+    extraWagePerMember: 115,
     descAr: 'قوة نارية 1.65x وتقليل خسائر الاشتباكات وتلف السلاح 30%.',
     descEn: '1.65x firepower & -30% combat casualties and weapon wear.',
   },
@@ -526,7 +536,7 @@ export const ENFORCER_TIERS: GangTierUpgrade[] = [
     multiplier: 2.1,
     heatReduction: 0,
     casualtyMitigation: 0.45,
-    extraWagePerMember: 580,
+    extraWagePerMember: 240,
     descAr: 'قوة نارية 2.1x لجميع القوات وتقليل الخسائر 45% لهيمنة كاملة ضد الـ FBI.',
     descEn: '2.1x total firepower & -45% casualties for anti-FBI dominance.',
   },
@@ -564,7 +574,7 @@ export const ARMORY_UPGRADES: ArmoryUpgrade[] = [
     nameAr: 'بدروم أسلحة مخفي',
     nameEn: 'Hidden Gun Basement',
     cost: 15000,
-    dailyUpkeep: 250,
+    dailyUpkeep: 90,
     weaponCapacity: 14,
     maxWeaponTier: 3,
     repairDiscount: 0.05,
@@ -576,7 +586,7 @@ export const ARMORY_UPGRADES: ArmoryUpgrade[] = [
     nameAr: 'قبو أسلحة مصفّح',
     nameEn: 'Armored Gun Vault',
     cost: 55000,
-    dailyUpkeep: 750,
+    dailyUpkeep: 260,
     weaponCapacity: 26,
     maxWeaponTier: 4,
     repairDiscount: 0.1,
@@ -588,7 +598,7 @@ export const ARMORY_UPGRADES: ArmoryUpgrade[] = [
     nameAr: 'ترسانة كارتيل + ورشة صيانة',
     nameEn: 'Cartel Armory & Workshop',
     cost: 180000,
-    dailyUpkeep: 1900,
+    dailyUpkeep: 680,
     weaponCapacity: 42,
     maxWeaponTier: 5,
     repairDiscount: 0.2,
@@ -600,7 +610,7 @@ export const ARMORY_UPGRADES: ArmoryUpgrade[] = [
     nameAr: 'ملجأ عسكري تحت الأرض',
     nameEn: 'Underground Military Bunker',
     cost: 550000,
-    dailyUpkeep: 4500,
+    dailyUpkeep: 1500,
     weaponCapacity: 65,
     maxWeaponTier: 6,
     repairDiscount: 0.28,
@@ -612,7 +622,7 @@ export const ARMORY_UPGRADES: ArmoryUpgrade[] = [
     nameAr: 'قلعة عمليات سوداء',
     nameEn: 'Black Ops Fortress',
     cost: 1500000,
-    dailyUpkeep: 10000,
+    dailyUpkeep: 3200,
     weaponCapacity: 100,
     maxWeaponTier: 7,
     repairDiscount: 0.35,
@@ -651,7 +661,7 @@ export const AMMO_DEPOT_UPGRADES: AmmoDepotUpgrade[] = [
     nameAr: 'مخزن ذخيرة فرعي',
     nameEn: 'Side Munitions Stash',
     cost: 4500,
-    dailyUpkeep: 60,
+    dailyUpkeep: 25,
     ammoCapacity: 110,
     ammoDiscount: 0.05,
     descAr: 'سعة 110 مخزن وخصم 5% على تعبئة الذخيرة.',
@@ -662,7 +672,7 @@ export const AMMO_DEPOT_UPGRADES: AmmoDepotUpgrade[] = [
     nameAr: 'مستودع ذخيرة معزول',
     nameEn: 'Insulated Magazine Depot',
     cost: 16000,
-    dailyUpkeep: 180,
+    dailyUpkeep: 70,
     ammoCapacity: 240,
     ammoDiscount: 0.1,
     descAr: 'سعة 240 مخزن وخصم 10% على الذخيرة.',
@@ -673,7 +683,7 @@ export const AMMO_DEPOT_UPGRADES: AmmoDepotUpgrade[] = [
     nameAr: 'مخزن ذخيرة جملة',
     nameEn: 'Wholesale Munitions Hub',
     cost: 50000,
-    dailyUpkeep: 450,
+    dailyUpkeep: 170,
     ammoCapacity: 450,
     ammoDiscount: 0.15,
     descAr: 'سعة 450 مخزن وخصم 15% على كل الذخائر.',
@@ -684,7 +694,7 @@ export const AMMO_DEPOT_UPGRADES: AmmoDepotUpgrade[] = [
     nameAr: 'مجمع إمداد تكتيكي',
     nameEn: 'Tactical Supply Depot',
     cost: 140000,
-    dailyUpkeep: 1100,
+    dailyUpkeep: 400,
     ammoCapacity: 800,
     ammoDiscount: 0.2,
     descAr: 'سعة 800 مخزن وخصم 20% على تعبئة الذخيرة.',
@@ -695,7 +705,7 @@ export const AMMO_DEPOT_UPGRADES: AmmoDepotUpgrade[] = [
     nameAr: 'ترسانة ذخيرة استراتيجية',
     nameEn: 'Strategic Munitions Arsenal',
     cost: 380000,
-    dailyUpkeep: 2500,
+    dailyUpkeep: 900,
     ammoCapacity: 1500,
     ammoDiscount: 0.28,
     descAr: 'سعة 1,500 مخزن وخصم 28% لحروب طويلة الأمد.',
@@ -1105,9 +1115,9 @@ export function getGangBonusCost(gang: GangState, netWorth: number): number {
   const norm = normalizeGangState(gang);
   const members = Math.max(1, norm.runners + norm.enforcers);
   const dailyWages = getGangDailyWages(norm);
-  const payrollPart = Math.max(members * 1200, dailyWages * 3);
-  const wealthPart = Math.round(Math.max(0, netWorth) * 0.0025);
-  return Math.max(1500, Math.round(payrollPart + wealthPart));
+  const payrollPart = Math.max(members * 700, Math.round(dailyWages * 2.5));
+  const wealthPart = Math.round(Math.max(0, netWorth) * 0.0012);
+  return Math.max(1200, Math.round(payrollPart + wealthPart));
 }
 
 export function getDistributionStealthReduction(gang: GangState): number {
@@ -1118,6 +1128,57 @@ export function getDistributionStealthReduction(gang: GangState): number {
     rankRed += norm.runnerUnits[r.id] * r.dealHeatReduction;
   }
   return Math.min(0.45, tierRed + Math.min(0.23, rankRed));
+}
+
+/**
+ * Runners expand daily street buyer demand in every city (up to +125% -> 2.25x demand),
+ * turning Distribution Crew into a real revenue multiplier in capped luxury hubs.
+ */
+export function getDistributionDemandBoost(gang?: GangState | null): number {
+  if (!gang) return 0;
+  const norm = normalizeGangState(gang);
+  const tierMult = 1 + ((RUNNER_TIERS[norm.runnerTier - 1]?.multiplier ?? 1) - 1) * 0.35;
+  let raw = 0;
+  for (const r of RUNNER_RANKS) {
+    raw += (norm.runnerUnits[r.id] || 0) * r.demandBoost;
+  }
+  return Math.min(1.25, Number((raw * tierMult).toFixed(3)));
+}
+
+/**
+ * Runners provide cross-border customs risk AND customs bribe cost cover (up to -30%),
+ * making Distribution officers far cheaper than paying raw value-scaled border bribes.
+ */
+export function getSyndicateCustomsCover(gang?: GangState | null): number {
+  if (!gang) return 0;
+  const norm = normalizeGangState(gang);
+  let cover = 0;
+  for (const r of RUNNER_RANKS) {
+    cover += (norm.runnerUnits[r.id] || 0) * r.customsCover;
+  }
+  return Math.min(0.3, Number(cover.toFixed(3)));
+}
+
+/**
+ * Paramilitary presence adds ongoing Godfather Council election clout (up to +35 influence).
+ */
+export function getParamilitaryCouncilInfluence(gang?: GangState | null): number {
+  if (!gang) return 0;
+  const norm = normalizeGangState(gang);
+  const raw =
+    norm.combatUnits.soldiers * 0.5 +
+    norm.combatUnits.sicarios * 1.5 +
+    norm.combatUnits.militia * 3.0 +
+    norm.combatUnits.specops * 6.0;
+  return Math.min(35, Math.floor(raw));
+}
+
+/**
+ * Active armed firepower deters local/federal raids before they even start (up to -35% nightly raid odds).
+ */
+export function getActiveRaidDeterrence(activeFirepower: number): number {
+  if (!Number.isFinite(activeFirepower) || activeFirepower <= 0) return 0;
+  return Math.min(0.35, Number(((activeFirepower / 1400) * 0.35).toFixed(3)));
 }
 
 export function getWeaponRestockCost(weaponId: WeaponId, ammoDepotLevel: number): number {

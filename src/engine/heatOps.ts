@@ -1,7 +1,11 @@
 import { CITY_MAP } from '../data/cities';
 import { COMMODITY_MAP } from '../data/commodities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
-import { FRONT_UPGRADES, normalizeGangState } from '../data/upgrades';
+import {
+  FRONT_UPGRADES,
+  getActiveRaidDeterrence,
+  normalizeGangState,
+} from '../data/upgrades';
 import {
   CombatRankId,
   GameState,
@@ -19,8 +23,13 @@ export const HEAT_OPS_CONFIG = {
   goDarkImmediateCool: 14,
   goDarkDailyCool: 10,
   goDarkDailyUpkeep: 600,
-  goDarkRaidMult: 0.35, // -65% nightly raid probability while hiding
+  goDarkRaidMult: 0.35,        // -65% nightly raid probability while hiding (normal)
+  goDarkManhuntRaidMult: 0.55, // Only -45% when hiding during active 80%+ FBI Manhunt
+  goDarkHotCargoThreshold: 80, // Carrying >80w hot contraband in pocket halves daily Safe House cooling
   goDarkCooldownDays: 10,
+  goDarkBurnoutWindowDays: 25, // Repeating Go Dark within 25d escalates cooldown: 10d -> 18d -> 26d
+  goDarkBurnoutStepDays: 8,
+  goDarkMaxCooldownDays: 26,
 
   // 2. Burn the Dossier (Federal Fixer — Clean Cash / Checking Only)
   dossierCool: 20,
@@ -47,6 +56,8 @@ export function createInitialHeatOps(): HeatOpsState {
   return {
     layingLowDaysLeft: 0,
     goDarkCooldownUntil: 1,
+    goDarkUseCount: 0,
+    lastGoDarkDay: 0,
     dossierCooldownUntil: 1,
     dossierBurnCount: 0,
     lastDossierBurnDay: 0,
@@ -64,11 +75,20 @@ export function normalizeHeatOpsState(h?: HeatOpsState | null): HeatOpsState {
         ? Math.max(0, Math.min(HEAT_OPS_CONFIG.goDarkImmediateCool, Math.round(rawDropped * 10) / 10))
         : undefined,
     goDarkCooldownUntil: Math.max(1, Math.floor(Number(h.goDarkCooldownUntil) || 1)),
+    goDarkUseCount: Math.max(0, Math.floor(Number(h.goDarkUseCount) || 0)),
+    lastGoDarkDay: Math.max(0, Math.floor(Number(h.lastGoDarkDay) || 0)),
     dossierCooldownUntil: Math.max(1, Math.floor(Number(h.dossierCooldownUntil) || 1)),
     dossierBurnCount: Math.max(0, Math.floor(Number(h.dossierBurnCount) || 0)),
     lastDossierBurnDay: Math.max(0, Math.floor(Number(h.lastDossierBurnDay) || 0)),
     scapegoatCooldownUntil: Math.max(1, Math.floor(Number(h.scapegoatCooldownUntil) || 1)),
   };
+}
+
+export function getEffectiveGoDarkDailyCool(state: GameState): number {
+  const cargoUsed = getCargoUsed(state.inventory);
+  return cargoUsed > HEAT_OPS_CONFIG.goDarkHotCargoThreshold
+    ? HEAT_OPS_CONFIG.goDarkDailyCool * 0.5
+    : HEAT_OPS_CONFIG.goDarkDailyCool;
 }
 
 export function isLayingLow(state: GameState): boolean {
@@ -171,21 +191,30 @@ export function getHeatOpsStatus(
 
   const atFloor = state.heat <= heatFloor + 0.1;
 
-  // Daily passive cool rate + active lay-low bonus
+  // Daily passive cool rate + active lay-low bonus (halved if hiding with >80w hot pocket cargo)
   const lawyerCool = normGang.hasLawyer ? 1.5 : 0;
   const godfatherCool = state.council?.godfatherId === actorId ? 1.2 : 0;
-  const layLowCool = ops.layingLowDaysLeft > 0 ? HEAT_OPS_CONFIG.goDarkDailyCool : 0;
+  const layLowCool = ops.layingLowDaysLeft > 0 ? getEffectiveGoDarkDailyCool(state) : 0;
   const cityCoolBonus = CITY_MAP[state.cityId]?.traits?.heatDecayBonus ?? 0;
   const dailyCoolRate = Number(
     (2.0 + front.heatDecayBonus + lawyerCool + godfatherCool + layLowCool + cityCoolBonus).toFixed(1)
   );
 
-  // Tonight's raid probability
+  // Tonight's raid probability (respects post-firefight immunity & paramilitary street deterrence)
   let tonightRaidChancePct = 0;
-  if (state.heat >= 55) {
+  const hasRaidImmunity = state.day < (state.raidImmunityUntilDay ?? 0);
+  if (state.heat >= 55 && !hasRaidImmunity) {
     const baseProb = state.heat >= 85 ? 0.36 : state.heat >= 70 ? 0.22 : 0.13;
-    const rawProb = Math.min(0.65, baseProb * diff.raidProbMult);
-    const effProb = ops.layingLowDaysLeft > 0 ? rawProb * HEAT_OPS_CONFIG.goDarkRaidMult : rawProb;
+    const estPower =
+      normGang.combatUnits.soldiers * 22 +
+      normGang.combatUnits.sicarios * 65 +
+      normGang.combatUnits.militia * 135 +
+      normGang.combatUnits.specops * 240;
+    const deterrenceMult = 1 - getActiveRaidDeterrence(estPower);
+    const rawProb = Math.min(0.65, baseProb * diff.raidProbMult * deterrenceMult);
+    const hideMult =
+      state.heat >= 80 ? HEAT_OPS_CONFIG.goDarkManhuntRaidMult : HEAT_OPS_CONFIG.goDarkRaidMult;
+    const effProb = ops.layingLowDaysLeft > 0 ? rawProb * hideMult : rawProb;
     tonightRaidChancePct = Math.round(effProb * 100);
   }
 
@@ -338,6 +367,15 @@ export function activateGoDark(
   if (!status.goDarkEligible) return state;
 
   const ops = normalizeHeatOpsState(state.heatOps);
+  const recentGoDark =
+    (ops.lastGoDarkDay ?? 0) > 0 &&
+    state.day - (ops.lastGoDarkDay ?? 0) <= HEAT_OPS_CONFIG.goDarkBurnoutWindowDays;
+  const burnoutLevel = recentGoDark ? (ops.goDarkUseCount ?? 0) : 0;
+  const effectiveCooldown = Math.min(
+    HEAT_OPS_CONFIG.goDarkMaxCooldownDays,
+    HEAT_OPS_CONFIG.goDarkCooldownDays + burnoutLevel * HEAT_OPS_CONFIG.goDarkBurnoutStepDays
+  );
+
   const nextHeat = Math.max(
     status.heatFloor,
     Math.round((state.heat - HEAT_OPS_CONFIG.goDarkImmediateCool) * 10) / 10
@@ -352,7 +390,9 @@ export function activateGoDark(
         ...ops,
         layingLowDaysLeft: HEAT_OPS_CONFIG.goDarkDays,
         goDarkImmediateDropped: dropped,
-        goDarkCooldownUntil: state.day + HEAT_OPS_CONFIG.goDarkCooldownDays,
+        goDarkCooldownUntil: state.day + effectiveCooldown,
+        goDarkUseCount: burnoutLevel + 1,
+        lastGoDarkDay: state.day,
       },
     },
     'success',
@@ -601,6 +641,14 @@ export function executePreemptiveScapegoat(
     }
   }
 
+  // Clamp facility garrisons so sacrificed fighters can never cause GARRISON_OVERFLOW
+  let garrisonPool = nextGang.enforcers;
+  const clampedAssets = (state.assets || []).map((a) => {
+    const keep = Math.min(Math.max(0, a.garrison || 0), garrisonPool);
+    garrisonPool = Math.max(0, garrisonPool - keep);
+    return keep === a.garrison ? a : { ...a, garrison: keep };
+  });
+
   const ops = normalizeHeatOpsState(state.heatOps);
   const nextHeat = Math.max(
     status.heatFloor,
@@ -613,6 +661,7 @@ export function executePreemptiveScapegoat(
     heat: nextHeat,
     inventory: nextInv,
     gang: nextGang,
+    assets: clampedAssets,
     heatOps: {
       ...ops,
       scapegoatCooldownUntil: state.day + HEAT_OPS_CONFIG.scapegoatCooldownDays,

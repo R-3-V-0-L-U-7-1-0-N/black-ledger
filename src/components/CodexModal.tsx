@@ -589,8 +589,8 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
               </td>
               <td className="p-2.5">
                 {isAr
-                  ? `عبر الجاري فقط: إيداع 8%←4% (حسب الواجهة) • استرداد ${Math.round(BANK_CONSTANTS.offshoreWithdrawFee * 100)}% • محصّن من FBI`
-                  : `Via Checking only: 8%→4% wire (by Front Lv) • ${Math.round(BANK_CONSTANTS.offshoreWithdrawFee * 100)}% repatriation • FBI immune`}
+                  ? `عبر الجاري فقط: إيداع 8%←4% (2% بالملاذات) • استرداد ${Math.round(BANK_CONSTANTS.offshoreWithdrawFee * 100)}% (0% في كايمان) • محصّن من FBI`
+                  : `Via Checking only: 8%→4% wire (2% in Havens) • ${Math.round(BANK_CONSTANTS.offshoreWithdrawFee * 100)}% out (0% Cayman) • FBI immune`}
               </td>
             </tr>
           </tbody>
@@ -1048,6 +1048,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
                 <th className="p-2 text-start">{isAr ? 'الاسم' : 'Name'}</th>
                 <th className="p-2 text-start">{isAr ? 'التكلفة' : 'Cost'}</th>
                 <th className="p-2 text-start">{isAr ? 'القوة' : 'Power'}</th>
+                <th className="p-2 text-start">{isAr ? 'خسائر-' : 'Loss -'}</th>
                 <th className="p-2 text-start">{isAr ? 'أجر+' : '+Wage'}</th>
               </tr>
             </thead>
@@ -1058,6 +1059,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
                   <td className="p-2 font-bold">{isAr ? e.nameAr : e.nameEn}</td>
                   <td className="p-2 font-mono">${e.cost.toLocaleString()}</td>
                   <td className="p-2 font-mono text-amber-300">{e.multiplier}×</td>
+                  <td className="p-2 font-mono text-emerald-300">-{Math.round(e.casualtyMitigation * 100)}%</td>
                   <td className="p-2 font-mono">+${e.extraWagePerMember}</td>
                 </tr>
               ))}
@@ -1218,8 +1220,8 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
         srcEn: 'Syndicate Crew & Specialists',
         whenAr: 'عند التجنيد',
         whenEn: 'When hired',
-        rangeAr: 'مقاتل $160–$3.6K • موزّع $110–$2.6K • سائق $600 • محامي $900',
-        rangeEn: 'Fighters $160–$3.6K • Runners $110–$2.6K • Driver $600 • Lawyer $900',
+        rangeAr: `مقاتل $${COMBAT_RANKS[0].dailyWage}–$${COMBAT_RANKS[COMBAT_RANKS.length - 1].dailyWage.toLocaleString()} • موزّع $${RUNNER_RANKS[0].dailyWage}–$${RUNNER_RANKS[RUNNER_RANKS.length - 1].dailyWage.toLocaleString()} • سائق $${GANG_PRICES.driverDailyWage} • محامي $${GANG_PRICES.lawyerDailyWage}`,
+        rangeEn: `Fighters $${COMBAT_RANKS[0].dailyWage}–$${COMBAT_RANKS[COMBAT_RANKS.length - 1].dailyWage.toLocaleString()} • Runners $${RUNNER_RANKS[0].dailyWage}–$${RUNNER_RANKS[RUNNER_RANKS.length - 1].dailyWage.toLocaleString()} • Driver $${GANG_PRICES.driverDailyWage} • Lawyer $${GANG_PRICES.lawyerDailyWage}`,
         tipAr: 'وظّف المتخصصين أولاً قبل تضخيم الجيش.',
         tipEn: 'Hire Driver & Lawyer early before scaling high-wage ranks.',
       },
@@ -1228,8 +1230,8 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
         srcEn: 'Armory & Ammo Depot',
         whenAr: 'من Lv.2+',
         whenEn: 'From Lv.2+',
-        rangeAr: 'السلاح -$250→-$10,000/يوم • الذخيرة -$60→-$2,500/يوم',
-        rangeEn: 'Armory -$250→-$10,000/d • Depot -$60→-$2,500/d',
+        rangeAr: `السلاح -$${ARMORY_UPGRADES[1].dailyUpkeep.toLocaleString()}→-$${ARMORY_UPGRADES[ARMORY_UPGRADES.length - 1].dailyUpkeep.toLocaleString()}/يوم • الذخيرة -$${AMMO_DEPOT_UPGRADES[1].dailyUpkeep.toLocaleString()}→-$${AMMO_DEPOT_UPGRADES[AMMO_DEPOT_UPGRADES.length - 1].dailyUpkeep.toLocaleString()}/يوم`,
+        rangeEn: `Armory -$${ARMORY_UPGRADES[1].dailyUpkeep.toLocaleString()}→-$${ARMORY_UPGRADES[ARMORY_UPGRADES.length - 1].dailyUpkeep.toLocaleString()}/d • Depot -$${AMMO_DEPOT_UPGRADES[1].dailyUpkeep.toLocaleString()}→-$${AMMO_DEPOT_UPGRADES[AMMO_DEPOT_UPGRADES.length - 1].dailyUpkeep.toLocaleString()}/d`,
         tipAr: 'لا توسّع مخزن السلاح قبل أن تمتلئ سعته الحالية.',
         tipEn: 'Expand Armory only when slots or weapon tiers are needed.',
       },
@@ -1367,8 +1369,8 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
           </table>
           <div className="px-3 py-2 bg-zinc-950/60 border-t border-zinc-800 text-[11px] text-zinc-400">
             {isAr
-              ? `شرائح بورصة الجملة: Undercut (${WHOLESALE_TIER_MULT.undercut}×) • Market (${WHOLESALE_TIER_MULT.market}×) • Premium (${WHOLESALE_TIER_MULT.premium}×) — رسوم يومية $20 + 0.5%، وتصفية تلقائية 65% عند انتهاء العرض دون سعة شنطة.`
-              : `Wholesale Tiers: Undercut (${WHOLESALE_TIER_MULT.undercut}×) • Market (${WHOLESALE_TIER_MULT.market}×) • Premium (${WHOLESALE_TIER_MULT.premium}×) — $20 + 0.5%/d carry fee, and 65% auto-liquidation if expired cargo overflows pocket capacity.`}
+              ? `شرائح بورصة الجملة: Undercut (${WHOLESALE_TIER_MULT.undercut}×) • Market (${WHOLESALE_TIER_MULT.market}×) • Premium (${WHOLESALE_TIER_MULT.premium}×) — رسوم يومية $20 + 0.5%، ويُعاد العرض المنتهي للمخزن السري بالمدينة أو يُصفّى الفائض تلقائيًا بـ 65%.`
+              : `Wholesale Tiers: Undercut (${WHOLESALE_TIER_MULT.undercut}×) • Market (${WHOLESALE_TIER_MULT.market}×) • Premium (${WHOLESALE_TIER_MULT.premium}×) — $20 + 0.5%/d carry fee; expired lots return to that city's Stash House or auto-liquidate overflow at 65%.`}
           </div>
         </TableCard>
       </div>

@@ -103,8 +103,19 @@ export function triggerNativeHaptic(style: 'LIGHT' | 'MEDIUM' | 'HEAVY' = 'LIGHT
  * Debt modal, Bank Transfer modal) can intercept Android Hardware Back before
  * App-level handlers run.
  */
+// LIFO stack ensures the topmost (most recently opened) nested modal always closes first on Back
+const nestedBackStack: Array<() => void> = [];
+
 export function dispatchNestedBackEvent(): boolean {
-  if (typeof window === 'undefined' || typeof CustomEvent === 'undefined') {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+  if (nestedBackStack.length > 0) {
+    const top = nestedBackStack[nestedBackStack.length - 1];
+    top();
+    return true;
+  }
+  if (typeof CustomEvent === 'undefined') {
     return false;
   }
   const ev = new CustomEvent(ANDROID_BACK_EVENT, { cancelable: true });
@@ -113,17 +124,15 @@ export function dispatchNestedBackEvent(): boolean {
 }
 
 /**
- * Subscribes a nested modal/drawer to the Android Hardware Back event while open.
+ * Subscribes a nested modal/drawer to the Android Hardware Back event while open (LIFO order).
  */
 export function subscribeNestedBack(onClose: () => void): () => void {
   if (typeof window === 'undefined') return () => {};
-  const listener = (e: Event) => {
-    if (e.defaultPrevented) return;
-    e.preventDefault();
-    onClose();
+  nestedBackStack.push(onClose);
+  return () => {
+    const idx = nestedBackStack.lastIndexOf(onClose);
+    if (idx >= 0) nestedBackStack.splice(idx, 1);
   };
-  window.addEventListener(ANDROID_BACK_EVENT, listener);
-  return () => window.removeEventListener(ANDROID_BACK_EVENT, listener);
 }
 
 /**
@@ -367,9 +376,14 @@ export function registerPwaServiceWorker(): void {
     return;
   }
 
-  window.addEventListener('load', () => {
+  const doRegister = () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {
       // Silent fail: app remains fully functional online
     });
-  });
+  };
+  if (typeof document !== 'undefined' && document.readyState === 'complete') {
+    doRegister();
+  } else {
+    window.addEventListener('load', doRegister, { once: true });
+  }
 }

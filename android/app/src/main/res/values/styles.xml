@@ -23,6 +23,7 @@
     </style>
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#09090B</item>
         <item name="android:background">@drawable/splash</item>
         <item name="android:windowBackground">#09090B</item>
         <item name="android:statusBarColor">#09090B</item>
