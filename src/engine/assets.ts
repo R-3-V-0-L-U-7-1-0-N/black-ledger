@@ -699,6 +699,7 @@ export function processDailyAssetsTick(state: GameState): {
   suspicionDelta: number;
   loyaltyDelta: number;
   repelledSiteRaids: number;
+  sealedSites: number;
   dismantledSites: number;
   opExSpent: number;
   inputCostSpent: number;
@@ -715,6 +716,7 @@ export function processDailyAssetsTick(state: GameState): {
   let suspicionDelta = 0;
   let loyaltyDelta = 0;
   let repelledSiteRaids = 0;
+  let sealedSites = 0;
   let dismantledSites = 0;
   let opExSpent = 0;
   let inputCostSpent = 0;
@@ -1075,6 +1077,7 @@ export function processDailyAssetsTick(state: GameState): {
           } else {
             asset.sealedDaysLeft = 7;
             asset.assetHeat = 20;
+            sealedSites += 1;
             logs.push({
               type: 'danger',
               ar: `مداهمة موقع ${bp.nameAr} (${city.nameAr})! صودرت ${seized} وحدة وتم تشميع المنشأة لمدة 7 أيام.`,
@@ -1113,6 +1116,7 @@ export function processDailyAssetsTick(state: GameState): {
     suspicionDelta: Math.round(suspicionDelta * 10) / 10,
     loyaltyDelta,
     repelledSiteRaids,
+    sealedSites,
     dismantledSites,
     opExSpent,
     inputCostSpent,

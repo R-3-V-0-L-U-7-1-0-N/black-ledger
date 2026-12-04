@@ -21,7 +21,7 @@ import {
 } from './reputation';
 import { recordLedger } from './ledger';
 import { getPlayerHeatFloor } from './heatOps';
-import { getPlayerUnderworldAlignment } from './underworld';
+import { getPlayerUnderworldAlignment, shiftUnderworldRep } from './underworld';
 
 export const ELECTION_CYCLE_DAYS = 30;
 const MAX_RIVAL_NET_WORTH = 100_000_000_000;
@@ -777,7 +777,13 @@ export function issueGodfatherDecree(
       'قرار العرّاب: أعلنت الأحكام العرفية وأجّلت الانتخابات 5 أيام (+20% Heat وغضب في المجلس).',
       'Godfather Decree: Declared Martial Law — delayed elections by 5 days (+20% Heat).'
     );
-    return recordLedger(martialLogged, {
+    const martialWithRep = shiftUnderworldRep(
+      martialLogged,
+      -75,
+      'مرسوم الأحكام العرفية وتعطيل انتخابات المافيا',
+      'Declared Martial Law to suspend Mafia elections'
+    );
+    return recordLedger(martialWithRep, {
       category: 'empire',
       kind: 'decree_martial_law',
       cityId: state.cityId,
@@ -837,8 +843,14 @@ export function issueGodfatherDecree(
       `Godfather Decree: FBI Strike on ${target.nameEn}`,
       { actorId: myActorId }
     );
-    return recordLedger(
+    const struckWithRep = shiftUnderworldRep(
       struck,
+      -110,
+      `تسليم بلاغ FBI ضد ${target.nameAr}`,
+      `Fed FBI tip-off against ${target.nameEn}`
+    );
+    return recordLedger(
+      struckWithRep,
       {
         category: 'empire',
         kind: 'decree_fbi',

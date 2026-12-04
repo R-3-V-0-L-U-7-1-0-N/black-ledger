@@ -90,6 +90,7 @@ export const CouncilTab: React.FC<Props> = ({
   const familyCdLeft = Math.max(0, (uwState.familyActionCooldownUntil ?? 1) - state.day);
   const tributeCost = getUnderworldTributeCost(state);
   const enforcersCount = normalizeGangState(state.gang).enforcers;
+  const layingLow = (state.heatOps?.layingLowDaysLeft ?? 0) > 0;
   const isBlocked = Boolean(
     state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending
   );
@@ -112,6 +113,10 @@ export const CouncilTab: React.FC<Props> = ({
     ? isAr
       ? 'مغلق أثناء الأزمات'
       : 'Locked during crisis'
+    : layingLow
+    ? isAr
+      ? 'مغلق أثناء الاختفاء (Go Dark)'
+      : 'Locked while Laying Low (Go Dark)'
     : washCdLeft > 0
     ? isAr
       ? `انتظار ${washCdLeft} يوم`
@@ -803,7 +808,7 @@ export const CouncilTab: React.FC<Props> = ({
                       {onFamilyExtort && (
                         <button
                           type="button"
-                          disabled={isBlocked || familyCdLeft > 0 || enforcersCount < 2 || extortPayout <= 0}
+                          disabled={isBlocked || layingLow || familyCdLeft > 0 || enforcersCount < 2 || extortPayout <= 0}
                           onClick={() => onFamilyExtort(r.id)}
                           className="min-h-[34px] flex items-center justify-center gap-1 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-30 text-amber-300 border border-amber-500/35 px-2 py-1 rounded-lg font-semibold cursor-pointer text-[11px]"
                         >
@@ -819,7 +824,7 @@ export const CouncilTab: React.FC<Props> = ({
                       {onSabotage && (
                         <button
                           type="button"
-                          disabled={disrupted || totalWithChecking < sabotageCost}
+                          disabled={isBlocked || layingLow || disrupted || totalWithChecking < sabotageCost}
                           onClick={() => onSabotage(r.id)}
                           className="min-h-[34px] flex items-center justify-center gap-1 bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-30 text-rose-300 border border-rose-500/35 px-2 py-1 rounded-lg font-semibold cursor-pointer text-[11px]"
                         >

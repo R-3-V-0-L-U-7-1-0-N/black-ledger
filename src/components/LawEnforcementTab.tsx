@@ -481,7 +481,11 @@ export const LawEnforcementTab: React.FC<Props> = ({
                         {isAr ? 'تهديد مباشر' : 'Direct Threat'}
                       </span>
                       <span className="text-[10px] font-mono text-rose-300">
-                        {threatPrev.enforcersCount < 1
+                        {(state.heatOps?.layingLowDaysLeft ?? 0) > 0
+                          ? isAr
+                            ? 'مغلق (اختفاء)'
+                            : 'Locked (Go Dark)'
+                          : threatPrev.enforcersCount < 1
                           ? isAr
                             ? 'يتطلب مقاتل 1+'
                             : 'Need 1+ Fighter'

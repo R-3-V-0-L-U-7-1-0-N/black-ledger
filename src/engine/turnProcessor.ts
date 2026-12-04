@@ -71,6 +71,7 @@ import {
 import { processDailyBankTick } from './bank';
 import { createRaidEncounter, getActiveFirepower } from './combat';
 import {
+  addWantedPoints,
   createInitialWanted,
   getAgencySuppression,
   getPlayerWantedStars,
@@ -863,6 +864,7 @@ export function payDebt(
     cleanCash -= rem;
   }
 
+  const prevLoanShark = normalizeLoanSharkState(state.loanShark);
   const nextDebt = state.debt - amt;
   const nextLoanShark = onDebtRepaidLoanShark(state, amt, nextDebt);
   let next = appendLog(
@@ -895,6 +897,14 @@ export function payDebt(
       'Milestone: Cleared all Debt completely',
       { milestoneKey: 'debt_free', actorId }
     );
+    if (prevLoanShark.loansTaken > 0) {
+      next = shiftUnderworldRep(
+        next,
+        30,
+        'سداد كامل قرض المرابي بكلمة شرف',
+        'Honored full Loan Shark debt payoff'
+      );
+    }
   }
   return checkBankruptcy(next, actorId);
 }
@@ -2575,6 +2585,29 @@ export function advanceDays(
           'Garrison repelled a facility Site Raid',
           { actorId }
         );
+        current = addWantedPoints(current, 55 * assetRes.repelledSiteRaids, {
+          identifyOnAdd: false,
+          frontCoverApplies: true,
+          godfatherApplies: true,
+          actorId,
+          agency: 'local_pd',
+        });
+        current = shiftUnderworldRep(
+          current,
+          -40 * assetRes.repelledSiteRaids,
+          'اشتباك حامية المصنع وصدّ مداهمة أمنية',
+          'Facility garrison repelled an armed Site Raid'
+        );
+      }
+      const lostSites = assetRes.dismantledSites + assetRes.sealedSites;
+      if (lostSites > 0) {
+        current = addWantedPoints(current, 95 * lostSites, {
+          identifyOnAdd: false,
+          frontCoverApplies: true,
+          godfatherApplies: true,
+          actorId,
+          agency: 'fbi',
+        });
       }
       if (assetRes.dismantledSites > 0) {
         current = penalizeReputation(current, {
@@ -3117,6 +3150,13 @@ export function advanceDays(
         const prevHeatAud = current.heat;
         current.heat = Math.min(100, current.heat + 15);
         taxAuditHeatGain = Math.round((current.heat - prevHeatAud) * 10) / 10;
+        current = addWantedPoints(current, 75, {
+          identifyOnAdd: false,
+          frontCoverApplies: true,
+          godfatherApplies: true,
+          actorId,
+          agency: 'fbi',
+        });
         current = appendLog(
           current,
           'danger',

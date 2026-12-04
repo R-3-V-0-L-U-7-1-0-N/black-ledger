@@ -1549,10 +1549,20 @@ io.on('connection', (socket) => {
         case 'mafia_family_extort': {
           const rivalId = cleanStr(p.rivalId, 32);
           if (rivalId) {
+            const prevCash = slot.state.dirtyCash;
             slot.state = executeFamilyExtort(slot.state, rivalId);
-            slot.rivalRelations = Object.fromEntries(
-              slot.state.rivals.map((r) => [r.id, r.relation])
-            );
+            if (slot.state.dirtyCash !== prevCash) {
+              slot.rivalRelations = Object.fromEntries(
+                slot.state.rivals.map((r) => [r.id, r.relation])
+              );
+              const prevRelById = new Map(room.rivals.map((r) => [r.id, r.relation]));
+              room.rivals = slot.state.rivals.map((r) => ({
+                ...r,
+                relation: prevRelById.get(r.id) ?? r.relation,
+                bribedForElection: false,
+              }));
+              syncRoomCouncilToPlayers(room);
+            }
           }
           break;
         }

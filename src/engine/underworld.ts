@@ -267,11 +267,22 @@ export function normalizeUnderworldRepState(
   const score = Number.isFinite(raw)
     ? Math.max(UNDERWORLD_REP_MIN, Math.min(UNDERWORLD_REP_MAX, Math.round(raw)))
     : 0;
-  const history: UnderworldRepEvent[] = Array.isArray(u.history)
-    ? u.history
-        .filter((e): e is UnderworldRepEvent => Boolean(e && typeof e === 'object' && typeof e.id === 'string'))
-        .slice(0, 30)
-    : [];
+  const history: UnderworldRepEvent[] = [];
+  if (Array.isArray(u.history)) {
+    for (const e of u.history) {
+      if (history.length >= 30) break;
+      if (!e || typeof e !== 'object' || typeof e.id !== 'string' || !e.id.trim()) continue;
+      const rawDelta = Number(e.delta);
+      if (!Number.isFinite(rawDelta)) continue;
+      history.push({
+        id: e.id.slice(0, 64),
+        day: Math.max(1, Math.floor(Number(e.day) || 1)),
+        delta: Math.max(-1500, Math.min(1500, Math.round(rawDelta))),
+        reasonAr: typeof e.reasonAr === 'string' ? e.reasonAr.slice(0, 160) : '',
+        reasonEn: typeof e.reasonEn === 'string' ? e.reasonEn.slice(0, 160) : '',
+      });
+    }
+  }
   return {
     score,
     history,
@@ -531,6 +542,8 @@ export function washUnderworldReputation(
     return next;
   }
 
+  // R3 Anti-Exploit: Armed street show of force cannot be run while hiding in Safe House (Go Dark)
+  if ((state.heatOps?.layingLowDaysLeft ?? 0) > 0) return state;
   const normGang = normalizeGangState(state.gang);
   if (normGang.enforcers < UNDERWORLD_WASH_CONFIG.bloodStatementMinEnforcers) return state;
   const cost = UNDERWORLD_WASH_CONFIG.bloodStatementCost;
@@ -654,7 +667,13 @@ export function executeFamilyGift(state: GameState, rivalId: string): GameState 
 }
 
 export function executeFamilyExtort(state: GameState, rivalId: string): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) {
+  if (
+    state.gameOver ||
+    state.activeRaid ||
+    state.activeTrial ||
+    state.council?.electionPending ||
+    (state.heatOps?.layingLowDaysLeft ?? 0) > 0
+  ) {
     return state;
   }
   const cur = normalizeUnderworldRepState(state.underworldRep);

@@ -3,6 +3,7 @@ import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { deductCombatUnits, normalizeGangState } from '../data/upgrades';
 import { DifficultyLevel, GameState, LoanSharkState } from './types';
 import { recordLedger } from './ledger';
+import { shiftUnderworldRep } from './underworld';
 
 export interface LoanSharkDifficultyRules {
   enabled: boolean;
@@ -338,6 +339,12 @@ export function processDebtCollectorTick(state: GameState): {
     loanShark: nextLs,
   };
 
+  nextState = shiftUnderworldRep(
+    nextState,
+    -35,
+    'تعثّر عن سداد دين المرابي ومداهمة المحصّلين',
+    'Defaulted on Loan Shark debt (Collector strike)'
+  );
   nextState = recordLedger(
     nextState,
     {

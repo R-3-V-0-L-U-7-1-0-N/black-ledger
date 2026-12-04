@@ -214,17 +214,44 @@ export function normalizeWantedState(w?: Partial<WantedState> | null): WantedSta
       ? Math.max(0, Math.min(40, Math.round(Number(w.aftermathFloor) || 0)))
       : 0;
 
-  const leverageFiles: LeverageFile[] = Array.isArray(w.leverageFiles)
-    ? w.leverageFiles
-        .filter((f): f is LeverageFile => Boolean(f && typeof f === 'object' && typeof f.id === 'string'))
-        .slice(0, 12)
-    : [];
+  const validAgencies = new Set<string>(['local_pd', 'customs_dea', 'fbi', 'interpol']);
+  const leverageFiles: LeverageFile[] = [];
+  if (Array.isArray(w.leverageFiles)) {
+    for (const f of w.leverageFiles) {
+      if (leverageFiles.length >= 12) break;
+      if (!f || typeof f !== 'object' || typeof f.id !== 'string' || !f.id.trim()) continue;
+      if (typeof f.agency !== 'string' || !validAgencies.has(f.agency)) continue;
+      const tier: LeverageTier = f.tier === 3 ? 3 : f.tier === 2 ? 2 : 1;
+      const ag = f.agency as LawAgencyId;
+      const fallbackLbl = LEVERAGE_LABELS[ag][tier];
+      leverageFiles.push({
+        id: f.id.slice(0, 64),
+        agency: ag,
+        tier,
+        acquiredDay: Math.max(1, Math.floor(Number(f.acquiredDay) || 1)),
+        labelAr: typeof f.labelAr === 'string' && f.labelAr.trim() ? f.labelAr.slice(0, 120) : fallbackLbl.ar,
+        labelEn: typeof f.labelEn === 'string' && f.labelEn.trim() ? f.labelEn.slice(0, 120) : fallbackLbl.en,
+      });
+    }
+  }
 
-  const compromisedOfficials: CompromisedOfficial[] = Array.isArray(w.compromisedOfficials)
-    ? w.compromisedOfficials
-        .filter((c): c is CompromisedOfficial => Boolean(c && typeof c === 'object' && typeof c.agency === 'string'))
-        .slice(0, 8)
-    : [];
+  const compromisedOfficials: CompromisedOfficial[] = [];
+  if (Array.isArray(w.compromisedOfficials)) {
+    for (const c of w.compromisedOfficials) {
+      if (compromisedOfficials.length >= 8) break;
+      if (!c || typeof c !== 'object' || typeof c.agency !== 'string' || !validAgencies.has(c.agency)) continue;
+      const rawStrength = Number(c.strength);
+      const strength = Number.isFinite(rawStrength)
+        ? Math.max(0.05, Math.min(0.55, Math.round(rawStrength * 100) / 100))
+        : 0.35;
+      const untilDay = Math.max(1, Math.floor(Number(c.untilDay) || 1));
+      compromisedOfficials.push({
+        agency: c.agency as LawAgencyId,
+        untilDay,
+        strength,
+      });
+    }
+  }
 
   return {
     points: identified ? points : Math.min(UNIDENTIFIED_WP_CAP, points),
@@ -874,10 +901,12 @@ export function getDirectThreatPreview(
   );
   const backlashMult = w.hasIronNerve ? 0.65 : 1.0;
 
+  const layingLow = (state.heatOps?.layingLowDaysLeft ?? 0) > 0;
   return {
     eligible:
       normGang.enforcers >= 1 &&
       state.day >= (w.threatCooldownUntil ?? 1) &&
+      !layingLow &&
       !state.gameOver &&
       !state.activeRaid &&
       !state.activeTrial &&

@@ -30,6 +30,7 @@ import {
 } from './reputation';
 import { recordLedger } from './ledger';
 import { isLayingLow } from './heatOps';
+import { shiftUnderworldRep } from './underworld';
 
 export const AGRICULTURAL_COMMODITIES = new Set<string>([
   'weed',
@@ -1189,7 +1190,8 @@ export function sabotageRivalSupply(
     state.gameOver ||
     state.activeRaid ||
     state.activeTrial ||
-    state.council?.electionPending
+    state.council?.electionPending ||
+    isLayingLow(state)
   ) {
     return state;
   }
@@ -1238,12 +1240,18 @@ export function sabotageRivalSupply(
     `ضربة إمداد ناجحة ضد ${rival.nameAr} ($${cost.toLocaleString()})! توقفت شحناته لـ 4 أيام وبدأ السوق يعطش!`,
     `Sabotaged ${rival.nameEn}'s supply line ($${cost.toLocaleString()})! Shipments halted 4d — city Thirst spiking!`
   );
-  const withRep = awardReputation(
+  let withRep = awardReputation(
     nextState,
     30,
     `تخريب قوافل ${rival.nameAr}`,
     `Sabotaged ${rival.nameEn}'s supply line`,
     { actorId, milestoneKey: `sabotage_${rivalId}_m${Math.floor(state.day / 30)}` }
+  );
+  withRep = shiftUnderworldRep(
+    withRep,
+    -35,
+    `تخريب خطوط إمداد ${rival.nameAr}`,
+    `Sabotaged ${rival.nameEn}'s supply convoys`
   );
   return recordLedger(withRep, {
     category: 'empire',

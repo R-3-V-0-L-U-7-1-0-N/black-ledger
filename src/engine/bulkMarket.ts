@@ -112,20 +112,39 @@ export function normalizeBulkMarketState(
   b?: Partial<BulkMarketState> | null
 ): BulkMarketState {
   if (!b || typeof b !== 'object') return createInitialBulkMarket();
-  const tenders: BulkTender[] = Array.isArray(b.tenders)
-    ? b.tenders
-        .filter((t): t is BulkTender =>
-          Boolean(
-            t &&
-              typeof t === 'object' &&
-              typeof t.id === 'string' &&
-              typeof t.commodityId === 'string' &&
-              typeof t.cityId === 'string' &&
-              t.qty > 0
-          )
-        )
-        .slice(0, 8)
-    : [];
+  const tenders: BulkTender[] = [];
+  if (Array.isArray(b.tenders)) {
+    for (const t of b.tenders) {
+      if (tenders.length >= 8) break;
+      if (!t || typeof t !== 'object' || typeof t.id !== 'string' || !t.id.trim()) continue;
+      if (t.kind !== 'buy_container' && t.kind !== 'sell_contract') continue;
+      if (typeof t.commodityId !== 'string' || !COMMODITY_MAP[t.commodityId]) continue;
+      if (typeof t.cityId !== 'string' || !CITY_MAP[t.cityId]) continue;
+      const rawQty = Number(t.qty);
+      const rawUnit = Number(t.unitPrice);
+      if (!Number.isFinite(rawQty) || rawQty < 1 || !Number.isFinite(rawUnit) || rawUnit < 1) continue;
+      const qty = Math.max(1, Math.min(5_000, Math.floor(rawQty)));
+      const unitPrice = Math.max(1, Math.min(1_000_000, Math.round(rawUnit)));
+      const recFp = Number(t.recommendedEscortFp);
+      const risk = Number(t.baseRiskPct);
+      const minR = Number(t.minRank);
+      tenders.push({
+        id: t.id.slice(0, 80),
+        kind: t.kind,
+        commodityId: t.commodityId,
+        cityId: t.cityId,
+        qty,
+        unitPrice,
+        vipOnly: Boolean(t.vipOnly),
+        minRank: Number.isFinite(minR) ? Math.max(1, Math.min(10, Math.floor(minR))) : 3,
+        recommendedEscortFp: Number.isFinite(recFp) ? Math.max(0, Math.min(5_000, Math.round(recFp))) : 150,
+        baseRiskPct: Number.isFinite(risk) ? Math.max(2, Math.min(60, Math.round(risk))) : 18,
+        expiresDay: Math.max(1, Math.floor(Number(t.expiresDay) || 1)),
+        sponsorNameAr: typeof t.sponsorNameAr === 'string' && t.sponsorNameAr.trim() ? t.sponsorNameAr.slice(0, 120) : 'كارتل شحن',
+        sponsorNameEn: typeof t.sponsorNameEn === 'string' && t.sponsorNameEn.trim() ? t.sponsorNameEn.slice(0, 120) : 'Cartel Freight',
+      });
+    }
+  }
   return {
     tenders,
     lastRefreshDay: Math.max(0, Math.floor(Number(b.lastRefreshDay) || 0)),
