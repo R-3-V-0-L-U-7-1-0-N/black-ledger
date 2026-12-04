@@ -59,29 +59,21 @@ export const BankTransferModal: React.FC<Props> = ({
   const [toAcc, setToAcc] = useState<BankAccountId>(
     getDefaultDestination(initialFrom, state.bank.offshoreUnlocked)
   );
-  const [amountInput, setAmountInput] = useState<string>('');
-
-  const getBalance = (acc: BankAccountId): number => {
-    if (acc === 'clean') return state.cleanCash;
-    if (acc === 'checking') return state.bank.checking;
-    return state.bank.offshore;
-  };
-
-  // UI-26: Reset direction & amount ONLY when modal opens or initialFrom changes (not on background MP balance ticks!)
-  useEffect(() => {
-    if (!open) return;
-    const dest = getDefaultDestination(initialFrom, state.bank.offshoreUnlocked);
-    setFromAcc(initialFrom);
-    setToAcc(dest);
+  const [amountInput, setAmountInput] = useState<string>(() => {
     const bal =
       initialFrom === 'clean'
         ? state.cleanCash
         : initialFrom === 'checking'
         ? state.bank.checking
         : state.bank.offshore;
-    setAmountInput(bal > 0 ? String(bal) : '');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialFrom]);
+    return bal > 0 ? String(bal) : '';
+  });
+
+  const getBalance = (acc: BankAccountId): number => {
+    if (acc === 'clean') return state.cleanCash;
+    if (acc === 'checking') return state.bank.checking;
+    return state.bank.offshore;
+  };
 
   // Close on Escape or if a crisis interrupts
   useEffect(() => {

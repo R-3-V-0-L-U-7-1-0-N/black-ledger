@@ -43,7 +43,6 @@ export const HeatModal: React.FC<Props> = ({
 
   useEffect(() => {
     if (!open) return;
-    setConfirmScapegoat(false);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };

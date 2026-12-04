@@ -129,9 +129,10 @@ export const TutorialOverlay: React.FC<Props> = ({
     ? `nav-${step.requiredTab}`
     : step.target;
 
+  const activeRect = phase === 'active' && Boolean(effectiveTarget) ? rect : null;
+
   useEffect(() => {
     if (phase !== 'active' || !effectiveTarget) {
-      setRect(null);
       return;
     }
 
@@ -163,7 +164,7 @@ export const TutorialOverlay: React.FC<Props> = ({
       rafId = requestAnimationFrame(measure);
     };
 
-    measure();
+    rafId = requestAnimationFrame(measure);
     const interval = window.setInterval(measure, 350);
     window.addEventListener('resize', scheduleMeasure, { passive: true });
     window.addEventListener('scroll', scheduleMeasure, { passive: true });
@@ -323,7 +324,7 @@ export const TutorialOverlay: React.FC<Props> = ({
 
   // Compute smart non-overlapping floating card position on Desktop
   let cardStyle: React.CSSProperties = {};
-  if (isMobile || !rect) {
+  if (isMobile || !activeRect) {
     cardStyle = {
       position: 'fixed',
       left: '12px',
@@ -333,24 +334,24 @@ export const TutorialOverlay: React.FC<Props> = ({
       marginInline: 'auto',
     };
   } else {
-    const spaceBelow = viewport.h - (rect.top + rect.height);
-    const spaceAbove = rect.top;
+    const spaceBelow = viewport.h - (activeRect.top + activeRect.height);
+    const spaceAbove = activeRect.top;
     const clampedLeft = Math.max(
       12,
-      Math.min(viewport.w - cardWidth - 12, rect.left + rect.width / 2 - cardWidth / 2)
+      Math.min(viewport.w - cardWidth - 12, activeRect.left + activeRect.width / 2 - cardWidth / 2)
     );
 
     if (spaceBelow >= estimatedCardHeight + 20) {
       cardStyle = {
         position: 'fixed',
-        top: `${Math.min(viewport.h - estimatedCardHeight - 12, rect.top + rect.height + 14)}px`,
+        top: `${Math.min(viewport.h - estimatedCardHeight - 12, activeRect.top + activeRect.height + 14)}px`,
         left: `${clampedLeft}px`,
         width: `${cardWidth}px`,
       };
     } else if (spaceAbove >= estimatedCardHeight + 20) {
       cardStyle = {
         position: 'fixed',
-        bottom: `${Math.min(viewport.h - 12, viewport.h - rect.top + 14)}px`,
+        bottom: `${Math.min(viewport.h - 12, viewport.h - activeRect.top + 14)}px`,
         left: `${clampedLeft}px`,
         width: `${cardWidth}px`,
       };
@@ -415,15 +416,15 @@ export const TutorialOverlay: React.FC<Props> = ({
       </div>
 
       {/* Non-blocking Glowing Spotlight Ring (never traps clicks inside the UI!) */}
-      {rect && (
+      {activeRect && (
         <div
           aria-hidden="true"
           style={{
             position: 'fixed',
-            top: `${rect.top}px`,
-            left: `${rect.left}px`,
-            width: `${rect.width}px`,
-            height: `${rect.height}px`,
+            top: `${activeRect.top}px`,
+            left: `${activeRect.left}px`,
+            width: `${activeRect.width}px`,
+            height: `${activeRect.height}px`,
             boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.45)',
           }}
           className="rounded-xl border-2 border-teal-400 ring-4 ring-teal-400/30 transition-all duration-200 pointer-events-none"

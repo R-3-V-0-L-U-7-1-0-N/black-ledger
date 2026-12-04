@@ -972,17 +972,20 @@ export const BankFrontTab: React.FC<Props> = ({
       </div>
 
       {/* Dedicated Sleek Private Banking Transfer Modal */}
-      <BankTransferModal
-        open={transferModalFrom !== null}
-        initialFrom={transferModalFrom ?? 'clean'}
-        state={state}
-        lang={lang}
-        onClose={() => setTransferModalFrom(null)}
-        onDepositChecking={onDepositChecking}
-        onWithdrawChecking={onWithdrawChecking}
-        onDepositOffshore={onDepositOffshore}
-        onWithdrawOffshore={onWithdrawOffshore}
-      />
+      {transferModalFrom !== null && (
+        <BankTransferModal
+          key={transferModalFrom}
+          open
+          initialFrom={transferModalFrom}
+          state={state}
+          lang={lang}
+          onClose={() => setTransferModalFrom(null)}
+          onDepositChecking={onDepositChecking}
+          onWithdrawChecking={onWithdrawChecking}
+          onDepositOffshore={onDepositOffshore}
+          onWithdrawOffshore={onWithdrawOffshore}
+        />
+      )}
     </div>
   );
 };

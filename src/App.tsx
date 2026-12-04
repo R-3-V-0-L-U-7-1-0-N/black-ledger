@@ -299,9 +299,8 @@ export default function App() {
 
   // Phone Pager / Comms Bottom Sheet
   const [mobilePagerOpen, setMobilePagerOpen] = useState(false);
-  const [unreadPagerDot, setUnreadPagerDot] = useState(false);
-  const lastSeenLogIdRef = useRef<string>('');
-  const lastSeenMpChatIdRef = useRef<string>('');
+  const [seenLogId, setSeenLogId] = useState<string | null>(null);
+  const [seenChatId, setSeenChatId] = useState<string | null>(null);
 
   // Auto End Day state (0 = forever, N > 0 = N days)
   const [autoEndDay, setAutoEndDay] = useState(false);
@@ -402,8 +401,8 @@ export default function App() {
       localState.activeTrial ||
       localState.council?.electionPending
     ) {
-      stopAutoEndDay();
-      return;
+      const stopTimer = window.setTimeout(stopAutoEndDay, 0);
+      return () => window.clearTimeout(stopTimer);
     }
     const timer = setInterval(() => {
       setLocalState((s) => {
@@ -460,15 +459,12 @@ export default function App() {
   const closeTutorialHub = useCallback(() => setTutorialHubOpen(false), []);
   const closeMpModal = useCallback(() => setMpModalOpen(false), [setMpModalOpen]);
 
-  // Auto-close non-crisis modals when a Raid or Trial triggers so RaidModal/TrialModal is never obscured
+  // Automatically hide non-crisis modals when a Raid or Trial is active so RaidModal/TrialModal is never obscured
   const hasActiveCrisisModal = Boolean(state.activeRaid) || Boolean(state.activeTrial);
-  useEffect(() => {
-    if (!hasActiveCrisisModal) return;
-    setHeatModalOpen(false);
-    setCargoModalOpen(false);
-    setRepModalOpen(false);
-    setSavesModalOpen(false);
-  }, [hasActiveCrisisModal]);
+  const showHeatModal = heatModalOpen && !hasActiveCrisisModal;
+  const showCargoModal = cargoModalOpen && !hasActiveCrisisModal;
+  const showRepModal = repModalOpen && !hasActiveCrisisModal;
+  const showSavesModal = savesModalOpen && !hasActiveCrisisModal;
 
   const activeTutorialChapter = tutorialChapterId
     ? TUTORIAL_CHAPTER_MAP[tutorialChapterId]
@@ -601,21 +597,23 @@ export default function App() {
     const baseline = tutorialBaselineRef.current ?? localState;
 
     if (activeTutorialStep.isCompleted(localState, baseline, { activeTab: tab, openModal: activeOpenModal })) {
-      SFX.pager();
-      setTutorialProgress((prev) => markTutorialStepDone(prev, activeTutorialStep.id));
+      const completedStepId = activeTutorialStep.id;
+      const chapterId = activeTutorialChapter.id;
+      const chapterStepIds = activeTutorialChapter.steps.map((s) => s.id);
       const isLast = tutorialStepIdx >= activeTutorialChapter.steps.length - 1;
-      if (isLast) {
-        setTutorialProgress((prev) =>
-          markTutorialChapterDone(
-            prev,
-            activeTutorialChapter.id,
-            activeTutorialChapter.steps.map((s) => s.id)
-          )
-        );
-        setTutorialPhase('summary');
-      } else {
-        setTutorialStepIdx((idx) => idx + 1);
-      }
+      const advanceTimer = window.setTimeout(() => {
+        SFX.pager();
+        setTutorialProgress((prev) => {
+          const withStep = markTutorialStepDone(prev, completedStepId);
+          return isLast ? markTutorialChapterDone(withStep, chapterId, chapterStepIds) : withStep;
+        });
+        if (isLast) {
+          setTutorialPhase('summary');
+        } else {
+          setTutorialStepIdx((idx) => idx + 1);
+        }
+      }, 0);
+      return () => window.clearTimeout(advanceTimer);
     }
   }, [
     activeTutorialChapter,
@@ -755,44 +753,38 @@ export default function App() {
     handleSelectTab,
   ]);
 
-  // Track unread Pager / Chat notifications for phone dock badge
+  // Track unread Pager / Chat notifications for phone dock badge (pure derived state)
   const latestLogId = state.pagerLog[0]?.id ?? '';
   const latestChatId =
     mpRoom && mpRoom.chatMessages.length > 0
       ? mpRoom.chatMessages[mpRoom.chatMessages.length - 1].id
       : '';
 
-  useEffect(() => {
-    if (!lastSeenLogIdRef.current) {
-      lastSeenLogIdRef.current = latestLogId;
-      return;
-    }
-    if (latestLogId && latestLogId !== lastSeenLogIdRef.current) {
-      lastSeenLogIdRef.current = latestLogId;
-      if (!mobilePagerOpen) setUnreadPagerDot(true);
-    }
-  }, [latestLogId, mobilePagerOpen]);
+  const unreadPagerDot =
+    !mobilePagerOpen &&
+    ((Boolean(latestLogId) && seenLogId !== null && latestLogId !== seenLogId) ||
+      (Boolean(latestChatId) && seenChatId !== null && latestChatId !== seenChatId));
 
-  useEffect(() => {
-    if (!lastSeenMpChatIdRef.current) {
-      lastSeenMpChatIdRef.current = latestChatId;
-      return;
-    }
-    if (latestChatId && latestChatId !== lastSeenMpChatIdRef.current) {
-      lastSeenMpChatIdRef.current = latestChatId;
-      if (!mobilePagerOpen) setUnreadPagerDot(true);
-    }
-  }, [latestChatId, mobilePagerOpen]);
+  const openMobilePager = useCallback(() => {
+    setSeenLogId(latestLogId);
+    setSeenChatId(latestChatId);
+    setMobilePagerOpen(true);
+  }, [latestLogId, latestChatId]);
+
+  const closeMobilePager = useCallback(() => {
+    setSeenLogId(latestLogId);
+    setSeenChatId(latestChatId);
+    setMobilePagerOpen(false);
+  }, [latestLogId, latestChatId]);
 
   useEffect(() => {
     if (!mobilePagerOpen) return;
-    setUnreadPagerDot(false);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobilePagerOpen(false);
+      if (e.key === 'Escape') closeMobilePager();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mobilePagerOpen]);
+  }, [mobilePagerOpen, closeMobilePager]);
 
   // Live Tactical Milestone Toast (Wanted Stars, 5x5 Mafia Titles, Rank Promotions, Bulk Contracts)
   const [tacticalToast, setTacticalToast] = useState<{
@@ -1108,7 +1100,8 @@ export default function App() {
       }
     : null;
 
-  nativeBackHandlerRef.current = () => {
+  useEffect(() => {
+    nativeBackHandlerRef.current = () => {
     // 1. Let nested component modals/drawers (TopBar menu, Debt, BankTransfer) consume Back first
     if (dispatchNestedBackEvent()) return true;
 
@@ -1154,7 +1147,7 @@ export default function App() {
       return true;
     }
     if (mobilePagerOpen) {
-      setMobilePagerOpen(false);
+      closeMobilePager();
       return true;
     }
 
@@ -1187,7 +1180,8 @@ export default function App() {
       exitPromptTimerRef.current = null;
     }, 2200);
     return true;
-  };
+    };
+  });
 
   const readyCount = mpRoom
     ? mpRoom.leaderboard.filter((p) => !p.gameOver && p.ready).length
@@ -1766,10 +1760,7 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => {
-              setUnreadPagerDot(false);
-              setMobilePagerOpen(true);
-            }}
+            onClick={openMobilePager}
             className="relative flex-1 min-w-0 min-h-[40px] flex items-center justify-center gap-1.5 px-2.5 rounded-xl bg-zinc-900 active:bg-zinc-800 border border-zinc-700/80 text-zinc-200 text-xs font-bold cursor-pointer"
           >
             <Radio className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -1894,7 +1885,7 @@ export default function App() {
         <div
           className="lg:hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setMobilePagerOpen(false);
+            if (e.target === e.currentTarget) closeMobilePager();
           }}
         >
           <div className="bg-zinc-950 border-t border-zinc-800 rounded-t-2xl w-full max-h-[86vh] flex flex-col shadow-2xl pb-safe">
@@ -1914,7 +1905,7 @@ export default function App() {
               <button
                 type="button"
                 aria-label={isAr ? 'إغلاق' : 'Close'}
-                onClick={() => setMobilePagerOpen(false)}
+                onClick={closeMobilePager}
                 className="w-9 h-9 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -2031,10 +2022,10 @@ export default function App() {
         )}
       </Suspense>
 
-      {repModalOpen && (
+      {showRepModal && (
         <Suspense fallback={null}>
           <ReputationModal
-            open={repModalOpen}
+            open={showRepModal}
             state={state}
             lang={lang}
             myActorId={myActorId}
@@ -2043,10 +2034,10 @@ export default function App() {
         </Suspense>
       )}
 
-      {savesModalOpen && (
+      {showSavesModal && (
         <Suspense fallback={null}>
           <SaveLoadModal
-            open={savesModalOpen}
+            open={showSavesModal}
             state={state}
             lang={lang}
             isOnline={Boolean(mpRoom)}
@@ -2057,10 +2048,10 @@ export default function App() {
         </Suspense>
       )}
 
-      {cargoModalOpen && (
+      {showCargoModal && (
         <Suspense fallback={null}>
           <CargoModal
-            open={cargoModalOpen}
+            open={showCargoModal}
             state={state}
             lang={lang}
             onClose={closeCargoModal}
@@ -2095,10 +2086,10 @@ export default function App() {
         </Suspense>
       )}
 
-      {heatModalOpen && (
+      {showHeatModal && (
         <Suspense fallback={null}>
           <HeatModal
-            open={heatModalOpen}
+            open={showHeatModal}
             state={state}
             lang={lang}
             myActorId={myActorId}

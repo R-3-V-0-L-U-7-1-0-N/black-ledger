@@ -96,24 +96,17 @@ export const SaveLoadModal: React.FC<Props> = ({
   onLoadSave,
 }) => {
   const isAr = lang === 'ar';
-  const [slots, setSlots] = useState<(SaveEnvelope | null)[]>([]);
-  const [autoSave, setAutoSave] = useState<SaveEnvelope | null>(null);
-  const [customLabel, setCustomLabel] = useState('');
+  const [slots, setSlots] = useState<(SaveEnvelope | null)[]>(() => readManualSlots());
+  const [autoSave] = useState<SaveEnvelope | null>(() => readAutoSave());
+  const [customLabel, setCustomLabel] = useState(() => {
+    const city = CITY_MAP[state.cityId];
+    return `${city ? (isAr ? city.nameAr : city.nameEn) : state.cityId} — D${state.day}`;
+  });
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
   const [confirmKey, setConfirmKey] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    setSlots(readManualSlots());
-    setAutoSave(readAutoSave());
-    setFeedback(null);
-    setConfirmKey(null);
-    const city = CITY_MAP[state.cityId];
-    setCustomLabel(`${city ? (isAr ? city.nameAr : city.nameEn) : state.cityId} — D${state.day}`);
-  }, [open, state.cityId, state.day, isAr]);
 
   useEffect(() => {
     if (!open) return;

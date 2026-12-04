@@ -49,8 +49,6 @@ export const CargoModal: React.FC<Props> = ({
 
   useEffect(() => {
     if (!open) return;
-    setDumpTargetId(null);
-    setDumpConfirm(false);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };

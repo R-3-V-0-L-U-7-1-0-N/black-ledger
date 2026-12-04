@@ -120,12 +120,7 @@ export const PagerPanel: React.FC<Props> = ({
     Boolean(state.activeTrial) ||
     Boolean(state.council?.electionPending);
 
-  // Reset sheet subtab to log if user leaves online room
-  useEffect(() => {
-    if (!mp && sheetTab !== 'log') {
-      setSheetTab('log');
-    }
-  }, [mp, sheetTab]);
+  const activeSheetTab: SheetSubTab = mp ? sheetTab : 'log';
 
   // Scroll ONLY inside the chat box — never scroll the main page window
   useEffect(() => {
@@ -134,7 +129,7 @@ export const PagerPanel: React.FC<Props> = ({
     requestAnimationFrame(() => {
       el.scrollTop = el.scrollHeight;
     });
-  }, [mp?.chatMessages.length, sheetTab]);
+  }, [mp?.chatMessages.length, activeSheetTab]);
 
   const handleCopyCode = () => {
     if (!mp) return;
@@ -159,9 +154,9 @@ export const PagerPanel: React.FC<Props> = ({
       : DIFFICULTY_CONFIGS[mp.difficulty]?.nameEn
     : '';
 
-  const showPlayers = Boolean(mp) && (!isSheet || sheetTab === 'players');
-  const showChat = Boolean(mp) && (!isSheet || sheetTab === 'chat');
-  const showLog = !isSheet || !mp || sheetTab === 'log';
+  const showPlayers = Boolean(mp) && (!isSheet || activeSheetTab === 'players');
+  const showChat = Boolean(mp) && (!isSheet || activeSheetTab === 'chat');
+  const showLog = !isSheet || !mp || activeSheetTab === 'log';
 
   return (
     <aside
@@ -323,7 +318,7 @@ export const PagerPanel: React.FC<Props> = ({
             ] as const
           ).map((t) => {
             const Icon = t.icon;
-            const active = sheetTab === t.id;
+            const active = activeSheetTab === t.id;
             return (
               <button
                 key={t.id}

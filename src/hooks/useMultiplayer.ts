@@ -167,69 +167,6 @@ export function useMultiplayer({
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
-  useEffect(() => {
-    const savedCode = getStoredActiveRoom();
-    if (savedCode) {
-      const savedToken = getStoredToken(savedCode);
-      if (savedToken) {
-        activeRoomCodeRef.current = savedCode;
-        activeAuthTokenRef.current = savedToken;
-        const sock = ensureSocket();
-        if (sock.connected) {
-          sock.emit('rejoin_room', {
-            code: savedCode,
-            playerId: playerIdRef.current,
-            authToken: savedToken,
-          });
-        }
-      }
-    }
-    return () => {
-      socketRef.current?.disconnect();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Auto-Ready timer in Multiplayer mode
-  useEffect(() => {
-    if (
-      !autoEndDay ||
-      !autoEndDayRef.current ||
-      !mpRoom ||
-      mpRoom.myReady ||
-      mpRoom.state.gameOver ||
-      mpRoom.state.activeRaid ||
-      mpRoom.state.activeTrial ||
-      mpRoom.state.council?.electionPending
-    ) {
-      return;
-    }
-
-    const timer = setTimeout(() => {
-      if (socketRef.current && autoEndDayRef.current) {
-        socketRef.current.emit('player_action', {
-          code: mpRoom.code,
-          playerId: mpRoom.myPlayerId,
-          authToken: mpRoom.myAuthToken,
-          type: 'toggle_ready',
-        });
-      }
-    }, 600);
-    return () => clearTimeout(timer);
-  }, [
-    autoEndDay,
-    autoEndDayRef,
-    mpRoom?.code,
-    mpRoom?.myPlayerId,
-    mpRoom?.myAuthToken,
-    mpRoom?.myReady,
-    mpRoom?.state.day,
-    mpRoom?.state.gameOver,
-    mpRoom?.state.activeRaid,
-    mpRoom?.state.activeTrial,
-    mpRoom?.state.council?.electionPending,
-  ]);
-
   const ensureSocket = (): Socket => {
     if (socketRef.current) {
       if (!socketRef.current.connected) {
@@ -403,6 +340,70 @@ export function useMultiplayer({
     socketRef.current = socket;
     return socket;
   };
+
+  useEffect(() => {
+    const savedCode = getStoredActiveRoom();
+    if (savedCode) {
+      const savedToken = getStoredToken(savedCode);
+      if (savedToken) {
+        activeRoomCodeRef.current = savedCode;
+        activeAuthTokenRef.current = savedToken;
+        const sock = ensureSocket();
+        if (sock.connected) {
+          sock.emit('rejoin_room', {
+            code: savedCode,
+            playerId: playerIdRef.current,
+            authToken: savedToken,
+          });
+        }
+      }
+    }
+    return () => {
+      socketRef.current?.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const mpCode = mpRoom?.code;
+  const mpPlayerId = mpRoom?.myPlayerId;
+  const mpAuthToken = mpRoom?.myAuthToken;
+  const mpReady = mpRoom?.myReady;
+  const mpDay = mpRoom?.state.day;
+  const mpTurnBlocked = Boolean(
+    mpRoom?.state.gameOver ||
+      mpRoom?.state.activeRaid ||
+      mpRoom?.state.activeTrial ||
+      mpRoom?.state.council?.electionPending
+  );
+
+  // Auto-Ready timer in Multiplayer mode
+  useEffect(() => {
+    if (!autoEndDay || !autoEndDayRef.current || !mpCode || !mpPlayerId || mpReady || mpTurnBlocked) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      if (socketRef.current && autoEndDayRef.current) {
+        socketRef.current.emit('player_action', {
+          code: mpCode,
+          playerId: mpPlayerId,
+          authToken: mpAuthToken,
+          type: 'toggle_ready',
+        });
+      }
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [
+    autoEndDay,
+    autoEndDayRef,
+    mpCode,
+    mpPlayerId,
+    mpAuthToken,
+    mpReady,
+    mpDay,
+    mpTurnBlocked,
+  ]);
+
 
   const emitMp = (type: string, payload?: unknown) => {
     if (!mpRoom || !socketRef.current) return;

@@ -178,12 +178,8 @@ export const MarketTab: React.FC<Props> = ({
   const stashUsed = getStashUsedWeight(localStash);
   const stashFreeW = localStash ? Math.max(0, localStash.capacity - stashUsed) : 0;
 
-  // UI-42: Reset wholesale source back to pocket cargo when moving to a city without a Stash House
-  useEffect(() => {
-    if (!localStash && postFromStash) {
-      setPostFromStash(false);
-    }
-  }, [localStash, postFromStash]);
+  // UI-42: Automatically fall back to pocket cargo when moving to a city without a Stash House
+  const effectivePostFromStash = Boolean(localStash) && postFromStash;
   const stashUpgradeCost = getStashOpenOrUpgradeCost(
     state.cityId,
     localStash?.level ?? 0
@@ -207,7 +203,7 @@ export const MarketTab: React.FC<Props> = ({
   );
 
   const policy = state.cartelPolicy || 'balanced';
-  const postSourceQty = postFromStash
+  const postSourceQty = effectivePostFromStash
     ? localStash?.items?.[postItem]?.qty ?? 0
     : state.inventory[postItem]?.qty ?? 0;
 
@@ -1495,7 +1491,7 @@ export const MarketTab: React.FC<Props> = ({
                     {isAr ? 'المصدر' : 'Source'} ({postSourceQty})
                   </label>
                   <select
-                    value={postFromStash ? 'stash' : 'cargo'}
+                    value={effectivePostFromStash ? 'stash' : 'cargo'}
                     onChange={(e) => setPostFromStash(e.target.value === 'stash')}
                     className="w-full min-h-[42px] md:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-sm md:text-xs text-zinc-100"
                   >
@@ -1547,7 +1543,7 @@ export const MarketTab: React.FC<Props> = ({
                       postItem,
                       Math.min(postQty, postSourceQty),
                       postTier,
-                      postFromStash
+                      effectivePostFromStash
                     )
                   }
                   className="col-span-2 md:col-span-1 min-h-[42px] md:min-h-0 inline-flex items-center justify-center gap-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-35 disabled:cursor-not-allowed text-white font-bold py-2 md:py-1.5 px-3 rounded-xl md:rounded-lg cursor-pointer"

@@ -132,20 +132,11 @@ export const TopBar: React.FC<Props> = ({
   const [surrenderModalOpen, setSurrenderModalOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  useEffect(() => {
-    if (state.debt <= 0 && debtModalOpen) {
-      setDebtModalOpen(false);
-    }
-  }, [state.debt, debtModalOpen]);
+  const isDebtModalOpen = debtModalOpen && state.debt > 0;
+  const isSurrenderModalOpen = surrenderModalOpen && !state.gameOver;
 
   useEffect(() => {
-    if (state.gameOver && surrenderModalOpen) {
-      setSurrenderModalOpen(false);
-    }
-  }, [state.gameOver, surrenderModalOpen]);
-
-  useEffect(() => {
-    if (!debtModalOpen && !surrenderModalOpen && !mobileMenuOpen) return;
+    if (!isDebtModalOpen && !isSurrenderModalOpen && !mobileMenuOpen) return;
     const closeAll = () => {
       setDebtModalOpen(false);
       setSurrenderModalOpen(false);
@@ -160,7 +151,7 @@ export const TopBar: React.FC<Props> = ({
       window.removeEventListener('keydown', onKey);
       unsubBack();
     };
-  }, [debtModalOpen, surrenderModalOpen, mobileMenuOpen]);
+  }, [isDebtModalOpen, isSurrenderModalOpen, mobileMenuOpen]);
 
   const openDebtModal = () => {
     if (state.debt <= 0 || maxPayable <= 0) return;
@@ -1187,7 +1178,7 @@ export const TopBar: React.FC<Props> = ({
       )}
 
       {/* Custom Debt Repayment Modal (Bottom Sheet on Phone, Centered on Desktop) */}
-      {debtModalOpen && state.debt > 0 && (
+      {isDebtModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={(e) => {
@@ -1354,7 +1345,7 @@ export const TopBar: React.FC<Props> = ({
       )}
 
       {/* Surrender / Give Up Confirmation Modal (Bottom Sheet on Phone) */}
-      {surrenderModalOpen && !state.gameOver && (
+      {isSurrenderModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={(e) => {

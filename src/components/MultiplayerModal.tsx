@@ -146,26 +146,24 @@ export const MultiplayerModal: React.FC<Props> = ({
   }, [cancelPendingPing]);
 
   const [submitting, setSubmitting] = useState(false);
+  const [errorAtSubmit, setErrorAtSubmit] = useState<string>('');
+  const isSubmitting = open && submitting && (!error || error === errorAtSubmit);
 
   useEffect(() => {
-    if (!open) {
-      setSubmitting(false);
-      return;
-    }
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
-    const cleanupPing = pingServer();
+    const startTimer = setTimeout(() => {
+      pingServer();
+    }, 0);
     return () => {
+      clearTimeout(startTimer);
       window.removeEventListener('keydown', onKey);
-      cleanupPing();
+      cancelPendingPing();
     };
-  }, [open, pingServer, onClose]);
-
-  useEffect(() => {
-    if (error) setSubmitting(false);
-  }, [error]);
+  }, [open, pingServer, cancelPendingPing, onClose]);
 
   if (!open) return null;
 
@@ -186,8 +184,9 @@ export const MultiplayerModal: React.FC<Props> = ({
       setLocalError(isAr ? 'أدخل كود الغرفة أولاً.' : 'Please enter a room code.');
       return;
     }
-    if (submitting) return;
+    if (isSubmitting) return;
     setLocalError('');
+    setErrorAtSubmit(error);
     setSubmitting(true);
     setTimeout(() => setSubmitting(false), 3000);
     const trimmedPassword = roomPassword.trim();
@@ -497,7 +496,7 @@ export const MultiplayerModal: React.FC<Props> = ({
 
           <button
             type="submit"
-            disabled={submitting || !trimmedName || (mode === 'join' && !trimmedCode)}
+            disabled={isSubmitting || !trimmedName || (mode === 'join' && !trimmedCode)}
             className="w-full min-h-[46px] sm:min-h-0 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white py-2.5 rounded-xl font-bold cursor-pointer"
           >
             {mode === 'create'

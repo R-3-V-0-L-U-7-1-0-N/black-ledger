@@ -326,14 +326,6 @@ export const LedgerModal: React.FC<Props> = ({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  // Reset pagination/scroll ONLY when modal opens (not when parent re-renders with new onClose)
-  useEffect(() => {
-    if (!open) return;
-    setVisibleCount(PAGE_SIZE);
-    setExpandedDay(state.day);
-    if (scrollRef.current) scrollRef.current.scrollTop = 0;
-  }, [open, state.day]);
-
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -344,9 +336,8 @@ export const LedgerModal: React.FC<Props> = ({
   }, [open, onClose]);
 
   useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
-  }, [mainView, tab, crisesOnly, search, dayFilter]);
+  }, [open, mainView, tab, crisesOnly, search, dayFilter]);
 
   const ledger = useMemo(
     () => (open ? normalizeLedgerState(state.ledger) : null),
@@ -1033,7 +1024,7 @@ export const LedgerModal: React.FC<Props> = ({
                 key={v.id}
                 type="button"
                 data-tour={`ledger-tab-${v.id}`}
-                onClick={() => setMainView(v.id)}
+                onClick={() => { setMainView(v.id); setVisibleCount(PAGE_SIZE); }}
                 className={`min-h-[34px] px-3 py-1 rounded-lg font-bold text-[11px] inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
                   mainView === v.id
                     ? 'bg-indigo-600 text-white shadow'
@@ -1086,7 +1077,7 @@ export const LedgerModal: React.FC<Props> = ({
                   <input
                     type="text"
                     value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    onChange={(e) => { setSearch(e.target.value); setVisibleCount(PAGE_SIZE); }}
                     aria-label={isAr ? 'بحث في السجل' : 'Search ledger'}
                     placeholder={
                       isAr
@@ -1100,14 +1091,14 @@ export const LedgerModal: React.FC<Props> = ({
                   type="number"
                   min={1}
                   value={dayFilter}
-                  onChange={(e) => setDayFilter(e.target.value)}
+                  onChange={(e) => { setDayFilter(e.target.value); setVisibleCount(PAGE_SIZE); }}
                   aria-label={isAr ? 'تصفية برقم اليوم' : 'Filter by day number'}
                   placeholder={isAr ? 'اليوم #' : 'Day #'}
                   className="w-20 min-h-[36px] bg-zinc-900 border border-zinc-800 focus:border-indigo-500/60 outline-none rounded-lg px-2.5 py-1.5 font-mono text-zinc-200 placeholder:text-zinc-500"
                 />
                 <button
                   type="button"
-                  onClick={() => setCrisesOnly((v) => !v)}
+                  onClick={() => { setCrisesOnly((v) => !v); setVisibleCount(PAGE_SIZE); }}
                   className={`min-h-[36px] px-2.5 py-1.5 rounded-lg font-bold text-[11px] border inline-flex items-center gap-1.5 cursor-pointer transition ${
                     crisesOnly
                       ? 'bg-rose-600/25 border-rose-500 text-rose-200'
@@ -1133,7 +1124,7 @@ export const LedgerModal: React.FC<Props> = ({
                     <button
                       key={f.id}
                       type="button"
-                      onClick={() => setTab(f.id)}
+                      onClick={() => { setTab(f.id); setVisibleCount(PAGE_SIZE); }}
                       className={`min-h-[30px] px-2.5 py-1 rounded-lg font-bold text-[11px] border transition cursor-pointer ${
                         tab === f.id
                           ? 'bg-indigo-600/25 border-indigo-500 text-indigo-200'

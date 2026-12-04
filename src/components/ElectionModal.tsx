@@ -74,7 +74,6 @@ export const ElectionModal: React.FC<Props> = ({
   useEffect(() => {
     if (!isPending) {
       autoFiredRef.current = false;
-      setSecondsLeft(ELECTION_WINDOW_SECONDS);
       return;
     }
 
@@ -117,9 +116,12 @@ export const ElectionModal: React.FC<Props> = ({
       }
     };
 
-    updateTick();
+    const initTick = setTimeout(updateTick, 0);
     const interval = setInterval(updateTick, 250);
-    return () => clearInterval(interval);
+    return () => {
+      clearTimeout(initTick);
+      clearInterval(interval);
+    };
   }, [
     isPending,
     myVoteSubmitted,
