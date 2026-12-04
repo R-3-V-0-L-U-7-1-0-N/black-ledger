@@ -153,55 +153,82 @@ export const AssetsTab: React.FC<Props> = ({
         </div>
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
-          <div className="text-zinc-400">
-            {isAr ? 'الأصول المملوكة' : 'Owned Facilities'}
+      {/* ================= LUXURY NOIR PRODUCTION EMPIRE HERO ================= */}
+      <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-zinc-950 shadow-[0_12px_40px_rgba(0,0,0,0.55)]">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_rgba(16,185,129,0.13),_transparent_60%)]" />
+        <div className="relative p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 flex items-center justify-center shrink-0">
+                <Factory className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">
+                  {isAr ? 'إمبراطورية الإنتاج والتصنيع' : 'CARTEL // PRODUCTION EMPIRE'}
+                </div>
+                <h2 className="font-black text-base text-zinc-100 mt-0.5">
+                  {isAr
+                    ? `محفظة المصانع والمزارع (${assets.length} / ${maxAssets})`
+                    : `Production Facilities Portfolio (${assets.length} / ${maxAssets})`}
+                </h2>
+              </div>
+            </div>
+            <span className="text-[10px] font-mono px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-zinc-300">
+              {isAr ? 'الممتلئ يدخل Standby 30% تلقائيًا' : 'Full sites auto-throttle to 30% Standby'}
+            </span>
           </div>
-          <div className="text-lg font-mono font-bold text-emerald-400">
-            {assets.length} / {maxAssets}
-          </div>
-          <div className="text-[10px] text-zinc-500">
-            {isAr ? 'الحد يرتفع مع الواجهة' : 'Cap scales with Front'}
-          </div>
-        </div>
 
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
-          <div className="text-zinc-400">
-            {isAr ? 'مصاريف التشغيل اليومية' : 'Daily Fixed OpEx'}
-          </div>
-          <div className="text-lg font-mono font-bold text-amber-300">
-            ${(layingLow ? 0 : totalDailyOpEx).toLocaleString()}/d
-          </div>
-        </div>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5">
+            <div className="bg-zinc-900/75 border border-white/[0.06] rounded-xl p-3">
+              <div className="text-[10px] text-zinc-400">
+                {isAr ? 'الأصول المملوكة' : 'Owned Facilities'}
+              </div>
+              <div className="text-lg font-mono font-black text-emerald-400 mt-0.5">
+                {assets.length} / {maxAssets}
+              </div>
+              <div className="text-[10px] text-zinc-500">
+                {isAr ? 'يرتفع مع الواجهة' : 'Scales with Front'}
+              </div>
+            </div>
 
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
-          <div className="text-zinc-400">
-            {isAr ? 'السلائف الكيميائية' : 'Precursor Drums'}
-          </div>
-          <div className="text-lg font-mono font-bold text-purple-300">
-            {precursors}
-          </div>
-          <div className="text-[10px] text-zinc-500">
-            {isAr ? 'تُشترى من الموانئ (-25% تكلفة)' : 'Buy at ports (-25% batch cost)'}
-          </div>
-        </div>
+            <div className="bg-zinc-900/75 border border-white/[0.06] rounded-xl p-3">
+              <div className="text-[10px] text-zinc-400">
+                {isAr ? 'التشغيل اليومي' : 'Daily Fixed OpEx'}
+              </div>
+              <div className="text-lg font-mono font-black text-amber-300 mt-0.5">
+                ${(layingLow ? 0 : totalDailyOpEx).toLocaleString()}/d
+              </div>
+            </div>
 
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
-          <div className="text-zinc-400">
-            {isAr ? 'حراس متاحون للحماية' : 'Free Enforcers'}
-          </div>
-          <div className="text-lg font-mono font-bold text-sky-300">
-            {freeEnforcers} / {state.gang.enforcers}
-          </div>
-        </div>
+            <div className="bg-zinc-900/75 border border-white/[0.06] rounded-xl p-3">
+              <div className="text-[10px] text-zinc-400">
+                {isAr ? 'السلائف الكيميائية' : 'Precursor Drums'}
+              </div>
+              <div className="text-lg font-mono font-black text-purple-300 mt-0.5">
+                {precursors}
+              </div>
+              <div className="text-[10px] text-zinc-500">
+                {isAr ? 'من الموانئ (-25%)' : 'Ports (-25% batch)'}
+              </div>
+            </div>
 
-        <div className="col-span-2 md:col-span-1 bg-zinc-900 border border-zinc-800 rounded-xl p-3">
-          <div className="text-zinc-400">
-            {isAr ? 'قيمة محفظة الأصول' : 'Asset Equity'}
-          </div>
-          <div className="text-lg font-mono font-bold text-zinc-100">
-            ${totalEquity.toLocaleString()}
+            <div className="bg-zinc-900/75 border border-white/[0.06] rounded-xl p-3">
+              <div className="text-[10px] text-zinc-400">
+                {isAr ? 'حراس متاحون' : 'Free Enforcers'}
+              </div>
+              <div className="text-lg font-mono font-black text-sky-300 mt-0.5">
+                {freeEnforcers} / {state.gang.enforcers}
+              </div>
+            </div>
+
+            <div className="col-span-2 md:col-span-1 bg-zinc-900/75 border border-white/[0.06] rounded-xl p-3">
+              <div className="text-[10px] text-zinc-400">
+                {isAr ? 'قيمة الأصول' : 'Asset Equity'}
+              </div>
+              <div className="text-lg font-mono font-black text-zinc-100 mt-0.5">
+                ${totalEquity.toLocaleString()}
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -232,12 +259,12 @@ export const AssetsTab: React.FC<Props> = ({
               return (
                 <div
                   key={asset.id}
-                  className={`rounded-xl border p-4 space-y-3 ${
+                  className={`rounded-2xl border p-4 space-y-3 shadow-[0_8px_28px_rgba(0,0,0,0.4)] transition ${
                     asset.sealedDaysLeft > 0
                       ? 'bg-rose-950/25 border-rose-500/50'
                       : asset.mothballed
-                      ? 'bg-zinc-900/50 border-zinc-700/70'
-                      : 'bg-zinc-900/85 border-zinc-800'
+                      ? 'bg-zinc-950/70 border-white/[0.06]'
+                      : 'bg-zinc-950/90 border-white/[0.08] hover:border-white/[0.14]'
                   }`}
                 >
                   {/* Top Row */}
@@ -347,7 +374,7 @@ export const AssetsTab: React.FC<Props> = ({
                   </div>
 
                   {/* Storage, Heat & Garrison Grid */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-zinc-950 border border-zinc-800/90 rounded-lg p-3">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-zinc-900/70 border border-white/[0.06] rounded-xl p-3">
                     {/* Site Storage + Collect */}
                     <div className="space-y-1.5">
                       <div className="flex justify-between text-[11px]">
@@ -601,10 +628,10 @@ export const AssetsTab: React.FC<Props> = ({
             return (
               <div
                 key={bp.id}
-                className={`border rounded-xl p-4 flex flex-col justify-between gap-3 ${
+                className={`border rounded-2xl p-4 flex flex-col justify-between gap-3 transition ${
                   unlocked
-                    ? 'bg-zinc-900/80 border-zinc-800'
-                    : 'bg-zinc-950/70 border-zinc-800/60 opacity-65'
+                    ? 'bg-zinc-950/90 border-white/[0.08] hover:border-white/[0.15]'
+                    : 'bg-zinc-950/60 border-white/[0.05] opacity-60'
                 }`}
               >
                 <div className="space-y-1.5">

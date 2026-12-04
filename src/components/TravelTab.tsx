@@ -145,79 +145,129 @@ export const TravelTab: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Live Global Map Events Ticker */}
-      {activeEvents.length > 0 && (
-        <div className="bg-zinc-900/90 border border-amber-500/35 rounded-xl p-3 space-y-2">
-          <div className="flex items-center gap-1.5 font-bold text-amber-300">
-            <Globe2 className="w-4 h-4 shrink-0" />
-            <span>
-              {isAr
-                ? `أحداث الخريطة العالمية النشطة (${activeEvents.length})`
-                : `Active Global Map Events (${activeEvents.length})`}
-            </span>
+      {/* ================= LUXURY NOIR GLOBAL ATLAS HERO ================= */}
+      <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-zinc-950 shadow-[0_12px_40px_rgba(0,0,0,0.55)]">
+        <div
+          className={`pointer-events-none absolute inset-0 ${
+            (heatFx.internationalBlocked || isWantedNoFlyActive(state)) && !state.gang.hasFakePassport
+              ? 'bg-[radial-gradient(ellipse_at_top_right,_rgba(225,29,72,0.16),_transparent_58%)]'
+              : currentCity?.isInternational
+              ? 'bg-[radial-gradient(ellipse_at_top_right,_rgba(14,165,233,0.14),_transparent_58%)]'
+              : 'bg-[radial-gradient(ellipse_at_top_right,_rgba(16,185,129,0.12),_transparent_58%)]'
+          }`}
+        />
+
+        <div className="relative p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/35 text-sky-300 flex items-center justify-center shrink-0">
+                <Globe2 className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">
+                  {isAr ? 'أطلس التهريب العالمي • 24 مدينة' : 'GLOBAL SMUGGLING ATLAS // 24 CITIES'}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                  <h2 className="font-black text-base text-zinc-100">
+                    {currentCity ? (isAr ? currentCity.nameAr : currentCity.nameEn) : state.cityId}
+                  </h2>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-zinc-300">
+                    {currentCity ? (isAr ? currentCity.regionAr : currentCity.regionEn) : ''}
+                  </span>
+                  {state.gang.hasFakePassport && (
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">
+                      {isAr ? 'جواز مزوّر ✓' : 'FAKE PASSPORT ✓'}
+                    </span>
+                  )}
+                  {(heatFx.internationalBlocked || isWantedNoFlyActive(state)) &&
+                    !state.gang.hasFakePassport && (
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/40 text-rose-300">
+                        {isAr ? 'قائمة ترقّب دولية (No-Fly)' : 'NO-FLY WATCHLIST'}
+                      </span>
+                    )}
+                </div>
+                <p className="text-[11px] text-zinc-400 mt-1 leading-relaxed">
+                  {isAr
+                    ? 'تكرار نفس مسار التهريب يرفع حرارة المسار (Route Heat)، مما يزيد خطر الجمارك وتكلفة الرشوة.'
+                    : 'Repeating the same smuggling corridor builds Route Heat, raising customs danger & bribe costs.'}
+                  {currentCity?.isInternational && (
+                    <span className="block text-amber-300 mt-0.5 font-semibold">
+                      {isAr
+                        ? 'أنت حاليًا في مدينة دولية: العودة لأي حي محلي مع بضاعة تخضع لتفتيش الجمارك.'
+                        : 'You are currently abroad: returning to any local district with cargo crosses customs.'}
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <label
+              data-tour="travel-bribe-toggle"
+              className={`w-full sm:w-auto min-h-[42px] sm:min-h-0 flex items-center justify-center sm:justify-start gap-2 px-3.5 py-2 rounded-xl border cursor-pointer select-none shrink-0 transition ${
+                withBribe
+                  ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-200'
+                  : 'bg-zinc-900/80 border-white/[0.1] text-zinc-300 hover:border-emerald-500/35'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={withBribe}
+                onChange={(e) => setWithBribe(e.target.checked)}
+                className="accent-emerald-500 w-4 h-4 cursor-pointer"
+              />
+              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="font-bold">
+                {isAr ? 'دفع رشوة جمارك (-55% خطر)' : 'Pay Customs Bribe (-55% risk)'}
+              </span>
+            </label>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-            {activeEvents.map((ev) => {
-              const daysLeft = Math.max(1, ev.expiresDay - state.day);
-              const isDanger = ev.kind === 'dea_crackdown';
-              return (
-                <div
-                  key={ev.id}
-                  className={`rounded-lg border px-2.5 py-2 space-y-0.5 ${
-                    isDanger
-                      ? 'bg-rose-950/35 border-rose-500/40'
-                      : 'bg-zinc-950/90 border-zinc-800'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`font-bold truncate ${
-                        isDanger ? 'text-rose-300' : 'text-amber-300'
+
+          {/* Live Global Map Events Ticker Inside Hero */}
+          {activeEvents.length > 0 && (
+            <div className="pt-3 border-t border-white/[0.06] space-y-2">
+              <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider font-bold text-amber-300">
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isAr
+                    ? `أحداث الخريطة العالمية النشطة (${activeEvents.length})`
+                    : `Active Global Map Events (${activeEvents.length})`}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                {activeEvents.map((ev) => {
+                  const daysLeft = Math.max(1, ev.expiresDay - state.day);
+                  const isDanger = ev.kind === 'dea_crackdown';
+                  return (
+                    <div
+                      key={ev.id}
+                      className={`rounded-xl border px-3 py-2 space-y-0.5 ${
+                        isDanger
+                          ? 'bg-rose-950/35 border-rose-500/40'
+                          : 'bg-black/40 border-white/[0.07]'
                       }`}
                     >
-                      {isAr ? ev.titleAr : ev.titleEn}
-                    </span>
-                    <span className="font-mono text-[10px] text-zinc-400 shrink-0">
-                      {daysLeft}d
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-zinc-300 leading-snug">
-                    {isAr ? ev.effectAr : ev.effectEn}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Customs Bribe & Route Heat Banner */}
-      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 bg-zinc-900/80 border border-zinc-800 rounded-xl p-3">
-        <div className="text-zinc-300 leading-relaxed">
-          {isAr
-            ? 'تكرار نفس مسار التهريب يرفع حرارة المسار (Route Heat)، مما يزيد خطر الجمارك وتكلفة الرشوة.'
-            : 'Repeating the same smuggling route builds Route Heat, increasing customs danger & bribe costs.'}
-          {currentCity?.isInternational && (
-            <span className="block text-amber-300 mt-0.5 font-semibold">
-              {isAr
-                ? 'أنت حاليًا في مدينة دولية: العودة لأي حي محلي مع بضاعة تخضع لتفتيش الجمارك.'
-                : 'You are currently abroad: returning to any local district with cargo crosses customs.'}
-            </span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`font-bold truncate ${
+                            isDanger ? 'text-rose-300' : 'text-amber-300'
+                          }`}
+                        >
+                          {isAr ? ev.titleAr : ev.titleEn}
+                        </span>
+                        <span className="font-mono text-[10px] text-zinc-400 shrink-0">
+                          {daysLeft}d
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-zinc-300 leading-snug">
+                        {isAr ? ev.effectAr : ev.effectEn}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </div>
-
-        <label data-tour="travel-bribe-toggle" className="w-full sm:w-auto min-h-[44px] sm:min-h-0 flex items-center justify-center sm:justify-start gap-2 bg-zinc-950 border border-zinc-700 px-3 py-2 rounded-xl sm:rounded-lg cursor-pointer select-none shrink-0">
-          <input
-            type="checkbox"
-            checked={withBribe}
-            onChange={(e) => setWithBribe(e.target.checked)}
-            className="accent-emerald-500 w-4 h-4 cursor-pointer"
-          />
-          <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span className="font-semibold text-emerald-300">
-            {isAr ? 'دفع رشوة جمارك (-55% خطر)' : 'Pay Customs Bribe (-55% risk)'}
-          </span>
-        </label>
       </div>
 
       {/* 6-Category Region Filter Pills */}
@@ -305,16 +355,16 @@ export const TravelTab: React.FC<Props> = ({
                   <div
                     key={city.id}
                     data-tour={`travel-city-${city.id}`}
-                    className={`rounded-xl border p-3.5 flex flex-col justify-between gap-2.5 ${
+                    className={`rounded-2xl border p-4 flex flex-col justify-between gap-2.5 transition ${
                       isHere
-                        ? 'bg-emerald-950/20 border-emerald-500/50'
+                        ? 'bg-emerald-950/25 border-emerald-500/50 shadow-[0_0_24px_rgba(16,185,129,0.08)]'
                         : lockedByWealth
-                        ? 'bg-zinc-950/60 border-zinc-800/70 opacity-65'
+                        ? 'bg-zinc-950/60 border-white/[0.05] opacity-60'
                         : cityEv
                         ? cityEv.kind === 'dea_crackdown'
-                          ? 'bg-rose-950/15 border-rose-500/45'
-                          : 'bg-zinc-900/90 border-amber-500/45'
-                        : 'bg-zinc-900/80 border-zinc-800'
+                          ? 'bg-rose-950/20 border-rose-500/45'
+                          : 'bg-zinc-950/90 border-amber-500/45 shadow-[0_0_20px_rgba(245,158,11,0.06)]'
+                        : 'bg-zinc-950/90 border-white/[0.08] hover:border-white/[0.15]'
                     }`}
                   >
                     <div className="space-y-1.5">

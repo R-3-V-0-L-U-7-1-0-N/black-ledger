@@ -286,15 +286,143 @@ export const MarketTab: React.FC<Props> = ({
 
   return (
     <div className="space-y-3">
-      {/* Sub-navigation: Street Market | Stash & Cartel | Wholesale Board */}
-      <div className="flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-2 rounded-xl text-xs">
-        <div className="grid grid-cols-2 sm:grid-cols-4 md:flex md:flex-wrap gap-1.5">
+      {/* ================= LUXURY NOIR EXCHANGE COMMAND HERO ================= */}
+      <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-zinc-950 shadow-[0_12px_40px_rgba(0,0,0,0.55)] text-xs">
+        <div
+          className={`pointer-events-none absolute inset-0 ${
+            subView === 'bulk'
+              ? 'bg-[radial-gradient(ellipse_at_top_right,_rgba(217,70,239,0.14),_transparent_58%)]'
+              : subView === 'stash'
+              ? 'bg-[radial-gradient(ellipse_at_top_right,_rgba(245,158,11,0.14),_transparent_58%)]'
+              : subView === 'wholesale'
+              ? 'bg-[radial-gradient(ellipse_at_top_right,_rgba(14,165,233,0.14),_transparent_58%)]'
+              : 'bg-[radial-gradient(ellipse_at_top_right,_rgba(16,185,129,0.13),_transparent_58%)]'
+          }`}
+        />
+
+        <div className="relative p-3.5 sm:p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                subView === 'bulk'
+                  ? 'bg-fuchsia-500/15 border-fuchsia-500/40 text-fuchsia-300'
+                  : subView === 'stash'
+                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                  : subView === 'wholesale'
+                  ? 'bg-sky-500/15 border-sky-500/40 text-sky-300'
+                  : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+              }`}
+            >
+              {subView === 'bulk' ? (
+                <Zap className="w-5 h-5" />
+              ) : subView === 'stash' ? (
+                <Warehouse className="w-5 h-5" />
+              ) : subView === 'wholesale' ? (
+                <Package className="w-5 h-5" />
+              ) : (
+                <Store className="w-5 h-5" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">
+                {isAr ? 'بورصة السوق السوداء' : 'BLACK MARKET // EXCHANGE'}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                <h2 className="font-black text-sm sm:text-base text-zinc-100 truncate">
+                  {city ? (isAr ? city.nameAr : city.nameEn) : state.cityId}
+                </h2>
+                <span className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-zinc-300">
+                  {isAr ? `سعة فارغة: ${Math.round(freeCargo * 10) / 10}w` : `Free: ${Math.round(freeCargo * 10) / 10}w`}
+                </span>
+                {effectiveBrokerTax > 0 && (
+                  <span className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/35 text-rose-300 font-bold">
+                    {isAr
+                      ? `وسطاء ${Math.round(effectiveBrokerTax * 100)}%`
+                      : `Broker ${Math.round(effectiveBrokerTax * 100)}%`}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Precursors Quick Buy in Industrial/Port Hubs */}
+          {precursorPrice && onBuyPrecursors && (
+            <div className="flex items-center justify-between md:justify-start gap-2 bg-purple-950/35 border border-purple-500/35 px-2.5 py-1.5 rounded-xl shrink-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <FlaskConical className="w-3.5 h-3.5 text-purple-300 shrink-0" />
+                <span className="text-purple-200 font-mono truncate">
+                  {isAr ? 'سلائف:' : 'Precursors:'}{' '}
+                  <strong>{state.precursors ?? 0}</strong> (${precursorPrice})
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={
+                    isCrisis ||
+                    (state.precursors ?? 0) >= 500 ||
+                    totalWithChecking < precursorPrice * Math.min(5, 500 - (state.precursors ?? 0))
+                  }
+                  onClick={() => onBuyPrecursors(5)}
+                  className="min-h-[30px] md:min-h-0 px-2.5 md:px-2 py-0.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-30 text-white font-bold cursor-pointer"
+                >
+                  +5
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    isCrisis ||
+                    (state.precursors ?? 0) >= 500 ||
+                    totalWithChecking < precursorPrice * Math.min(20, 500 - (state.precursors ?? 0))
+                  }
+                  onClick={() => onBuyPrecursors(20)}
+                  className="min-h-[30px] md:min-h-0 px-2.5 md:px-2 py-0.5 rounded-lg bg-purple-600/80 hover:bg-purple-500 disabled:opacity-30 text-white font-bold cursor-pointer"
+                >
+                  +20
+                </button>
+                {onSellPrecursors && (state.precursors ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (confirmKey === 'sell_prec') {
+                        setConfirmKey(null);
+                        onSellPrecursors(Math.min(5, state.precursors ?? 0));
+                      } else {
+                        setConfirmKey('sell_prec');
+                      }
+                    }}
+                    title={
+                      isAr
+                        ? `بيع 5 براميل (55% = $${Math.round(precursorPrice * 0.55)}/برميل)`
+                        : `Sell 5 drums (55% = $${Math.round(precursorPrice * 0.55)}/drum)`
+                    }
+                    className={`min-h-[30px] md:min-h-0 px-2 py-0.5 rounded-lg font-bold cursor-pointer transition ${
+                      confirmKey === 'sell_prec'
+                        ? 'bg-amber-500 text-zinc-950'
+                        : 'bg-zinc-900 hover:bg-rose-950/70 text-rose-300 border border-rose-500/40'
+                    }`}
+                  >
+                    {confirmKey === 'sell_prec'
+                      ? isAr
+                        ? 'تأكيد؟'
+                        : 'Sure?'
+                      : `-${Math.min(5, state.precursors ?? 0)}`}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Segmented 4-Mode Exchange Switcher */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 border-t border-white/[0.07] bg-zinc-900/60">
           <button
+            type="button"
             onClick={() => setSubView('street')}
-            className={`min-h-[40px] md:min-h-0 flex items-center justify-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 rounded-lg font-bold cursor-pointer transition text-[11px] md:text-xs ${
+            className={`min-h-[42px] flex items-center justify-center gap-1.5 px-2 py-2.5 font-bold cursor-pointer transition text-[11px] border-b-2 ${
               subView === 'street'
-                ? 'bg-emerald-600 text-white'
-                : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                ? 'bg-zinc-900 text-emerald-300 border-emerald-400'
+                : 'text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-zinc-900/40'
             }`}
           >
             <Store className="w-3.5 h-3.5 shrink-0" />
@@ -302,12 +430,13 @@ export const MarketTab: React.FC<Props> = ({
           </button>
 
           <button
+            type="button"
             data-tour="market-subtab-stash"
             onClick={() => setSubView('stash')}
-            className={`min-h-[40px] md:min-h-0 flex items-center justify-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 rounded-lg font-bold cursor-pointer transition text-[11px] md:text-xs ${
+            className={`min-h-[42px] flex items-center justify-center gap-1.5 px-2 py-2.5 font-bold cursor-pointer transition text-[11px] border-b-2 ${
               subView === 'stash'
-                ? 'bg-amber-600 text-zinc-950'
-                : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                ? 'bg-zinc-900 text-amber-300 border-amber-400'
+                : 'text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-zinc-900/40'
             }`}
           >
             <Warehouse className="w-3.5 h-3.5 shrink-0" />
@@ -318,17 +447,18 @@ export const MarketTab: React.FC<Props> = ({
           </button>
 
           <button
+            type="button"
             data-tour="market-subtab-wholesale"
             onClick={() => setSubView('wholesale')}
-            className={`min-h-[40px] md:min-h-0 flex items-center justify-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 rounded-lg font-bold cursor-pointer transition text-[11px] md:text-xs ${
+            className={`min-h-[42px] flex items-center justify-center gap-1.5 px-2 py-2.5 font-bold cursor-pointer transition text-[11px] border-b-2 ${
               subView === 'wholesale'
-                ? 'bg-sky-600 text-white'
-                : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                ? 'bg-zinc-900 text-sky-300 border-sky-400'
+                : 'text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-zinc-900/40'
             }`}
           >
             <Package className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">{isAr ? 'الجملة' : 'Wholesale'}</span>
-            <span className="font-mono text-[10px] bg-black/30 px-1.5 py-0.5 rounded shrink-0">
+            <span className="font-mono text-[10px] bg-black/40 border border-white/[0.06] px-1.5 py-0.5 rounded shrink-0">
               {localListings.length}
             </span>
           </button>
@@ -336,87 +466,19 @@ export const MarketTab: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => setSubView('bulk')}
-            className={`min-h-[40px] md:min-h-0 flex items-center justify-center gap-1 md:gap-1.5 px-2 md:px-3 py-1.5 rounded-lg font-bold cursor-pointer transition text-[11px] md:text-xs ${
+            className={`min-h-[42px] flex items-center justify-center gap-1.5 px-2 py-2.5 font-bold cursor-pointer transition text-[11px] border-b-2 ${
               subView === 'bulk'
-                ? 'bg-fuchsia-600 text-white'
-                : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                ? 'bg-zinc-900 text-fuchsia-300 border-fuchsia-400'
+                : 'text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-zinc-900/40'
             }`}
           >
             <Zap className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">{isAr ? 'حاويات الكارتيل' : 'Cartel Bulk'}</span>
-            <span className="font-mono text-[10px] bg-black/30 px-1.5 py-0.5 rounded shrink-0">
+            <span className="font-mono text-[10px] bg-black/40 border border-white/[0.06] px-1.5 py-0.5 rounded shrink-0">
               {bulkMarket.tenders.length}
             </span>
           </button>
         </div>
-
-        {/* Precursors Quick Buy in Industrial/Port Hubs */}
-        {precursorPrice && onBuyPrecursors && (
-          <div className="flex items-center justify-between md:justify-start gap-2 bg-purple-950/40 border border-purple-500/40 px-2.5 py-1.5 md:py-1 rounded-lg">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <FlaskConical className="w-3.5 h-3.5 text-purple-300 shrink-0" />
-              <span className="text-purple-200 font-mono truncate">
-                {isAr ? 'سلائف:' : 'Precursors:'}{' '}
-                <strong>{state.precursors ?? 0}</strong> (${precursorPrice})
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                disabled={
-                  isCrisis ||
-                  (state.precursors ?? 0) >= 500 ||
-                  totalWithChecking < precursorPrice * Math.min(5, 500 - (state.precursors ?? 0))
-                }
-                onClick={() => onBuyPrecursors(5)}
-                className="min-h-[32px] md:min-h-0 px-2.5 md:px-2 py-0.5 rounded bg-purple-600 hover:bg-purple-500 disabled:opacity-30 text-white font-bold cursor-pointer"
-              >
-                +5
-              </button>
-              <button
-                type="button"
-                disabled={
-                  isCrisis ||
-                  (state.precursors ?? 0) >= 500 ||
-                  totalWithChecking < precursorPrice * Math.min(20, 500 - (state.precursors ?? 0))
-                }
-                onClick={() => onBuyPrecursors(20)}
-                className="min-h-[32px] md:min-h-0 px-2.5 md:px-2 py-0.5 rounded bg-purple-600/80 hover:bg-purple-500 disabled:opacity-30 text-white font-bold cursor-pointer"
-              >
-                +20
-              </button>
-              {onSellPrecursors && (state.precursors ?? 0) > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (confirmKey === 'sell_prec') {
-                      setConfirmKey(null);
-                      onSellPrecursors(Math.min(5, state.precursors ?? 0));
-                    } else {
-                      setConfirmKey('sell_prec');
-                    }
-                  }}
-                  title={
-                    isAr
-                      ? `بيع 5 براميل (55% = $${Math.round(precursorPrice * 0.55)}/برميل)`
-                      : `Sell 5 drums (55% = $${Math.round(precursorPrice * 0.55)}/drum)`
-                  }
-                  className={`min-h-[32px] md:min-h-0 px-2 py-0.5 rounded font-bold cursor-pointer transition ${
-                    confirmKey === 'sell_prec'
-                      ? 'bg-amber-500 text-zinc-950'
-                      : 'bg-zinc-900 hover:bg-rose-950/70 text-rose-300 border border-rose-500/40'
-                  }`}
-                >
-                  {confirmKey === 'sell_prec'
-                    ? isAr
-                      ? 'تأكيد؟'
-                      : 'Sure?'
-                    : `-${Math.min(5, state.precursors ?? 0)}`}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Active Safe House Lay-Low Banner */}
@@ -474,7 +536,7 @@ export const MarketTab: React.FC<Props> = ({
       {subView === 'street' && (
         <div data-tour="market-street-panel" className="space-y-3">
           {/* Filters, View Switcher (Classic | Matrix) & Trade Quantity Bar */}
-          <div className="flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-2.5 md:p-3 rounded-xl">
+          <div className="flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-2 bg-zinc-950/90 border border-white/[0.08] p-2.5 md:p-3 rounded-2xl">
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar md:flex-wrap pb-0.5 md:pb-0">
               {CATEGORIES.map((cat) => (
                 <button
@@ -588,12 +650,12 @@ export const MarketTab: React.FC<Props> = ({
                 return (
                   <div
                     key={c.id}
-                    className={`bg-zinc-900/85 border rounded-xl p-3 space-y-2.5 ${
+                    className={`bg-zinc-950/90 border rounded-2xl p-3.5 space-y-2.5 shadow-[0_6px_20px_rgba(0,0,0,0.35)] ${
                       ownedQty > 0
-                        ? 'border-sky-500/40'
+                        ? 'border-sky-500/45 shadow-[0_0_20px_rgba(14,165,233,0.08)]'
                         : status === 'crackdown'
                         ? 'border-rose-500/30 opacity-70'
-                        : 'border-zinc-800'
+                        : 'border-white/[0.08]'
                     }`}
                   >
                     {/* Card Header: Name + Badges | Price + vsAvg */}
@@ -814,10 +876,10 @@ export const MarketTab: React.FC<Props> = ({
             )}
           </div>
 
-          {/* ================= DESKTOP TABLE (>= 768px — UNCHANGED) ================= */}
-          <div className="hidden md:block bg-zinc-900/70 border border-zinc-800 rounded-xl overflow-x-auto">
+          {/* ================= DESKTOP TABLE (>= 768px) ================= */}
+          <div className="hidden md:block bg-zinc-950/90 border border-white/[0.08] rounded-2xl overflow-x-auto shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
             <table className="w-full text-xs text-start">
-              <thead className="bg-zinc-950/80 text-zinc-400 border-b border-zinc-800">
+              <thead className="bg-zinc-900/80 text-zinc-400 border-b border-white/[0.07]">
                 <tr>
                   <th className="p-2.5 text-start">{isAr ? 'السلعة' : 'Commodity'}</th>
                   <th className="p-2.5 text-start whitespace-nowrap">{isAr ? 'السعر' : 'Price'}</th>
@@ -1056,7 +1118,7 @@ export const MarketTab: React.FC<Props> = ({
       {subView === 'stash' && (
         <div className="space-y-3 md:space-y-4 text-xs">
           {/* Stash Header & Cartel Pricing Policy */}
-          <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-3.5 md:p-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3">
+          <div className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
             <div>
               <h3 className="text-sm font-bold text-amber-300 flex items-center gap-1.5">
                 <Warehouse className="w-4 h-4 shrink-0" />
@@ -1328,7 +1390,7 @@ export const MarketTab: React.FC<Props> = ({
         <div className="space-y-3 md:space-y-4 text-xs">
           {/* Post a Wholesale Lot */}
           {onPostWholesale && (
-            <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-3.5 md:p-4 space-y-3">
+            <div className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 space-y-3 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
               <div className="font-bold text-sm text-sky-300">
                 {isAr
                   ? `طرح شحنة جملة في ${city?.nameAr} (يشتريها السماسرة أو اللاعبون الأونلاين)`
@@ -1603,7 +1665,7 @@ export const MarketTab: React.FC<Props> = ({
       {/* ================= SUBVIEW 4: CARTEL BULK MARKET (CONTAINERS & ARMED CONVOYS) ================= */}
       {subView === 'bulk' && (
         <div className="space-y-3 text-xs">
-          <div className="bg-zinc-900/90 border border-fuchsia-500/35 rounded-xl p-4 space-y-3">
+          <div className="bg-zinc-950/90 border border-fuchsia-500/35 rounded-2xl p-4 space-y-3 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="font-black text-sm text-fuchsia-300 flex items-center gap-1.5">
@@ -1694,9 +1756,9 @@ export const MarketTab: React.FC<Props> = ({
                 return (
                   <div
                     key={t.id}
-                    className={`bg-zinc-900/90 border rounded-xl p-3.5 space-y-2.5 ${
+                    className={`bg-zinc-950/90 border rounded-2xl p-4 space-y-3 transition hover:border-white/[0.16] ${
                       t.vipOnly
-                        ? 'border-amber-500/50'
+                        ? 'border-amber-500/50 shadow-[0_0_24px_rgba(245,158,11,0.08)]'
                         : isBuy
                         ? 'border-sky-500/35'
                         : 'border-emerald-500/35'
