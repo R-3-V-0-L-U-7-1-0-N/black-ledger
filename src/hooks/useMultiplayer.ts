@@ -9,6 +9,24 @@ import { getServerUrl } from '../utils/serverConfig';
 
 const PLAYER_ID_KEY = 'black_ledger_mp_player_id';
 const AUTH_TOKENS_KEY = 'black_ledger_mp_auth_tokens';
+const ACTIVE_ROOM_KEY = 'black_ledger_mp_active_room';
+
+function getStoredActiveRoom(): string | null {
+  try {
+    return sessionStorage.getItem(ACTIVE_ROOM_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+function setStoredActiveRoom(code: string | null): void {
+  try {
+    if (code) sessionStorage.setItem(ACTIVE_ROOM_KEY, code);
+    else sessionStorage.removeItem(ACTIVE_ROOM_KEY);
+  } catch {
+    // Ignore storage errors in restricted WebViews
+  }
+}
 
 export interface MpRoomState {
   code: string;
@@ -121,6 +139,9 @@ export function useMultiplayer({
   useEffect(() => {
     activeRoomCodeRef.current = mpRoom?.code ?? null;
     activeAuthTokenRef.current = mpRoom?.myAuthToken ?? '';
+    if (mpRoom?.code) {
+      setStoredActiveRoom(mpRoom.code);
+    }
   }, [mpRoom?.code, mpRoom?.myAuthToken]);
 
   useEffect(() => {
@@ -147,9 +168,27 @@ export function useMultiplayer({
   }, []);
 
   useEffect(() => {
+    // Auto-Rejoin on browser reload if this tab has an active room + stored auth token
+    const savedCode = getStoredActiveRoom();
+    if (savedCode) {
+      const savedToken = getStoredToken(savedCode);
+      if (savedToken) {
+        activeRoomCodeRef.current = savedCode;
+        activeAuthTokenRef.current = savedToken;
+        const sock = ensureSocket();
+        if (sock.connected) {
+          sock.emit('rejoin_room', {
+            code: savedCode,
+            playerId: playerIdRef.current,
+            authToken: savedToken,
+          });
+        }
+      }
+    }
     return () => {
       socketRef.current?.disconnect();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Auto-Ready timer in Multiplayer mode
@@ -443,6 +482,7 @@ export function useMultiplayer({
     socketRef.current = null;
     activeRoomCodeRef.current = null;
     activeAuthTokenRef.current = '';
+    setStoredActiveRoom(null);
     chatInitRoomRef.current = null;
     lastSeenChatIdRef.current = null;
     lastMpDayRef.current = null;

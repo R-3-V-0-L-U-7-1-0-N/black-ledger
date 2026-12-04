@@ -101,9 +101,19 @@ export function getPlayerHeatFloor(
 ): number {
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const netWorth = getNetWorth(state, actorId);
-  if (netWorth >= 10_000_000) return diff.heatFloorTenMil;
-  if (netWorth >= 1_000_000) return diff.heatFloorMillion;
-  return 0;
+  const baseFloor =
+    netWorth >= 10_000_000
+      ? diff.heatFloorTenMil
+      : netWorth >= 1_000_000
+      ? diff.heatFloorMillion
+      : 0;
+  if (baseFloor <= 0) return 0;
+
+  // Heat 2.0: Legal Front cover legitimately shields clean/established wealth from forced Street Heat.
+  // Front Lv.0 = 100% of base floor (unshielded street cash), Lv.1..4 = -20% per level, Lv.5 = 0% forced Street Heat.
+  const frontLv = Math.max(0, Math.min(5, Math.floor(state.frontLevel || 0)));
+  const coverMult = Math.max(0, 1 - frontLv * 0.2);
+  return Math.round(baseFloor * coverMult * 10) / 10;
 }
 
 function getPocketCargoLiveValue(state: GameState): number {

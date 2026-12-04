@@ -129,18 +129,19 @@ describe('Counter-Surveillance & Heat Countermeasures (v7)', () => {
     expect(normalizeLedgerState(after.ledger).entries.some((e) => e.kind === 'heat_scapegoat')).toBe(true);
   });
 
-  it('respects Millionaire Heat Floor on Legendary (never drops below 32% at $1M+ NW)', () => {
+  it('respects Millionaire Heat Floor on Legendary with Heat 2.0 Legal Front cover', () => {
     let leg = createInitialState('90d', 7704, 'legendary');
     leg = {
       ...leg,
-      heat: 40,
+      heat: 30,
       cleanCash: 1_500_000,
       debt: 0,
       frontLevel: 2,
       gang: normalizeGangState({ ...leg.gang, hasLawyer: true, hasSafeHouse: true }),
     };
 
+    // Heat 2.0: Legendary $1M base floor is 32%, reduced by 40% at Front Lv.2 -> 19.2%
     const afterBurn = burnFederalDossier(leg);
-    expect(afterBurn.heat).toBe(32); // Clamped to Legendary $1M floor!
+    expect(afterBurn.heat).toBe(19.2);
   });
 });

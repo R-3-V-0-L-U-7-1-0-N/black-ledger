@@ -104,6 +104,7 @@ import {
   HEAT_OPS_CONFIG,
   createInitialHeatOps,
   getEffectiveGoDarkDailyCool,
+  getPlayerHeatFloor,
   isLayingLow,
   normalizeHeatOpsState,
 } from './heatOps';
@@ -420,6 +421,59 @@ export function calculateNetWorth(state: GameState, actorId: string = 'player'):
   return getNetWorth(state, actorId);
 }
 
+/**
+ * Heat 2.0 — Operational Noise Engine:
+ * Replaces explosive linear/power spikes with realistic 3-tier Volume Shock
+ * (Quiet <=15% city capacity, Medium 15%-45%, Loud/Flood >45%), log-scaled value,
+ * Legal Front operational cover (-5% per level), and Gang stealth reduction.
+ */
+export function computeTradeHeatGain(params: {
+  qty: number;
+  weightPerUnit: number;
+  tradeValue: number;
+  itemHeatFactor: number;
+  cityMarketCapacity: number;
+  cityPoliceMult: number;
+  eventPoliceMult: number;
+  diffHeatGainMult: number;
+  stealthMult: number;
+  frontLevel: number;
+  isSell: boolean;
+}): number {
+  const cap = Math.max(20, params.cityMarketCapacity || 100);
+  const marketShare = params.qty / cap;
+
+  // 3 realistic operational environments: Quiet (Ghost Ops) / Medium / Loud (Flood)
+  let volumeShock: number;
+  if (marketShare <= 0.15) {
+    volumeShock = 0.28 + (marketShare / 0.15) * 0.22; // 0.28x -> 0.50x
+  } else if (marketShare <= 0.45) {
+    volumeShock = 0.50 + ((marketShare - 0.15) / 0.3) * 0.65; // 0.50x -> 1.15x
+  } else {
+    volumeShock = Math.min(2.6, 1.15 + ((marketShare - 0.45) / 0.55) * 1.45); // 1.15x -> 2.60x
+  }
+
+  const baseNoise =
+    Math.log10(1 + Math.max(0, params.tradeValue) / 14_000) * (params.isSell ? 2.5 : 2.0) +
+    Math.sqrt(Math.max(0, params.qty * params.weightPerUnit)) * (params.isSell ? 0.34 : 0.26);
+
+  const frontCoverMult = Math.max(0.75, 1 - Math.max(0, Math.min(5, params.frontLevel || 0)) * 0.05);
+
+  const raw =
+    baseNoise *
+    volumeShock *
+    params.itemHeatFactor *
+    params.cityPoliceMult *
+    params.eventPoliceMult *
+    params.diffHeatGainMult *
+    params.stealthMult *
+    frontCoverMult;
+
+  // Cap single trade heat jump so one normal transaction never teleports Heat straight to 100
+  const maxSingleTrade = marketShare > 0.6 ? 34 : 24;
+  return Math.max(0.1, Math.min(maxSingleTrade, Math.round(raw * 10) / 10));
+}
+
 export function buyCommodity(
   state: GameState,
   commodityId: string,
@@ -466,16 +520,20 @@ export function buyCommodity(
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const stealthMult = 1 - getDistributionStealthReduction(state.gang);
 
-  const volumeHeat = actualQty * item.weight * 0.08;
-  const valueHeat = Math.pow(cost / 12000, 0.78) * 3.2;
   const evPolMult = getCityCustomsEventModifiers(state.mapEvents, state.cityId).policeMult;
-  const heatGain =
-    (volumeHeat + valueHeat) *
-    item.heatFactor *
-    city.policeMult *
-    evPolMult *
-    diff.heatGainMult *
-    stealthMult;
+  const heatGain = computeTradeHeatGain({
+    qty: actualQty,
+    weightPerUnit: item.weight,
+    tradeValue: cost,
+    itemHeatFactor: item.heatFactor,
+    cityMarketCapacity: city.marketCapacity,
+    cityPoliceMult: city.policeMult,
+    eventPoliceMult: evPolMult,
+    diffHeatGainMult: diff.heatGainMult,
+    stealthMult,
+    frontLevel: state.frontLevel,
+    isSell: false,
+  });
 
   const nextSat = applyTradeSaturation(
     state.saturation,
@@ -582,16 +640,20 @@ export function sellCommodity(
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const stealthMult = 1 - getDistributionStealthReduction(state.gang);
 
-  const volumeHeat = actualQty * item.weight * 0.1;
-  const valueHeat = Math.pow(revenue / 10000, 0.8) * 3.8;
   const evPolMult = getCityCustomsEventModifiers(state.mapEvents, state.cityId).policeMult;
-  const heatGain =
-    (volumeHeat + valueHeat) *
-    item.heatFactor *
-    city.policeMult *
-    evPolMult *
-    diff.heatGainMult *
-    stealthMult;
+  const heatGain = computeTradeHeatGain({
+    qty: actualQty,
+    weightPerUnit: item.weight,
+    tradeValue: revenue,
+    itemHeatFactor: item.heatFactor,
+    cityMarketCapacity: city.marketCapacity,
+    cityPoliceMult: city.policeMult,
+    eventPoliceMult: evPolMult,
+    diffHeatGainMult: diff.heatGainMult,
+    stealthMult,
+    frontLevel: state.frontLevel,
+    isSell: true,
+  });
 
   const nextSat = applyTradeSaturation(
     state.saturation,
@@ -2378,7 +2440,11 @@ export function advanceDays(
     let dayDebtInterest = 0;
     if (current.debt > 0) {
       const prevDebt = current.debt;
-      current.debt = Math.round(current.debt * (1 + current.debtInterestRate));
+      const effectiveDebtRate =
+        current.difficulty === 'legendary' && current.day <= 5
+          ? current.debtInterestRate * 0.5
+          : current.debtInterestRate;
+      current.debt = Math.round(current.debt * (1 + effectiveDebtRate));
       dayDebtInterest = Math.max(0, current.debt - prevDebt);
     }
 
@@ -2560,14 +2626,9 @@ export function advanceDays(
       current = appendLog(collRes.nextState, 'danger', collRes.logAr, collRes.logEn);
     }
 
-    // Heat cooling & Route Heat decay
+    // Heat cooling & Route Heat decay (Heat 2.0: Legal Front shields established wealth from forced Street Heat)
     const netWorth = calculateNetWorth(current, actorId);
-    const heatFloor =
-      netWorth >= 10_000_000
-        ? diff.heatFloorTenMil
-        : netWorth >= 1_000_000
-        ? diff.heatFloorMillion
-        : 0;
+    const heatFloor = getPlayerHeatFloor(current, actorId);
 
     // Capture Heat BEFORE tonight's cooling so 85%+ FBI Manhunts cannot be dodged via +7d or Go Dark cooling order
     const preCoolHeat = current.heat;
@@ -2593,6 +2654,47 @@ export function advanceDays(
       1,
       current.gang.hasDriver ? 1 : 0
     );
+
+    // Anti-Passive Retirement Loophole (Power Vacuum Extortion):
+    // Millionaires ($2M+) who disband their entire gang (<120 FP) to coast on Bonds risk rival extortion.
+    if (
+      netWorth >= 2_000_000 &&
+      !layingLowToday &&
+      !isInTransitToday &&
+      !current.activeRaid &&
+      !current.activeTrial
+    ) {
+      const fp = getActiveFirepower(current);
+      if (fp < 120) {
+        const extRoll = nextRand(current.prngState);
+        current.prngState = extRoll.nextState;
+        if (extRoll.value < 0.12) {
+          const liquidPool = current.dirtyCash + current.cleanCash + current.bank.checking;
+          const tribute = Math.min(75_000, Math.max(5_000, Math.round(liquidPool * 0.015)));
+          if (liquidPool >= tribute) {
+            let rem = tribute;
+            const takeDirty = Math.min(current.dirtyCash, rem);
+            current.dirtyCash -= takeDirty;
+            rem -= takeDirty;
+            const takeClean = Math.min(current.cleanCash, rem);
+            current.cleanCash -= takeClean;
+            rem -= takeClean;
+            if (rem > 0) {
+              current.bank = {
+                ...current.bank,
+                checking: Math.max(0, current.bank.checking - rem),
+              };
+            }
+            current = appendLog(
+              current,
+              'warn',
+              `⚠️ فراغ أمني: عصابة منافسة فرضت إتاوة حماية (-$${tribute.toLocaleString()}) لضعف ردع عصابتك (${fp} FP)!`,
+              `⚠️ Power Vacuum: Rival syndicate extorted $${tribute.toLocaleString()} due to weak gang deterrence (${fp} FP)!`
+            );
+          }
+        }
+      }
+    }
 
     // Saturation decay & 7 Rivals (Market Makers) + Godfather Council turn (once per room turn!)
     let councilDirtyCashDelta = 0;
