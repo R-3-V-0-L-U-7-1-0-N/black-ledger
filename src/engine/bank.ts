@@ -362,7 +362,6 @@ export function withdrawOffshore(state: GameState, amount: number): GameState {
   const net = amt - fee;
   const feePct = Math.round(feeRate * 100);
 
-  // Realistic AML Wire Threshold: massive single offshore repatriations above Front-backed cap raise Audit Suspicion
   const safeWireCap = 250_000 + Math.max(0, state.frontLevel || 0) * 150_000;
   const excessWire = Math.max(0, amt - safeWireCap);
   const wireSuspGain =

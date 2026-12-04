@@ -129,19 +129,29 @@ describe('Counter-Surveillance & Heat Countermeasures (v7)', () => {
     expect(normalizeLedgerState(after.ledger).entries.some((e) => e.kind === 'heat_scapegoat')).toBe(true);
   });
 
-  it('respects Millionaire Heat Floor on Legendary with Heat 2.0 Legal Front cover', () => {
+  it('Heat 3.0: respects temporary Post-Firefight Aftermath floor and cools to 0% when calm', () => {
     let leg = createInitialState('90d', 7704, 'legendary');
     leg = {
       ...leg,
-      heat: 30,
+      heat: 35,
       cleanCash: 1_500_000,
       debt: 0,
       frontLevel: 2,
       gang: normalizeGangState({ ...leg.gang, hasLawyer: true, hasSafeHouse: true }),
+      wanted: {
+        points: 400,
+        identified: true,
+        timesArrested: 1,
+        calmStreakDays: 0,
+        aftermathFloor: 25,
+        aftermathDaysLeft: 3,
+        leverageFiles: [],
+        compromisedOfficials: [],
+      },
     };
 
-    // Heat 2.0: Legendary $1M base floor is 32%, reduced by 40% at Front Lv.2 -> 19.2%
     const afterBurn = burnFederalDossier(leg);
-    expect(afterBurn.heat).toBe(19.2);
+    expect(afterBurn.heat).toBe(25); // Clamped to temporary Post-Firefight Aftermath floor
+    expect(afterBurn.wanted!.points).toBe(240); // Burn Dossier also cuts -160 Wanted Points
   });
 });

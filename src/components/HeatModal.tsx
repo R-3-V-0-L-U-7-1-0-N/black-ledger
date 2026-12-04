@@ -158,7 +158,7 @@ export const HeatModal: React.FC<Props> = ({
 
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5">
               <div className="text-[10px] text-zinc-500 font-sans">
-                {isAr ? 'أرضية الثروة' : 'Heat Floor'}
+                {isAr ? 'أرضية ظرفية' : 'Active Floor'}
               </div>
               <div className="text-sm font-black text-sky-300">
                 {ops.heatFloor}%

@@ -55,6 +55,7 @@ import {
   getCargoCapacity,
   getCargoUsed,
   getCustomsBribeCost,
+  getEffectiveBrokerTax,
   getHeatEffects,
   getNetWorth,
   getRouteKey,
@@ -69,6 +70,18 @@ import {
 } from './economy';
 import { processDailyBankTick } from './bank';
 import { createRaidEncounter, getActiveFirepower } from './combat';
+import {
+  createInitialWanted,
+  getPlayerWantedStars,
+  getWantedHeatSensitivity,
+  isWantedNoFlyActive,
+  processDailyWantedTick,
+} from './wanted';
+import {
+  createInitialUnderworldRep,
+  getPlayerUnderworldAlignment,
+  shiftUnderworldRep,
+} from './underworld';
 import {
   createInitialCouncil,
   createInitialRivals,
@@ -174,7 +187,7 @@ export function createInitialState(
     dirtyCash: diff.startDirtyCash,
     cleanCash: diff.startCleanCash,
     debt: diff.startDebt,
-    debtInterestRate: Number((cfg.debtInterest * diff.debtInterestMult).toFixed(4)),
+    debtInterestRate: Number(Math.min(0.035, cfg.debtInterest * diff.debtInterestMult).toFixed(4)),
 
     heat: 5,
     suspicion: 0,
@@ -221,6 +234,8 @@ export function createInitialState(
     loanShark: createInitialLoanShark(),
     ledger: createInitialLedger(),
     heatOps: createInitialHeatOps(),
+    wanted: createInitialWanted(),
+    underworldRep: createInitialUnderworldRep(),
     mapEvents: createInitialMapEvents(seed),
 
     activeRaid: null,
@@ -422,10 +437,12 @@ export function calculateNetWorth(state: GameState, actorId: string = 'player'):
 }
 
 /**
- * Heat 2.0 — Operational Noise Engine:
- * Replaces explosive linear/power spikes with realistic 3-tier Volume Shock
- * (Quiet <=15% city capacity, Medium 15%-45%, Loud/Flood >45%), log-scaled value,
- * Legal Front operational cover (-5% per level), and Gang stealth reduction.
+ * Heat 3.0 — Operational Noise Engine:
+ * 3 realistic trade environments:
+ *  - Quiet / Ghost Ops (<=15% city capacity): 0.25x..0.50x (daily cooling absorbs it)
+ *  - Medium / Calculated Risk (15%-45%): 0.50x..1.15x
+ *  - Loud / City Flood (>45%): up to 2.50x (capped so one deal never teleports Heat to 100%)
+ * Wanted Stars amplify street sensitivity (+12%/star) without locking an eternal floor.
  */
 export function computeTradeHeatGain(params: {
   qty: number;
@@ -437,27 +454,27 @@ export function computeTradeHeatGain(params: {
   eventPoliceMult: number;
   diffHeatGainMult: number;
   stealthMult: number;
-  frontLevel: number;
+  wantedStars?: number;
   isSell: boolean;
 }): number {
   const cap = Math.max(20, params.cityMarketCapacity || 100);
   const marketShare = params.qty / cap;
 
-  // 3 realistic operational environments: Quiet (Ghost Ops) / Medium / Loud (Flood)
   let volumeShock: number;
   if (marketShare <= 0.15) {
-    volumeShock = 0.28 + (marketShare / 0.15) * 0.22; // 0.28x -> 0.50x
+    volumeShock = 0.25 + (marketShare / 0.15) * 0.25;
   } else if (marketShare <= 0.45) {
-    volumeShock = 0.50 + ((marketShare - 0.15) / 0.3) * 0.65; // 0.50x -> 1.15x
+    volumeShock = 0.5 + ((marketShare - 0.15) / 0.3) * 0.65;
   } else {
-    volumeShock = Math.min(2.6, 1.15 + ((marketShare - 0.45) / 0.55) * 1.45); // 1.15x -> 2.60x
+    volumeShock = Math.min(2.5, 1.15 + ((marketShare - 0.45) / 0.55) * 1.35);
   }
 
   const baseNoise =
-    Math.log10(1 + Math.max(0, params.tradeValue) / 14_000) * (params.isSell ? 2.5 : 2.0) +
-    Math.sqrt(Math.max(0, params.qty * params.weightPerUnit)) * (params.isSell ? 0.34 : 0.26);
+    Math.log10(1 + Math.max(0, params.tradeValue) / 15_000) * (params.isSell ? 2.4 : 1.9) +
+    Math.sqrt(Math.max(0, params.qty * params.weightPerUnit)) * (params.isSell ? 0.3 : 0.22);
 
-  const frontCoverMult = Math.max(0.75, 1 - Math.max(0, Math.min(5, params.frontLevel || 0)) * 0.05);
+  const stars = Math.max(0, Math.min(5, Math.floor(params.wantedStars || 0))) as 0 | 1 | 2 | 3 | 4 | 5;
+  const wantedSens = getWantedHeatSensitivity(stars);
 
   const raw =
     baseNoise *
@@ -466,11 +483,10 @@ export function computeTradeHeatGain(params: {
     params.cityPoliceMult *
     params.eventPoliceMult *
     params.diffHeatGainMult *
-    params.stealthMult *
-    frontCoverMult;
+    wantedSens *
+    params.stealthMult;
 
-  // Cap single trade heat jump so one normal transaction never teleports Heat straight to 100
-  const maxSingleTrade = marketShare > 0.6 ? 34 : 24;
+  const maxSingleTrade = marketShare > 0.6 ? 32 : 22;
   return Math.max(0.1, Math.min(maxSingleTrade, Math.round(raw * 10) / 10));
 }
 
@@ -489,8 +505,8 @@ export function buyCommodity(
   const actualQty = Math.min(safeQty, availableStock);
   if (actualQty <= 0) return state;
 
-  const heatFx = getHeatEffects(state.heat);
-  const effectiveUnitPrice = Math.round(entry.price * (1 + heatFx.brokerTax));
+  const brokerTax = getEffectiveBrokerTax(state);
+  const effectiveUnitPrice = Math.round(entry.price * (1 + brokerTax));
   const cost = effectiveUnitPrice * actualQty;
 
   const cap = getCargoCapacity(state);
@@ -531,7 +547,7 @@ export function buyCommodity(
     eventPoliceMult: evPolMult,
     diffHeatGainMult: diff.heatGainMult,
     stealthMult,
-    frontLevel: state.frontLevel,
+    wantedStars: getPlayerWantedStars(state),
     isSell: false,
   });
 
@@ -585,7 +601,7 @@ export function buyCommodity(
       heatDelta: Math.round(heatGain * 10) / 10,
       factors: buildTradeBuyFactors({
         marketPrice: entry.price,
-        brokerTaxRate: heatFx.brokerTax,
+        brokerTaxRate: brokerTax,
         effectiveUnitPrice,
         qty: actualQty,
         totalCost: cost,
@@ -614,7 +630,7 @@ export function sellCommodity(
   const actualQty = Math.min(safeQty, owned.qty, availableDemand);
   if (actualQty <= 0) return state;
 
-  const heatFx = getHeatEffects(state.heat);
+  const brokerTax = getEffectiveBrokerTax(state);
   const purityMult = owned.purity ?? 1;
   const thirstVal = entry.thirst ?? state.thirst?.[state.cityId]?.[commodityId] ?? 0;
   const policyMult =
@@ -624,7 +640,7 @@ export function sellCommodity(
 
   const effectiveUnitPrice = Math.max(
     1,
-    Math.round(entry.price * purityMult * policyMult * (1 - heatFx.brokerTax))
+    Math.round(entry.price * purityMult * policyMult * (1 - brokerTax))
   );
   const revenue = effectiveUnitPrice * actualQty;
 
@@ -651,7 +667,7 @@ export function sellCommodity(
     eventPoliceMult: evPolMult,
     diffHeatGainMult: diff.heatGainMult,
     stealthMult,
-    frontLevel: state.frontLevel,
+    wantedStars: getPlayerWantedStars(state),
     isSell: true,
   });
 
@@ -711,6 +727,16 @@ export function sellCommodity(
     );
   }
 
+  if (realizedProfit >= 2000 && revenue > 0 && realizedProfit / revenue >= 0.15) {
+    const uwGain = purityMult >= 1.15 ? 2 : 1;
+    nextState = shiftUnderworldRep(
+      nextState,
+      uwGain,
+      `صفقة تجارية نظيفة وموثوقة (${item.nameAr})`,
+      `Clean reliable trade (${item.nameEn})`
+    );
+  }
+
   return recordLedger(
     nextState,
     {
@@ -733,7 +759,7 @@ export function sellCommodity(
         marketPrice: entry.price,
         purityMult,
         policyMult,
-        brokerTaxRate: heatFx.brokerTax,
+        brokerTaxRate: brokerTax,
         effectiveUnitPrice,
         avgCost: owned.avgCost,
         qty: actualQty,
@@ -2308,7 +2334,7 @@ export function advanceDays(
     if (
       !skipTravelCost &&
       crossBorder &&
-      heatFx.internationalBlocked &&
+      (heatFx.internationalBlocked || isWantedNoFlyActive(current)) &&
       !current.gang.hasFakePassport &&
       !bribeApplicable
     ) {
@@ -2440,10 +2466,13 @@ export function advanceDays(
     let dayDebtInterest = 0;
     if (current.debt > 0) {
       const prevDebt = current.debt;
-      const effectiveDebtRate =
-        current.difficulty === 'legendary' && current.day <= 5
-          ? current.debtInterestRate * 0.5
-          : current.debtInterestRate;
+      const isOpeningGrace =
+        (current.difficulty === 'legendary' || current.difficulty === 'hard') &&
+        (current.durationMode === '30d' || current.durationMode === '90d') &&
+        current.day <= 4;
+      const effectiveDebtRate = isOpeningGrace
+        ? current.debtInterestRate * 0.5
+        : current.debtInterestRate;
       current.debt = Math.round(current.debt * (1 + effectiveDebtRate));
       dayDebtInterest = Math.max(0, current.debt - prevDebt);
     }
@@ -2626,7 +2655,7 @@ export function advanceDays(
       current = appendLog(collRes.nextState, 'danger', collRes.logAr, collRes.logEn);
     }
 
-    // Heat cooling & Route Heat decay (Heat 2.0: Legal Front shields established wealth from forced Street Heat)
+    // Heat 3.0 cooling (0% when calm; only temporary situational floors apply) & Route Heat decay
     const netWorth = calculateNetWorth(current, actorId);
     const heatFloor = getPlayerHeatFloor(current, actorId);
 
@@ -2645,9 +2674,10 @@ export function advanceDays(
     const rawCooledHeat = Math.round((current.heat - heatDecay) * 10) / 10;
     const clampedByHeatFloor = heatFloor > 0 && rawCooledHeat < heatFloor;
     current.heat = Math.max(heatFloor, rawCooledHeat);
+    const suspDecayTotal = (3 + (front.suspicionDecayBonus ?? 0)) * suspDecayMult;
     current.suspicion = Math.max(
       0,
-      Math.round((current.suspicion - 3 * suspDecayMult) * 10) / 10
+      Math.round((current.suspicion - suspDecayTotal) * 10) / 10
     );
     current.routeHeat = decayRouteHeat(
       current.routeHeat,
@@ -2655,14 +2685,21 @@ export function advanceDays(
       current.gang.hasDriver ? 1 : 0
     );
 
-    // Anti-Passive Retirement Loophole (Power Vacuum Extortion):
-    // Millionaires ($2M+) who disband their entire gang (<120 FP) to coast on Bonds risk rival extortion.
+    // 3-Pillar Daily Wanted Tick (Post-Firefight Aftermath decay + Lawyer-boosted Cold-Case Decay)
+    const durCfg = DURATION_CONFIGS[current.durationMode || '90d'];
+    current = processDailyWantedTick(current, {
+      layingLow: layingLowToday,
+      pacingMult: durCfg?.pacingMult ?? 1.0,
+    });
+
+    // Anti-Passive Retirement Loophole (Power Vacuum Extortion)
     if (
       netWorth >= 2_000_000 &&
       !layingLowToday &&
       !isInTransitToday &&
       !current.activeRaid &&
-      !current.activeTrial
+      !current.activeTrial &&
+      !getPlayerUnderworldAlignment(current).detersRivalExtortion
     ) {
       const fp = getActiveFirepower(current);
       if (fp < 120) {
@@ -2688,8 +2725,8 @@ export function advanceDays(
             current = appendLog(
               current,
               'warn',
-              `⚠️ فراغ أمني: عصابة منافسة فرضت إتاوة حماية (-$${tribute.toLocaleString()}) لضعف ردع عصابتك (${fp} FP)!`,
-              `⚠️ Power Vacuum: Rival syndicate extorted $${tribute.toLocaleString()} due to weak gang deterrence (${fp} FP)!`
+              `فراغ أمني: عصابة منافسة فرضت إتاوة حماية (-$${tribute.toLocaleString()}) لضعف ردع عصابتك (${fp} FP)!`,
+              `Power Vacuum: Rival syndicate extorted $${tribute.toLocaleString()} due to weak gang deterrence (${fp} FP)!`
             );
           }
         }
@@ -3116,7 +3153,11 @@ export function advanceDays(
       const rRaid = nextRand(current.prngState);
       current.prngState = rRaid.nextState;
       const baseRaidProb = raidHeatRef >= 85 ? 0.36 : raidHeatRef >= 70 ? 0.22 : 0.13;
-      const deterrenceMult = 1 - getActiveRaidDeterrence(getActiveFirepower(current));
+      const isFbiThreat = raidHeatRef >= 76 || getPlayerWantedStars(current) >= 3;
+      // Realistic Gang Perk: Street firepower deters Local Police (-40%), NOT Federal FBI Task Forces
+      const deterrenceMult = isFbiThreat
+        ? 1
+        : 1 - getActiveRaidDeterrence(getActiveFirepower(current));
       const rawRaidProb = Math.min(0.65, baseRaidProb * diff.raidProbMult * deterrenceMult);
       const hideMult =
         raidHeatRef >= 80
@@ -3125,7 +3166,7 @@ export function advanceDays(
       const raidProb = layingLowToday ? rawRaidProb * hideMult : rawRaidProb;
 
       if (rRaid.value < raidProb) {
-        const isFBI = raidHeatRef >= 76;
+        const isFBI = isFbiThreat;
         current.activeRaid = createRaidEncounter(
           current,
           isFBI ? 'fbi' : 'police',

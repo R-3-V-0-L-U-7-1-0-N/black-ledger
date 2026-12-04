@@ -22,6 +22,12 @@ import {
   getCityCustomsEventModifiers,
   getCityMarketEventModifiers,
 } from './worldEvents';
+import {
+  getPlayerWantedStars,
+  getWantedCustomsBonus,
+  isWantedNoFlyActive,
+} from './wanted';
+import { getPlayerUnderworldAlignment } from './underworld';
 
 export function getRouteKey(cityA: string, cityB: string): string {
   return [cityA, cityB].sort().join('__');
@@ -94,6 +100,12 @@ export function isCrossBorderRoute(
   return Boolean(current.isInternational || target.isInternational);
 }
 
+export function getEffectiveBrokerTax(state: GameState): number {
+  const heatTax = getHeatEffects(state.heat).brokerTax;
+  const uwDelta = getPlayerUnderworldAlignment(state).brokerTaxDelta;
+  return Math.max(0, Math.min(0.28, Number((heatTax + uwDelta).toFixed(3))));
+}
+
 export function doesCustomsBribeApply(
   state: GameState,
   targetCityId: string
@@ -102,7 +114,7 @@ export function doesCustomsBribeApply(
   const cargoUsed = getCargoUsed(state.inventory);
   if (cargoUsed > 0) return true;
   const heatFx = getHeatEffects(state.heat);
-  return heatFx.internationalBlocked && !state.gang.hasFakePassport;
+  return (heatFx.internationalBlocked || isWantedNoFlyActive(state)) && !state.gang.hasFakePassport;
 }
 
 export function getCargoUsed(inventory: GameState['inventory']): number {
@@ -449,7 +461,8 @@ export function calculateCustomsRisk(
 
   const baseRisk = Math.max(target.customsBaseRisk, current.customsBaseRisk * 0.72);
   const weightPenalty = Math.min(0.32, (cargoUsed / 350) * 0.16);
-  const heatPenalty = (state.heat / 100) * 0.25 + heatFx.customsBonus;
+  const wantedBonus = getWantedCustomsBonus(getPlayerWantedStars(state));
+  const heatPenalty = (state.heat / 100) * 0.25 + heatFx.customsBonus + wantedBonus;
 
   const routeKey = getRouteKey(state.cityId, targetCityId);
   const rHeat = state.routeHeat?.[routeKey] ?? 0;

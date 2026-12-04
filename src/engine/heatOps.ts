@@ -16,6 +16,12 @@ import {
 import { getCargoCapacity, getCargoUsed, getHeatEffects, getNetWorth } from './market';
 import { penalizeReputation } from './reputation';
 import { recordLedger } from './ledger';
+import {
+  WANTED_CONFIG,
+  normalizeWantedState,
+  reduceWantedPoints,
+} from './wanted';
+import { shiftUnderworldRep } from './underworld';
 
 export const HEAT_OPS_CONFIG = {
   // 1. Go Dark (Safe House Lay-Low — Day-by-Day)
@@ -95,25 +101,41 @@ export function isLayingLow(state: GameState): boolean {
   return (state.heatOps?.layingLowDaysLeft ?? 0) > 0;
 }
 
+/**
+ * Heat 3.0 — Zero Permanent Floors:
+ * Tactical Heat cools all the way to 0% in calm operations.
+ * Only temporary, situational causes hold a floor until the cause ends:
+ *  1) Post-Firefight Aftermath (18%-25% for 2-3 days after armed combat, 2x faster decay in Go Dark)
+ *  2) Active City DEA Crackdown event in current city (12%, clears on leaving city or event expiry)
+ *  3) Hot Pocket Contraband (>60% pocket capacity filled with high-heat drugs, 10%, clears on stash/sell)
+ */
 export function getPlayerHeatFloor(
   state: GameState,
-  actorId: string = 'player'
+  _actorId: string = 'player'
 ): number {
-  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
-  const netWorth = getNetWorth(state, actorId);
-  const baseFloor =
-    netWorth >= 10_000_000
-      ? diff.heatFloorTenMil
-      : netWorth >= 1_000_000
-      ? diff.heatFloorMillion
-      : 0;
-  if (baseFloor <= 0) return 0;
+  const w = normalizeWantedState(state.wanted);
+  const aftermathFloor = w.aftermathDaysLeft > 0 ? w.aftermathFloor : 0;
 
-  // Heat 2.0: Legal Front cover legitimately shields clean/established wealth from forced Street Heat.
-  // Front Lv.0 = 100% of base floor (unshielded street cash), Lv.1..4 = -20% per level, Lv.5 = 0% forced Street Heat.
-  const frontLv = Math.max(0, Math.min(5, Math.floor(state.frontLevel || 0)));
-  const coverMult = Math.max(0, 1 - frontLv * 0.2);
-  return Math.round(baseFloor * coverMult * 10) / 10;
+  const hasCityCrackdown = (state.mapEvents || []).some(
+    (ev) =>
+      ev.kind === 'dea_crackdown' &&
+      ev.cityId === state.cityId &&
+      ev.expiresDay >= state.day
+  );
+  const crackdownFloor = hasCityCrackdown ? 12 : 0;
+
+  let hotCargoWeight = 0;
+  for (const [cid, inv] of Object.entries(state.inventory || {})) {
+    if (!inv || inv.qty <= 0) continue;
+    const item = COMMODITY_MAP[cid];
+    if (item && item.heatFactor >= 1.35) {
+      hotCargoWeight += inv.qty * item.weight;
+    }
+  }
+  const pocketCap = Math.max(50, getCargoCapacity(state));
+  const hotCargoFloor = hotCargoWeight > pocketCap * 0.6 ? 10 : 0;
+
+  return Math.max(aftermathFloor, crackdownFloor, hotCargoFloor);
 }
 
 function getPocketCargoLiveValue(state: GameState): number {
@@ -266,7 +288,8 @@ export function getHeatOpsStatus(
       HEAT_OPS_CONFIG.dossierBaseCost + Math.max(0, netWorth) * HEAT_OPS_CONFIG.dossierWealthRate
     )
   );
-  const dossierCost = Math.round((baseDossier * heatFx.bribeMult * escMult) / 100) * 100;
+  const lawyerDiscountMult = normGang.hasLawyer ? 0.75 : 1.0;
+  const dossierCost = Math.round((baseDossier * heatFx.bribeMult * escMult * lawyerDiscountMult) / 100) * 100;
   const dossierCleanAvailable = state.cleanCash + state.bank.checking;
 
   let dossierLockAr = '';
@@ -532,6 +555,7 @@ export function burnFederalDossier(
     `Burned the Federal Dossier! Paid $${cost.toLocaleString()} (Clean/Checking) — Heat dropped -${dropped}% (+${HEAT_OPS_CONFIG.dossierSuspicionGain}% Suspicion).`
   );
 
+  next = reduceWantedPoints(next, WANTED_CONFIG.dossierWantedReduction);
   next = recordLedger(
     next,
     {
@@ -539,8 +563,8 @@ export function burnFederalDossier(
       kind: 'heat_burn_dossier',
       cityId: state.cityId,
       cashDelta: -cost,
-      titleAr: `طمس الملفات الفيدرالية (-${dropped}% Heat)`,
-      titleEn: `Burned Federal Dossier (-${dropped}% Heat)`,
+      titleAr: `طمس الملفات الفيدرالية (-${dropped}% Heat / -${WANTED_CONFIG.dossierWantedReduction} WP)`,
+      titleEn: `Burned Federal Dossier (-${dropped}% Heat / -${WANTED_CONFIG.dossierWantedReduction} WP)`,
       detailAr: `دُفع من الكاش النظيف/الجاري • +${HEAT_OPS_CONFIG.dossierSuspicionGain}% شك مالي`,
       detailEn: `Paid from Clean/Checking • +${HEAT_OPS_CONFIG.dossierSuspicionGain}% Audit Suspicion`,
       severity: 'warn',
@@ -685,6 +709,13 @@ export function executePreemptiveScapegoat(
     `Preemptive Scapegoat executed! Handed over crew & ${sacrificedUnits} cargo unit(s) — Heat plunged -${dropped}% (-${HEAT_OPS_CONFIG.scapegoatLoyaltyHit} Loyalty, -${HEAT_OPS_CONFIG.scapegoatRpPenalty} RP).`
   );
 
+  next = reduceWantedPoints(next, WANTED_CONFIG.scapegoatWantedReduction);
+  next = shiftUnderworldRep(
+    next,
+    -18,
+    'تسليم رجالك ككبش فداء (سمعة قاسية)',
+    'Sacrificed own crew as Preemptive Scapegoat'
+  );
   next = penalizeReputation(next, {
     flatPenalty: HEAT_OPS_CONFIG.scapegoatRpPenalty,
     reasonAr: 'تسليم رجالك وبضاعتك ككبش فداء استباقي',

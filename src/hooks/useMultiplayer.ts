@@ -24,7 +24,7 @@ function setStoredActiveRoom(code: string | null): void {
     if (code) sessionStorage.setItem(ACTIVE_ROOM_KEY, code);
     else sessionStorage.removeItem(ACTIVE_ROOM_KEY);
   } catch {
-    // Ignore storage errors in restricted WebViews
+    // Ignore storage errors
   }
 }
 
@@ -168,7 +168,6 @@ export function useMultiplayer({
   }, []);
 
   useEffect(() => {
-    // Auto-Rejoin on browser reload if this tab has an active room + stored auth token
     const savedCode = getStoredActiveRoom();
     if (savedCode) {
       const savedToken = getStoredToken(savedCode);

@@ -516,6 +516,67 @@ export interface HeatOpsState {
   scapegoatCooldownUntil: number; // Day when Preemptive Scapegoat is available again
 }
 
+// === 3-Pillar Security & Perception Architecture ===
+
+export type WantedStars = 0 | 1 | 2 | 3 | 4 | 5;
+export type LeverageTier = 1 | 2 | 3;
+export type LawAgencyId = 'local_pd' | 'customs_dea' | 'fbi' | 'interpol';
+
+export interface LeverageFile {
+  id: string;
+  agency: LawAgencyId;
+  tier: LeverageTier;
+  acquiredDay: number;
+  labelAr: string;
+  labelEn: string;
+}
+
+export interface CompromisedOfficial {
+  agency: LawAgencyId;
+  untilDay: number;
+  strength: number; // 0.25..0.55 suppression factor
+}
+
+export interface WantedState {
+  /** Institutional Wanted Points (0..1000) -> derives 0★..5★ */
+  points: number;
+  /** Identification Gate: only true after an actual arrest/identification */
+  identified: boolean;
+  /** Total times actually arrested */
+  timesArrested: number;
+  /** Consecutive calm days (Heat <= 20%) driving slow Cold-Case Decay */
+  calmStreakDays: number;
+  /** Temporary Post-Firefight tactical Heat floor (0 when calm; clears in 2-3 days) */
+  aftermathFloor: number;
+  /** Remaining days on temporary Post-Firefight Aftermath floor */
+  aftermathDaysLeft: number;
+  /** Collected Kompromat/Blackmail files for Law Enforcement Hub (Phase 2) */
+  leverageFiles: LeverageFile[];
+  /** Currently compromised officials suppressing agency pressure (Phase 2) */
+  compromisedOfficials: CompromisedOfficial[];
+}
+
+export type UnderworldAlignmentTier =
+  | 'infamous'
+  | 'ruthless'
+  | 'neutral'
+  | 'trusted'
+  | 'revered';
+
+export interface UnderworldRepEvent {
+  id: string;
+  day: number;
+  delta: number;
+  reasonAr: string;
+  reasonEn: string;
+}
+
+export interface UnderworldRepState {
+  /** Bipolar underworld standing: -100 (The Infamous) <-- 0 (Neutral) --> +100 (The Revered) */
+  score: number;
+  history: UnderworldRepEvent[];
+}
+
 export interface GameState {
   seed: number;
   prngState: number;
@@ -562,6 +623,8 @@ export interface GameState {
   loanShark?: LoanSharkState;
   ledger?: LedgerState;
   heatOps?: HeatOpsState;
+  wanted?: WantedState;
+  underworldRep?: UnderworldRepState;
   mapEvents?: GlobalMapEvent[];
 
   activeRaid: RaidEncounter | null;

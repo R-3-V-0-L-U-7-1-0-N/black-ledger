@@ -201,7 +201,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
               <th className="p-2.5 text-start">{isAr ? 'الدين (فائدة)' : 'Debt (Int)'}</th>
               <th className="p-2.5 text-start">{isAr ? 'حرارة/جمارك/مداهمة' : 'Heat/Cust/Raid'}</th>
               <th className="p-2.5 text-start">{isAr ? 'المخزون' : 'Stock'}</th>
-              <th className="p-2.5 text-start">{isAr ? 'أرضية $1M/$10M' : 'Floor $1M/$10M'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'أرضية دائمة' : 'Eternal Floor'}</th>
               <th className="p-2.5 text-start">{isAr ? 'الطوارئ' : 'Lifelines'}</th>
             </tr>
           </thead>
@@ -219,8 +219,8 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
                   {d.heatGainMult}× / {d.customsRiskMult}× / {d.raidProbMult}×
                 </td>
                 <td className="p-2.5 font-mono">{d.stockMult}×</td>
-                <td className="p-2.5 font-mono">
-                  {d.heatFloorMillion}% / {d.heatFloorTenMil}%
+                <td className="p-2.5 font-mono text-emerald-400">
+                  {isAr ? '0% (ظرفي)' : '0% (Dynamic)'}
                 </td>
                 <td className="p-2.5">
                   {d.allowLoanShark && d.allowStreetHustle
@@ -267,7 +267,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
                 <td className="p-2.5 font-mono">{cfg.days ?? '∞'}</td>
                 <td className="p-2.5 font-mono">{(cfg.debtInterest * 100).toFixed(2)}%</td>
                 <td className="p-2.5 font-mono text-rose-300">
-                  {(cfg.debtInterest * 1.6 * 100).toFixed(2)}%
+                  {(Math.min(0.035, cfg.debtInterest * 1.6) * 100).toFixed(2)}%
                 </td>
               </tr>
             ))}
@@ -446,7 +446,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
               <th className="p-2 text-start">{isAr ? 'سقف الغسيل/يوم' : 'Safe Cap/d'}</th>
               <th className="p-2 text-start">{isAr ? 'العمولة' : 'Fee'}</th>
               <th className="p-2 text-start">{isAr ? 'مصروف / دخل' : 'Upkeep / Income'}</th>
-              <th className="p-2 text-start">{isAr ? 'جمارك / تبريد' : 'Cust / Cool'}</th>
+              <th className="p-2 text-start">{isAr ? 'جمارك / درع Wanted' : 'Cust / Wanted'}</th>
               <th className="p-2 text-start">{isAr ? 'مصانع / حراس' : 'Assets / Enf'}</th>
             </tr>
           </thead>
@@ -464,7 +464,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
                   <span className="text-emerald-300">+${f.passiveIncome.toLocaleString()}</span>
                 </td>
                 <td className="p-2 font-mono">
-                  -{Math.round(f.customsReduction * 100)}% / -{f.heatDecayBonus}
+                  -{Math.round(f.customsReduction * 100)}% / -{Math.round((f.wantedShieldPct ?? 0) * 100)}%
                 </td>
                 <td className="p-2 font-mono text-amber-300">
                   {getMaxAssets(f.level)} / {getMaxEnforcers(f.level)}

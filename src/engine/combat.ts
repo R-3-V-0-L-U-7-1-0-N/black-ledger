@@ -35,6 +35,12 @@ import {
   getNetWorth,
 } from './market';
 import { getPlayerHeatFloor, normalizeHeatOpsState } from './heatOps';
+import {
+  addWantedPoints,
+  applyPostFirefightAftermath,
+  reduceWantedPoints,
+} from './wanted';
+import { shiftUnderworldRep } from './underworld';
 
 export interface WeaponAssignment {
   rankId: CombatRankId;
@@ -868,7 +874,7 @@ export function resolveRaidChoice(
           ? ` • slipped away inside ${curCity?.nameEn || state.cityId}`
           : '';
 
-      const escapedState = recordLedger(
+      const escapedWithIntel = addWantedPoints(
         {
           ...state,
           ...relocated,
@@ -878,6 +884,11 @@ export function resolveRaidChoice(
           heatOps: clearLayingLowState(state),
           activeRaid: null,
         },
+        raid.agency === 'fbi' ? 40 : 20,
+        { identifyOnAdd: false, frontCoverApplies: true, godfatherApplies: true, actorId }
+      );
+      const escapedState = recordLedger(
+        escapedWithIntel,
         {
           category: 'gang',
           kind: 'raid_escape',
@@ -939,6 +950,19 @@ export function resolveRaidChoice(
         assets: clampAssetGarrisons(state.assets, attr.nextGang.enforcers),
         activeRaid: null,
       };
+      winState = applyPostFirefightAftermath(winState, raid.agency);
+      winState = addWantedPoints(winState, raid.agency === 'fbi' ? 90 : 45, {
+        identifyOnAdd: false,
+        frontCoverApplies: true,
+        godfatherApplies: true,
+        actorId,
+      });
+      winState = shiftUnderworldRep(
+        winState,
+        raid.agency === 'fbi' ? -14 : -8,
+        raid.agency === 'fbi' ? 'اشتباك دموي ضد الـ FBI' : 'اشتباك مسلح ضد الشرطة',
+        raid.agency === 'fbi' ? 'Bloody firefight victory vs FBI' : 'Armed firefight victory vs Police'
+      );
       winState = awardReputation(
         winState,
         raid.agency === 'fbi' ? 140 : 60,
@@ -1119,8 +1143,14 @@ export function resolveRaidChoice(
         actorId,
       }
     );
+    const fg3Pillar = shiftUnderworldRep(
+      reduceWantedPoints(fgState, 120),
+      -15,
+      'التضحية بكبش فداء من عصابتك',
+      'Sacrificed crew member as Fall Guy'
+    );
     const fgLogged = recordLedger(
-      fgState,
+      fg3Pillar,
       {
         category: 'gang',
         kind: 'fallguy',
@@ -1310,7 +1340,7 @@ function initiateLegalCase(
     reasonEn,
   };
 
-  const arrestedState = recordLedger(
+  const identifiedOnArrest = addWantedPoints(
     {
       ...state,
       prngState: rng,
@@ -1320,6 +1350,11 @@ function initiateLegalCase(
       activeRaid: null,
       activeTrial: legalCase,
     },
+    isFBI ? 180 : 95,
+    { identifyOnAdd: true, countArrest: true, frontCoverApplies: true }
+  );
+  const arrestedState = recordLedger(
+    identifiedOnArrest,
     {
       category: 'gang',
       kind: 'arrest_seizure',
@@ -1606,9 +1641,15 @@ export function resolveTrialChoice(
     );
     const normGang = normalizeGangState(state.gang);
 
+    const flippedBase = shiftUnderworldRep(
+      reduceWantedPoints(state, 140),
+      -35,
+      `وشاية فيدرالية ضد ${target.nameAr}`,
+      `Turned informant against ${target.nameEn}`
+    );
     const flippedState = penalizeReputation(
       {
-        ...state,
+        ...flippedBase,
         ...relocated,
         dirtyCash: paid ? paid.dirtyCash : state.dirtyCash,
         cleanCash: paid ? paid.cleanCash : state.cleanCash,
@@ -1770,6 +1811,10 @@ export function resolveTrialChoice(
         actorId,
       }
     );
+    prisonState = addWantedPoints(prisonState, 120, {
+      identifyOnAdd: true,
+      frontCoverApplies: false,
+    });
     prisonState = recordLedger(
       prisonState,
       {

@@ -157,8 +157,8 @@ export const CODEX_PAGES: CodexPage[] = [
     categoryEn: 'Fundamentals',
     titleAr: 'مستويات الصعوبة ومدد الجولات',
     titleEn: 'Difficulties & Run Durations',
-    subtitleAr: 'المقارنة الكاملة بين Easy وMedium وHard وLegendary وأرضية الحرارة للمليونيرات',
-    subtitleEn: 'Full breakdown of all 4 difficulties, 7 durations, and millionaire Heat floors',
+    subtitleAr: 'المقارنة الكاملة بين Easy وMedium وHard وLegendary والمنظومة الأمنية الثلاثية الجديدة',
+    subtitleEn: 'Full breakdown of all 4 difficulties, 7 durations, and the 3-Pillar Security Architecture',
     sections: [
       {
         headingAr: '1. كيف تغيّر الصعوبة قواعد اللعبة؟',
@@ -169,23 +169,23 @@ export const CODEX_PAGES: CodexPage[] = [
           'Difficulty scales far more than starting cash. It directly modifies 8 core engine multipliers: debt interest, Heat gain, customs interception risk, raid probability, raid squad firepower, available market stock, and emergency bailout access.',
       },
       {
-        headingAr: '2. أرضية الحرارة الدائمة للمليونيرات (Heat Floor)',
-        headingEn: '2. Millionaire & Tycoon Permanent Heat Floors',
+        headingAr: '2. المنظومة الأمنية الثلاثية: Heat (لحظي) + Wanted (نجوم) + Reputation (عالم تحت الأرض)',
+        headingEn: '2. The 3-Pillar System: Tactical Heat + Wanted Stars + Underworld Reputation',
         bodyAr:
-          'بمجرد أن يتجاوز صافي ثروتك $1,000,000 تصبح اسمًا معروفًا لدى الأجهزة الفيدرالية ولن تنخفض حرارتك عن حد أدنى دائم (Heat Floor)، ويرتفع هذا الحد مرة أخرى عند $10,000,000:',
+          'تم إلغاء أرضية حرارة المليونيرات الدائمة نهائيًا! في الظروف الهادئة ينخفض الـ Heat اللحظي حتى 0% بالكامل، بينما تُفصل الملاحقة والصيت إلى 3 محاور واقعية:',
         bodyEn:
-          'Once your Net Worth crosses $1,000,000, federal agencies permanently keep a file on you—preventing Heat from cooling below a fixed floor that rises again at $10,000,000:',
+          'Permanent millionaire Heat floors have been eliminated! Tactical Heat cools all the way to 0% in calm periods, while security and perception are cleanly split into 3 realistic pillars:',
         bulletsAr: [
-          'Easy: أرضية 10% عند $1M، و18% عند $10M.',
-          'Medium: أرضية 18% عند $1M، و30% عند $10M.',
-          'Hard: أرضية 25% عند $1M، و40% عند $10M.',
-          'Legendary: أرضية 32% عند $1M، و50% عند $10M (على بُعد 5% فقط من منطقة المداهمات!).',
+          '1) Heat (لحظي 0%–100%): يعتمد على ضوضاء الصفقة وحصتك من سوق المدينة (هادئ ≤15% / متوسط / إغراق >45%). لا توجد أرضية دائمة؛ فقط أرضية مؤقتة تزول فورًا بعد الاشتباكات (2–3 أيام) أو حملة أمنية بالمدينة أو حمل بضاعة ساخنة >60% من الجيب.',
+          '2) Wanted Level (0★–5★ مؤسسي طويل المدى): يظل مقفلًا عند 1★ كحد أقصى طالما أنت «شبح» ولم يُقبض عليك فعليًا (الهروب أو الانتصار في اشتباك لا يكشف هويتك). النجوم ترفع حساسية الـ Heat (+12%/نجمة) وتفرض رقابة مطارات عند 3★+، وتنخفض بالتهدئة الطويلة (يضاعفها المحامي) أو طمس الملفات أو كبش الفداء.',
+          '3) Underworld Reputation (-100 إلى +100): شريط ثنائي الاتجاه من الحياد (0) نحو The Infamous (رهبة، قوة تهديد، خصم مقاتلين مقابل ضريبة وسطاء) أو The Revered (خصم وسطاء، وزن بالمجلس، وعقود كبرى).',
+          'فترة تنفّس عادلة: فائدة الدين اليومية مسقوفة عند 3.5%/يوم كحد أقصى، مع 4 أيام بنصف الفائدة في بدايات Hard/Legendary على 30d و90d.',
         ],
         bulletsEn: [
-          'Easy: 10% floor at $1M, 18% floor at $10M.',
-          'Medium: 18% floor at $1M, 30% floor at $10M.',
-          'Hard: 25% floor at $1M, 40% floor at $10M.',
-          'Legendary: 32% floor at $1M, 50% floor at $10M (just 5% below the raid threshold!).',
+          '1) Tactical Heat (0%–100%): Driven by deal noise & city market share (Quiet ≤15% / Medium / Flood >45%). Zero eternal floors—only temporary situational floors after firefights (2–3d), active city crackdowns, or carrying >60% pocket hot contraband.',
+          '2) Wanted Level (0★–5★ Long-Term): Capped at 1★ while you remain an unidentified Ghost (escapes & firefight wins never identify you—only actual arrests do). Stars amplify Heat sensitivity (+12%/star), trigger 3★+ No-Fly watchlists, and cool via Cold-Case Decay (2× with Lawyer), Burn Dossier, or Scapegoat.',
+          '3) Underworld Reputation (-100 to +100): Bipolar scale from Neutral (0) toward The Infamous (intimidation clout & cheaper fighters vs broker tax) or The Revered (broker discounts, Council weight & VIP tenders).',
+          'Fair Difficulty Scaling: Daily debt interest is capped at 3.5%/d across all durations, with a 4-day half-interest opening grace on 30d/90d Hard & Legendary.',
         ],
       },
       {
@@ -258,9 +258,9 @@ export const CODEX_PAGES: CodexPage[] = [
           titleAr: 'معدل تبريد الحرارة اليومي',
           titleEn: 'Daily Heat Cooling Formula',
           textAr:
-            'التبريد اليومي = 2.0 (أساسي) + الواجهة (حتى +2.5) + المحامي (+1.5) + العرّاب (+1.2) + مكافأة المدينة (+1.5 مرسيليا / +1.0 خواريز) + الاختفاء Go Dark (+10/يوم) — ولا ينزل عن أرضية المليونيرات.',
+            'التبريد اليومي للـ Heat = 2.0 (أساسي) + المحامي (+1.5) + العرّاب (+1.2) + مكافأة المدينة (+1.5 مرسيليا / +1.0 خواريز) + Go Dark (+10/يوم) حتى 0% بالكامل! أما الواجهة القانونية فدورها درع -30% ضد المطلوبية (Wanted) وتفكيك الشك المالي، والموزّعون (Runners) يوفرون حتى 55% غطاء تشغيلي لصفقات هادئة.',
           textEn:
-            'Daily Cooling = 2.0 (base) + Front (up to +2.5) + Lawyer (+1.5) + Godfather (+1.2) + City Trait (+1.5 Marseille / +1.0 Juarez) + Go Dark (+10/day), bounded by millionaire Heat floors.',
+            'Daily Heat Cooling = 2.0 (base) + Lawyer (+1.5) + Godfather (+1.2) + City Trait (+1.5 Marseille / +1.0 Juarez) + Go Dark (+10/d), cooling all the way to 0%! Legal Fronts instead shield up to -30% Wanted Points & clear Audit Suspicion, while Runners provide up to 55% Operational Cover.',
         },
       },
       {
@@ -275,9 +275,9 @@ export const CODEX_PAGES: CodexPage[] = [
         headingAr: '5. غرفة التمويه وتقليل الـ Heat الفوري (Counter-Surveillance)',
         headingEn: '5. Counter-Surveillance & Active Heat Countermeasures',
         bodyAr:
-          'اضغط على شارة الـ Heat في الشريط العلوي لفتح غرفة مكافحة المراقبة. عند وصول حرارتك لمستويات خطرة (76%–100% FBI) لديك 3 مسارات تكتيكية حقيقية لكل منها ثمن ومهلة انتظار (ولا يكسر أي منها أرضية المليونيرات Heat Floor):',
+          'اضغط على شارة الـ Heat في الشريط العلوي لفتح غرفة مكافحة المراقبة. لديك 3 مسارات تكتيكية حقيقية تخفّض الـ Heat اللحظي وملف المطلوبية (Wanted Points)، ويمكن للـ Heat الهبوط حتى 0% بمجرد زوال أي أرضية ظرفية مؤقتة:',
         bodyEn:
-          'Click the Heat pill in the Top Bar to open Counter-Surveillance. When Heat spikes into FBI territory (76%–100%), you have three tactical countermeasures — each with real trade-offs and cooldowns (none can breach millionaire Heat Floors):',
+          'Click the Heat pill in the Top Bar to open Counter-Surveillance. You have three tactical countermeasures that cut both Tactical Heat and Institutional Wanted Points, with Heat able to cool all the way to 0% once temporary situational floors clear:',
         bulletsAr: [
           '1) الاختفاء في المخبأ السري (Go Dark — يتطلب Safe House): تبريد فوري −14% + تبريد يومي إضافي −10%/يوم لمدة 3 أيام + خفض احتمال مداهمة الليل −65%. تعيشها يومًا بيوم (السوق والسفر والمصانع مجمّدة مؤقتًا بتكلفة $600/يوم، مع بقاء البنك والديون والدفتر متاحين)؛ الخروج المبكر بعد ليلة كاملة (≥1 ليلة) يحفظ كل التبريد، أما الإلغاء في نفس اليوم (0 ليالٍ) فيستعيد النزول الفعلي الذي حدث فقط دون رفع الحرارة فوق مستواها الأصلي (Cooldown: 10 أيام).',
           '2) طمس الملفات الفيدرالية (Burn Dossier — يتطلب Lawyer + Front Lv.2+): خفض فوري −20% بدون خسارة أيام، يُدفع حصرًا من الكاش النظيف/الجاري بتكلفة تتناسب مع الثروة والحرارة (وتتضاعف 1.6× عند التكرار خلال 15 يومًا) ويضيف +10% شك مالي (Cooldown: 6 أيام).',

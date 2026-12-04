@@ -150,10 +150,20 @@ describe('Recovery Batch 1 & 2 Regression Suite', () => {
       debt: 0,
       heat: 45,
       council: { ...s.council, godfatherId: 'player', decreeCooldownUntil: 1 },
+      wanted: {
+        points: 150,
+        identified: false,
+        timesArrested: 0,
+        calmStreakDays: 0,
+        aftermathFloor: 25,
+        aftermathDaysLeft: 3,
+        leverageFiles: [],
+        compromisedOfficials: [],
+      },
     };
 
     const bribed = issueGodfatherDecree(s, 'bribe_precinct', undefined, 'player');
-    expect(bribed.heat).toBe(32);
+    expect(bribed.heat).toBe(25);
 
     const martial = issueGodfatherDecree(s, 'martial_law', undefined, 'player');
     expect(martial.council.nextElectionDay).toBe(s.council.nextElectionDay + 5);
@@ -314,9 +324,19 @@ describe('Recovery Batch 1 & 2 Regression Suite', () => {
       dirtyCash: 1_500_000,
       debt: 0,
       heat: 60,
+      wanted: {
+        points: 150,
+        identified: false,
+        timesArrested: 0,
+        calmStreakDays: 0,
+        aftermathFloor: 25,
+        aftermathDaysLeft: 3,
+        leverageFiles: [],
+        compromisedOfficials: [],
+      },
       activeRaid: { ...createRaidEncounter({ ...legRaid, dirtyCash: 1_500_000, debt: 0, heat: 60 }, 'police', 't', 't'), bribeChance: 100 },
     };
     const bribedRaid = resolveRaidChoice(raidedRich, 'bribe');
-    expect(bribedRaid.nextState.heat).toBe(32);
+    expect(bribedRaid.nextState.heat).toBe(25);
   });
 });

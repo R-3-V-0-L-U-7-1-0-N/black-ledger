@@ -46,20 +46,30 @@ describe('Recovery Batch 5 Regression Suite (Final 15 Findings -> 124/124)', () 
   });
 
   it('ENG-21 & ENG-22: same-day Go Dark abort restores exact drop only; Runner scapegoat avoids fightersLost & trims cargo overflow', () => {
-    // ENG-21: Legendary $1.5M NW has heatFloor 32%; starting at 38% drops only 6% -> aborting returns to 38%, NOT 46%
+    // ENG-21: Active temporary aftermath floor (25%) clamps Go Dark drop from 31% -> 25% (exact 6% drop); abort returns 31%
     const legBase = createInitialState('90d', 15003, 'legendary');
     const nearFloor: GameState = {
       ...legBase,
       dirtyCash: 1_500_000,
       debt: 0,
-      heat: 38,
+      heat: 31,
       gang: { ...legBase.gang, hasSafeHouse: true },
+      wanted: {
+        points: 180,
+        identified: false,
+        timesArrested: 0,
+        calmStreakDays: 0,
+        aftermathFloor: 25,
+        aftermathDaysLeft: 3,
+        leverageFiles: [],
+        compromisedOfficials: [],
+      },
     };
     const dark = activateGoDark(nearFloor);
-    expect(dark.heat).toBe(32);
+    expect(dark.heat).toBe(25);
     expect(dark.heatOps?.goDarkImmediateDropped).toBe(6);
     const aborted = breakCoverEarly(dark);
-    expect(aborted.heat).toBe(38);
+    expect(aborted.heat).toBe(31);
 
     // ENG-22: Sacrifice 1 Lieutenant (+180w -> total 280w cap) while holding 240 cocaine (240w).
     // 35% sacrifice leaves 156w > new 100w cap -> overflow trim reduces remaining weight to <= 100w!

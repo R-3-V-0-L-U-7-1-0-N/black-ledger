@@ -5,7 +5,6 @@ import {
   getTotalArsenalWeapons,
   normalizeGangState,
 } from '../data/upgrades';
-import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { HEAT_OPS_CONFIG, isLayingLow } from '../engine/heatOps';
 import { createRaidEncounter } from '../engine/combat';
 import {
@@ -22,7 +21,6 @@ function totalInventoryQty(inv: Record<string, { qty: number }> | undefined): nu
 
 const FRONT_LV2_COST = FRONT_UPGRADES[1]?.cost ?? 25_000;
 const CTR_THRESHOLD = BANK_CONSTANTS.ctrDepositThreshold;
-const LEG_HEAT_FLOOR_1M = DIFFICULTY_CONFIGS.legendary.heatFloorMillion;
 
 export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
   {
@@ -541,18 +539,18 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
     subtitleAr: 'احمِ ثروتك في زيورخ، تداول بالجملة، سيطر على المجلس، وحلّل إمبراطوريتك كخبير.',
     subtitleEn: 'Shield wealth Offshore in Zurich, trade Wholesale lots, dominate the Council, and master Analytics.',
     briefingAr:
-      'مرحبًا بك في مستوى النخبة! فوق حاجز المليون دولار تتفعّل «أرضية حرارة (Heat Floor)» دائمة ويصبح الـ FBI خطرًا وجوديًا. هنا ستتقن أدوات الكبار لتحصين إمبراطوريتك وحكم العالم السفلي.',
+      'مرحبًا بك في مستوى النخبة! في المنظومة الثلاثية الجديدة، يبرد الـ Heat اللحظي حتى 0% عند الهدوء، بينما يصبح ملف المطلوبية (Wanted Stars) وسمعة العالم السفلي (Infamous ◄► Revered) هما التحدي الحقيقي أمام إمبراطوريتك.',
     briefingEn:
-      'Welcome to Endgame Mastery! Above $1M Net Worth, a permanent Heat Floor activates and Federal convictions can freeze domestic accounts. Master the high-tier tools that separate survivors from legends.',
+      'Welcome to Endgame Mastery! Under the 3-Pillar Architecture, tactical Heat cools all the way to 0% when calm, while Institutional Wanted Stars and Underworld Reputation (Infamous ◄► Revered) define true endgame survival.',
     masteryTakeawaysAr: [
-      `بعد $1M ثروة تظهر أرضية حرارة دائمة (تصل إلى ${LEG_HEAT_FLOOR_1M}% على Legendary) — خطط دائمًا لدفاعك وميزانية التبريد حولها.`,
-      'حساب الأوفشور (Offshore) هو شبكة الأمان الوحيدة ضد تجميد الـ FBI ($10k+ ينقذك من Game Over)، وزيورخ/كايمان يخفضان رسومه بشكل ضخم.',
-      'راقب «رادار النزيف اليومي (Burn Rate)» في تحليلات السجل الأسود وتابع منافسيك في مجلس العرّاب بالتخريب وشراء الأصوات.',
+      'الـ Heat اللحظي يبرد حتى 0% بلا أرضية ثروة أبدية؛ لكن القبض الفعلي يفتح سجل الـ Wanted Stars الذي يرفع حساسية الملاحقة ويحظر الطيران عند 3★+ بدون جواز مزوّر.',
+      'حساب الأوفشور (Offshore) هو شبكة الأمان الوحيدة ضد تجميد الـ FBI ($10k+ ينقذك من Game Over)، مع مراعاة سقف السحب الآمن لعدم إثارة الشك المالي.',
+      'راقب «رادار النزيف اليومي (Burn Rate)» في تحليلات السجل الأسود وتابع منافسيك في مجلس المافيا بالتخريب وشراء الأصوات.',
     ],
     masteryTakeawaysEn: [
-      `Past $1M Net Worth, a permanent Heat Floor kicks in (up to ${LEG_HEAT_FLOOR_1M}% on Legendary)—plan your defense and cooling around it.`,
-      'Offshore accounts are your sole FBI-freeze lifeline ($10k+ prevents Game Over), and Zurich/Cayman slash wire & repatriation fees.',
-      'Monitor your Burn Rate & Runway radar in Ledger Analytics and outmaneuver rivals via Council lobbying & sabotage.',
+      'Tactical Heat cools all the way to 0% with no eternal wealth floor—only actual arrests unlock high Wanted Stars (amplifying sensitivity & triggering 3★+ No-Fly watchlists).',
+      'Offshore accounts are your sole FBI-freeze lifeline ($10k+ prevents Game Over), while respecting Front-backed repatriation caps to avoid Audit Suspicion.',
+      'Monitor your Burn Rate & Runway radar in Ledger Analytics and outmaneuver rivals via Mafia Council lobbying & sabotage.',
     ],
     accentColor: 'fuchsia',
     createPreset: createMasterPreset,

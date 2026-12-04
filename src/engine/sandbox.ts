@@ -35,7 +35,8 @@ import {
 } from './combat';
 import { getAssetDailyOpEx, getAssetMaxStorage } from './assets';
 import { ELECTION_WINDOW_SECONDS } from './council';
-import { HEAT_OPS_CONFIG, getEffectiveGoDarkDailyCool, isLayingLow } from './heatOps';
+import { HEAT_OPS_CONFIG, getEffectiveGoDarkDailyCool, getPlayerHeatFloor, isLayingLow } from './heatOps';
+import { getPlayerWantedStars } from './wanted';
 import {
   awardReputation,
   normalizeReputationState,
@@ -158,12 +159,7 @@ export function computeMathXRay(state: GameState, actorId: string = 'player'): M
   const netDailyCashflow = dailyFrontIncome - dailyUpkeepTotal;
 
   const netWorth = getNetWorth(state, actorId);
-  const heatFloor =
-    netWorth >= 10_000_000
-      ? diff.heatFloorTenMil
-      : netWorth >= 1_000_000
-      ? diff.heatFloorMillion
-      : 0;
+  const heatFloor = getPlayerHeatFloor(state, actorId);
 
   const cityHeatBonus = CITY_MAP[state.cityId]?.traits?.heatDecayBonus ?? 0;
   const goDarkCool = layingLow ? getEffectiveGoDarkDailyCool(state) : 0;
@@ -183,7 +179,8 @@ export function computeMathXRay(state: GameState, actorId: string = 'player'): M
   const hasRaidImmunity = state.day < (state.raidImmunityUntilDay ?? 0);
   if (state.heat >= 55 && !hasRaidImmunity) {
     const baseProb = state.heat >= 85 ? 0.36 : state.heat >= 70 ? 0.22 : 0.13;
-    const deterrenceMult = 1 - getActiveRaidDeterrence(activeFirepower);
+    const isFbiThreat = state.heat >= 76 || getPlayerWantedStars(state) >= 3;
+    const deterrenceMult = isFbiThreat ? 1 : 1 - getActiveRaidDeterrence(activeFirepower);
     const rawProb = Math.min(0.65, baseProb * diff.raidProbMult * deterrenceMult);
     const hideMult =
       state.heat >= 80 ? HEAT_OPS_CONFIG.goDarkManhuntRaidMult : HEAT_OPS_CONFIG.goDarkRaidMult;

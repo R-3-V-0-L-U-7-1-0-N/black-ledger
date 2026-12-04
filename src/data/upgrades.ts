@@ -18,6 +18,10 @@ export interface FrontUpgrade {
   passiveIncome: number;
   customsReduction: number;
   heatDecayBonus: number;
+  /** 3-Pillar Perk: Legal cover slows institutional Wanted Point accumulation (-6% per level up to -30%) */
+  wantedShieldPct: number;
+  /** 3-Pillar Perk: Legitimate books accelerate daily Audit Suspicion decay (+0.5..+3.0/day) */
+  suspicionDecayBonus: number;
   descAr: string;
   descEn: string;
 }
@@ -34,6 +38,8 @@ export const FRONT_UPGRADES: FrontUpgrade[] = [
     passiveIncome: 0,
     customsReduction: 0,
     heatDecayBonus: 0,
+    wantedShieldPct: 0,
+    suspicionDecayBonus: 0,
     descAr: 'بداية متواضعة لغسيل الكاش اليومي بعمولة 15%.',
     descEn: 'Humble starter front for daily laundering at a 15% cut.',
   },
@@ -48,8 +54,10 @@ export const FRONT_UPGRADES: FrontUpgrade[] = [
     passiveIncome: 250,
     customsReduction: 0,
     heatDecayBonus: 0,
-    descAr: 'سعة غسيل أكبر بعمولة أقل (12%) ودخل يومي بسيط.',
-    descEn: 'Higher safe limit, lower fee (12%), and modest passive income.',
+    wantedShieldPct: 0.06,
+    suspicionDecayBonus: 0.5,
+    descAr: 'سعة غسيل $35K، عمولة 12%، ودرع -6% ضد تراكم المطلوبية (Wanted).',
+    descEn: '$35K safe cap, 12% fee, and -6% Wanted accumulation shield.',
   },
   {
     level: 2,
@@ -61,9 +69,11 @@ export const FRONT_UPGRADES: FrontUpgrade[] = [
     dailyUpkeep: 900,
     passiveIncome: 1100,
     customsReduction: 0.05,
-    heatDecayBonus: 0.5,
-    descAr: 'يغسل $100K يوميًا ويدر دخلًا نظيفًا ويهدئ الـ Heat قليلًا.',
-    descEn: 'Launders $100K/day, generates clean income, and cools Heat slightly.',
+    heatDecayBonus: 0,
+    wantedShieldPct: 0.12,
+    suspicionDecayBonus: 1.0,
+    descAr: 'يغسل $100K يوميًا، يفتح التسويات القانونية، ويخفّض الشك والمطلوبية (-12%).',
+    descEn: 'Launders $100K/d, unlocks legal settlements, and shields -12% Wanted & Suspicion.',
   },
   {
     level: 3,
@@ -75,9 +85,11 @@ export const FRONT_UPGRADES: FrontUpgrade[] = [
     dailyUpkeep: 2200,
     passiveIncome: 2800,
     customsReduction: 0.25,
-    heatDecayBonus: 1,
-    descAr: 'يخفض خطر الجمارك الدولية بنسبة 25% ويغسل $250K يوميًا.',
-    descEn: 'Cuts international customs risk by 25% and launders $250K/day.',
+    heatDecayBonus: 0,
+    wantedShieldPct: 0.18,
+    suspicionDecayBonus: 1.5,
+    descAr: 'يخفض خطر الجمارك 25%، يغسل $250K يوميًا، ودرع -18% ضد المطلوبية.',
+    descEn: '-25% international customs risk, $250K/d cap, and -18% Wanted shield.',
   },
   {
     level: 4,
@@ -89,9 +101,11 @@ export const FRONT_UPGRADES: FrontUpgrade[] = [
     dailyUpkeep: 5500,
     passiveIncome: 7500,
     customsReduction: 0.25,
-    heatDecayBonus: 1.5,
-    descAr: 'غسيل ضخم عبر مشاريع وهمية ودخل سلبي قوي.',
-    descEn: 'Massive laundering via shell projects with strong passive income.',
+    heatDecayBonus: 0,
+    wantedShieldPct: 0.24,
+    suspicionDecayBonus: 2.2,
+    descAr: 'غسيل ضخم عبر مشاريع وهمية، درع -24% للمطلوبية، وتنظيف أسرع للشك المالي.',
+    descEn: 'Massive shell-project laundering, -24% Wanted shield, and rapid Suspicion cleanup.',
   },
   {
     level: 5,
@@ -103,9 +117,11 @@ export const FRONT_UPGRADES: FrontUpgrade[] = [
     dailyUpkeep: 14000,
     passiveIncome: 18000,
     customsReduction: 0.35,
-    heatDecayBonus: 2.5,
-    descAr: 'قمة الإمبراطورية المالية: عمولة 6% فقط وتبريد سريع للـ Heat.',
-    descEn: 'Peak financial empire: 6% fee, huge daily cap, and rapid Heat cooling.',
+    heatDecayBonus: 0,
+    wantedShieldPct: 0.3,
+    suspicionDecayBonus: 3.0,
+    descAr: 'قمة الغطاء المؤسسي: عمولة 6%، درع -30% للمطلوبية، وتفكيك سريع للشك المالي.',
+    descEn: 'Peak institutional cover: 6% fee, -30% Wanted shield, and rapid Audit Suspicion decay.',
   },
 ];
 
@@ -199,15 +215,15 @@ export const CARGO_UPGRADES: CargoUpgrade[] = [
 
 export const DURATION_CONFIGS: Record<
   DurationMode,
-  { days: number | null; labelAr: string; labelEn: string; debtInterest: number }
+  { days: number | null; labelAr: string; labelEn: string; debtInterest: number; pacingMult: number }
 > = {
-  '30d': { days: 30, labelAr: '30 يوم', labelEn: '30 Days', debtInterest: 0.04 },
-  '90d': { days: 90, labelAr: '3 شهور', labelEn: '3 Months', debtInterest: 0.025 },
-  '180d': { days: 180, labelAr: '6 شهور', labelEn: '6 Months', debtInterest: 0.018 },
-  '1y': { days: 365, labelAr: 'سنة', labelEn: '1 Year', debtInterest: 0.012 },
-  '5y': { days: 1825, labelAr: '5 سنين', labelEn: '5 Years', debtInterest: 0.008 },
-  '10y': { days: 3650, labelAr: '10 سنين', labelEn: '10 Years', debtInterest: 0.006 },
-  endless: { days: null, labelAr: 'لا نهائي', labelEn: 'Endless', debtInterest: 0.01 },
+  '30d': { days: 30, labelAr: '30 يوم', labelEn: '30 Days', debtInterest: 0.032, pacingMult: 1.6 },
+  '90d': { days: 90, labelAr: '3 شهور', labelEn: '3 Months', debtInterest: 0.024, pacingMult: 1.2 },
+  '180d': { days: 180, labelAr: '6 شهور', labelEn: '6 Months', debtInterest: 0.018, pacingMult: 1.0 },
+  '1y': { days: 365, labelAr: 'سنة', labelEn: '1 Year', debtInterest: 0.012, pacingMult: 1.0 },
+  '5y': { days: 1825, labelAr: '5 سنين', labelEn: '5 Years', debtInterest: 0.008, pacingMult: 0.85 },
+  '10y': { days: 3650, labelAr: '10 سنين', labelEn: '10 Years', debtInterest: 0.006, pacingMult: 0.85 },
+  endless: { days: null, labelAr: 'لا نهائي', labelEn: 'Endless', debtInterest: 0.01, pacingMult: 0.85 },
 };
 
 export const CD_OPTIONS = [
@@ -1127,7 +1143,8 @@ export function getDistributionStealthReduction(gang: GangState): number {
   for (const r of RUNNER_RANKS) {
     rankRed += norm.runnerUnits[r.id] * r.dealHeatReduction;
   }
-  return Math.min(0.45, tierRed + Math.min(0.23, rankRed));
+  // Heat 3.0 Ghost Ops Perk: Runners + Doctrine provide up to 55% Operational Cover on street deals
+  return Math.min(0.55, tierRed + Math.min(0.33, rankRed));
 }
 
 /**
@@ -1178,7 +1195,8 @@ export function getParamilitaryCouncilInfluence(gang?: GangState | null): number
  */
 export function getActiveRaidDeterrence(activeFirepower: number): number {
   if (!Number.isFinite(activeFirepower) || activeFirepower <= 0) return 0;
-  return Math.min(0.35, Number(((activeFirepower / 1400) * 0.35).toFixed(3)));
+  // Local Police deterrence up to -40% at 1400 FP (FBI raids ignore street firepower deterrence)
+  return Math.min(0.4, Number(((activeFirepower / 1400) * 0.4).toFixed(3)));
 }
 
 export function getWeaponRestockCost(weaponId: WeaponId, ammoDepotLevel: number): number {
