@@ -102,6 +102,17 @@ import {
   executePreemptiveScapegoat,
 } from './engine/heatOps';
 import {
+  buyLawPerk,
+  executeBlackmailOfficial,
+  executeDirectThreat,
+  gatherAgencyIntel,
+} from './engine/wanted';
+import {
+  executeFamilyExtort,
+  executeFamilyGift,
+  washUnderworldReputation,
+} from './engine/underworld';
+import {
   SaveEnvelope,
   readAutoSave,
   writeAutoSave,
@@ -209,7 +220,7 @@ const NAV_TABS = [
   { id: 'assets', icon: Factory, ar: 'الأصول', en: 'Assets', shortAr: 'الأصول', shortEn: 'Assets' },
   { id: 'bank', icon: Landmark, ar: 'البنك', en: 'Bank', shortAr: 'البنك', shortEn: 'Bank' },
   { id: 'gang', icon: Users, ar: 'العصابة', en: 'Gang', shortAr: 'العصابة', shortEn: 'Gang' },
-  { id: 'council', icon: Crown, ar: 'مجلس العرّاب', en: 'Council', shortAr: 'المجلس', shortEn: 'Council' },
+  { id: 'council', icon: Crown, ar: 'المافيا والمجلس', en: 'Mafia', shortAr: 'المافيا', shortEn: 'Mafia' },
 ] as const;
 
 export default function App() {
@@ -1442,6 +1453,21 @@ export default function App() {
                 else applyLocalWithBankruptcy((s) => sabotageRivalSupply(s, rivalId));
               }}
               onSetAutoVoteMode={handleSetAutoVoteMode}
+              onWashRep={(direction) => {
+                SFX.cash();
+                if (mpRoom) emitMp('mafia_wash_rep', { direction });
+                else applyLocalWithBankruptcy((s) => washUnderworldReputation(s, direction));
+              }}
+              onFamilyGift={(rivalId) => {
+                SFX.cash();
+                if (mpRoom) emitMp('mafia_family_gift', { rivalId });
+                else applyLocalWithBankruptcy((s) => executeFamilyGift(s, rivalId));
+              }}
+              onFamilyExtort={(rivalId) => {
+                SFX.danger();
+                if (mpRoom) emitMp('mafia_family_extort', { rivalId });
+                else applyLocalWithBankruptcy((s) => executeFamilyExtort(s, rivalId));
+              }}
             />
           )}
           </Suspense>
@@ -1897,6 +1923,26 @@ export default function App() {
               SFX.danger();
               if (mpRoom) emitMp('heat_scapegoat');
               else applyLocalWithBankruptcy((s) => executePreemptiveScapegoat(s, 'player'));
+            }}
+            onBuyLawPerk={(perkId) => {
+              SFX.cash();
+              if (mpRoom) emitMp('law_buy_perk', { perkId });
+              else applyLocalWithBankruptcy((s) => buyLawPerk(s, perkId));
+            }}
+            onGatherIntel={(agency) => {
+              SFX.pager();
+              if (mpRoom) emitMp('law_gather_intel', { agency });
+              else applyLocalWithBankruptcy((s) => gatherAgencyIntel(s, agency));
+            }}
+            onBlackmail={(fileId, mode) => {
+              SFX.pager();
+              if (mpRoom) emitMp('law_blackmail', { fileId, mode });
+              else applyLocalWithBankruptcy((s) => executeBlackmailOfficial(s, fileId, mode, 'player'));
+            }}
+            onDirectThreat={(agency) => {
+              SFX.danger();
+              if (mpRoom) emitMp('law_threat', { agency });
+              else applyLocalWithBankruptcy((s) => executeDirectThreat(s, agency, 'player'));
             }}
           />
         </Suspense>

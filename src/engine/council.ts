@@ -21,6 +21,7 @@ import {
 } from './reputation';
 import { recordLedger } from './ledger';
 import { getPlayerHeatFloor } from './heatOps';
+import { getPlayerUnderworldAlignment } from './underworld';
 
 export const ELECTION_CYCLE_DAYS = 30;
 const MAX_RIVAL_NET_WORTH = 100_000_000_000;
@@ -427,10 +428,11 @@ export function castElectionVote(state: GameState, candidateId: string): GameSta
       isHuman: true,
       score: Math.max(
         5,
-        Math.sqrt(Math.max(0, playerNet)) / 8 +
+        (Math.sqrt(Math.max(0, playerNet)) / 8 +
           state.frontLevel * 12 +
           repFx.councilInfluenceBonus +
-          gangClout
+          gangClout) *
+          getPlayerUnderworldAlignment(state).councilWeightMult
       ),
       votes: 0,
     },

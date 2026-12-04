@@ -23,6 +23,7 @@ import {
   getCityMarketEventModifiers,
 } from './worldEvents';
 import {
+  getAgencySuppression,
   getPlayerWantedStars,
   getWantedCustomsBonus,
   isWantedNoFlyActive,
@@ -476,11 +477,13 @@ export function calculateCustomsRisk(
   const airportPenalty = isAirport && cargoUsed > 120 ? 0.16 : 0;
   const evCustoms = getCityCustomsEventModifiers(state.mapEvents, targetCityId);
 
+  const deaMoleSupp = getAgencySuppression(state, 'customs_dea');
   let risk =
     (baseRisk + weightPenalty + heatPenalty + routePenalty + airportPenalty) *
     avgCustomsFactor *
     diff.customsRiskMult *
-    evCustoms.riskMult;
+    evCustoms.riskMult *
+    (1 - deaMoleSupp);
 
   const frontRed = FRONT_UPGRADES[state.frontLevel]?.customsReduction ?? 0;
   const cargoRed = CARGO_UPGRADES[state.cargoLevel]?.customsReduction ?? 0;

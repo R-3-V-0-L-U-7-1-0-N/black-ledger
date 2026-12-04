@@ -275,9 +275,9 @@ export const CODEX_PAGES: CodexPage[] = [
         headingAr: '5. غرفة التمويه وتقليل الـ Heat الفوري (Counter-Surveillance)',
         headingEn: '5. Counter-Surveillance & Active Heat Countermeasures',
         bodyAr:
-          'اضغط على شارة الـ Heat في الشريط العلوي لفتح غرفة مكافحة المراقبة. لديك 3 مسارات تكتيكية حقيقية تخفّض الـ Heat اللحظي وملف المطلوبية (Wanted Points)، ويمكن للـ Heat الهبوط حتى 0% بمجرد زوال أي أرضية ظرفية مؤقتة:',
+          'اضغط على شارة الـ Heat/النجوم في الشريط العلوي لفتح «قسم الجهات القانونية» الموحّد: (1) التبريد الميداني التكتيكي (Go Dark / Burn Dossier / Scapegoat)، (2) متابعة ملف المطلوبية (0★–5★) والجهات الأربع (الشرطة، الجمارك/DEA، الـ FBI، الإنتربول) وأدوات النفوذ الثلاث (شبكة التنصّت، الوسيط الإعلامي، وسطوة الترهيب)، و(3) غرفة الابتزاز والتهديد المباشر لجمع ملفات Kompromat (T1–T3) وشطب المطلوبية أو تجنيد مسؤولين مُخترَقين لمدة 15 يومًا (-35% إلى -55% ضغط):',
         bodyEn:
-          'Click the Heat pill in the Top Bar to open Counter-Surveillance. You have three tactical countermeasures that cut both Tactical Heat and Institutional Wanted Points, with Heat able to cool all the way to 0% once temporary situational floors clear:',
+          'Click the Heat/Stars pill in the Top Bar to open the unified Law Enforcement Hub: (1) Tactical Countermeasures (Go Dark / Burn Dossier / Scapegoat), (2) Institutional Wanted Stars (0★–5★), all 4 Agencies (Local PD, Customs/DEA, FBI, Interpol) & 3 Law Perks (Wiretap, Media Fixer, Iron Nerve), and (3) Blackmail & Direct Threats to gather Kompromat files (T1–T3), expunge Wanted Points, or compromise officials for 15d (−35% to −55% agency pressure):',
         bulletsAr: [
           '1) الاختفاء في المخبأ السري (Go Dark — يتطلب Safe House): تبريد فوري −14% + تبريد يومي إضافي −10%/يوم لمدة 3 أيام + خفض احتمال مداهمة الليل −65%. تعيشها يومًا بيوم (السوق والسفر والمصانع مجمّدة مؤقتًا بتكلفة $600/يوم، مع بقاء البنك والديون والدفتر متاحين)؛ الخروج المبكر بعد ليلة كاملة (≥1 ليلة) يحفظ كل التبريد، أما الإلغاء في نفس اليوم (0 ليالٍ) فيستعيد النزول الفعلي الذي حدث فقط دون رفع الحرارة فوق مستواها الأصلي (Cooldown: 10 أيام).',
           '2) طمس الملفات الفيدرالية (Burn Dossier — يتطلب Lawyer + Front Lv.2+): خفض فوري −20% بدون خسارة أيام، يُدفع حصرًا من الكاش النظيف/الجاري بتكلفة تتناسب مع الثروة والحرارة (وتتضاعف 1.6× عند التكرار خلال 15 يومًا) ويضيف +10% شك مالي (Cooldown: 6 أيام).',
@@ -748,10 +748,10 @@ export const CODEX_PAGES: CodexPage[] = [
     pageNumber: 11,
     categoryAr: 'السياسة والمنافسون',
     categoryEn: 'Politics & Rivals',
-    titleAr: 'مجلس العرّاب والـ 7 منافسين (AI Rivals)',
-    titleEn: 'The Godfather Council & 7 AI Rivals',
-    subtitleAr: 'الشخصيات السبع، الانتخابات الشهرية (كل 30 يومًا)، شراء الأصوات، والمراسيم الأربعة',
-    subtitleEn: 'Meet the 7 rival archetypes, monthly (30-day) elections, lobbying, and Godfather Decrees',
+    titleAr: 'عالم المافيا، السمعة الثنائية، ومجلس العرّاب',
+    titleEn: 'Mafia Hub, Bipolar Reputation & Godfather Council',
+    subtitleAr: 'شريط السمعة (Infamous ◄► Revered)، العائلات السبع، الغسيل والدبلوماسية، ومجلس العرّاب المدمج',
+    subtitleEn: 'Underworld Reputation (Infamous ◄► Revered), 7 Families diplomacy, washing, and the integrated Godfather Council',
     sections: [
       {
         headingAr: '1. شخصيات المجلس السبع (The 7 Cartel Rivals)',
@@ -807,8 +807,16 @@ export const CODEX_PAGES: CodexPage[] = [
         },
       },
       {
-        headingAr: '3. امتيازات العرّاب والمراسيم الأربعة (Cooldown: 3 أيام)',
-        headingEn: '3. Godfather Perks & The 4 Decrees (3-Day Cooldown)',
+        headingAr: '3. شريط السمعة الثنائي (-----|-----) وغسيل السمعة ودبلوماسية العائلات',
+        headingEn: '3. Bipolar Reputation (-----|-----), Washing & Family Diplomacy',
+        bodyAr:
+          'داخل قسم «المافيا» يبدأ شريط السمعة عند الحياد (0) ويمتد بين القطب الأحمر The Infamous (−100) والقطب الأخضر The Revered (+100). يمكنك توجيه سمعتك عبر «توزيعات غسيل السمعة» (+18 نحو الأخضر) أو «استعراض قوة دموي» (−20 نحو الأحمر)، والتعامل مباشرةً مع العائلات السبع بالهدايا (+18 علاقة) أو الخاوة القسرية (كاش قذر + رهبة). كما يضاعف قطب The Revered وزنك في انتخابات مجلس العرّاب المدمج (×1.25) بينما يمنح The Infamous خصم −15% على تجنيد المقاتلين و+35% قوة تهديد.',
+        bodyEn:
+          'Inside the unified Mafia Hub, Underworld Reputation spans from The Infamous (−100) through Neutral (0) to The Revered (+100). Steer your standing via Underworld Tribute (+18 green) or Blood Statement (−20 red), and interact directly with the 7 Families via Goodwill Gifts (+18 relation) or Extortion (cash & Infamous dread). The Revered boosts integrated Council election clout (1.25×), while The Infamous grants −15% combat hire discounts and +35% Direct Threat power.',
+      },
+      {
+        headingAr: '4. امتيازات العرّاب والمراسيم الأربعة داخل قسم المافيا (Cooldown: 3 أيام)',
+        headingEn: '4. Integrated Godfather Perks & Decrees (3-Day Cooldown)',
         bodyAr:
           'فوزك بكرسي العرّاب يمنحك تبريد حرارة إضافيًا (−1.2%/يوم) ويفتح لك إصدار أحد المراسيم الأربعة (بفترة انتظار 3 أيام بين كل مرسوم):',
         bodyEn:

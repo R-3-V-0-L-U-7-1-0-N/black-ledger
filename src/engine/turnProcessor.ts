@@ -72,6 +72,7 @@ import { processDailyBankTick } from './bank';
 import { createRaidEncounter, getActiveFirepower } from './combat';
 import {
   createInitialWanted,
+  getAgencySuppression,
   getPlayerWantedStars,
   getWantedHeatSensitivity,
   isWantedNoFlyActive,
@@ -1693,7 +1694,9 @@ function executeGangAction(state: GameState, action: GangActionType, actorId: st
     if (!cfg || state.frontLevel < cfg.minFrontLevel) return state;
     if (norm.enforcers >= maxEnforcers) return state;
 
-    const paid = spendCash(state, cfg.hireCost, true);
+    const uwDisc = getPlayerUnderworldAlignment(state).combatHireDiscount;
+    const effectiveHireCost = Math.max(500, Math.round(cfg.hireCost * (1 - uwDisc)));
+    const paid = spendCash(state, effectiveHireCost, true);
     if (!paid) return state;
 
     const nextGang = normalizeGangState({
@@ -3158,7 +3161,11 @@ export function advanceDays(
       const deterrenceMult = isFbiThreat
         ? 1
         : 1 - getActiveRaidDeterrence(getActiveFirepower(current));
-      const rawRaidProb = Math.min(0.65, baseRaidProb * diff.raidProbMult * deterrenceMult);
+      const moleSupp = getAgencySuppression(current, isFbiThreat ? 'fbi' : 'local_pd');
+      const rawRaidProb = Math.min(
+        0.65,
+        baseRaidProb * diff.raidProbMult * deterrenceMult * (1 - moleSupp)
+      );
       const hideMult =
         raidHeatRef >= 80
           ? HEAT_OPS_CONFIG.goDarkManhuntRaidMult

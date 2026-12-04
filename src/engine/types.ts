@@ -521,6 +521,8 @@ export interface HeatOpsState {
 export type WantedStars = 0 | 1 | 2 | 3 | 4 | 5;
 export type LeverageTier = 1 | 2 | 3;
 export type LawAgencyId = 'local_pd' | 'customs_dea' | 'fbi' | 'interpol';
+export type LawPerkId = 'wiretap' | 'fixer' | 'iron_nerve';
+export type BlackmailMode = 'expunge' | 'compromise';
 
 export interface LeverageFile {
   id: string;
@@ -550,10 +552,18 @@ export interface WantedState {
   aftermathFloor: number;
   /** Remaining days on temporary Post-Firefight Aftermath floor */
   aftermathDaysLeft: number;
-  /** Collected Kompromat/Blackmail files for Law Enforcement Hub (Phase 2) */
+  /** Collected Kompromat/Blackmail files for Law Enforcement Hub */
   leverageFiles: LeverageFile[];
-  /** Currently compromised officials suppressing agency pressure (Phase 2) */
+  /** Currently compromised officials suppressing agency pressure */
   compromisedOfficials: CompromisedOfficial[];
+  /** Law Enforcement Perks (Phase 2) */
+  hasWiretapNetwork?: boolean;
+  hasMediaFixer?: boolean;
+  hasIronNerve?: boolean;
+  /** Countermeasure Cooldowns (Phase 2) */
+  intelCooldownUntil?: number;
+  blackmailCooldownUntil?: number;
+  threatCooldownUntil?: number;
 }
 
 export type UnderworldAlignmentTier =
@@ -575,6 +585,10 @@ export interface UnderworldRepState {
   /** Bipolar underworld standing: -100 (The Infamous) <-- 0 (Neutral) --> +100 (The Revered) */
   score: number;
   history: UnderworldRepEvent[];
+  /** Cooldown day for Underworld Tribute / Blood Statement washing */
+  washCooldownUntil?: number;
+  /** Cooldown day for direct Mafia Family diplomacy (Gift / Extort) */
+  familyActionCooldownUntil?: number;
 }
 
 export interface GameState {

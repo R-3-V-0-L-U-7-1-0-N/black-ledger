@@ -1,12 +1,25 @@
-import { FRONT_UPGRADES } from '../data/upgrades';
 import {
+  COMBAT_RANKS,
+  FRONT_UPGRADES,
+  WEAPON_MAP,
+  normalizeGangState,
+} from '../data/upgrades';
+import {
+  BlackmailMode,
   CompromisedOfficial,
   GameState,
   LawAgencyId,
+  LawPerkId,
   LeverageFile,
+  LeverageTier,
+  PagerMessage,
   WantedStars,
   WantedState,
+  WeaponId,
 } from './types';
+import { nextRand } from './prng';
+import { recordLedger } from './ledger';
+import { getPlayerUnderworldAlignment, shiftUnderworldRep } from './underworld';
 
 export const WANTED_MAX_POINTS = 1000;
 /** Ghost Cap: While unidentified (never actually arrested), unlinked intel cannot exceed 1★ (199 WP). */
@@ -25,6 +38,138 @@ export const WANTED_CONFIG = {
   godfatherWpShieldPct: 0.2,
   dossierWantedReduction: 160,
   scapegoatWantedReduction: 180,
+  intelCooldownDays: 3,
+  intelWiretapCooldownDays: 2,
+  blackmailCooldownDays: 5,
+  threatCooldownDays: 4,
+  compromiseDurationDays: 15,
+};
+
+export interface LawPerkConfig {
+  id: LawPerkId;
+  cost: number;
+  nameAr: string;
+  nameEn: string;
+  descAr: string;
+  descEn: string;
+}
+
+export const LAW_PERKS: Record<LawPerkId, LawPerkConfig> = {
+  wiretap: {
+    id: 'wiretap',
+    cost: 45_000,
+    nameAr: 'شبكة تنصّت ومخبرون',
+    nameEn: 'Wiretap & Informant Network',
+    descAr: 'يفتح ملفات ابتزاز Tier 2–3 الثقيلة، يخفض كلفة جمع المعلومات -25%، ويقلّص الانتظار إلى يومين.',
+    descEn: 'Unlocks Tier 2–3 Kompromat files, cuts intel cost -25%, and reduces gather cooldown to 2d.',
+  },
+  fixer: {
+    id: 'fixer',
+    cost: 75_000,
+    nameAr: 'قناة تسريب ووسيط إعلامي',
+    nameEn: 'Fixer & Media Leak Channel',
+    descAr: '+20% نسبة نجاح الابتزاز ويخفض الشك المالي الناتج عن الضغط إلى النصف.',
+    descEn: '+20% Blackmail success odds and halves Audit Suspicion from leveraging officials.',
+  },
+  iron_nerve: {
+    id: 'iron_nerve',
+    cost: 55_000,
+    nameAr: 'سطوة الترهيب (Iron Nerve)',
+    nameEn: 'Iron Nerve & Syndicate Clout',
+    descAr: '+15% نجاح التهديد المباشر ويخفّف ارتداد الحرارة والمطلوبية عند الفشل بنسبة 35%.',
+    descEn: '+15% Direct Threat odds and cuts Heat/WP backlash on failed threats by 35%.',
+  },
+};
+
+export interface LawAgencyConfig {
+  id: LawAgencyId;
+  nameAr: string;
+  nameEn: string;
+  jurisdictionAr: string;
+  jurisdictionEn: string;
+  gatherCost: number;
+  baseBlackmailChance: number;
+  baseThreatChance: number;
+  threatMaxChance: number;
+  threatWpCut: number;
+}
+
+export const LAW_AGENCIES: LawAgencyConfig[] = [
+  {
+    id: 'local_pd',
+    nameAr: 'الشرطة المحلية (Local PD)',
+    nameEn: 'Local Police Dept.',
+    jurisdictionAr: 'المداهمات المحلية ودوريات الشوارع (1★)',
+    jurisdictionEn: 'Street patrols & local precinct raids (1★)',
+    gatherCost: 8_000,
+    baseBlackmailChance: 65,
+    baseThreatChance: 58,
+    threatMaxChance: 92,
+    threatWpCut: 90,
+  },
+  {
+    id: 'customs_dea',
+    nameAr: 'الجمارك والـ DEA',
+    nameEn: 'Customs & DEA',
+    jurisdictionAr: 'المنافذ والحدود الدولية وتفتيش الشحنات (2★)',
+    jurisdictionEn: 'Borders, ports & cargo inspections (2★)',
+    gatherCost: 15_000,
+    baseBlackmailChance: 58,
+    baseThreatChance: 48,
+    threatMaxChance: 88,
+    threatWpCut: 105,
+  },
+  {
+    id: 'fbi',
+    nameAr: 'الشرطة الفيدرالية (FBI)',
+    nameEn: 'FBI Federal Task Force',
+    jurisdictionAr: 'مداهمات الـ FBI وقوائم مراقبة المطارات (3★–4★)',
+    jurisdictionEn: 'Federal raids, indictments & watchlists (3★–4★)',
+    gatherCost: 28_000,
+    baseBlackmailChance: 46,
+    baseThreatChance: 22,
+    threatMaxChance: 65,
+    threatWpCut: 140,
+  },
+  {
+    id: 'interpol',
+    nameAr: 'الإنتربول (Interpol)',
+    nameEn: 'Interpol Red Notice',
+    jurisdictionAr: 'الملاحقة العابرة للقارات والنشرات الحمراء (5★)',
+    jurisdictionEn: 'Global Red Notice & cross-border manhunts (5★)',
+    gatherCost: 42_000,
+    baseBlackmailChance: 38,
+    baseThreatChance: 15,
+    threatMaxChance: 58,
+    threatWpCut: 170,
+  },
+];
+
+export const LAW_AGENCY_MAP: Record<LawAgencyId, LawAgencyConfig> = Object.fromEntries(
+  LAW_AGENCIES.map((a) => [a.id, a])
+) as Record<LawAgencyId, LawAgencyConfig>;
+
+const LEVERAGE_LABELS: Record<LawAgencyId, Record<LeverageTier, { ar: string; en: string }>> = {
+  local_pd: {
+    1: { ar: 'تسجيل رشوة رقيب شرطة', en: 'Sergeant Kickback Recording' },
+    2: { ar: 'ملف فساد نقيب مباحث', en: 'Detective Captain Slush File' },
+    3: { ar: 'فضيحة قائد القطاع المحلي', en: 'Precinct Commander Scandal' },
+  },
+  customs_dea: {
+    1: { ar: 'أوراق تلاعب مفتش جمارك', en: 'Customs Inspector Smuggling Logs' },
+    2: { ar: 'حسابات سرية لمشرف الميناء', en: 'Port Supervisor Offshore Trail' },
+    3: { ar: 'ملف قذر لمدير مكتب DEA', en: 'DEA Field Director Kompromat' },
+  },
+  fbi: {
+    1: { ar: 'تجاوزات عميل فيدرالي', en: 'Federal Agent Misconduct File' },
+    2: { ar: 'فضيحة مدّعٍ عام مساعد', en: 'Assistant Prosecutor Scandal' },
+    3: { ar: 'ملف سري لرئيس الفرقة الفيدرالية', en: 'Task Force Chief Black Dossier' },
+  },
+  interpol: {
+    1: { ar: 'تسريب ضابط ارتباط دولي', en: 'Liaison Officer Bribe Trail' },
+    2: { ar: 'صفقة مشبوهة لقاضي تسليم', en: 'Extradition Judge Compromat' },
+    3: { ar: 'وثائق فضيحة قيادي بالإنتربول', en: 'Interpol Executive Vault File' },
+  },
 };
 
 export function createInitialWanted(): WantedState {
@@ -37,6 +182,12 @@ export function createInitialWanted(): WantedState {
     aftermathDaysLeft: 0,
     leverageFiles: [],
     compromisedOfficials: [],
+    hasWiretapNetwork: false,
+    hasMediaFixer: false,
+    hasIronNerve: false,
+    intelCooldownUntil: 1,
+    blackmailCooldownUntil: 1,
+    threatCooldownUntil: 1,
   };
 }
 
@@ -76,6 +227,12 @@ export function normalizeWantedState(w?: Partial<WantedState> | null): WantedSta
     aftermathDaysLeft,
     leverageFiles,
     compromisedOfficials,
+    hasWiretapNetwork: Boolean(w.hasWiretapNetwork),
+    hasMediaFixer: Boolean(w.hasMediaFixer),
+    hasIronNerve: Boolean(w.hasIronNerve),
+    intelCooldownUntil: Math.max(1, Math.floor(Number(w.intelCooldownUntil) || 1)),
+    blackmailCooldownUntil: Math.max(1, Math.floor(Number(w.blackmailCooldownUntil) || 1)),
+    threatCooldownUntil: Math.max(1, Math.floor(Number(w.threatCooldownUntil) || 1)),
   };
 }
 
@@ -114,6 +271,18 @@ export function getWantedAgencyLabel(stars: WantedStars): {
   }
 }
 
+/** Returns active Compromised Official suppression (0..0.55) for a given law agency. */
+export function getAgencySuppression(state: GameState, agency: LawAgencyId): number {
+  const w = normalizeWantedState(state.wanted);
+  let best = 0;
+  for (const c of w.compromisedOfficials) {
+    if (c.agency === agency && c.untilDay > state.day) {
+      best = Math.max(best, Math.min(0.55, Math.max(0, Number(c.strength) || 0)));
+    }
+  }
+  return best;
+}
+
 /** Wanted Level amplifies tactical Heat sensitivity (+12% per star) instead of imposing an eternal Heat floor. */
 export function getWantedHeatSensitivity(stars: WantedStars): number {
   return Number((1 + stars * 0.12).toFixed(2));
@@ -131,6 +300,64 @@ export function isWantedNoFlyActive(state: GameState): boolean {
   return stars >= 3 && !state.gang.hasFakePassport;
 }
 
+function pushLawLog(
+  state: GameState,
+  type: PagerMessage['type'],
+  textAr: string,
+  textEn: string
+): GameState {
+  const nextSeq = state.logSeq + 1;
+  return {
+    ...state,
+    logSeq: nextSeq,
+    pagerLog: [
+      { id: `law-${state.day}-${nextSeq}`, day: state.day, type, textAr, textEn },
+      ...state.pagerLog,
+    ].slice(0, 60),
+  };
+}
+
+function spendAnyCash(state: GameState, cost: number): GameState | null {
+  const total = state.dirtyCash + state.cleanCash + state.bank.checking;
+  if (total < cost) return null;
+  let rem = cost;
+  let dirtyCash = state.dirtyCash;
+  let cleanCash = state.cleanCash;
+  let checking = state.bank.checking;
+
+  const takeDirty = Math.min(dirtyCash, rem);
+  dirtyCash -= takeDirty;
+  rem -= takeDirty;
+  const takeClean = Math.min(cleanCash, rem);
+  cleanCash -= takeClean;
+  rem -= takeClean;
+  if (rem > 0) checking = Math.max(0, checking - rem);
+
+  return {
+    ...state,
+    dirtyCash,
+    cleanCash,
+    bank: { ...state.bank, checking },
+  };
+}
+
+/** Lightweight, cycle-free syndicate intimidation strength score derived directly from Gang state. */
+function estimateSyndicateThreatPower(state: GameState): number {
+  const norm = normalizeGangState(state.gang);
+  let fighterPower = 0;
+  for (const r of COMBAT_RANKS) {
+    fighterPower += (norm.combatUnits[r.id] || 0) * r.baseFirepower;
+  }
+  let weaponBonus = 0;
+  for (const [wid, stock] of Object.entries(norm.arsenal || {})) {
+    const w = WEAPON_MAP[wid as WeaponId];
+    if (w && stock && stock.qty > 0) {
+      weaponBonus += Math.min(norm.enforcers, stock.qty) * w.firepower * 0.45;
+    }
+  }
+  return Math.round(fighterPower + weaponBonus);
+}
+
 export function addWantedPoints(
   state: GameState,
   rawDelta: number,
@@ -140,6 +367,7 @@ export function addWantedPoints(
     frontCoverApplies?: boolean;
     godfatherApplies?: boolean;
     actorId?: string;
+    agency?: LawAgencyId;
   }
 ): GameState {
   const w = normalizeWantedState(state.wanted);
@@ -152,8 +380,9 @@ export function addWantedPoints(
     Boolean(opts?.godfatherApplies) &&
     state.council?.godfatherId === (opts?.actorId ?? 'player');
   const gfMult = isGodfather ? 1 - WANTED_CONFIG.godfatherWpShieldPct : 1;
+  const agencySupp = opts?.agency ? getAgencySuppression(state, opts.agency) : 0;
 
-  const effectiveDelta = Math.round(deltaIn * (1 - frontShield) * gfMult);
+  const effectiveDelta = Math.round(deltaIn * (1 - frontShield) * gfMult * (1 - agencySupp));
   const nextIdentified = w.identified || Boolean(opts?.identifyOnAdd) || Boolean(opts?.countArrest);
   const nextArrests = w.timesArrested + (opts?.countArrest ? 1 : 0);
   const rawNext = Math.min(WANTED_MAX_POINTS, w.points + effectiveDelta);
@@ -211,7 +440,6 @@ export function processDailyWantedTick(
 ): GameState {
   const w = normalizeWantedState(state.wanted);
 
-  // 1. Decay temporary Post-Firefight Aftermath floor (2x faster while Go Dark in Safe House)
   let nextAftermathDays = w.aftermathDaysLeft;
   let nextAftermathFloor = w.aftermathFloor;
   if (nextAftermathDays > 0) {
@@ -224,8 +452,6 @@ export function processDailyWantedTick(
     }
   }
 
-  // 2. Cold-Case Decay: keeping Heat <= 20% for 7+ days slowly cools institutional Wanted Points
-  // Syndicate Lawyer doubles Cold-Case Decay speed
   const isCalmToday = state.heat <= WANTED_CONFIG.calmHeatThreshold;
   const nextCalmStreak = isCalmToday ? w.calmStreakDays + 1 : 0;
   let nextPoints = w.points;
@@ -238,7 +464,6 @@ export function processDailyWantedTick(
     nextPoints = Math.max(0, nextPoints - dailyDecay);
   }
 
-  // 3. Prune expired compromised officials
   const activeCompromised = w.compromisedOfficials.filter((c) => c.untilDay > state.day);
 
   return {
@@ -252,4 +477,448 @@ export function processDailyWantedTick(
       compromisedOfficials: activeCompromised,
     },
   };
+}
+
+// ============================================================================
+// PHASE 2: LAW ENFORCEMENT HUB — PERKS, KOMPROMAT INTEL, BLACKMAIL & THREATS
+// ============================================================================
+
+export function buyLawPerk(state: GameState, perkId: LawPerkId): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) {
+    return state;
+  }
+  const cfg = LAW_PERKS[perkId];
+  if (!cfg) return state;
+  const w = normalizeWantedState(state.wanted);
+  if (
+    (perkId === 'wiretap' && w.hasWiretapNetwork) ||
+    (perkId === 'fixer' && w.hasMediaFixer) ||
+    (perkId === 'iron_nerve' && w.hasIronNerve)
+  ) {
+    return state;
+  }
+  const paid = spendAnyCash(state, cfg.cost);
+  if (!paid) return state;
+
+  const nextWanted: WantedState = {
+    ...w,
+    ...(perkId === 'wiretap' ? { hasWiretapNetwork: true } : {}),
+    ...(perkId === 'fixer' ? { hasMediaFixer: true } : {}),
+    ...(perkId === 'iron_nerve' ? { hasIronNerve: true } : {}),
+  };
+
+  let next = pushLawLog(
+    { ...paid, wanted: nextWanted },
+    'success',
+    `تم تفعيل أداة النفوذ القانوني: ${cfg.nameAr} (-$${cfg.cost.toLocaleString()}).`,
+    `Unlocked Law Enforcement Perk: ${cfg.nameEn} (-$${cfg.cost.toLocaleString()}).`
+  );
+  next = recordLedger(
+    next,
+    {
+      category: 'empire',
+      kind: `law_perk_${perkId}`,
+      cityId: state.cityId,
+      cashDelta: -cfg.cost,
+      titleAr: `تفعيل أداة قانونية: ${cfg.nameAr}`,
+      titleEn: `Unlocked Law Perk: ${cfg.nameEn}`,
+      detailAr: cfg.descAr,
+      detailEn: cfg.descEn,
+      severity: 'positive',
+    },
+    { totalFinesAndBribes: cfg.cost }
+  );
+  return next;
+}
+
+export function getGatherIntelCost(state: GameState, agency: LawAgencyId): number {
+  const cfg = LAW_AGENCY_MAP[agency];
+  if (!cfg) return 10_000;
+  const w = normalizeWantedState(state.wanted);
+  return Math.round(cfg.gatherCost * (w.hasWiretapNetwork ? 0.75 : 1.0));
+}
+
+export function gatherAgencyIntel(state: GameState, agency: LawAgencyId): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) {
+    return state;
+  }
+  const cfg = LAW_AGENCY_MAP[agency];
+  if (!cfg) return state;
+  const w = normalizeWantedState(state.wanted);
+  if (state.day < (w.intelCooldownUntil ?? 1)) return state;
+  if (w.leverageFiles.length >= 12) return state;
+
+  const cost = getGatherIntelCost(state, agency);
+  const paid = spendAnyCash(state, cost);
+  if (!paid) return state;
+
+  const r = nextRand(paid.prngState);
+  const tier: LeverageTier = w.hasWiretapNetwork
+    ? r.value < 0.45
+      ? 3
+      : 2
+    : r.value < 0.2
+    ? 2
+    : 1;
+  const lbl = LEVERAGE_LABELS[agency][tier];
+  const file: LeverageFile = {
+    id: `komp_${agency}_${state.day}_${r.nextState % 10000}`,
+    agency,
+    tier,
+    acquiredDay: state.day,
+    labelAr: lbl.ar,
+    labelEn: lbl.en,
+  };
+  const cd = w.hasWiretapNetwork
+    ? WANTED_CONFIG.intelWiretapCooldownDays
+    : WANTED_CONFIG.intelCooldownDays;
+
+  let next: GameState = {
+    ...paid,
+    prngState: r.nextState,
+    wanted: {
+      ...w,
+      leverageFiles: [file, ...w.leverageFiles].slice(0, 12),
+      intelCooldownUntil: state.day + cd,
+    },
+  };
+  next = pushLawLog(
+    next,
+    'success',
+    `استخبارات المافيا: حصلت على ملف ابتزاز Tier ${tier} ضد ${cfg.nameAr} (${lbl.ar}) مقابل $${cost.toLocaleString()}.`,
+    `Syndicate Intel: Acquired Tier ${tier} Kompromat on ${cfg.nameEn} (${lbl.en}) for $${cost.toLocaleString()}.`
+  );
+  next = recordLedger(
+    next,
+    {
+      category: 'empire',
+      kind: 'law_gather_intel',
+      cityId: state.cityId,
+      cashDelta: -cost,
+      titleAr: `جمع ملف ابتزاز T${tier}: ${cfg.nameAr}`,
+      titleEn: `Gathered T${tier} Kompromat: ${cfg.nameEn}`,
+      detailAr: lbl.ar,
+      detailEn: lbl.en,
+      severity: 'neutral',
+    },
+    { totalFinesAndBribes: cost }
+  );
+  return next;
+}
+
+export interface BlackmailPreview {
+  successChancePct: number;
+  wpReductionExpunge: number;
+  wpReductionCompromise: number;
+  heatReductionExpunge: number;
+  compromiseStrengthPct: number;
+  suspicionGain: number;
+  failHeatGain: number;
+  failWpGain: number;
+}
+
+export function getBlackmailPreview(
+  state: GameState,
+  file: LeverageFile,
+  actorId: string = 'player'
+): BlackmailPreview {
+  const cfg = LAW_AGENCY_MAP[file.agency];
+  const w = normalizeWantedState(state.wanted);
+  const isGodfather = state.council?.godfatherId === actorId;
+  const rawOdds =
+    (cfg?.baseBlackmailChance ?? 50) +
+    (file.tier - 1) * 10 +
+    (w.hasMediaFixer ? 20 : 0) +
+    (isGodfather ? 15 : 0);
+  const successChancePct = Math.max(25, Math.min(95, Math.round(rawOdds)));
+  const wpReductionExpunge = file.tier === 3 ? 260 : file.tier === 2 ? 190 : 120;
+  const compromiseStrengthPct = file.tier === 3 ? 55 : file.tier === 2 ? 45 : 35;
+
+  return {
+    successChancePct,
+    wpReductionExpunge,
+    wpReductionCompromise: 50,
+    heatReductionExpunge: 10,
+    compromiseStrengthPct,
+    suspicionGain: w.hasMediaFixer ? 3 : 6,
+    failHeatGain: 18,
+    failWpGain: 60,
+  };
+}
+
+export function executeBlackmailOfficial(
+  state: GameState,
+  fileId: string,
+  mode: BlackmailMode,
+  actorId: string = 'player'
+): GameState {
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) {
+    return state;
+  }
+  const w = normalizeWantedState(state.wanted);
+  if (state.day < (w.blackmailCooldownUntil ?? 1)) return state;
+  const file = w.leverageFiles.find((f) => f.id === fileId);
+  if (!file) return state;
+
+  const cfg = LAW_AGENCY_MAP[file.agency];
+  const preview = getBlackmailPreview(state, file, actorId);
+  const remainingFiles = w.leverageFiles.filter((f) => f.id !== fileId);
+  const r = nextRand(state.prngState);
+  const succeeded = r.value * 100 <= preview.successChancePct;
+
+  let next: GameState = {
+    ...state,
+    prngState: r.nextState,
+    wanted: {
+      ...w,
+      leverageFiles: remainingFiles,
+      blackmailCooldownUntil: state.day + WANTED_CONFIG.blackmailCooldownDays,
+    },
+  };
+
+  if (succeeded) {
+    const nextSusp = Math.min(100, Math.round((next.suspicion + preview.suspicionGain) * 10) / 10);
+    if (mode === 'expunge') {
+      const nextHeat = Math.max(0, Math.round((next.heat - preview.heatReductionExpunge) * 10) / 10);
+      next = { ...next, heat: nextHeat, suspicion: nextSusp };
+      next = reduceWantedPoints(next, preview.wpReductionExpunge);
+      next = shiftUnderworldRep(
+        next,
+        -6,
+        `ابتزاز مسؤول في ${cfg.nameAr} لشطب ملفاتك`,
+        `Blackmailed ${cfg.nameEn} official to expunge files`
+      );
+      next = pushLawLog(
+        next,
+        'success',
+        `ابتزاز ناجح ضد ${cfg.nameAr}! تم شطب -${preview.wpReductionExpunge} WP وخفض -${preview.heatReductionExpunge}% Heat.`,
+        `Blackmail succeeded against ${cfg.nameEn}! Expunged -${preview.wpReductionExpunge} WP & -${preview.heatReductionExpunge}% Heat.`
+      );
+      next = recordLedger(next, {
+        category: 'empire',
+        kind: 'law_blackmail_expunge',
+        cityId: state.cityId,
+        heatDelta: -(state.heat - nextHeat),
+        suspicionDelta: preview.suspicionGain,
+        titleAr: `ابتزاز ناجح: شطب ملف (${cfg.nameAr})`,
+        titleEn: `Blackmail Success: File Expunged (${cfg.nameEn})`,
+        detailAr: `-${preview.wpReductionExpunge} WP • -${preview.heatReductionExpunge}% Heat • +${preview.suspicionGain}% شك`,
+        detailEn: `-${preview.wpReductionExpunge} WP • -${preview.heatReductionExpunge}% Heat • +${preview.suspicionGain}% Suspicion`,
+        severity: 'positive',
+      });
+    } else {
+      const strength = preview.compromiseStrengthPct / 100;
+      const untilDay = state.day + WANTED_CONFIG.compromiseDurationDays;
+      const filteredComp = normalizeWantedState(next.wanted).compromisedOfficials.filter(
+        (c) => c.agency !== file.agency
+      );
+      next = {
+        ...next,
+        suspicion: nextSusp,
+        wanted: {
+          ...normalizeWantedState(next.wanted),
+          compromisedOfficials: [
+            { agency: file.agency, untilDay, strength },
+            ...filteredComp,
+          ].slice(0, 8),
+        },
+      };
+      next = reduceWantedPoints(next, preview.wpReductionCompromise);
+      next = shiftUnderworldRep(
+        next,
+        -5,
+        `تجنيد مسؤول مُبتَز داخل ${cfg.nameAr}`,
+        `Compromised official inside ${cfg.nameEn}`
+      );
+      next = pushLawLog(
+        next,
+        'success',
+        `اختراق مؤسسي! أصبح لديك مسؤول مُبتَز داخل ${cfg.nameAr} لمدة ${WANTED_CONFIG.compromiseDurationDays} يومًا (-${preview.compromiseStrengthPct}% ضغط وجمارك/مداهمات).`,
+        `Institutional Mole! Compromised a ${cfg.nameEn} official for ${WANTED_CONFIG.compromiseDurationDays}d (-${preview.compromiseStrengthPct}% agency pressure).`
+      );
+      next = recordLedger(next, {
+        category: 'empire',
+        kind: 'law_blackmail_compromise',
+        cityId: state.cityId,
+        suspicionDelta: preview.suspicionGain,
+        titleAr: `مسؤول مُخترَق داخل ${cfg.nameAr}`,
+        titleEn: `Compromised Official (${cfg.nameEn})`,
+        detailAr: `كبت ضغط الجهة -${preview.compromiseStrengthPct}% لمدة ${WANTED_CONFIG.compromiseDurationDays} يومًا`,
+        detailEn: `-${preview.compromiseStrengthPct}% agency pressure for ${WANTED_CONFIG.compromiseDurationDays}d`,
+        severity: 'positive',
+      });
+    }
+    return next;
+  }
+
+  // Failed Blackmail Backfire
+  const failSusp = w.hasMediaFixer ? 4 : 8;
+  const nextHeat = Math.min(100, Math.round((next.heat + preview.failHeatGain) * 10) / 10);
+  next = {
+    ...next,
+    heat: nextHeat,
+    suspicion: Math.min(100, Math.round((next.suspicion + failSusp) * 10) / 10),
+  };
+  next = addWantedPoints(next, preview.failWpGain, {
+    frontCoverApplies: false,
+    actorId,
+  });
+  next = pushLawLog(
+    next,
+    'danger',
+    `فشل الابتزاز وانكشف الملف! ${cfg.nameAr} فتحت تحقيقًا مضادًا (+${preview.failHeatGain}% Heat و+${preview.failWpGain} WP).`,
+    `Blackmail backfired! ${cfg.nameEn} opened a counter-investigation (+${preview.failHeatGain}% Heat & +${preview.failWpGain} WP).`
+  );
+  next = recordLedger(next, {
+    category: 'empire',
+    kind: 'law_blackmail_fail',
+    cityId: state.cityId,
+    heatDelta: nextHeat - state.heat,
+    suspicionDelta: failSusp,
+    titleAr: `فشل ابتزاز مسؤول (${cfg.nameAr})`,
+    titleEn: `Blackmail Backfire (${cfg.nameEn})`,
+    detailAr: `+${preview.failHeatGain}% Heat • +${preview.failWpGain} WP`,
+    detailEn: `+${preview.failHeatGain}% Heat • +${preview.failWpGain} WP`,
+    severity: 'danger',
+  });
+  return next;
+}
+
+export interface DirectThreatPreview {
+  eligible: boolean;
+  successChancePct: number;
+  wpReduction: number;
+  heatGainOnSuccess: number;
+  failHeatGain: number;
+  failWpGain: number;
+  enforcersCount: number;
+  threatPower: number;
+}
+
+export function getDirectThreatPreview(
+  state: GameState,
+  agency: LawAgencyId
+): DirectThreatPreview {
+  const cfg = LAW_AGENCY_MAP[agency];
+  const w = normalizeWantedState(state.wanted);
+  const normGang = normalizeGangState(state.gang);
+  const uw = getPlayerUnderworldAlignment(state);
+  const threatPower = estimateSyndicateThreatPower(state);
+  const powerBonus = Math.min(22, Math.round(threatPower / 35));
+  const uwBonus = Math.round(uw.threatBonus * 100);
+  const perkBonus = w.hasIronNerve ? 15 : 0;
+
+  const rawOdds = (cfg?.baseThreatChance ?? 40) + uwBonus + powerBonus + perkBonus;
+  const successChancePct = Math.max(
+    10,
+    Math.min(cfg?.threatMaxChance ?? 90, Math.round(rawOdds))
+  );
+  const backlashMult = w.hasIronNerve ? 0.65 : 1.0;
+
+  return {
+    eligible:
+      normGang.enforcers >= 1 &&
+      state.day >= (w.threatCooldownUntil ?? 1) &&
+      !state.gameOver &&
+      !state.activeRaid &&
+      !state.activeTrial &&
+      !state.council?.electionPending,
+    successChancePct,
+    wpReduction: cfg?.threatWpCut ?? 90,
+    heatGainOnSuccess: 4,
+    failHeatGain: Math.round(28 * backlashMult),
+    failWpGain: Math.round(120 * backlashMult),
+    enforcersCount: normGang.enforcers,
+    threatPower,
+  };
+}
+
+export function executeDirectThreat(
+  state: GameState,
+  agency: LawAgencyId,
+  actorId: string = 'player'
+): GameState {
+  const preview = getDirectThreatPreview(state, agency);
+  if (!preview.eligible) return state;
+  const cfg = LAW_AGENCY_MAP[agency];
+  const w = normalizeWantedState(state.wanted);
+  const r = nextRand(state.prngState);
+  const succeeded = r.value * 100 <= preview.successChancePct;
+
+  let next: GameState = {
+    ...state,
+    prngState: r.nextState,
+    wanted: {
+      ...w,
+      threatCooldownUntil: state.day + WANTED_CONFIG.threatCooldownDays,
+    },
+  };
+
+  if (succeeded) {
+    const nextHeat = Math.min(100, Math.round((next.heat + preview.heatGainOnSuccess) * 10) / 10);
+    next = {
+      ...next,
+      heat: nextHeat,
+      ...(agency === 'local_pd'
+        ? { raidImmunityUntilDay: Math.max(next.raidImmunityUntilDay ?? 0, state.day + 2) }
+        : {}),
+    };
+    next = reduceWantedPoints(next, preview.wpReduction);
+    next = shiftUnderworldRep(
+      next,
+      -12,
+      `ترهيب وتهديد مباشر لمسؤول في ${cfg.nameAr}`,
+      `Intimidated ${cfg.nameEn} official via direct threat`
+    );
+    next = pushLawLog(
+      next,
+      'success',
+      `رضخ المسؤول للتهديد! ${cfg.nameAr} تراجعت وأسقطت -${preview.wpReduction} WP (سمعتك تميل نحو The Infamous).`,
+      `Threat worked! ${cfg.nameEn} backed down (-${preview.wpReduction} WP; standing shifted toward The Infamous).`
+    );
+    next = recordLedger(next, {
+      category: 'gang',
+      kind: 'law_threat_success',
+      cityId: state.cityId,
+      heatDelta: nextHeat - state.heat,
+      titleAr: `تهديد ناجح ضد ${cfg.nameAr}`,
+      titleEn: `Direct Threat Succeeded (${cfg.nameEn})`,
+      detailAr: `-${preview.wpReduction} WP • +${preview.heatGainOnSuccess}% Heat • -12 سمعة (Infamous)`,
+      detailEn: `-${preview.wpReduction} WP • +${preview.heatGainOnSuccess}% Heat • -12 Infamous shift`,
+      severity: 'warn',
+    });
+    return next;
+  }
+
+  // Threat Failed -> Severe Institutional Backlash
+  const nextHeat = Math.min(100, Math.round((next.heat + preview.failHeatGain) * 10) / 10);
+  next = { ...next, heat: nextHeat };
+  next = addWantedPoints(next, preview.failWpGain, {
+    frontCoverApplies: false,
+    actorId,
+  });
+  next = shiftUnderworldRep(
+    next,
+    -6,
+    `تهديد فاشل ضد ${cfg.nameAr}`,
+    `Failed threat against ${cfg.nameEn}`
+  );
+  next = pushLawLog(
+    next,
+    'danger',
+    `ارتداد عنيف! رفضت ${cfg.nameAr} التهديد وصعّدت المطاردة (+${preview.failHeatGain}% Heat و+${preview.failWpGain} WP)!`,
+    `Severe Backlash! ${cfg.nameEn} defied your threat and escalated (+${preview.failHeatGain}% Heat & +${preview.failWpGain} WP)!`
+  );
+  next = recordLedger(next, {
+    category: 'gang',
+    kind: 'law_threat_fail',
+    cityId: state.cityId,
+    heatDelta: nextHeat - state.heat,
+    titleAr: `فشل تهديد ${cfg.nameAr} (ارتداد أمني)`,
+    titleEn: `Threat Backlash (${cfg.nameEn})`,
+    detailAr: `+${preview.failHeatGain}% Heat • +${preview.failWpGain} WP`,
+    detailEn: `+${preview.failHeatGain}% Heat • +${preview.failWpGain} WP`,
+    severity: 'danger',
+  });
+  return next;
 }

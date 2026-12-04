@@ -27,6 +27,7 @@ import { DURATION_CONFIGS } from '../data/upgrades';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from '../engine/market';
 import { isBankrupt } from '../engine/turnProcessor';
 import { getReputationEffects } from '../engine/reputation';
+import { getPlayerWantedStars, normalizeWantedState } from '../engine/wanted';
 import { RankEmblem } from './RankEmblem';
 import { formatMoney } from '../utils/format';
 import { subscribeNestedBack } from '../utils/nativeBridge';
@@ -106,6 +107,8 @@ export const TopBar: React.FC<Props> = ({
   const cargoCap = getCargoCapacity(state);
   const repFx = getReputationEffects(state, myActorId);
   const layLowDays = state.heatOps?.layingLowDaysLeft ?? 0;
+  const wantedState = normalizeWantedState(state.wanted);
+  const wantedStars = getPlayerWantedStars(state);
 
   const totalCash = state.dirtyCash + state.cleanCash;
   const maxPayable = Math.floor(Math.min(state.debt, totalCash));
@@ -277,6 +280,11 @@ export const TopBar: React.FC<Props> = ({
                   <Flame className="w-3 h-3 shrink-0" />
                 )}
                 <span>{Math.round(state.heat)}%</span>
+                {wantedStars > 0 && (
+                  <span className="text-[10px] text-amber-300 font-black">
+                    {wantedStars}★
+                  </span>
+                )}
                 {layLowDays > 0 && <span className="text-[9px]">{layLowDays}d</span>}
               </button>
 
@@ -682,6 +690,23 @@ export const TopBar: React.FC<Props> = ({
                   )}
                   <span className="text-[11px] opacity-80">Heat:</span>
                   <span className="font-mono font-bold">{Math.round(state.heat)}%</span>
+                  <span
+                    className={`text-[10px] font-mono px-1 rounded ${
+                      wantedStars >= 3
+                        ? 'bg-rose-500/30 text-rose-200 font-black'
+                        : wantedStars > 0
+                        ? 'bg-amber-500/25 text-amber-200 font-bold'
+                        : 'bg-zinc-800/80 text-zinc-400'
+                    }`}
+                  >
+                    {wantedStars > 0
+                      ? `${wantedStars}★`
+                      : wantedState.identified
+                      ? '0★'
+                      : isAr
+                      ? 'شبح'
+                      : 'GHOST'}
+                  </span>
                   {layLowDays > 0 && (
                     <span className="text-[10px] font-mono bg-sky-500/25 px-1 rounded">
                       {isAr ? `مختبئ ${layLowDays}ي` : `DARK ${layLowDays}d`}

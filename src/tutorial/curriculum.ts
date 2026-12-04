@@ -611,14 +611,14 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         chapterId: 'master',
         mode: 'action',
         target: 'nav-council',
-        titleAr: '4. ادخل مجلس العرّاب (Godfather Council)',
-        titleEn: '4. Enter the Godfather Council',
+        titleAr: '4. ادخل قسم المافيا ومجلس العرّاب (Mafia Hub)',
+        titleEn: '4. Enter the Mafia Hub & Godfather Council',
         bodyAr:
-          'المنافسون السبعة ليسوا أرقامًا جامدة — هم يتاجرون، يغرقون الأسواق، ويصوّتون كل 30 يومًا على منصب «العرّاب». افتح تبويب «مجلس العرّاب (Council)».',
+          'يجمع قسم «المافيا» شريط السمعة الثنائي (Infamous ◄► Revered)، وعائلات المافيا السبع (هدايا، خاوة، تخريب، وشراء أصوات)، ومجلس العرّاب المدمج بداخله. افتح تبويب «المافيا (Mafia)».',
         bodyEn:
-          'The 7 Rivals actively move markets, post wholesale lots, and vote every 30 days for the Godfather seat. Switch to the Council tab.',
-        actionPromptAr: 'افتح تبويب مجلس العرّاب (Council).',
-        actionPromptEn: 'Switch to the Council tab.',
+          'The unified Mafia Hub combines your bipolar Underworld Reputation (Infamous ◄► Revered), 7 Mafia Families diplomacy, and the integrated Godfather Council. Switch to the Mafia tab.',
+        actionPromptAr: 'افتح تبويب المافيا والمجلس (Mafia).',
+        actionPromptEn: 'Switch to the Mafia tab.',
         isCompleted: (_state, _baseline, ui) => ui.activeTab === 'council',
       },
       {

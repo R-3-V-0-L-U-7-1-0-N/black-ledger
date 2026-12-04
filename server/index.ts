@@ -122,6 +122,18 @@ import {
   executePreemptiveScapegoat,
   isLayingLow,
 } from '../src/engine/heatOps';
+import {
+  buyLawPerk,
+  executeBlackmailOfficial,
+  executeDirectThreat,
+  gatherAgencyIntel,
+} from '../src/engine/wanted';
+import {
+  executeFamilyExtort,
+  executeFamilyGift,
+  washUnderworldReputation,
+} from '../src/engine/underworld';
+import type { BlackmailMode, LawAgencyId, LawPerkId } from '../src/engine/types';
 import { CITY_MAP } from '../src/data/cities';
 import { COMMODITY_MAP } from '../src/data/commodities';
 import { ASSET_BLUEPRINT_MAP, INPUT_CONTRACTS, PRODUCTION_METHODS } from '../src/data/assets';
@@ -1465,6 +1477,80 @@ io.on('connection', (socket) => {
         case 'heat_scapegoat':
           slot.state = executePreemptiveScapegoat(slot.state, slot.playerId);
           break;
+        case 'law_buy_perk': {
+          const perkId = cleanStr(p.perkId, 24);
+          if (perkId === 'wiretap' || perkId === 'fixer' || perkId === 'iron_nerve') {
+            slot.state = buyLawPerk(slot.state, perkId as LawPerkId);
+          }
+          break;
+        }
+        case 'law_gather_intel': {
+          const agency = cleanStr(p.agency, 24);
+          if (
+            agency === 'local_pd' ||
+            agency === 'customs_dea' ||
+            agency === 'fbi' ||
+            agency === 'interpol'
+          ) {
+            slot.state = gatherAgencyIntel(slot.state, agency as LawAgencyId);
+          }
+          break;
+        }
+        case 'law_blackmail': {
+          const fileId = cleanStr(p.fileId, 64);
+          const mode = cleanStr(p.mode, 24);
+          if (fileId && (mode === 'expunge' || mode === 'compromise')) {
+            slot.state = executeBlackmailOfficial(
+              slot.state,
+              fileId,
+              mode as BlackmailMode,
+              slot.playerId
+            );
+          }
+          break;
+        }
+        case 'law_threat': {
+          const agency = cleanStr(p.agency, 24);
+          if (
+            agency === 'local_pd' ||
+            agency === 'customs_dea' ||
+            agency === 'fbi' ||
+            agency === 'interpol'
+          ) {
+            slot.state = executeDirectThreat(slot.state, agency as LawAgencyId, slot.playerId);
+          }
+          break;
+        }
+        case 'mafia_wash_rep': {
+          const dir = cleanStr(p.direction, 24);
+          if (dir === 'revered' || dir === 'infamous') {
+            slot.state = washUnderworldReputation(slot.state, dir);
+            slot.rivalRelations = Object.fromEntries(
+              slot.state.rivals.map((r) => [r.id, r.relation])
+            );
+          }
+          break;
+        }
+        case 'mafia_family_gift': {
+          const rivalId = cleanStr(p.rivalId, 32);
+          if (rivalId) {
+            slot.state = executeFamilyGift(slot.state, rivalId);
+            slot.rivalRelations = Object.fromEntries(
+              slot.state.rivals.map((r) => [r.id, r.relation])
+            );
+          }
+          break;
+        }
+        case 'mafia_family_extort': {
+          const rivalId = cleanStr(p.rivalId, 32);
+          if (rivalId) {
+            slot.state = executeFamilyExtort(slot.state, rivalId);
+            slot.rivalRelations = Object.fromEntries(
+              slot.state.rivals.map((r) => [r.id, r.relation])
+            );
+          }
+          break;
+        }
         case 'stash_open_upgrade':
           slot.state = openOrUpgradeStashHouse(slot.state);
           break;
