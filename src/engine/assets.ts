@@ -11,7 +11,7 @@ import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import {
   COMBAT_RANKS,
   ENFORCER_TIERS,
-  WEAPON_MAP,
+  WEAPON_CATALOG,
   normalizeGangState,
 } from '../data/upgrades';
 import {
@@ -21,7 +21,6 @@ import {
   PagerMessage,
   ProductionAsset,
   ProductionMethod,
-  WeaponId,
 } from './types';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from './market';
 import { getAssetPhysicsKind, getPrecursorsPerBatch } from './economy';
@@ -95,6 +94,66 @@ function spendFunds(
 export function getAssetTierConfig(tier: number) {
   const idx = Math.max(0, Math.min(ASSET_TIERS.length - 1, tier - 1));
   return ASSET_TIERS[idx];
+}
+
+/**
+ * Deep-sanitizes ProductionAsset arrays from .blsave imports or Sandbox snapshots
+ * so malformed typeId, commodityId, method, contract, or NaN fields can never crash UI/engine.
+ */
+export function normalizeProductionAssets(raw: unknown): ProductionAsset[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ProductionAsset[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const a = item as Partial<ProductionAsset>;
+    if (typeof a.id !== 'string' || !a.id.trim()) continue;
+    if (typeof a.typeId !== 'string' || !(a.typeId in ASSET_BLUEPRINT_MAP)) continue;
+    if (typeof a.cityId !== 'string' || !CITY_MAP[a.cityId]) continue;
+
+    const typeId = a.typeId as AssetTypeId;
+    const bp = ASSET_BLUEPRINT_MAP[typeId];
+    const commodityId =
+      typeof a.commodityId === 'string' && bp.allowedCommodities.includes(a.commodityId)
+        ? a.commodityId
+        : bp.defaultCommodityId;
+    const method: ProductionMethod =
+      typeof a.method === 'string' && a.method in PRODUCTION_METHODS
+        ? (a.method as ProductionMethod)
+        : 'standard';
+    const inputContract: InputContractType =
+      typeof a.inputContract === 'string' && a.inputContract in INPUT_CONTRACTS
+        ? (a.inputContract as InputContractType)
+        : 'standard';
+
+    const num = (v: unknown, fb: number) =>
+      typeof v === 'number' && Number.isFinite(v) ? v : fb;
+
+    const tier = Math.max(1, Math.min(ASSET_TIERS.length, Math.floor(num(a.tier, 1))));
+    const baseAsset: ProductionAsset = {
+      id: a.id.slice(0, 80),
+      typeId,
+      cityId: a.cityId,
+      commodityId,
+      tier,
+      method,
+      methodCooldownUntil: Math.max(1, Math.floor(num(a.methodCooldownUntil, 1))),
+      inputContract,
+      cycleProgress: Math.max(0, Math.min(bp.cycleDays, Math.floor(num(a.cycleProgress, 0)))),
+      retoolDaysLeft: Math.max(0, Math.min(10, Math.floor(num(a.retoolDaysLeft, 0)))),
+      storedQty: 0,
+      storedAvgCost: Math.max(0, Math.round(num(a.storedAvgCost, 0))),
+      storedPurity: Math.max(0.5, Math.min(2.0, Number(num(a.storedPurity, 1).toFixed(3)))),
+      assetHeat: Math.max(0, Math.min(100, Math.round(num(a.assetHeat, 5) * 10) / 10)),
+      garrison: Math.max(0, Math.floor(num(a.garrison, 0))),
+      mothballed: Boolean(a.mothballed),
+      sealedDaysLeft: Math.max(0, Math.min(30, Math.floor(num(a.sealedDaysLeft, 0)))),
+      investedCapEx: Math.max(0, Math.round(num(a.investedCapEx, bp.baseCapEx))),
+    };
+    const maxSt = getAssetMaxStorage(baseAsset);
+    baseAsset.storedQty = Math.max(0, Math.min(maxSt, Math.floor(num(a.storedQty, 0))));
+    out.push(baseAsset);
+  }
+  return out;
 }
 
 function getCommodityVolumeScale(
@@ -248,24 +307,29 @@ export function computeGarrisonDefenseScore(
     }
   }
 
-  let totalWeaponFp = 0;
-  let equippedGuns = 0;
-  for (const [wid, stock] of Object.entries(norm.arsenal || {})) {
-    const w = WEAPON_MAP[wid as WeaponId];
-    if (w && stock && stock.qty > 0 && stock.ammo > 0) {
-      const condMult = Math.max(0.4, (stock.condition ?? 100) / 100);
-      totalWeaponFp += stock.qty * w.firepower * condMult;
-      equippedGuns += stock.qty;
-    }
+  let assignedWeaponFp = 0;
+  let slotsLeft = totalFighters;
+  const weaponsDesc = [...WEAPON_CATALOG].sort((a, b) => b.firepower - a.firepower);
+  for (const w of weaponsDesc) {
+    if (slotsLeft <= 0) break;
+    const stock = norm.arsenal?.[w.id];
+    if (!stock || stock.qty <= 0 || (stock.condition ?? 100) <= 10) continue;
+    const ammoSupported = Math.floor(stock.ammo / Math.max(1, w.ammoPerFight));
+    const readyCount = Math.min(stock.qty, ammoSupported, slotsLeft);
+    if (readyCount <= 0) continue;
+    const condMult =
+      stock.condition >= 75
+        ? 1.0
+        : stock.condition >= 40
+        ? 0.65 + ((stock.condition - 40) / 35) * 0.35
+        : 0.42;
+    assignedWeaponFp += readyCount * w.firepower * condMult;
+    slotsLeft -= readyCount;
   }
 
   const avgBaseFp = totalFighters > 0 ? totalBaseFp / totalFighters : 12;
   const avgSynergy = totalFighters > 0 ? totalSynergy / totalFighters : 1.0;
-  const avgWeaponPerFighter =
-    totalFighters > 0
-      ? (totalWeaponFp / Math.max(totalFighters, equippedGuns)) *
-        Math.min(1, equippedGuns / totalFighters)
-      : 0;
+  const avgWeaponPerFighter = totalFighters > 0 ? assignedWeaponFp / totalFighters : 0;
 
   const perGuardPower = Math.max(
     14,
@@ -501,7 +565,7 @@ export function setAssetMethod(
   if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const asset = (state.assets || []).find((a) => a.id === assetId);
   const methodCfg = PRODUCTION_METHODS[method];
-  if (!asset || !methodCfg || asset.method === method) return state;
+  if (!asset || asset.sealedDaysLeft > 0 || !methodCfg || asset.method === method) return state;
   if (state.day < asset.methodCooldownUntil) return state;
   if (state.frontLevel < methodCfg.minFrontLevel) return state;
 
@@ -528,7 +592,7 @@ export function setAssetContract(
   if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const asset = (state.assets || []).find((a) => a.id === assetId);
   const cfg = INPUT_CONTRACTS[contract];
-  if (!asset || !cfg || asset.inputContract === contract) return state;
+  if (!asset || asset.sealedDaysLeft > 0 || !cfg || asset.inputContract === contract) return state;
   if (state.frontLevel < cfg.minFrontLevel) return state;
 
   return pushLog(
@@ -580,6 +644,8 @@ export function assignAssetGarrison(
   const asset = (state.assets || []).find((a) => a.id === assetId);
   if (!asset) return state;
 
+  // Block reinforcing a sealed site with new guards, while allowing withdrawal of existing guards
+  if (safeDelta > 0 && asset.sealedDaysLeft > 0) return state;
   if (safeDelta > 0 && getAvailableEnforcers(state) < safeDelta) return state;
   const nextGarrison = Math.max(0, asset.garrison + safeDelta);
 
@@ -598,7 +664,7 @@ export function collectAssetOutput(
 ): GameState {
   if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || isLayingLow(state)) return state;
   const asset = (state.assets || []).find((a) => a.id === assetId);
-  if (!asset || asset.storedQty <= 0) return state;
+  if (!asset || asset.sealedDaysLeft > 0 || asset.storedQty <= 0) return state;
   if (asset.cityId !== state.cityId) return state;
 
   const item = COMMODITY_MAP[asset.commodityId];
@@ -657,23 +723,49 @@ export function collectAssetOutput(
   });
 }
 
+export function getAssetLiquidationBreakdown(asset: ProductionAsset): {
+  capExRefund: number;
+  stockSalvage: number;
+  totalRefund: number;
+} {
+  const capExRefund = Math.round(asset.investedCapEx * 0.55);
+  const stockSalvage =
+    asset.storedQty > 0
+      ? Math.round(
+          asset.storedQty *
+            (COMMODITY_MAP[asset.commodityId]?.basePrice ?? asset.storedAvgCost) *
+            (asset.storedPurity || 1) *
+            0.5
+        )
+      : 0;
+  return {
+    capExRefund,
+    stockSalvage,
+    totalRefund: capExRefund + stockSalvage,
+  };
+}
+
 export function liquidateAsset(state: GameState, assetId: string): GameState {
   if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const asset = (state.assets || []).find((a) => a.id === assetId);
   if (!asset || asset.sealedDaysLeft > 0) return state;
 
   const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
-  const refund = Math.round(asset.investedCapEx * 0.55);
+  const { capExRefund, stockSalvage, totalRefund } = getAssetLiquidationBreakdown(asset);
 
   const nextState = pushLog(
     {
       ...state,
-      dirtyCash: state.dirtyCash + refund,
+      dirtyCash: state.dirtyCash + totalRefund,
       assets: state.assets.filter((a) => a.id !== assetId),
     },
     'warn',
-    `تمت تصفية ${bp.nameAr} واسترداد $${refund.toLocaleString()} (55% من رأس المال).`,
-    `Liquidated ${bp.nameEn} for $${refund.toLocaleString()} (55% CapEx recovery).`
+    stockSalvage > 0
+      ? `تمت تصفية ${bp.nameAr} واسترداد $${totalRefund.toLocaleString()} ($${capExRefund.toLocaleString()} رأس مال + $${stockSalvage.toLocaleString()} تصفية ${asset.storedQty} وحدة مخزّنة).`
+      : `تمت تصفية ${bp.nameAr} واسترداد $${totalRefund.toLocaleString()} (55% من رأس المال).`,
+    stockSalvage > 0
+      ? `Liquidated ${bp.nameEn} for $${totalRefund.toLocaleString()} ($${capExRefund.toLocaleString()} CapEx + $${stockSalvage.toLocaleString()} 50% salvage on ${asset.storedQty} stored units).`
+      : `Liquidated ${bp.nameEn} for $${totalRefund.toLocaleString()} (55% CapEx recovery).`
   );
   return recordLedger(nextState, {
     category: 'empire',
@@ -681,9 +773,15 @@ export function liquidateAsset(state: GameState, assetId: string): GameState {
     cityId: asset.cityId,
     titleAr: `تصفية منشأة: ${bp.nameAr}`,
     titleEn: `Liquidated Facility: ${bp.nameEn}`,
-    detailAr: `استرداد 55% من رأس المال (+$${refund.toLocaleString()})`,
-    detailEn: `Recovered 55% CapEx (+$${refund.toLocaleString()})`,
-    cashDelta: refund,
+    detailAr:
+      stockSalvage > 0
+        ? `55% رأس المال ($${capExRefund.toLocaleString()}) + 50% تصفية مخزون ($${stockSalvage.toLocaleString()})`
+        : `استرداد 55% من رأس المال (+$${totalRefund.toLocaleString()})`,
+    detailEn:
+      stockSalvage > 0
+        ? `55% CapEx ($${capExRefund.toLocaleString()}) + 50% stored stock salvage ($${stockSalvage.toLocaleString()})`
+        : `Recovered 55% CapEx (+$${totalRefund.toLocaleString()})`,
+    cashDelta: totalRefund,
     severity: 'warn',
   });
 }
@@ -830,7 +928,8 @@ export function processDailyAssetsTick(state: GameState): {
 
     // 5. Production Cycle (with 3-Physics Rules)
     const maxStorage = getAssetMaxStorage(asset);
-    if (opExPaid && asset.storedQty < maxStorage) {
+    const startedAtMaxStorage = asset.storedQty >= maxStorage;
+    if (opExPaid && !startedAtMaxStorage) {
       asset.cycleProgress += 1;
 
       if (asset.cycleProgress >= bp.cycleDays) {
@@ -894,8 +993,19 @@ export function processDailyAssetsTick(state: GameState): {
             batchOut = Math.round(batchOut * 1.1);
           }
 
+          // Proportional partial-batch scaling when site storage is nearly full (zero wasted inputs/precursors!)
+          const spaceLeft = Math.max(0, maxStorage - asset.storedQty);
+          const produced = Math.min(batchOut, spaceLeft);
+          const batchFillRatio = produced / Math.max(1, batchOut);
+          if (produced < batchOut) {
+            inputCost = Math.max(1, Math.round(inputCost * batchFillRatio));
+            if (drumsToConsume > 0) {
+              drumsToConsume = Math.max(1, Math.ceil(drumsToConsume * batchFillRatio));
+            }
+          }
+
           const avail = dirtyCash + cleanCash + checking;
-          if (avail >= inputCost) {
+          if (produced > 0 && avail >= inputCost) {
             if (drumsToConsume > 0) precursors -= drumsToConsume;
             if (missingPrecursorsHeat > 0) {
               asset.assetHeat = Math.min(100, asset.assetHeat + missingPrecursorsHeat);
@@ -922,14 +1032,17 @@ export function processDailyAssetsTick(state: GameState): {
             }
             inputCostSpent += inputCost;
 
-            const spaceLeft = maxStorage - asset.storedQty;
-            const produced = Math.min(batchOut, spaceLeft);
             const tierCfg = getAssetTierConfig(asset.tier);
-            const unitCost = getAssetUnitCostEstimate(asset);
+            const cycleOpEx =
+              getAssetDailyOpEx({ ...asset, mothballed: false, storedQty: 0 }) * bp.cycleDays;
+            const realizedUnitCost = Math.max(
+              1,
+              Math.round((cycleOpEx * batchFillRatio + inputCost) / Math.max(1, produced))
+            );
 
             const nextStored = asset.storedQty + produced;
             asset.storedAvgCost = Math.round(
-              (asset.storedQty * asset.storedAvgCost + produced * unitCost) /
+              (asset.storedQty * asset.storedAvgCost + produced * realizedUnitCost) /
                 Math.max(1, nextStored)
             );
             asset.storedPurity = Number(
@@ -972,11 +1085,14 @@ export function processDailyAssetsTick(state: GameState): {
       Math.min(100, Math.round((asset.assetHeat + netHeatDelta) * 10) / 10)
     );
 
-    const methodCfg = PRODUCTION_METHODS[asset.method];
-    const contractCfg = INPUT_CONTRACTS[asset.inputContract];
-    const dailySusp =
-      bp.baseSuspPerDay * methodCfg.suspMult + contractCfg.extraSuspPerDay;
-    suspicionDelta += dailySusp;
+    // Full-storage Standby & unpaid paused facilities emit 0 Audit Suspicion
+    if (opExPaid && !startedAtMaxStorage) {
+      const methodCfg = PRODUCTION_METHODS[asset.method];
+      const contractCfg = INPUT_CONTRACTS[asset.inputContract];
+      const dailySusp =
+        bp.baseSuspPerDay * methodCfg.suspMult + contractCfg.extraSuspPerDay;
+      suspicionDelta += dailySusp;
+    }
 
     // 7. Low Loyalty Mutiny / Theft Check
     if (state.gang.loyalty < 35 && asset.storedQty > 0) {

@@ -122,7 +122,7 @@ export function getPlayerHeatFloor(
     (ev) =>
       ev.kind === 'dea_crackdown' &&
       ev.cityId === state.cityId &&
-      ev.expiresDay >= state.day
+      ev.expiresDay > state.day
   );
   const crackdownFloor = hasCityCrackdown ? 12 : 0;
 
@@ -234,12 +234,14 @@ export function getHeatOpsStatus(
     (2.0 + front.heatDecayBonus + lawyerCool + godfatherCool + layLowCool + cityCoolBonus).toFixed(1)
   );
 
-  // Tonight's raid probability (100% synced with turnProcessor: FBI ignores street deterrence; Compromised Moles suppress)
+  // Tonight's raid probability (100% synced with turnProcessor: FBI ignores street deterrence & local PD threat immunity)
   let tonightRaidChancePct = 0;
-  const hasRaidImmunity = state.day < (state.raidImmunityUntilDay ?? 0);
+  const isFbiThreat = state.heat >= 76 || getPlayerWantedStars(state) >= 3;
+  const hasRaidImmunity =
+    state.day < (state.raidImmunityUntilDay ?? 0) ||
+    (!isFbiThreat && state.day < (state.policeRaidImmunityUntilDay ?? 0));
   if (state.heat >= 55 && !hasRaidImmunity) {
     const baseProb = state.heat >= 85 ? 0.36 : state.heat >= 70 ? 0.22 : 0.13;
-    const isFbiThreat = state.heat >= 76 || getPlayerWantedStars(state) >= 3;
     const estPower =
       normGang.combatUnits.soldiers * 22 +
       normGang.combatUnits.sicarios * 65 +

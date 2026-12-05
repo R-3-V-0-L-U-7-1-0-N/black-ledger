@@ -127,9 +127,9 @@ export const CODEX_PAGES: CodexPage[] = [
           titleAr: 'نصيحة اليوم الأول',
           titleEn: 'Day 1 Survival Tip',
           textAr:
-            'في الجولات القصيرة (30 يوم) فائدة الدين اليومية تصل إلى 4% على Medium (و6.4% على Legendary!). سداد الدين خلال أول 5–7 أيام يوفر عليك عشرات الآلاف من الدولارات.',
+            'في الجولات القصيرة (30 يوم) فائدة الدين اليومية تصل إلى 3.2% على Medium ومسقوفة عند 3.5%/يوم على Hard/Legendary (مع 4 أيام أولى بنصف الفائدة للتنفس!). سداد الدين خلال أول 5–7 أيام يوفر عليك عشرات الآلاف من الدولارات.',
           textEn:
-            'In 30-day runs, daily debt interest is 4% on Medium (and 6.4% on Legendary!). Clearing your debt within the first 5–7 days saves tens of thousands.',
+            'In 30-day runs, daily debt interest is 3.2% on Medium and capped at 3.5%/d on Hard/Legendary (with a 4-day half-interest opening grace!). Clearing your debt within the first 5–7 days saves tens of thousands.',
         },
       },
       {
@@ -142,12 +142,12 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsAr: [
           'أكاديمية التدريب التفاعلي (Academy / تدريب): منهج عملي من 4 مستويات (Beginner ← Operator ← Syndicate ← Master) بـ 32 خطوة تفاعلية مضيئة (Spotlight + Coachmarks) ومهام حيّة. تعمل في وضع فردي معزول 100% لا يمس جولتك أو حفظك التلقائي، وتُستعاد جولتك الحقيقية فور الضغط على «خروج».',
           'السجل الأسود (Black Ledger v2): ملف استخباراتي ومحاسبي من 3 تبويبات — التقرير اليومي (Daily Dossier بجسر البداية ← النهاية للكاش والثروة والـ Heat لآخر 90 يومًا)، سجل العمليات (400 قيد قابل للبحث + زر «الأزمات فقط» + تفكيك رقمي للأسباب)، وتحليلات الإمبراطورية (رادار النزيف Burn Rate وكفاية السيولة Runway، رسم بياني لمسار الثروة والـ Heat، وجداول أربح السلع والمدن).',
-          'اختصارات الديسكتوب والشريط العائم: اضغط مفاتيح الأرقام 1–6 للتنقل الفوري بين التبويبات الستة (السوق، السفر، الأصول، البنك، العصابة، المجلس)، وعند التمرير للأسفل يظهر الشريط العائم الذكي (Floating Smart Dock) للتنقل والعودة للأعلى بضغطة.',
+          'اختصارات الديسكتوب والشريط العائم: اضغط مفاتيح الأرقام 1–7 للتنقل الفوري بين التبويبات السبعة (السوق، السفر، الأصول، البنك، العصابة، المافيا، القانون)، وعند التمرير للأسفل يظهر الشريط العائم الذكي (Floating Smart Dock) للتنقل والعودة للأعلى بضغطة.',
         ],
         bulletsEn: [
           'Interactive Command Academy (Academy / Tutorial Mode): A 4-level hands-on curriculum (Beginner → Operator → Syndicate → Master) with 32 live spotlight & popup missions. Runs in a 100% isolated Solo sandbox that never overwrites your real Auto-Save, restoring your campaign immediately on Exit.',
           'Black Ledger v2 Intelligence Dossier: 3-tab financial & risk audit suite — Daily Dossier (90-day Opening → Closing bridges for Cash, Net Worth & Heat with exact cause factors), Operations (400-entry searchable feed + Crises Only filter + Level-3 numeric breakdowns), and Empire Analytics (Burn Rate & Runway Radar, SVG trajectory chart, and Commodity/City P&L tables).',
-          'Desktop Shortcuts & Smart Dock: Press keys 1–6 to jump instantly across all 6 tabs (Market, Travel, Assets, Bank, Gang, Council), and use the Floating Smart Dock that appears on scroll for quick tab switches and scroll-to-top.',
+          'Desktop Shortcuts & Smart Dock: Press keys 1–7 to jump instantly across all 7 tabs (Market, Map, Assets, Bank, Gang, Mafia, Law), and use the Floating Smart Dock that appears on scroll for quick tab switches and scroll-to-top.',
         ],
       },
     ],
@@ -366,7 +366,7 @@ export const CODEX_PAGES: CodexPage[] = [
           'You begin with 6 unlocked cities (3 Local Districts + Medellin + Chefchaouen + Miami), unlocking 18 more worldwide destinations across 6 balanced strategic tiers — each with distinct commodity niches and live mechanical traits:',
         bulletsAr: [
           'مناطق المنبع (6 مدن): مومباي (منبع الأدوية العالمي وأرخص سلائف $310)، ميديلين (كوكايين)، الشفشاون (حشيش)، تيجوانا (ميث/فينتانيل)، براغ (سبيد/كبتاجون)، وكابول (هيروين/مورفين).',
-          'المواني والمطارات (5 مدن): مضيق إسطنبول (سعة 320 ورشاوى حدود أرخص -20% مقابل تسخين مسار +35%)، روتردام، أنتويرب، وسخيبول وهونج كونج.',
+          'المواني والمطارات (5 مدن): مضيق إسطنبول (سعة 420 ورشاوى حدود أرخص -20% مقابل تسخين مسار +35%)، روتردام (520)، أنتويرب (460)، وسخيبول وهونج كونج.',
           'الأسواق الفاخرة (6 مدن بهويات مستقلة): ميامي (كوكايين/أوكسي/كودايين)، لندن (كيتامين/هيروين/زاناكس +20% شك غسيل)، لاس فيغاس (إكستاسي ومهلوسات +35% تذبذب)، دبي (كبتاجون/حشيش/مورفين + خصم -2% لحوالة الأوفشور)، سيدني (ميث/سبيد/كراك)، وطوكيو (فينتانيل/ميث/LSD).',
           'الملاذات المالية (2 مدينة — Havens): زيورخ (+40% سقف غسيل، تبريد شك 2×، -2% أوفشور مقابل غرامة تدقيق +35%)، وجزر كايمان (رحلة يوم واحد، سحب الأوفشور 0% مجانًا، إيداع أوفشور -2%، وسقف غسيل +25%).',
           'معاقل العالم السفلي (2 مدينة — Underworld): مرسيليا (-15% سلاح/ذخيرة، بيع سلاح 65%، وتبريد +1.5/يوم) وسيوداد خواريز (يوم واحد، -15% سلاح/ذخيرة، -25% صيانة أسلحة، بيع سلاح 60%، وتبريد +1.0/يوم). ملاحظة واقعية: خصم الأسلحة الثقيلة وذخيرتها الثقيلة في الخارج يتطلب حاويات شحن Cargo Lv.4+ ويرفع الـ Heat قليلًا (+1.5% محمول / +3% ثقيل).',
@@ -374,7 +374,7 @@ export const CODEX_PAGES: CodexPage[] = [
         ],
         bulletsEn: [
           'Source Regions (6): Mumbai (Global Pharma origin & cheapest $310 Precursors), Medellin (Cocaine), Chefchaouen (Hashish), Tijuana (Meth/Fentanyl), Prague (Speed/Captagon), Kabul (Heroin/Morphine).',
-          'Ports & Airport Hubs (5): Istanbul Strait (320 cap & -20% border bribes vs +35% Route Heat), Rotterdam, Antwerp, Schiphol & Hong Kong.',
+          'Ports & Airport Hubs (5): Istanbul Strait (420 cap & -20% border bribes vs +35% Route Heat), Rotterdam (520), Antwerp (460), Schiphol & Hong Kong.',
           'Luxury Markets (6 — Distinct Identities): Miami (Cocaine/Oxy/Codeine), London (Ketamine/Heroin/Xanax, +20% launder suspicion), Las Vegas (Ecstasy/Psychedelics, +35% swings), Dubai (Captagon/Hashish/Morphine & -2% Offshore wire), Sydney (Meth/Speed/Crack), Tokyo (Fentanyl/Meth/LSD).',
           'Shadow Finance Havens (2): Zurich (+40% Safe Launder Cap, 2× Suspicion cooling, -2% Offshore wire, +35% audit fine) & Cayman Islands (1d express, 0% Offshore withdrawal, -2% wire in, +25% Safe Launder Cap).',
           'Underworld Black Markets (2): Marseille (-15% Arms/Ammo, 65% resale, +1.5/d cooling) & Ciudad Juarez (1d, -15% Arms/Ammo, -25% Weapon Repair, 60% resale, +1.0/d cooling). Realism guard: both heavy non-portable weapon AND heavy ammo discounts abroad require Cargo Lv.4+ and add minor smuggling Heat (+1.5% portable / +3% heavy).',
@@ -405,9 +405,9 @@ export const CODEX_PAGES: CodexPage[] = [
           titleAr: 'المعادلة الفعلية لخطر الجمارك',
           titleEn: 'Exact Customs Risk Formula',
           textAr:
-            'Risk = (BaseCity + WeightPenalty[≤32%] + HeatPenalty + RouteHeat×0.6%[≤40%] + AirportPenalty) × AvgCommodityCustoms × DiffMult × EventMult × max(0.24, 1 − FrontRed − CargoRed − SyndicateCover) × (0.45 إذا رَشَوت). محصور بين 3% و95%.',
+            'Risk = (BaseCity + WeightPenalty[≤32%] + HeatPenalty + WantedBonus + RouteHeat×0.6%[≤40%] + AirportPenalty) × AvgCommodityCustoms × DiffMult × EventMult × (1 − DeaMoleSupp) × max(0.20, 1 − FrontRed − CargoRed − SyndicateCover) × (0.45 إذا رَشَوت). محصور بين 3% و95%.',
           textEn:
-            'Risk = (BaseCity + WeightPenalty[≤32%] + HeatPenalty + RouteHeat×0.6%[≤40%] + AirportPenalty) × AvgCommodityCustoms × DiffMult × EventMult × max(0.24, 1 − FrontRed − CargoRed − SyndicateCover) × (0.45 if bribed). Clamped 3%–95%.',
+            'Risk = (BaseCity + WeightPenalty[≤32%] + HeatPenalty + WantedBonus + RouteHeat×0.6%[≤40%] + AirportPenalty) × AvgCommodityCustoms × DiffMult × EventMult × (1 − DeaMoleSupp) × max(0.20, 1 − FrontRed − CargoRed − SyndicateCover) × (0.45 if bribed). Clamped 3%–95%.',
         },
       },
       {
@@ -474,11 +474,11 @@ export const CODEX_PAGES: CodexPage[] = [
         bodyEn:
           'Fronts and Logistics unlock far more than laundering and bag space—they gate your entire mid- and late-game empire:',
         bulletsAr: [
-          'الواجهة الشرعية (Front Lv.1–6): تحدد الحد الأقصى للمصانع (0 ← 6 مصانع)، والحد الأقصى للمقاتلين (4 إلى 34 مقاتلًا)، وتفتح تغطية الشركات الصورية للمصانع عند Lv.4+، وتخفض الجمارك حتى 35% وتدر دخلاً نظيفًا يصل إلى $18,000/يوم.',
+          'الواجهة الشرعية (Front Lv.1–6): تحدد الحد الأقصى للمصانع (0 ← 6 مصانع)، والحد الأقصى للمقاتلين (4 إلى 34 مقاتلًا)، وتفتح تغطية الشركات الصورية للمصانع عند Lv.4+، وتخفض الجمارك حتى 35%، وتوفر درعًا ضد تراكم المطلوبية (−6% إلى −30% Wanted) وتنظيفًا أسرع للشك المالي، وتدر دخلاً نظيفًا يصل إلى $18,000/يوم.',
           'أسطول الشحن (Cargo Lv.1–6): يرفع السعة من 100w إلى 8,000w، ويرفع الحد الأقصى للموزّعين (4 إلى 34 موزّعًا)، ويخفض الجمارك حتى 40%، وعند Cargo Lv.4+ (حاويات الشحن البحري) يفتح نقل الأسلحة الثقيلة دوليًا!',
         ],
         bulletsEn: [
-          'Legal Front (Lv.1–6): Sets your Max Production Assets (0 → 6), scales Max Fighters (4 → 34), unlocks Shell Corp Cover & Import/Export Contracts at Lv.4+, cuts customs up to 35%, cools Heat, and pays up to $18,000/day clean passive income.',
+          'Legal Front (Lv.1–6): Sets your Max Production Assets (0 → 6), scales Max Fighters (4 → 34), unlocks Shell Corp Cover & Import/Export Contracts at Lv.4+, cuts customs up to 35%, shields −6% to −30% institutional Wanted Points while accelerating Suspicion decay, and pays up to $18,000/day clean passive income.',
           'Cargo Fleet (Lv.1–6): Scales base cargo from 100w to 8,000w, scales Max Runners (4 → 34), cuts customs up to 40%, and at Cargo Lv.4+ (Maritime Containers) unlocks international Heavy Weapon transit!',
         ],
         callout: {
@@ -554,13 +554,13 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsAr: [
           'المنشآت الزراعية (مزرعة القنب ومجمع الخشخاش): لا تُبنى إلا في مدنها المثالية فقط.',
           'المنشآت غير الزراعية (الفارما، التخليق، الكوكايين، الفينتانيل): يمكن بناؤها في أي مدينة مفتوحة، لكن البناء خارج المدن المثالية يرفع تكلفة مدخلات الدفعة +25% ويُخضع حرارة الموقع لشراسة شرطة المدينة بالكامل.',
-          'التخزين والاستلام ووضع الاستعداد (Standby 30%): الإنتاج ينزل في مخزن الموقع (Site Storage) ويمكن تصريفه مباشرةً عبر «سوق حاويات الكارتيل (Cartel Bulk Market)»! وعند امتلاء المخزن يدخل المصنع تلقائيًا في وضع استعداد (Standby) يخفض مصروفه اليومي إلى 30% ويبرّد حرارة الموقع −1/يوم بدل استنزافك.',
+          'التخزين والاستلام ووضع الاستعداد (Standby 30%): الإنتاج ينزل في مخزن الموقع (Site Storage) ويمكن تصريفه مباشرةً عبر «سوق حاويات الكارتيل (Cartel Bulk Market)»! وعند شبه امتلاء المخزن تُحسب خامات وسلائف الدفعة الجزئية تناسبيًا فقط دون هدر، وعند الامتلاء الكامل يدخل المصنع وضع استعداد (Standby) يخفض مصروفه اليومي إلى 30% ويوقف الشك المالي (0% Suspicion) ويبرّد حرارة الموقع −1/يوم.',
           'تبديل السلعة: يتطلب تفريغ مخزن الموقع أولاً ويستغرق يومين تجهيز (Retooling).',
         ],
         bulletsEn: [
           'Agricultural Facilities (Cannabis Estate, Poppy Complex): Must be built in one of their Ideal Cities.',
           'Non-Agricultural Facilities (Pharma, Synthetic Lab, Cocaine Refinery, Fentanyl Lab): Can be built in any unlocked city, but non-ideal sites incur +25% batch input cost and full city police Heat scaling.',
-          'Site Storage & Standby Relief (30% OpEx): Output lands in Site Storage and can be exported directly via Cartel Bulk Market containers! When storage fills up, facilities auto-throttle to 30% Standby OpEx and cool Asset Heat −1/day instead of full upkeep bleed.',
+          'Site Storage, Proportional Batches & Standby Relief (30% OpEx): Output lands in Site Storage and can be exported directly via Cartel Bulk Market containers! Near-full batches prorate input costs & precursors proportionally (zero waste), and full sites auto-throttle to 30% Standby OpEx with 0 Audit Suspicion and −1/day Asset Heat cooling.',
           'Switching Commodities: Requires empty site storage and takes 2 days of Retooling.',
         ],
       },
@@ -576,9 +576,9 @@ export const CODEX_PAGES: CodexPage[] = [
           titleAr: 'التجميد (Mothball) مقابل التصفية (Liquidate)',
           titleEn: 'Mothball vs. Liquidate',
           textAr:
-            'إذا سخنت حرارة مصنعك أو تشبّع السوق، استخدم Mothball لإيقاف الإنتاج وخفض المصروف اليومي إلى 25% وتبريد حرارة الموقع بمعدل −3/يوم. أما Liquidate فيبيع المنشأة فورًا ويسترد 55% من إجمالي CapEx المستثمر (ممنوع أثناء التشميع).',
+            'إذا سخنت حرارة مصنعك أو تشبّع السوق، استخدم Mothball لإيقاف الإنتاج وخفض المصروف اليومي إلى 25% وتبريد حرارة الموقع بمعدل −3/يوم. أما Liquidate فيبيع المنشأة فورًا ويسترد 55% من إجمالي CapEx المستثمر + 50% تصفية طارئة لأي بضاعة مخزّنة بالموقع (ممنوع أثناء التشميع، كما تُقفل التعديلات والاستلام وإرسال الحراس طوال مدة التشميع).',
           textEn:
-            'If Asset Heat runs hot or markets saturate, Mothball halts production, cuts OpEx to 25%, and cools Asset Heat by −3/day. Liquidate sells the site for 55% of total invested CapEx (blocked while sealed).',
+            'If Asset Heat runs hot or markets saturate, Mothball halts production, cuts OpEx to 25%, and cools Asset Heat by −3/day. Liquidate sells the site for 55% of total invested CapEx plus 50% emergency salvage on any stored goods (blocked while sealed; sealed sites also lock collection, method/contract edits, and new garrison reinforcements).',
         },
       },
       {
@@ -622,13 +622,13 @@ export const CODEX_PAGES: CodexPage[] = [
           'الجناح القتالي (Paramilitary Wing): يبدأ بجنود الشوارع (Soldiers) ثم القتلة المحترفين (Sicarios) ثم الميليشيا المسلحة (Militia) وحتى القوات الخاصة الفاسدة (SpecOps). الرتب الأعلى تملك قوة أساسية أعلى ومضاعف فعالية سلاح يصل إلى 1.95×، كما تمتص الرتب الأدنى الخسائر أولاً في الاشتباكات.',
           'شبكة التوزيع (Distribution Network): تبدأ بـ Street Mules ثم Couriers ثم Lieutenants وحتى Plaza Capos. كل رتبة أعلى تضاعف سعة الشحن وتخفض حرارة الصفقات وخطر الجمارك.',
           'عقائد الجناحين (Division Doctrines — Tier 1 إلى 4): مضاعف شامل لقوة كل الرتب (حتى 2.1× قتال و−45% خسائر/تآكل، وحتى 2.15× سعة توزيع و−22% حرارة صفقات).',
-          'المتخصصون: سائق الهروب (+22% فرصة هروب وإلغاء عقوبة الوزن، $600/يوم) والمحامي الفاسد (−35% غرامات وكفالات ورشاوى، −1.5/يوم حرارة، ودعم حاسم في المحاكم، $900/يوم).',
+          'المتخصصون: سائق الهروب (+22% فرصة هروب وإلغاء عقوبة الوزن، $250/يوم) والمحامي الفاسد (−35% غرامات وكفالات ورشاوى، −1.5/يوم حرارة، مضاعفة تبريد Cold-Case 2×، ودعم حاسم في المحاكم، $450/يوم).',
         ],
         bulletsEn: [
           'Paramilitary Wing: Street Soldiers → Sicarios → Cartel Militia → Corrupt Special Forces. Higher ranks bring higher base power, up to 1.95× weapon synergy, and lower ranks absorb frontline casualties first.',
           'Distribution Network: Street Mules → Wholesale Couriers → Lieutenants → Plaza Capos. Higher ranks dramatically expand cargo capacity and suppress deal Heat & customs risk.',
           'Division Doctrines (Tier 1–4): Syndicate-wide multipliers up to 2.1× firepower (and −45% casualties/weapon wear) for Combat, and 2.15× cargo (−22% deal Heat) for Distribution.',
-          'Key Specialists: Getaway Driver (+22% escape odds & negates cargo weight drag, $600/day) and Corrupt Lawyer (−35% bribes/bail/fines, −1.5/day Heat decay, and major Trial defense bonuses, $900/day).',
+          'Key Specialists: Getaway Driver (+22% escape odds & negates cargo weight drag, $250/day) and Corrupt Lawyer (−35% bribes/bail/fines, −1.5/day Heat decay, 2× Cold-Case Wanted decay, and major Trial defense bonuses, $450/day).',
         ],
       },
       {
@@ -639,12 +639,12 @@ export const CODEX_PAGES: CodexPage[] = [
         bodyEn:
           'Weapon storage and munitions storage are separated: the Armory unlocks tiers T1 (9mm Pistols) through T7 (RPG-7 Launchers) and grants up to −35% repair discounts, while the Ammo Depot costs ~25%–30% as much to build/maintain and grants up to −28% bulk ammo discounts.',
         bulletsAr: [
-          'التسليح التلقائي من الأعلى للأسفل (Top-Down Priority): يسلّم المحرك أقوى الأسلحة الجاهزة تلقائيًا لأعلى رتبة قتالية أولاً (SpecOps ثم Militia ثم Sicarios ثم Soldiers) لتعظيم مضاعف السلاح.',
+          'التسليح التلقائي من الأعلى للأسفل بقاعدة 1:1 (Top-Down Priority): يحمل كل مقاتل قطعة سلاح جاهزة واحدة فقط (بذخيرة كافية وحالة > 10%)، ويُطبّق نفس التسليح الحقيقي في الاشتباكات، وحماية المصانع، وتأمين قوافل الحاويات، والتهديد المباشر!',
           'الذخيرة وحالة السلاح (Ammo & Condition): أي سلاح بلا ذخيرة كافية للاشتباك أو بحالة ≤ 10% (معطّل/Jammed) يُستبعد تلقائيًا من القوة النارية الفعلية حتى تعبّئه أو تصونه.',
           'قواعد النقل الدولي (HQ Transit): المسدسات (9mm) ورشاشات (MP5/Uzi) محمولة دوليًا دائمًا. باقي الأسلحة الثقيلة تبقى في المقر المحلي أثناء السفر الخارجي (وكذلك خصم شرائها وذخيرتها في مرسيليا وخواريز) حتى تفتح Cargo Lv.4+ (حاويات الشحن البحري).',
         ],
         bulletsEn: [
-          'Top-Down Auto-Assignment: The engine automatically equips your strongest ready weapons to your highest combat ranks first (SpecOps → Militia → Sicarios → Soldiers) to maximize weapon synergy.',
+          'Strict 1:1 Top-Down Auto-Assignment: Each fighter wields at most one ready weapon (sufficient ammo & Condition > 10%), prioritizing highest ranks first across Firefights, Site Garrisons, Bulk Convoy Escorts, and Direct Threats!',
           'Ammo & Weapon Condition: Unloaded guns or jammed weapons (Condition ≤ 10%) are excluded from Active Firepower until restocked or maintained.',
           'International Transit Rules: 9mm Pistols and Uzi/MP5 SMGs are portable worldwide. Shotguns, Rifles, .50 BMG Snipers, M2 HMGs, and RPG-7s stay at domestic HQ during international flights — and their abroad weapon & heavy ammo discounts require Cargo Lv.4+.',
         ],
@@ -696,13 +696,13 @@ export const CODEX_PAGES: CodexPage[] = [
           'Every raid presents four tactical options with transparent odds and costs:',
         bulletsAr: [
           '1) الهروب التكتيكي الديناميكي (Escape — محصور 8%–92%): أساس 40% (شرطة) أو 22% (FBI) + سائق (+22%) + مخبأ (+15%) + جواز (+13%) + مركبة (+13%) + الموزّعون (+8%) + بونص Easy (+8%) أو خصم Hard/Legendary، ويتأثر بالحرارة ووزن الشحنة وشراسة شرطة المدينة! النجاح يحفظ البنك والأوفشور ويخفض الحرارة −30%، وتنخفض خسارة الكاش القذر من 45% إلى 25% مع السائق ومركبة الهروب (ودون تليپورت مجاني من الخارج إلا بجواز مزوّر في رحلة يوم 1).',
-          '2) الاشتباك المسلح (Firefight — 0% إذا كنت بلا مقاتلين، و8%–96% للمسلّحين): يتصاعد تدريجيًا حتى 70% عند التكافؤ و96% عند التفوق الناري! الفوز يحفظ بضاعتك 100% (وبلا خسائر أرواح عند التفوق الكاسح 2× مع عقيدة T3+)، ويرفع حرارة الشرطة +18% فقط (بحد أقصى 82%) لكسر دوامة الموت، بينما الفوز ضد الـ FBI يرفعها إلى 92–100%.',
+          '2) الاشتباك المسلح (Firefight — 0% إذا كنت بلا مقاتلين، و8%–96% للمسلّحين): يتصاعد تدريجيًا حتى 70% عند التكافؤ و96% عند التفوق الناري! الفوز يحفظ بضاعتك 100% ويكسر وضع الاختفاء Go Dark (وبلا خسائر أرواح عند التفوق الكاسح 2× مع عقيدة T3+)، ويرفع حرارة الشرطة +18% فقط (بحد أقصى 82%)، بينما الفوز ضد الـ FBI يرفعها إلى 88–100% مع أرضية مؤقتة تزول خلال 2–3 أيام.',
           '3) كبش الفداء المتناسب + التسوية (Proportional Fall Guy): مضمون 100% بشرط تقديم رتبة تتناسب مع خطورة المداهمة (الشرطة تقبل فردًا من الرتب الدنيا، بينما الـ FBI يتطلب رتبة قيادية مثل Sicario/Courier أو Lieutenant/Militia أو Capo/SpecOps مع تسوية مالية متناسبة). يخفض الحرارة −35% مقابل التضحية بالكوادر والولاء.',
           '4) الرشوة الطارئة (Emergency Bribe): نسبة قبولها 88% لدى الشرطة و60% لدى الـ FBI. القبول يخفض الحرارة −40% ويغلق الملف؛ الرفض يصادر مبلغ الرشوة ويحيلك فورًا للحجز أو المحكمة!',
         ],
         bulletsEn: [
           '1) Dynamic Tactical Escape (8%–92%): Base 40% (Police) / 22% (FBI) + Driver (+22%) + Safe House (+15%) + Passport (+13%) + Rig (+13%) + Runners (+8%) + Easy (+8%) or Hard/Legendary penalty, modified dynamically by Heat, cargo weight, and city police density! Success cools −30% Heat and trims Dirty Cash loss from 45% down to 25% with Driver + Escape Rig (abroad escapes stay in-city unless flying 1d home via Fake Passport).',
-          '2) Armed Firefight (0% unarmed; 8%–96% with fighters): Scales smoothly to 70% at parity and up to 96% when outgunning the squad! Decisive victories minimize/eliminate casualties; Police wins add +18% Heat (capped at 82%) instead of instant 100%, while FBI wins raise Heat to 92–100%.',
+          '2) Armed Firefight (0% unarmed; 8%–96% with fighters): Scales smoothly to 70% at parity and up to 96% when outgunning the squad! Decisive victories minimize/eliminate casualties and break Go Dark cover; Police wins add +18% Heat (capped at 82%), while FBI wins raise Heat to 88–100% with a temporary 2–3d Aftermath floor.',
           '3) Proportional Fall Guy + Settlement: 100% guaranteed when sacrificing rank(s) proportional to agency severity (Police accept frontline ranks, while FBI federal raids require higher syndicate ranks such as Sicarios/Couriers, Militia/Lieutenants, or SpecOps/Capos plus scaled settlement funds). Cuts Heat −35% at the cost of personnel and Loyalty.',
           '4) Emergency Bribe: 88% acceptance (Police) / 60% (FBI). Success cuts Heat −40%; rejection forfeits the bribe cash and sends you straight to Custody/Trial!',
         ],
@@ -782,13 +782,13 @@ export const CODEX_PAGES: CodexPage[] = [
           'Inside the dedicated Law tab, you can counter-attack the legal apparatus through two distinct operational paths supported by 3 Law Enforcement Perks:',
         bulletsAr: [
           'جمع ملفات الضغط (Gather Kompromat): استثمر لجمع ملفات فضائح (Tier 1–3) ضد أي من الجهات الأربع (الشرطة المحلية، الجمارك/DEA، الـ FBI، أو الإنتربول).',
-          'الابتزاز (Blackmail Official): استخدم الملف إما لـ «شطب فوري» (−160 إلى −420 WP و−10% Heat، مع احترام قاعدة الاختصاص: ملفات الشرطة المحلية تعمل بقوة 40% فقط ضد ملفات 3★–5★ الفيدرالية)، أو «اختراق مسؤول لمدة 15 يومًا (Mole)» يخفض خطر المداهمات/الجمارك وتراكم الـ WP من تلك الجهة بنسبة 35%–55%!',
-          'التهديد المباشر (Direct Threat): يستند إلى قوتك القتالية وسمعتك على مسار الرهبة (Infamy) — شديد الفعالية ضد الشرطة المحلية والجمارك، لكنه محفوف بارتداد عنيف (+28% Heat و+180 WP) ضد الـ FBI والإنتربول (مغلق أثناء Go Dark).',
+          'الابتزاز (Blackmail Official): استخدم الملف إما لـ «شطب فوري» (−160 إلى −420 WP و−10% Heat مع احترام الأرضية الظرفية وقاعدة الاختصاص: ملفات الشرطة المحلية تعمل بقوة 40% فقط ضد ملفات 3★–5★ الفيدرالية)، أو «اختراق مسؤول لمدة 15 يومًا (Mole)» يخفض خطر المداهمات/الجمارك وتراكم الـ WP من تلك الجهة بنسبة 35%–55%!',
+          'التهديد المباشر (Direct Threat): يستند إلى قوتك القتالية الحقيقية (1:1) وسمعتك على مسار الرهبة (Infamy) — نجاحه ضد الشرطة المحلية يمنحك حصانة يومين ضد مداهمات الشرطة المحلية فقط (لا يوقف الـ FBI!)، بينما يحمل ارتدادًا عنيفًا (+28% Heat و+180 WP) ضد الـ FBI والإنتربول (مغلق أثناء Go Dark).',
         ],
         bulletsEn: [
           'Gather Kompromat: Invest funds to uncover Tier 1–3 scandal files against Local PD, Customs & DEA, FBI, or Interpol.',
-          'Blackmail Official: Spend a file either to Expunge (−160 to −420 WP & −10% Heat; jurisdiction-scaled so cheap Local PD files work at 40% strength against 3★–5★ federal cases), or Compromise an Official (15-day Mole) suppressing that agency’s raids, customs, and WP gain by 35%–55%!',
-          'Direct Threats: Powered by syndicate firepower and Infamy standing — devastating against Local PD & Customs, high-risk backlash (+28% Heat & +180 WP) against FBI/Interpol (locked while Laying Low).',
+          'Blackmail Official: Spend a file either to Expunge (−160 to −420 WP & −10% Heat respecting active situational floors; jurisdiction-scaled so cheap Local PD files work at 40% strength against 3★–5★ federal cases), or Compromise an Official (15-day Mole) suppressing that agency’s raids, customs, and WP gain by 35%–55%!',
+          'Direct Threats: Powered by real 1:1 syndicate firepower and Infamy standing — intimidating Local PD grants 2d Local Police raid immunity ONLY (never blocks Federal FBI raids!), while threats against FBI/Interpol risk severe backlash (+28% Heat & +180 WP; locked while Laying Low).',
         ],
       },
     ],
@@ -1021,14 +1021,14 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsAr: [
           '1) إيجار الواجهة الشرعية (من اليوم الأول!): تبدأ اللعبة تلقائيًا بالكافيه الليلي (Lv.1) بمصروف تشغيل $100/يوم ودخل $0 — هذا هو سبب خصم $100 كل يوم منذ اليوم الأول! عند Front Lv.2+ يبدأ الدخل النظيف اليومي، ومن Lv.3 فأعلى يصبح صافي الواجهة موجبًا ومربحًا (+$200 حتى +$4,000/يوم صافي).',
           '2) أسطول الشحن (Cargo Fleet): مجاني في Lv.1 ($0)، ثم يرتفع من $120/يوم حتى $15,000/يوم في الغواصات Lv.6.',
-          '3) رواتب العصابة ومخازن التسليح: رواتب المقاتلين ($160–$3,600/فرد) + الموزّعين ($110–$2,600/فرد) + السائق ($600) + المحامي ($900) + تشغيل مخزن السلاح Armory ($250–$10,000/يوم) + مخزن الذخيرة Ammo Depot ($60–$2,500/يوم).',
+          '3) رواتب العصابة ومخازن التسليح: رواتب المقاتلين ($75–$1,400/فرد) + الموزّعين ($50–$1,050/فرد) + السائق ($250) + المحامي ($450) + تشغيل مخزن السلاح Armory ($90–$3,200/يوم) + مخزن الذخيرة Ammo Depot ($25–$900/يوم).',
           '4) المصانع والمخازن السرية وبورصة الجملة: مصاريف المصانع اليومية (OpEx) + خامات كل دفعة إنتاج، وحراسة المخازن السرية ($160/$380/$820 لكل مدينة)، ورسوم عرض الجملة المفتوح ($20 + 0.5% من قيمة العرض يوميًا)، و$600/يوم أثناء الاختفاء في المخبأ (Go Dark).',
           '5) فائدة الدين اليومية: لا تُخصم من كاشك مباشرةً، بل تُضاف يوميًا فوق رصيد الـ Debt وتتضاعف مركّبًا حتى تسدده.',
         ],
         bulletsEn: [
           '1) Legal Front Upkeep (Active from Day 1!): You start with Night Cafe (Lv.1) costing $100/day upkeep ($0 income) — that is the $100 deducted every single turn from Day 1! From Front Lv.2+ clean passive income begins, turning net cash-positive from Lv.3 onward (+$200 up to +$4,000/day net).',
           '2) Cargo Fleet Upkeep: Free at Lv.1 ($0), scaling from $120/day up to $15,000/day at Submarines Lv.6.',
-          '3) Crew Payroll & Arsenal Storage: Fighters ($160–$3,600/unit) + Runners ($110–$2,600/unit) + Driver ($600) + Lawyer ($900) + Armory upkeep ($250–$10,000/day) + Ammo Depot upkeep ($60–$2,500/day).',
+          '3) Crew Payroll & Arsenal Storage: Fighters ($75–$1,400/unit) + Runners ($50–$1,050/unit) + Driver ($250) + Lawyer ($450) + Armory upkeep ($90–$3,200/day) + Ammo Depot upkeep ($25–$900/day).',
           '4) Facilities, Stash Houses & Wholesale: Asset daily OpEx + batch input costs, Stash House guards ($160/$380/$820 per city), open Wholesale listing carry fees ($20 + 0.5% of lot value daily), and $600/day while Laying Low (Go Dark).',
           '5) Compounding Debt Interest: Never deducted from cash directly — it compounds onto your Debt balance daily until repaid.',
         ],
@@ -1064,7 +1064,7 @@ export const CODEX_PAGES: CodexPage[] = [
           'Practical rules that separate bankruptcy from billionaire empires on Hard and Legendary:',
         bulletsAr: [
           'اقضِ على الدين أولاً (أيام 1–7): فائدة الدين المركبة في جولات 30–90 يوم تلتهم أرباحك أسرع من أي مصروف آخر. استخدم نافذة السداد المخصّص لسداد أقصى مبلغ مع إبقاء رأس مال للتداول.',
-          'تجنّب «فخ الترقية المبكرة»: لا ترقِّ Cargo أو Armory أو Front إلى Lv.4–5 إلا بعد أن يتجاوز ربحك اليومي مصروفها الثابت بمراحل؛ مخزن سلاح Lv.6 يكلفك $10,000 يوميًا حتى لو كان فارغًا!',
+          'تجنّب «فخ الترقية المبكرة» و«فراغ السلطة»: لا ترقِّ Cargo أو Armory أو Front للمستويات العليا قبل أن يغطي تدفقك اليومي مصروفها (مخزن سلاح Lv.6 يكلف $3,200/يوم وأسطول الغواصات $15,000/يوم!) — وفي المقابل لا تترك إمبراطورية فوق $2M بلا ردع قتالي (≥120 FP) وإلا ستفرض العصابات إتاوات حماية عليك!',
           'استخدم Mothball للمصانع عند امتلاء المخزن أو تشبّع السوق: يخفض المصروف اليومي إلى 25% فورًا ويبرد حرارة الموقع −3/يوم بدل أن يحرق كاشك بدون إنتاج.',
           'صفِّ وخفّض الأصول الزائدة فورًا (Sell / Downgrade / Dismiss): يمكنك بيع أو تخفيض الواجهة الشرعية (55% نضيف)، أسطول الشحن (55%)، مخازن السلاح والذخيرة (55%)، المخازن السرية الفارغة (55%)، الأسلحة (55% × حالتها)، الذخيرة (45%)، السلائف (55%)، المخبأ ومركبة الهروب (55%)، وتسريح الأفراد والمتخصصين أو خفض العقائد لوقف نزيف الرواتب فورًا!',
           'اشترِ السلائف الكيميائية (Precursors) لمصانع الكيمياء: توفر 25% من تكلفة خامات كل دفعة وتمنع غرامة النقص (+35% تكلفة و+6 حرارة)!',
@@ -1072,7 +1072,7 @@ export const CODEX_PAGES: CodexPage[] = [
         ],
         bulletsEn: [
           'Kill Debt First (Days 1–7): Compounding debt interest in 30d–90d runs outpaces almost every expense. Use Custom Debt Repayment to slash principal while keeping trading capital.',
-          'Avoid the Over-Upgrading Trap: Never rush Cargo, Armory, or Front to Lv.4–5 before your daily cashflow easily covers upkeep; an empty Lv.6 Armory still bleeds $10,000/day!',
+          'Avoid the Over-Upgrading Trap & Power Vacuum: Never rush Cargo, Armory, or Front to top tiers before daily cashflow covers upkeep (an empty Lv.6 Armory bleeds $3,200/day and Narco-Subs bleed $15,000/day!) — conversely, never leave a $2M+ empire undefended (<120 FP) or rival syndicates will extort protection tribute!',
           'Mothball Idle or Hot Facilities: If storage is full or local prices crashed, Mothball cuts daily OpEx to 25% and cools Asset Heat −3/day instead of burning cash.',
           'Liquidate & Downsize Overhead (Sell / Downgrade / Dismiss): You can liquidate or step down Legal Fronts (55% Clean), Cargo Fleet (55%), Armory & Ammo Depot (55%), empty Stash Houses (55%), Weapons (55% × Condition), Ammo (45%), Precursors (55%), Safe House & Escape Rig (55%), or dismiss crew/specialists & step down doctrines to halt payroll bleed immediately!',
           'Stock Precursors for Chemical Labs: Buying Precursor drums in port hubs cuts chemical batch input costs by −25% and avoids the +35% shortage surcharge & +6 Heat penalty.',

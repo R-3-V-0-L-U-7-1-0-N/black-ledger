@@ -194,7 +194,7 @@ export function useMultiplayer({
         if (auth?.playerId) {
           playerIdRef.current = auth.playerId;
           try {
-            sessionStorage.setItem(PLAYER_ID_KEY, auth.playerId);
+            localStorage.setItem(PLAYER_ID_KEY, auth.playerId);
           } catch {
             // ignore
           }
@@ -311,6 +311,7 @@ export function useMultiplayer({
           : 'تم طردك من الغرفة / You were kicked from the room';
       activeRoomCodeRef.current = null;
       activeAuthTokenRef.current = '';
+      setStoredActiveRoom(null);
       chatInitRoomRef.current = null;
       lastSeenChatIdRef.current = null;
       lastMpDayRef.current = null;
@@ -333,6 +334,7 @@ export function useMultiplayer({
       ) {
         activeRoomCodeRef.current = null;
         activeAuthTokenRef.current = '';
+        setStoredActiveRoom(null);
         setMpRoom(null);
       }
     });

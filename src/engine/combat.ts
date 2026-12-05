@@ -953,6 +953,7 @@ export function resolveRaidChoice(
         prngState: attr.nextPrng,
         heat: nextWinHeat,
         raidImmunityUntilDay: Math.max(state.raidImmunityUntilDay ?? 0, state.day + immunityDays),
+        heatOps: clearLayingLowState(state),
         gang: attr.nextGang,
         assets: clampAssetGarrisons(state.assets, attr.nextGang.enforcers),
         activeRaid: null,

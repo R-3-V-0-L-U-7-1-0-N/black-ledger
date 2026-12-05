@@ -1968,8 +1968,10 @@ io.on('connection', (socket) => {
         }
         case 'council_vote': {
           const candidateId = cleanStr(p.candidateId, 64);
+          const validCandidates = room.council.candidates || buildElectionCandidates(room);
           if (
             candidateId &&
+            validCandidates.some((c) => c.id === candidateId) &&
             room.council.electionPending &&
             !slot.state.gameOver &&
             !room.electionVotes[slot.playerId]

@@ -37,9 +37,9 @@ import {
   getActiveFirepower,
   getEscapeChance,
 } from './combat';
-import { getAssetDailyOpEx, getAssetMaxStorage } from './assets';
+import { getAssetDailyOpEx, getAssetMaxStorage, normalizeProductionAssets } from './assets';
 import { ELECTION_WINDOW_SECONDS } from './council';
-import { HEAT_OPS_CONFIG, getEffectiveGoDarkDailyCool, getPlayerHeatFloor, isLayingLow } from './heatOps';
+import { HEAT_OPS_CONFIG, getEffectiveGoDarkDailyCool, getPlayerHeatFloor, isLayingLow, normalizeHeatOpsState } from './heatOps';
 import {
   UNIDENTIFIED_WP_CAP,
   WANTED_MAX_POINTS,
@@ -53,7 +53,10 @@ import {
   getPlayerUnderworldAlignment,
   normalizeUnderworldRepState,
 } from './underworld';
-import { estimateConvoyEscortFp, refreshBulkTenders } from './bulkMarket';
+import { estimateConvoyEscortFp, normalizeBulkMarketState, refreshBulkTenders } from './bulkMarket';
+import { normalizeLedgerState } from './ledger';
+import { normalizeLoanSharkState } from './loanShark';
+import { normalizeMapEvents } from './worldEvents';
 import {
   awardReputation,
   normalizeReputationState,
@@ -168,7 +171,10 @@ export function computeMathXRay(state: GameState, actorId: string = 'player'): M
   const layingLow = isLayingLow(state);
   const assetOpEx = layingLow
     ? 0
-    : (state.assets || []).reduce((sum, a) => sum + getAssetDailyOpEx(a), 0);
+    : (state.assets || []).reduce(
+        (sum, a) => sum + (a.sealedDaysLeft > 0 ? 0 : getAssetDailyOpEx(a)),
+        0
+      );
   const stashUpkeep = Object.values(state.stashHouses || {}).reduce(
     (sum, h) => sum + (h.dailyUpkeep || 0),
     0
@@ -203,10 +209,12 @@ export function computeMathXRay(state: GameState, actorId: string = 'player'): M
 
   const activeFirepower = getActiveFirepower(state);
   let tonightRaidProbPct = 0;
-  const hasRaidImmunity = state.day < (state.raidImmunityUntilDay ?? 0);
+  const isFbiThreat = state.heat >= 76 || getPlayerWantedStars(state) >= 3;
+  const hasRaidImmunity =
+    state.day < (state.raidImmunityUntilDay ?? 0) ||
+    (!isFbiThreat && state.day < (state.policeRaidImmunityUntilDay ?? 0));
   if (state.heat >= 55 && !hasRaidImmunity) {
     const baseProb = state.heat >= 85 ? 0.36 : state.heat >= 70 ? 0.22 : 0.13;
-    const isFbiThreat = state.heat >= 76 || getPlayerWantedStars(state) >= 3;
     const deterrenceMult = isFbiThreat ? 1 : 1 - getActiveRaidDeterrence(activeFirepower);
     const moleSupp = getAgencySuppression(state, isFbiThreat ? 'fbi' : 'local_pd');
     const rawProb = Math.min(
@@ -1002,21 +1010,51 @@ export function applySandboxAction(
       ) {
         return state;
       }
+      const cleanInv: GameState['inventory'] = {};
+      if (snap.inventory && typeof snap.inventory === 'object' && !Array.isArray(snap.inventory)) {
+        for (const [cid, slot] of Object.entries(snap.inventory)) {
+          if (!COMMODITY_MAP[cid] || !slot || typeof slot !== 'object') continue;
+          const qty = Math.floor(Number(slot.qty) || 0);
+          if (qty <= 0) continue;
+          cleanInv[cid] = {
+            qty,
+            avgCost: Math.max(1, Math.round(Number(slot.avgCost) || COMMODITY_MAP[cid].basePrice)),
+            purity: Math.max(0.5, Math.min(2.0, Number.isFinite(slot.purity) ? Number(slot.purity) : 1)),
+          };
+        }
+      }
       return {
         ...snap,
+        day: Math.max(1, Math.floor(snap.day)),
+        dirtyCash: Math.max(0, Number.isFinite(snap.dirtyCash) ? Math.round(snap.dirtyCash) : 0),
+        cleanCash: Math.max(0, Number.isFinite(snap.cleanCash) ? Math.round(snap.cleanCash) : 0),
+        debt: Math.max(0, Number.isFinite(snap.debt) ? Math.round(snap.debt) : 0),
+        precursors: Math.max(0, Math.min(500, Math.floor(Number(snap.precursors) || 0))),
         frontLevel: Math.max(0, Math.min(FRONT_UPGRADES.length - 1, Math.floor(Number(snap.frontLevel) || 0))),
         cargoLevel: Math.max(0, Math.min(CARGO_UPGRADES.length - 1, Math.floor(Number(snap.cargoLevel) || 0))),
         heat: Math.max(0, Math.min(100, Number.isFinite(snap.heat) ? snap.heat : 0)),
         suspicion: Math.max(0, Math.min(100, Number.isFinite(snap.suspicion) ? snap.suspicion : 0)),
+        raidImmunityUntilDay: Math.max(0, Math.floor(Number(snap.raidImmunityUntilDay) || 0)),
+        policeRaidImmunityUntilDay: Math.max(0, Math.floor(Number(snap.policeRaidImmunityUntilDay) || 0)),
+        inventory: cleanInv,
         bank: {
           checking: Math.max(0, Number.isFinite(snap.bank.checking) ? Math.round(snap.bank.checking) : 0),
           offshore: Math.max(0, Number.isFinite(snap.bank.offshore) ? Math.round(snap.bank.offshore) : 0),
           offshoreUnlocked: Boolean(snap.bank.offshoreUnlocked),
+          lastOffshoreInterestDay: Math.max(0, Math.floor(Number(snap.bank.lastOffshoreInterestDay) || 0)),
           cds: Array.isArray(snap.bank.cds) ? snap.bank.cds : [],
           bonds: Array.isArray(snap.bank.bonds) ? snap.bank.bonds : [],
         },
         gang: normalizeGangState(snap.gang),
-        assets: Array.isArray(snap.assets) ? snap.assets : [],
+        assets: normalizeProductionAssets(snap.assets),
+        reputation: normalizeReputationState(snap.reputation),
+        loanShark: normalizeLoanSharkState(snap.loanShark),
+        ledger: normalizeLedgerState(snap.ledger),
+        heatOps: normalizeHeatOpsState(snap.heatOps),
+        wanted: normalizeWantedState(snap.wanted),
+        underworldRep: normalizeUnderworldRepState(snap.underworldRep),
+        bulkMarket: normalizeBulkMarketState(snap.bulkMarket),
+        mapEvents: normalizeMapEvents(snap.mapEvents),
         pagerLog: Array.isArray(snap.pagerLog) ? snap.pagerLog : [],
       };
     }

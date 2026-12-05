@@ -605,7 +605,7 @@ export const CouncilTab: React.FC<Props> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
-                disabled={!isGodfather || cooldownLeft > 0}
+                disabled={isBlocked || !isGodfather || cooldownLeft > 0}
                 onClick={() => onDecree('market_tax')}
                 className="bg-zinc-900/70 hover:bg-zinc-900 disabled:opacity-35 border border-white/[0.07] rounded-xl p-3 text-start cursor-pointer transition space-y-1"
               >
@@ -620,7 +620,7 @@ export const CouncilTab: React.FC<Props> = ({
               </button>
 
               <button
-                disabled={!isGodfather || cooldownLeft > 0 || totalCash < 8000}
+                disabled={isBlocked || !isGodfather || cooldownLeft > 0 || totalCash < 8000}
                 onClick={() => onDecree('bribe_precinct')}
                 className="bg-zinc-900/70 hover:bg-zinc-900 disabled:opacity-35 border border-white/[0.07] rounded-xl p-3 text-start cursor-pointer transition space-y-1"
               >
@@ -635,7 +635,7 @@ export const CouncilTab: React.FC<Props> = ({
               </button>
 
               <button
-                disabled={!isGodfather || cooldownLeft > 0}
+                disabled={isBlocked || !isGodfather || cooldownLeft > 0}
                 onClick={() => onDecree('martial_law')}
                 className="bg-zinc-900/70 hover:bg-zinc-900 disabled:opacity-35 border border-white/[0.07] rounded-xl p-3 text-start cursor-pointer transition space-y-1"
               >
@@ -668,7 +668,7 @@ export const CouncilTab: React.FC<Props> = ({
                     ))}
                   </select>
                   <button
-                    disabled={!isGodfather || cooldownLeft > 0 || totalCash < 10000}
+                    disabled={isBlocked || !isGodfather || cooldownLeft > 0 || totalCash < 10000}
                     onClick={() => onDecree('fbi_tipoff', targetId)}
                     className="bg-rose-600 hover:bg-rose-500 disabled:opacity-35 text-white px-3 py-1 rounded-lg font-bold cursor-pointer"
                   >
@@ -839,7 +839,7 @@ export const CouncilTab: React.FC<Props> = ({
 
                       <button
                         type="button"
-                        disabled={r.bribedForElection || totalCash < lobbyCost}
+                        disabled={isBlocked || r.bribedForElection || totalCash < lobbyCost}
                         onClick={() => onLobby(r.id)}
                         className="min-h-[34px] flex items-center justify-center gap-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-2 py-1 rounded-lg font-semibold cursor-pointer text-[11px]"
                       >

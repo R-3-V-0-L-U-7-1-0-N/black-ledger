@@ -147,6 +147,7 @@ export function buildDailyCashFactors(params: {
   unpaidUpkeepShortfall: number;
   collectorCashSeized: number;
   taxAuditActualFine: number;
+  powerVacuumExtorted?: number;
 }): LedgerFactor[] {
   const out: LedgerFactor[] = [];
   if (params.frontPassive > 0) {
@@ -210,6 +211,9 @@ export function buildDailyCashFactors(params: {
   }
   if (params.taxAuditActualFine > 0) {
     out.push({ code: 'tax_audit_fine', val: -params.taxAuditActualFine, unit: '$', tone: 'neg' });
+  }
+  if (params.powerVacuumExtorted && params.powerVacuumExtorted > 0) {
+    out.push({ code: 'power_vacuum_extort', val: -params.powerVacuumExtorted, unit: '$', tone: 'neg' });
   }
   if (params.unpaidUpkeepShortfall > 0) {
     out.push({ code: 'unpaid_shortfall', val: params.unpaidUpkeepShortfall, unit: '$', tone: 'warn' });
@@ -293,6 +297,7 @@ const CRISIS_KINDS = new Set<string>([
   'law_blackmail_fail',
   'law_threat_fail',
   'mafia_family_extort',
+  'power_vacuum_extort',
 ]);
 
 export function isCrisisEntry(entry: LedgerEntry): boolean {
@@ -442,9 +447,13 @@ export function computeEmpireAnalytics(
       e.itemId &&
       (e.kind === 'buy' ||
         e.kind === 'sell' ||
+        e.kind === 'hoard' ||
+        e.kind === 'peak_dump' ||
         e.kind === 'wholesale_buy' ||
         e.kind === 'wholesale_sell' ||
-        e.kind === 'p2p_wholesale_sale')
+        e.kind === 'p2p_wholesale_sale' ||
+        e.kind === 'bulk_container_buy' ||
+        e.kind === 'bulk_contract_sell')
     ) {
       const rec = commMap.get(e.itemId) || {
         commodityId: e.itemId,
@@ -460,7 +469,12 @@ export function computeEmpireAnalytics(
       };
       const qty = Math.max(0, e.qty || 0);
       rec.tradesCount += 1;
-      if (e.kind === 'buy' || e.kind === 'wholesale_buy') {
+      if (
+        e.kind === 'buy' ||
+        e.kind === 'hoard' ||
+        e.kind === 'wholesale_buy' ||
+        e.kind === 'bulk_container_buy'
+      ) {
         rec.boughtQty += qty;
         rec.totalSpent += Math.abs(e.cashDelta || 0);
       } else {
@@ -493,12 +507,22 @@ export function computeEmpireAnalytics(
         cRec.realizedProfit += e.profit;
       }
       if (
-        e.kind === 'tax_audit' ||
-        e.kind === 'raid_bribe' ||
-        e.kind === 'raid_bribe_rejected' ||
-        e.kind === 'trial_bail' ||
-        e.kind === 'trial_plea' ||
-        e.kind === 'fallguy'
+        (e.cashDelta ?? 0) < 0 &&
+        (e.kind === 'tax_audit' ||
+          e.kind === 'raid_bribe' ||
+          e.kind === 'raid_bribe_rejected' ||
+          e.kind === 'trial_bail' ||
+          e.kind === 'trial_plea' ||
+          e.kind === 'fallguy' ||
+          e.kind === 'heat_burn_dossier' ||
+          e.kind === 'council_lobby' ||
+          e.kind === 'decree_bribe' ||
+          e.kind === 'decree_fbi' ||
+          e.kind === 'debt_collector' ||
+          e.kind === 'power_vacuum_extort' ||
+          e.kind === 'law_gather_intel' ||
+          e.kind === 'underworld_tribute' ||
+          e.kind === 'mafia_family_gift')
       ) {
         cRec.finesAndBribes += Math.abs(e.cashDelta || 0);
       }
@@ -554,6 +578,7 @@ export function computeEmpireAnalytics(
         crisesCount += 1;
       }
       if (e.kind === 'tax_audit') flagSet.add('tax_audit');
+      if (e.kind === 'power_vacuum_extort') flagSet.add('power_vacuum');
       if (e.kind === 'bond_default') flagSet.add('bond_default');
       if (e.kind === 'asset_mutiny') flagSet.add('mutiny');
       if (e.kind === 'asset_raid_sealed' || e.kind === 'asset_raid_dismantled') {

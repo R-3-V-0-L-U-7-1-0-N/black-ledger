@@ -3,7 +3,7 @@ import { COMMODITY_MAP } from '../data/commodities';
 import {
   COMBAT_RANKS,
   ENFORCER_TIERS,
-  WEAPON_MAP,
+  WEAPON_CATALOG,
   normalizeGangState,
 } from '../data/upgrades';
 import {
@@ -12,7 +12,6 @@ import {
   BulkTenderKind,
   GameState,
   PagerMessage,
-  WeaponId,
 } from './types';
 import { nextRand } from './prng';
 import { getCargoCapacity, getCargoUsed } from './market';
@@ -175,12 +174,23 @@ export function estimateConvoyEscortFp(state: GameState): number {
     baseFp += (norm.combatUnits[r.id] || 0) * r.baseFirepower;
   }
   let weaponFp = 0;
-  for (const [wid, stock] of Object.entries(norm.arsenal || {})) {
-    const w = WEAPON_MAP[wid as WeaponId];
-    if (w && stock && stock.qty > 0 && stock.ammo > 0) {
-      const condMult = Math.max(0.4, (stock.condition ?? 100) / 100);
-      weaponFp += Math.min(totalEnf, stock.qty) * w.firepower * condMult * 0.65;
-    }
+  let slotsLeft = totalEnf;
+  const weaponsDesc = [...WEAPON_CATALOG].sort((a, b) => b.firepower - a.firepower);
+  for (const w of weaponsDesc) {
+    if (slotsLeft <= 0) break;
+    const stock = norm.arsenal?.[w.id];
+    if (!stock || stock.qty <= 0 || (stock.condition ?? 100) <= 10) continue;
+    const ammoSupported = Math.floor(stock.ammo / Math.max(1, w.ammoPerFight));
+    const readyCount = Math.min(stock.qty, ammoSupported, slotsLeft);
+    if (readyCount <= 0) continue;
+    const condMult =
+      stock.condition >= 75
+        ? 1.0
+        : stock.condition >= 40
+        ? 0.65 + ((stock.condition - 40) / 35) * 0.35
+        : 0.42;
+    weaponFp += readyCount * w.firepower * condMult * 0.65;
+    slotsLeft -= readyCount;
   }
   return Math.round((baseFp + weaponFp) * freeRatio * tierMult);
 }
@@ -637,6 +647,7 @@ export function executeBulkTender(
       inventory: nextInv,
       heat: Math.min(100, Math.round((next.heat + heatGain) * 10) / 10),
     };
+    const prevWpBuy = next.wanted?.points ?? 0;
     if (intercepted) {
       next = addWantedPoints(next, 75, {
         frontCoverApplies: true,
@@ -659,15 +670,16 @@ export function executeBulkTender(
         { actorId }
       );
     }
+    const wpAddedBuy = Math.max(0, (next.wanted?.points ?? 0) - prevWpBuy);
 
     next = pushBulkLog(
       next,
       intercepted ? 'warn' : 'success',
       intercepted
-        ? `كمين على القافلة! تم إنقاذ ${deliveredQty} ${item.nameAr} وفقدان ${lostQty} (+${heatGain}% Heat / +45 WP).`
+        ? `كمين على القافلة! تم إنقاذ ${deliveredQty} ${item.nameAr} وفقدان ${lostQty} (+${heatGain}% Heat${wpAddedBuy > 0 ? ` / +${wpAddedBuy} WP` : ''}).`
         : `نجحت شحنة الحاوية! استلمت ${deliveredQty} ${item.nameAr} بسعر $${tender.unitPrice.toLocaleString()}/وحدة.`,
       intercepted
-        ? `Convoy Ambush! Salvaged ${deliveredQty}x ${item.nameEn}, lost ${lostQty} (+${heatGain}% Heat / +45 WP).`
+        ? `Convoy Ambush! Salvaged ${deliveredQty}x ${item.nameEn}, lost ${lostQty} (+${heatGain}% Heat${wpAddedBuy > 0 ? ` / +${wpAddedBuy} WP` : ''}).`
         : `Container Delivered! Received ${deliveredQty}x ${item.nameEn} @ $${tender.unitPrice.toLocaleString()}/u.`
     );
     next = recordLedger(
@@ -764,6 +776,7 @@ export function executeBulkTender(
     heat: Math.min(100, Math.round((next.heat + heatGain) * 10) / 10),
   };
 
+  const prevWpSell = next.wanted?.points ?? 0;
   if (intercepted) {
     next = addWantedPoints(next, 95, {
       frontCoverApplies: true,
@@ -786,15 +799,16 @@ export function executeBulkTender(
       { actorId }
     );
   }
+  const wpAddedSell = Math.max(0, (next.wanted?.points ?? 0) - prevWpSell);
 
   next = pushBulkLog(
     next,
     intercepted ? 'warn' : 'success',
     intercepted
-      ? `تم اعتراض جزء من قافلة التصدير! استلمت $${finalPayout.toLocaleString()} فقط (+${heatGain}% Heat / +55 WP).`
+      ? `تم اعتراض جزء من قافلة التصدير! استلمت $${finalPayout.toLocaleString()} فقط (+${heatGain}% Heat${wpAddedSell > 0 ? ` / +${wpAddedSell} WP` : ''}).`
       : `عقد تصدير ناجح! شحنت ${tender.qty} ${item.nameAr} (نقاء ${avgPurity.toFixed(2)}×) وحققت $${finalPayout.toLocaleString()}.`,
     intercepted
-      ? `Export Convoy Partially Intercepted! Collected $${finalPayout.toLocaleString()} (+${heatGain}% Heat / +55 WP).`
+      ? `Export Convoy Partially Intercepted! Collected $${finalPayout.toLocaleString()} (+${heatGain}% Heat${wpAddedSell > 0 ? ` / +${wpAddedSell} WP` : ''}).`
       : `Bulk Contract Fulfilled! Shipped ${tender.qty}x ${item.nameEn} (${avgPurity.toFixed(2)}× purity) for $${finalPayout.toLocaleString()}.`
   );
   next = recordLedger(

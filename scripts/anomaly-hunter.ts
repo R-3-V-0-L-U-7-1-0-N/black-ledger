@@ -20,6 +20,8 @@ import {
   CARGO_UPGRADES,
   FRONT_UPGRADES,
   WEAPON_CATALOG,
+  getTotalArsenalAmmo,
+  getTotalArsenalWeapons,
   getTotalCombatUnits,
   getTotalRunnerUnits,
   normalizeGangState,
@@ -385,7 +387,7 @@ function checkStateInvariants(
       emit(
         'HEAT_FLOOR_VIOLATION',
         'P1_BUG',
-        `heat=${state.heat}% fell below wealth floor ${floor}% (NW=$${calculateNetWorth(state, 'player').toLocaleString()})`
+        `heat=${state.heat}% fell below active Heat floor ${floor}% (NW=$${calculateNetWorth(state, 'player').toLocaleString()})`
       );
     }
   }
@@ -401,7 +403,9 @@ function checkStateInvariants(
         `D${latestSnap.day} cashEnd(${latestSnap.cashEnd})-cashStart(${latestSnap.cashStart}) != cashDelta(${latestSnap.cashDelta})`
       );
     }
-    const factorSum = latestSnap.cashFactors.reduce((acc, f) => acc + f.val, 0);
+    const factorSum = latestSnap.cashFactors
+      .filter((f) => f.code !== 'unpaid_shortfall')
+      .reduce((acc, f) => acc + f.val, 0);
     if (Math.abs(factorSum - latestSnap.cashDelta) > 10) {
       emit(
         'LEDGER_SNAPSHOT_MISMATCH',
@@ -1311,9 +1315,18 @@ function executeSingleRun(
     if (nw > peakNetWorth) peakNetWorth = nw;
     if (state.heat > peakHeat) peakHeat = state.heat;
 
-    // True Inescapable Bankruptcy Zombie check (zero cash, zero cargo, zero assets, AND no Hustle / no eligible Loan Shark)
+    // True Inescapable Bankruptcy Zombie check (zero cash, zero cargo, zero assets/gear, AND no Hustle / no eligible Loan Shark)
     const diffCfg = DIFFICULTY_CONFIGS[difficulty];
     const hasNoRecovery = !diffCfg.allowStreetHustle && !getLoanSharkStatus(state).eligible;
+    const zGang = normalizeGangState(state.gang);
+    const hasLiquidatableGear =
+      zGang.armoryLevel > 0 ||
+      zGang.ammoDepotLevel > 0 ||
+      zGang.hasSafeHouse ||
+      zGang.hasEscapeVehicle ||
+      getTotalArsenalWeapons(zGang.arsenal) > 0 ||
+      getTotalArsenalAmmo(zGang.arsenal) > 0 ||
+      (state.precursors ?? 0) > 0;
     if (
       hasNoRecovery &&
       nw < -5000 &&
@@ -1322,6 +1335,7 @@ function executeSingleRun(
       state.assets.length === 0 &&
       state.frontLevel === 0 &&
       state.cargoLevel === 0 &&
+      !hasLiquidatableGear &&
       !state.gameOver
     ) {
       zombieDays += 1;

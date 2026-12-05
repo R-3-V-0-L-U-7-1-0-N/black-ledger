@@ -321,7 +321,7 @@ export function isBankrupt(
     return false;
   }
 
-  // 4b. Liquidatable upgrades, arsenal, or escape gear (can be sold/downgraded for cash!)
+  // 4b. Liquidatable major upgrades or escape gear (each yields $2,475+ cash)
   const normBankruptGang = normalizeGangState(state.gang);
   if (
     state.frontLevel > 0 ||
@@ -329,11 +329,23 @@ export function isBankrupt(
     normBankruptGang.armoryLevel > 0 ||
     normBankruptGang.ammoDepotLevel > 0 ||
     normBankruptGang.hasSafeHouse ||
-    normBankruptGang.hasEscapeVehicle ||
-    getTotalArsenalWeapons(normBankruptGang.arsenal) > 0 ||
-    getTotalArsenalAmmo(normBankruptGang.arsenal) > 0
+    normBankruptGang.hasEscapeVehicle
   ) {
     return false;
+  }
+
+  // Realizable black-market value of owned weapons & ammo (prevents $15 of leftover bullets masking true bankruptcy)
+  let arsenalLiquidationValue = 0;
+  for (const w of WEAPON_CATALOG) {
+    const st = normBankruptGang.arsenal[w.id];
+    if (!st) continue;
+    if (st.qty > 0) {
+      arsenalLiquidationValue +=
+        st.qty * getEffectiveWeaponSellValue(w.id, st.condition, state.cityId, state.cargoLevel);
+    }
+    if (st.ammo > 0) {
+      arsenalLiquidationValue += getAmmoSellValue(w.id, st.ammo);
+    }
   }
 
   // 5. Active wholesale listings owned by the player (can cancel to reclaim goods)
@@ -367,8 +379,8 @@ export function isBankrupt(
     return false;
   }
 
-  // 7. Liquid cash across Dirty Cash, Clean Cash, Checking, and Offshore
-  const pocketCash = state.dirtyCash + state.cleanCash;
+  // 7. Liquid cash across Dirty Cash, Clean Cash, Checking, Offshore & realizable Arsenal resale
+  const pocketCash = state.dirtyCash + state.cleanCash + arsenalLiquidationValue;
   const bankReserve = (state.bank.checking || 0) + (state.bank.offshore || 0);
   const totalLiquid = pocketCash + bankReserve;
 
@@ -1136,13 +1148,13 @@ export function getFrontDowngradeStatus(state: GameState): {
   const curFront = FRONT_UPGRADES[state.frontLevel];
   const refund = Math.round(curFront.cost * LIQUIDATION_REFUND_RATE);
 
-  if (state.gameOver || state.activeRaid || state.activeTrial) {
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) {
     return {
       eligible: false,
       refund,
       targetLevel: prevLvl,
-      reasonAr: 'مغلق أثناء الأزمات.',
-      reasonEn: 'Blocked during active crisis.',
+      reasonAr: 'مغلق أثناء الأزمات أو الانتخابات.',
+      reasonEn: 'Blocked during active crisis or election.',
     };
   }
 
@@ -1253,13 +1265,13 @@ export function getCargoDowngradeStatus(state: GameState): {
   const curCargo = CARGO_UPGRADES[state.cargoLevel];
   const refund = Math.round(curCargo.cost * LIQUIDATION_REFUND_RATE);
 
-  if (state.gameOver || state.activeRaid || state.activeTrial) {
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) {
     return {
       eligible: false,
       refund,
       targetLevel: prevLvl,
-      reasonAr: 'مغلق أثناء الأزمات.',
-      reasonEn: 'Blocked during active crisis.',
+      reasonAr: 'مغلق أثناء الأزمات أو الانتخابات.',
+      reasonEn: 'Blocked during active crisis or election.',
     };
   }
 
@@ -1347,8 +1359,8 @@ export function getArmoryDowngradeStatus(state: GameState): {
   const prev = ARMORY_UPGRADES[prevLvl];
   const refund = Math.round(cur.cost * LIQUIDATION_REFUND_RATE);
 
-  if (state.gameOver || state.activeRaid || state.activeTrial) {
-    return { eligible: false, refund, targetLevel: prevLvl, reasonAr: 'مغلق أثناء الأزمات.', reasonEn: 'Blocked during crisis.' };
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) {
+    return { eligible: false, refund, targetLevel: prevLvl, reasonAr: 'مغلق أثناء الأزمات أو الانتخابات.', reasonEn: 'Blocked during crisis or election.' };
   }
 
   const usedWeapons = getTotalArsenalWeapons(norm.arsenal);
@@ -1393,8 +1405,8 @@ export function getAmmoDepotDowngradeStatus(state: GameState): {
   const prev = AMMO_DEPOT_UPGRADES[prevLvl];
   const refund = Math.round(cur.cost * LIQUIDATION_REFUND_RATE);
 
-  if (state.gameOver || state.activeRaid || state.activeTrial) {
-    return { eligible: false, refund, targetLevel: prevLvl, reasonAr: 'مغلق أثناء الأزمات.', reasonEn: 'Blocked during crisis.' };
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) {
+    return { eligible: false, refund, targetLevel: prevLvl, reasonAr: 'مغلق أثناء الأزمات أو الانتخابات.', reasonEn: 'Blocked during crisis or election.' };
   }
 
   const usedAmmo = getTotalArsenalAmmo(norm.arsenal);
@@ -1645,6 +1657,8 @@ export function gangAction(state: GameState, action: GangActionType, actorId: st
     titleEn = 'Sold Escape Vehicle (55%)';
   }
 
+  const gangHeatDelta = Math.round((result.heat - state.heat) * 10) / 10;
+  const gangLoyaltyDelta = Math.round(result.gang.loyalty - state.gang.loyalty);
   const recorded = recordLedger(
     result,
     {
@@ -1652,6 +1666,8 @@ export function gangAction(state: GameState, action: GangActionType, actorId: st
       kind: `gang_${action.split(':')[0]}`,
       cityId: result.cityId,
       cashDelta: netDelta,
+      ...(gangHeatDelta !== 0 ? { heatDelta: gangHeatDelta } : {}),
+      ...(gangLoyaltyDelta !== 0 ? { loyaltyDelta: gangLoyaltyDelta } : {}),
       titleAr,
       titleEn,
       detailAr,
@@ -2693,6 +2709,23 @@ export function advanceDays(
       current = appendLog(collRes.nextState, 'danger', collRes.logAr, collRes.logEn);
     }
 
+    // Global Map Events daily tick runs BEFORE Heat floor evaluation using a deterministic sub-seed
+    // so new DEA crackdowns align with Heat floors without shifting the main Rivals/Council PRNG stream
+    if (generateMarketMakers) {
+      const evSeed = ((current.prngState ^ Math.imul(current.day, 0x9e3779b9)) >>> 0);
+      const evTick = processGlobalMapEventsTick(
+        current.mapEvents,
+        current.day,
+        evSeed
+      );
+      current.mapEvents = evTick.nextEvents;
+      for (const l of evTick.logs) {
+        current = appendLog(current, l.type, l.ar, l.en);
+      }
+    } else {
+      current.mapEvents = normalizeMapEvents(current.mapEvents);
+    }
+
     // Heat 3.0 cooling (0% when calm; only temporary situational floors apply) & Route Heat decay
     const netWorth = calculateNetWorth(current, actorId);
     const heatFloor = getPlayerHeatFloor(current, actorId);
@@ -2732,6 +2765,7 @@ export function advanceDays(
     current = refreshBulkTenders(current, false);
 
     // Anti-Passive Retirement Loophole (Power Vacuum Extortion)
+    let powerVacuumExtorted = 0;
     if (
       netWorth >= 2_000_000 &&
       !layingLowToday &&
@@ -2761,11 +2795,27 @@ export function advanceDays(
                 checking: Math.max(0, current.bank.checking - rem),
               };
             }
+            powerVacuumExtorted = tribute;
             current = appendLog(
               current,
               'warn',
               `فراغ أمني: عصابة منافسة فرضت إتاوة حماية (-$${tribute.toLocaleString()}) لضعف ردع عصابتك (${fp} FP)!`,
               `Power Vacuum: Rival syndicate extorted $${tribute.toLocaleString()} due to weak gang deterrence (${fp} FP)!`
+            );
+            current = recordLedger(
+              current,
+              {
+                category: 'gang',
+                kind: 'power_vacuum_extort',
+                cityId: current.cityId,
+                cashDelta: -tribute,
+                titleAr: `فراغ أمني: إتاوة عصابة منافسة (-$${tribute.toLocaleString()})`,
+                titleEn: `Power Vacuum Extortion (-$${tribute.toLocaleString()})`,
+                detailAr: `ضعف الردع (${fp} FP) سمح لعصابة منافسة بفرض إتاوة حماية`,
+                detailEn: `Weak gang deterrence (${fp} FP) let a rival syndicate extort protection tribute`,
+                severity: 'danger',
+              },
+              { totalFinesAndBribes: tribute }
             );
           }
         }
@@ -2962,6 +3012,7 @@ export function advanceDays(
       if (collectorCashSeized > 0 || collRes.triggered) flags.push('debt_collector');
       if (dayAssetMutinyOrRaid) flags.push('site_incident');
       if (taxAuditActualFine > 0 || taxAuditHeatGain > 0) flags.push('tax_audit');
+      if (powerVacuumExtorted > 0) flags.push('power_vacuum');
       if (current.activeRaid) flags.push('raid');
 
       const cashFactors = buildDailyCashFactors({
@@ -2986,6 +3037,7 @@ export function advanceDays(
         unpaidUpkeepShortfall: totalUnpaidUpkeep,
         collectorCashSeized,
         taxAuditActualFine,
+        powerVacuumExtorted,
       });
 
       const heatFactors = buildDailyHeatFactors({
@@ -3034,22 +3086,6 @@ export function advanceDays(
         ...(flags.length > 0 ? { riskFlags: Array.from(new Set(flags)) } : {}),
       });
     };
-
-    // Global Map Events daily tick (once per room turn)
-    if (generateMarketMakers) {
-      const evTick = processGlobalMapEventsTick(
-        current.mapEvents,
-        current.day,
-        current.prngState
-      );
-      current.mapEvents = evTick.nextEvents;
-      current.prngState = evTick.nextPrng;
-      for (const l of evTick.logs) {
-        current = appendLog(current, l.type, l.ar, l.en);
-      }
-    } else {
-      current.mapEvents = normalizeMapEvents(current.mapEvents);
-    }
 
     // Refresh city prices, stock, demand, thirst & dynamic events
     const pRes = generateCityPrices(
@@ -3195,12 +3231,14 @@ export function advanceDays(
     }
 
     const raidHeatRef = preCoolHeat >= 85 ? preCoolHeat : current.heat;
-    const hasRaidImmunity = current.day < (current.raidImmunityUntilDay ?? 0);
+    const isFbiThreat = raidHeatRef >= 76 || getPlayerWantedStars(current) >= 3;
+    const hasRaidImmunity =
+      current.day < (current.raidImmunityUntilDay ?? 0) ||
+      (!isFbiThreat && current.day < (current.policeRaidImmunityUntilDay ?? 0));
     if (!isInTransitToday && !hasRaidImmunity && raidHeatRef >= 55) {
       const rRaid = nextRand(current.prngState);
       current.prngState = rRaid.nextState;
       const baseRaidProb = raidHeatRef >= 85 ? 0.36 : raidHeatRef >= 70 ? 0.22 : 0.13;
-      const isFbiThreat = raidHeatRef >= 76 || getPlayerWantedStars(current) >= 3;
       // Realistic Gang Perk: Street firepower deters Local Police (-40%), NOT Federal FBI Task Forces
       const deterrenceMult = isFbiThreat
         ? 1

@@ -610,6 +610,8 @@ export default function App() {
         if (isLast) {
           setTutorialPhase('summary');
         } else {
+          const nextStep = activeTutorialChapter.steps[tutorialStepIdx + 1];
+          if (nextStep?.onEnterState) setHeatModalOpen(false);
           setTutorialStepIdx((idx) => idx + 1);
         }
       }, 0);
@@ -640,6 +642,8 @@ export default function App() {
       );
       setTutorialPhase('summary');
     } else {
+      const nextStep = activeTutorialChapter.steps[tutorialStepIdx + 1];
+      if (nextStep?.onEnterState) setHeatModalOpen(false);
       setTutorialStepIdx((idx) => idx + 1);
     }
   }, [activeTutorialChapter, activeTutorialStep, tutorialStepIdx]);
@@ -653,6 +657,8 @@ export default function App() {
     if (tutorialStepIdx >= activeTutorialChapter.steps.length - 1) {
       setTutorialPhase('summary');
     } else {
+      const nextStep = activeTutorialChapter.steps[tutorialStepIdx + 1];
+      if (nextStep?.onEnterState) setHeatModalOpen(false);
       setTutorialStepIdx((idx) => idx + 1);
     }
   }, [activeTutorialChapter, tutorialStepIdx]);

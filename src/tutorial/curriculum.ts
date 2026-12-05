@@ -58,9 +58,9 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         titleAr: '1. لوحة القيادة المالية والخطر',
         titleEn: '1. Financial & Risk Telemetry Bar',
         bodyAr:
-          'هذا الشريط هو بوصلتك الدائمة: «الكاش القذر» للمعاملات اليومية والشارع، «الكاش النظيف» للبنك والواجهات، «الثروة (Net Worth)» لقياس قوتك الإجمالية، و«Heat» لقياس ملاحقة الشرطة لك.',
+          'هذا الشريط هو بوصلتك الدائمة: «الكاش القذر» للشارع، «الكاش النظيف» للبنك والواجهات، «الثروة (Net Worth)» لقياس قوتك الإجمالية، وشارات المنظومة الأمنية الثلاثية: الحرارة اللحظية (Heat) + نجوم المطلوبية (Wanted ★) + سمعة المافيا (Infamous ◄► Untouchable).',
         bodyEn:
-          'This bar is your live radar: Dirty Cash fuels street deals, Clean Cash unlocks banking & fronts, Net Worth tracks total empire equity, and Heat tracks police pursuit.',
+          'This bar is your live radar: Dirty Cash fuels street deals, Clean Cash unlocks banking & fronts, Net Worth tracks empire equity, alongside the 3-Pillar pills: Tactical Heat + Wanted Stars (★) + Mafia Standing (Infamous ◄► Untouchable).',
         proTipAr:
           'تجنب إنهاء اليوم وحرارتك 55% فأعلى بدون حماية — عند 55% تبدأ مداهمات الشرطة، وعند 76% يتدخل الـ FBI!',
         proTipEn:
@@ -302,9 +302,9 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         titleAr: '6. نفّذ عملية تبريد (Go Dark أو Burn Dossier)',
         titleEn: '6. Trigger Cooling (Go Dark or Burn Dossier)',
         bodyAr:
-          'لديك خياران قويان: «الاختفاء (Go Dark)» يبرّد فورًا -14% ثم -10%/يوم لـ 3 أيام ويجمّد نشاط الشارع، أو «حرق الملف الفيدرالي (Burn Dossier)» يبرّد -20% فورًا بالكاش النظيف دون توقف!',
+          'لديك خياران قويان: «الاختفاء (Go Dark)» يبرّد فورًا -14% ثم -10%/يوم لـ 3 أيام حتى 0% ويجمّد نشاط الشارع، أو «طمس الملف الفيدرالي (Burn Dossier)» يبرّد -20% Heat ويشطب -220 نقطة مطلوبية فورًا بالكاش النظيف دون توقف!',
         bodyEn:
-          'You have two strong tools: Go Dark cools -14% instantly + -10%/d for 3 days (pausing street ops), while Burn the Dossier cuts -20% Heat immediately using Clean Cash with zero downtime!',
+          'You have two strong tools: Go Dark cools -14% instantly + -10%/d for 3 days all the way to 0% (pausing street ops), while Burn the Dossier cuts -20% Heat & -220 Wanted Points immediately using Clean Cash with zero downtime!',
         actionPromptAr: 'فعّل Go Dark أو احرق الملف الفيدرالي (Burn Dossier).',
         actionPromptEn: 'Activate Go Dark or execute Burn the Dossier.',
         isCompleted: (state, baseline) =>
@@ -350,9 +350,9 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         titleAr: '8. ممتاز! أتقنت إدارة الخطر والمال النظيف',
         titleEn: '8. Well Done! Risk & Clean Money Mastered',
         bodyAr:
-          'كل خطوة نفّذتها (الترقية، الغسيل، الشهادة البنكية، وحل المداهمة بنسبة نجاحها الحقيقية) سُجّلت فورًا في السجل الأسود. أنت الآن جاهز لمرحلة بناء الكارتل والأصول الإنتاجية!',
+          'كل خطوة نفّذتها (الترقية، الغسيل، الشهادة البنكية، وحل المداهمة) سُجّلت فورًا في السجل الأسود. وتذكّر: لإدارة نجوم المطلوبية (0★–5★) وجمع ملفات ابتزاز Kompromat أو التهديد المباشر، ستجد قسم «القانون (Law)» المخصص في التبويب السابع!',
         bodyEn:
-          'Every move you just made—Front upgrade, laundering, CD, and raid outcome with true odds—is audited in your Black Ledger. You are ready to build your Syndicate!',
+          'Every move you just made—Front upgrade, laundering, CD, and raid outcome—is audited in your Black Ledger. Remember: to manage institutional Wanted Stars (0★–5★), Kompromat Blackmail, and Direct Threats, open the dedicated 7th tab: Law Enforcement!',
       },
     ],
   },
@@ -425,9 +425,9 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         titleAr: '3. سلّح رجالك بالعتاد والذخيرة',
         titleEn: '3. Buy Weapons & Ammo in the Arsenal',
         bodyAr:
-          'انتقل للتبويب الفرعي «الترسانة والذخيرة (Arsenal & Ammo)»، اشترِ سلاحًا واحدًا (مثل 9mm Pistol أو Tactical Shotgun) ثم زوّده بالذخيرة. تذكّر: السلاح الفارغ لا يُطلق النار!',
+          'انتقل للتبويب الفرعي «الترسانة والذخيرة (Arsenal & Ammo)»، اشترِ سلاحًا واحدًا (مثل 9mm Pistol أو Tactical Shotgun) ثم زوّده بالذخيرة. يعمل التسليح بقاعدة 1:1 (سلاح واحد جاهز بذخيرة وحالة > 10% لكل مقاتل)!',
         bodyEn:
-          'Open the "Arsenal & Ammo" sub-tab, buy at least 1 weapon (e.g., 9mm Pistol or Shotgun), and restock ammo. Unloaded guns contribute zero firepower!',
+          'Open the "Arsenal & Ammo" sub-tab, buy at least 1 weapon (e.g., 9mm Pistol or Shotgun), and restock ammo. Weapons equip strictly 1:1 per fighter (requiring sufficient ammo & Condition > 10%)!',
         actionPromptAr: 'اشترِ سلاحًا واحدًا على الأقل مع ذخيرته.',
         actionPromptEn: 'Buy at least 1 weapon and restock ammo for it.',
         isCompleted: (state) => {
@@ -479,9 +479,9 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         titleAr: '6. ابنِ أول منشأة إنتاجية!',
         titleEn: '6. Build Your First Production Facility!',
         bodyAr:
-          'اختر أي مخطط منشأة متاح في الكتالوج أدناه (مثل مزرعة القنب أو معمل صناعي) واضغط بناء. بعدها يمكنك تعيين حراس لحمايتها من المداهمات وتجميع إنتاجها كل عدة أيام.',
+          'اختر أي مخطط منشأة متاح في الكتالوج أدناه (مثل مزرعة القنب أو معمل صناعي) واضغط بناء. تُحسب الدفعات الجزئية تناسبيًا دون هدر، وعند امتلاء المخزن تدخل تلقائيًا وضع Standby (30% مصاريف و0% شك مالي) ويمكنك تصدير إنتاجها مباشرةً عبر «حاويات الكارتيل»!',
         bodyEn:
-          'Choose any available blueprint below (e.g., Cannabis Estate or Synthetic Lab) and build it. You can assign Enforcer garrisons to repel site raids and collect high-purity output.',
+          'Choose any available blueprint below (e.g., Cannabis Estate or Synthetic Lab) and build it. Partial batches prorate costs proportionally with zero waste, full storage auto-throttles to 30% Standby OpEx with 0% Audit Suspicion, and you can export output directly via Cartel Bulk contracts!',
         proTipAr:
           'للمعامل الكيميائية: اشترِ براميل «السلائف الكيميائية (Precursors)» من الموانئ لتخفيض تكلفة الدفعة -25% ومنع ارتفاع حرارة الموقع!',
         proTipEn:
@@ -680,9 +680,9 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         titleAr: '8. تخرّجت برتبة Master! الطريق إلى الـ $2,000,000+',
         titleEn: '8. Master Graduated! Ready for Legendary Runs',
         bodyAr:
-          'أنهيت المنهج الكامل لأكاديمية Black Ledger! تذكّر في مستوى Legendary: لا يوجد مرابي ولا شغل شارع، وفوق $1M توجد أرضية حرارة 32%. أغلق التوتوريال الآن للعودة فورًا لحفظك الحقيقي دون فقدان دولار واحد.',
+          'أنهيت المنهج الكامل لأكاديمية Black Ledger! تذكّر في مستوى Legendary: لا يوجد مرابي ولا شغل شارع، وتبرد الحرارة اللحظية حتى 0% عند الهدوء — لكن حافظ على هويتك كشبح (تجنّب القبض) وأبقِ قوة ردع ≥120 FP فوق $2M لتفادي فراغ السلطة. أغلق التوتوريال الآن للعودة فورًا لحفظك الحقيقي!',
         bodyEn:
-          'You completed the full Black Ledger Academy! Remember on Legendary: no Loan Shark or Street Hustle, and a 32% Heat Floor above $1M. Exit Tutorial Mode anytime to return straight to your real save untouched.',
+          'You completed the full Black Ledger Academy! Remember on Legendary: no Loan Shark or Street Hustle, and tactical Heat cools all the way to 0% when calm — stay an unidentified Ghost (avoid arrest) and keep ≥120 FP deterrence above $2M against Power Vacuum extortion. Exit Tutorial Mode anytime to return straight to your real save untouched.',
       },
     ],
   },

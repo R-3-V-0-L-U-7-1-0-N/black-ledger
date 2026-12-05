@@ -1,7 +1,7 @@
 import {
   COMBAT_RANKS,
   FRONT_UPGRADES,
-  WEAPON_MAP,
+  WEAPON_CATALOG,
   normalizeGangState,
 } from '../data/upgrades';
 import {
@@ -15,10 +15,10 @@ import {
   PagerMessage,
   WantedStars,
   WantedState,
-  WeaponId,
 } from './types';
 import { nextRand } from './prng';
 import { recordLedger } from './ledger';
+import { getPlayerHeatFloor } from './heatOps';
 import { getPlayerUnderworldAlignment, shiftUnderworldRep } from './underworld';
 
 /**
@@ -405,19 +405,32 @@ function spendAnyCash(state: GameState, cost: number): GameState | null {
   };
 }
 
-/** Lightweight, cycle-free syndicate intimidation strength score derived directly from Gang state. */
+/** Strict 1:1 top-down syndicate intimidation power (1 ready weapon per fighter max). */
 function estimateSyndicateThreatPower(state: GameState): number {
   const norm = normalizeGangState(state.gang);
+  if (norm.enforcers <= 0) return 0;
   let fighterPower = 0;
   for (const r of COMBAT_RANKS) {
     fighterPower += (norm.combatUnits[r.id] || 0) * r.baseFirepower;
   }
   let weaponBonus = 0;
-  for (const [wid, stock] of Object.entries(norm.arsenal || {})) {
-    const w = WEAPON_MAP[wid as WeaponId];
-    if (w && stock && stock.qty > 0) {
-      weaponBonus += Math.min(norm.enforcers, stock.qty) * w.firepower * 0.45;
-    }
+  let slotsLeft = norm.enforcers;
+  const weaponsDesc = [...WEAPON_CATALOG].sort((a, b) => b.firepower - a.firepower);
+  for (const w of weaponsDesc) {
+    if (slotsLeft <= 0) break;
+    const stock = norm.arsenal?.[w.id];
+    if (!stock || stock.qty <= 0 || (stock.condition ?? 100) <= 10) continue;
+    const ammoSupported = Math.floor(stock.ammo / Math.max(1, w.ammoPerFight));
+    const readyCount = Math.min(stock.qty, ammoSupported, slotsLeft);
+    if (readyCount <= 0) continue;
+    const condMult =
+      stock.condition >= 75
+        ? 1.0
+        : stock.condition >= 40
+        ? 0.65 + ((stock.condition - 40) / 35) * 0.35
+        : 0.42;
+    weaponBonus += readyCount * w.firepower * condMult * 0.45;
+    slotsLeft -= readyCount;
   }
   return Math.round(fighterPower + weaponBonus);
 }
@@ -744,7 +757,8 @@ export function executeBlackmailOfficial(
   if (state.day < (w.blackmailCooldownUntil ?? 1)) return state;
   const file = w.leverageFiles.find((f) => f.id === fileId);
   if (!file) return state;
-  if (mode === 'expunge' && w.points <= 0 && state.heat <= 5) return state;
+  const heatFloor = getPlayerHeatFloor(state, actorId);
+  if (mode === 'expunge' && w.points <= 0 && state.heat <= Math.max(5, heatFloor)) return state;
 
   const cfg = LAW_AGENCY_MAP[file.agency];
   const preview = getBlackmailPreview(state, file, actorId);
@@ -765,7 +779,11 @@ export function executeBlackmailOfficial(
   if (succeeded) {
     const nextSusp = Math.min(100, Math.round((next.suspicion + preview.suspicionGain) * 10) / 10);
     if (mode === 'expunge') {
-      const nextHeat = Math.max(0, Math.round((next.heat - preview.heatReductionExpunge) * 10) / 10);
+      const nextHeat = Math.max(
+        heatFloor,
+        Math.round((next.heat - preview.heatReductionExpunge) * 10) / 10
+      );
+      const actualHeatDrop = Math.max(0, Math.round((state.heat - nextHeat) * 10) / 10);
       next = { ...next, heat: nextHeat, suspicion: nextSusp };
       next = reduceWantedPoints(next, preview.wpReductionExpunge);
       next = shiftUnderworldRep(
@@ -777,19 +795,19 @@ export function executeBlackmailOfficial(
       next = pushLawLog(
         next,
         'success',
-        `ابتزاز ناجح ضد ${cfg.nameAr}! تم شطب -${preview.wpReductionExpunge} WP وخفض -${preview.heatReductionExpunge}% Heat.`,
-        `Blackmail succeeded against ${cfg.nameEn}! Expunged -${preview.wpReductionExpunge} WP & -${preview.heatReductionExpunge}% Heat.`
+        `ابتزاز ناجح ضد ${cfg.nameAr}! تم شطب -${preview.wpReductionExpunge} WP${actualHeatDrop > 0 ? ` وخفض -${actualHeatDrop}% Heat` : ''}.`,
+        `Blackmail succeeded against ${cfg.nameEn}! Expunged -${preview.wpReductionExpunge} WP${actualHeatDrop > 0 ? ` & -${actualHeatDrop}% Heat` : ''}.`
       );
       next = recordLedger(next, {
         category: 'empire',
         kind: 'law_blackmail_expunge',
         cityId: state.cityId,
-        heatDelta: -(state.heat - nextHeat),
+        ...(actualHeatDrop > 0 ? { heatDelta: -actualHeatDrop } : {}),
         suspicionDelta: preview.suspicionGain,
         titleAr: `ابتزاز ناجح: شطب ملف (${cfg.nameAr})`,
         titleEn: `Blackmail Success: File Expunged (${cfg.nameEn})`,
-        detailAr: `-${preview.wpReductionExpunge} WP • -${preview.heatReductionExpunge}% Heat • +${preview.suspicionGain}% شك`,
-        detailEn: `-${preview.wpReductionExpunge} WP • -${preview.heatReductionExpunge}% Heat • +${preview.suspicionGain}% Suspicion`,
+        detailAr: `-${preview.wpReductionExpunge} WP${actualHeatDrop > 0 ? ` • -${actualHeatDrop}% Heat` : ''} • +${preview.suspicionGain}% شك`,
+        detailEn: `-${preview.wpReductionExpunge} WP${actualHeatDrop > 0 ? ` • -${actualHeatDrop}% Heat` : ''} • +${preview.suspicionGain}% Suspicion`,
         severity: 'positive',
       });
     } else {
@@ -948,7 +966,12 @@ export function executeDirectThreat(
       ...next,
       heat: nextHeat,
       ...(agency === 'local_pd'
-        ? { raidImmunityUntilDay: Math.max(next.raidImmunityUntilDay ?? 0, state.day + 2) }
+        ? {
+            policeRaidImmunityUntilDay: Math.max(
+              next.policeRaidImmunityUntilDay ?? 0,
+              state.day + 2
+            ),
+          }
         : {}),
     };
     next = reduceWantedPoints(next, preview.wpReduction);

@@ -165,8 +165,8 @@ export const RaidModal: React.FC<Props> = ({
                       : 'No combat fighters available — recruit fighters in the Gang tab first.'
                     : raid.agency === 'fbi'
                     ? isAr
-                      ? 'تحمي كامل بضاعتك؛ تستهلك ذخيرة وتتآكل الأسلحة مع خطر خسائر (ترفع Heat إلى 92–100%).'
-                      : 'Keep all cargo; consumes ammo, wears guns & risks casualties (raises Heat to 92–100%).'
+                      ? 'تحمي كامل بضاعتك؛ تستهلك ذخيرة وتتآكل الأسلحة مع خطر خسائر وتكسر الاختفاء (ترفع Heat إلى 88–100%).'
+                      : 'Keep all cargo; consumes ammo, wears guns, breaks Go Dark cover & risks casualties (raises Heat to 88–100%).'
                     : isAr
                     ? 'تحمي كامل بضاعتك؛ تستهلك ذخيرة وتتآكل الأسلحة (الفوز يرفع Heat +18% بحد أقصى 82%).'
                     : 'Keep all cargo; consumes ammo & wears weapons (Police win adds +18% Heat, max 82%).'}

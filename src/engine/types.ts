@@ -648,6 +648,7 @@ export interface GameState {
   bankDepositedToday?: number;
   hustledToday: boolean;
   raidImmunityUntilDay?: number;
+  policeRaidImmunityUntilDay?: number;
 
   frontLevel: number;
   cargoLevel: number;

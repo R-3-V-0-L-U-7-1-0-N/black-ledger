@@ -6,9 +6,11 @@ import {
   FRONT_UPGRADES,
   LIQUIDATION_REFUND_RATE,
   WEAPON_MAP,
+  getDistributionDemandBoost,
   getWeaponMaintainCost,
   getWeaponRestockCost,
 } from '../data/upgrades';
+import { getPlayerUnderworldAlignment } from './underworld';
 import {
   GameState,
   GlobalMapEvent,
@@ -410,7 +412,10 @@ export function estimateCargoPayoutInCity(
     };
   }
 
-  const brokerTax = state.heat >= 80 ? 0.16 : state.heat >= 60 ? 0.1 : 0;
+  const heatTax = state.heat >= 80 ? 0.16 : state.heat >= 60 ? 0.1 : 0;
+  const uwDelta = getPlayerUnderworldAlignment(state).brokerTaxDelta;
+  const brokerTax = Math.max(0, Math.min(0.28, Number((heatTax + uwDelta).toFixed(3))));
+  const runnerDemandMult = 1 + getDistributionDemandBoost(state.gang);
   const citySat = state.saturation?.[targetCityId] || {};
   const cityThirst = state.thirst?.[targetCityId] || {};
   // ENG-23: Only include city events that will STILL be active on arrival day
@@ -481,7 +486,8 @@ export function estimateCargoPayoutInCity(
           accessMult *
           demandAffinity *
           evMod.demandMult *
-          satDemandPenalty
+          satDemandPenalty *
+          runnerDemandMult
       )
     );
 

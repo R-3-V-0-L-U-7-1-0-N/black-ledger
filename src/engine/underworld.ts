@@ -12,6 +12,8 @@ import { recordLedger } from './ledger';
 export const UNDERWORLD_REP_MIN = -1500;
 export const UNDERWORLD_REP_MAX = 1500;
 
+let underworldEventSeq = 0;
+
 /**
  * Escalating non-linear thresholds (exact 5 vs 5 symmetry):
  *   Tier 1: ±100  (gap 100)
@@ -409,8 +411,9 @@ export function shiftUnderworldRep(
   const actualDelta = nextScore - cur.score;
   if (actualDelta === 0) return state;
 
+  underworldEventSeq += 1;
   const ev: UnderworldRepEvent = {
-    id: `urep_${state.day}_${cur.history.length + 1}_${nextScore}`,
+    id: `urep_${state.day}_${underworldEventSeq}_${nextScore}`,
     day: state.day,
     delta: actualDelta,
     reasonAr,

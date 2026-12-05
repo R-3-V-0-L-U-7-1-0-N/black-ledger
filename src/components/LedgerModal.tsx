@@ -84,6 +84,7 @@ const FACTOR_LABELS: Record<string, { ar: string; en: string }> = {
   bond_default_loss: { ar: 'خسارة تعثر سندات', en: 'Bond Default Write-Off' },
   collector_seized: { ar: 'مصادرة محصّل القروض', en: 'Debt Collector Seizure' },
   tax_audit_fine: { ar: 'غرامة التفتيش الضريبي', en: 'Tax Audit Fine Paid' },
+  power_vacuum_extort: { ar: 'إتاوة فراغ السلطة', en: 'Power Vacuum Extortion' },
   audit_fine_assessed: { ar: 'الغرامة المقررة', en: 'Assessed Audit Fine' },
   suspicion_trigger: { ar: 'مستوى الشك وقت التفتيش', en: 'Suspicion at Trigger' },
   unpaid_shortfall: { ar: 'عجز غير مسدد (خُصم ولاء)', en: 'Unpaid Shortfall (Loyalty Hit)' },
@@ -100,7 +101,7 @@ const FACTOR_LABELS: Record<string, { ar: string; en: string }> = {
   cool_godfather: { ar: 'حصانة العرّاب', en: 'Godfather Shield' },
   cool_godark: { ar: 'اختفاء المخبأ (Go Dark)', en: 'Safe House Lay-Low' },
   cool_city: { ar: 'ميزة تبريد المدينة', en: 'City Cooling Trait' },
-  heat_floor_clamp: { ar: 'أرضية الحرارة للثروة', en: 'Wealth Heat Floor' },
+  heat_floor_clamp: { ar: 'أرضية الحرارة الظرفية', en: 'Active Situational Heat Floor' },
 
   // Combat & Trials
   escape_odds: { ar: 'احتمال الهروب المحسوب', en: 'Calculated Escape Odds' },
@@ -125,6 +126,7 @@ const RISK_FLAG_LABELS: Record<string, { ar: string; en: string }> = {
   mutiny: { ar: 'خيانة عمال', en: 'Mutiny' },
   bond_default: { ar: 'تعثر سند', en: 'Bond Default' },
   debt_collector: { ar: 'محصّل قروض', en: 'Debt Collector' },
+  power_vacuum: { ar: 'فراغ سلطة', en: 'Power Vacuum' },
 };
 
 function formatOutflow(val: number): string {

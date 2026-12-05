@@ -497,12 +497,15 @@ export function hoardMarketToStash(
     },
   };
 
+  const nextHoardHeat = Math.min(100, Math.round((state.heat + hoardHeatGain) * 10) / 10);
+  const hoardHeatDelta = Math.round((nextHoardHeat - state.heat) * 10) / 10;
+
   return recordLedger(
     {
       ...state,
       dirtyCash: paid.dirtyCash,
       cleanCash: paid.cleanCash,
-      heat: Math.min(100, Math.round((state.heat + hoardHeatGain) * 10) / 10),
+      heat: nextHoardHeat,
       stashHouses: { ...(state.stashHouses || {}), [state.cityId]: nextHouse },
       thirst: nextThirst,
       saturation: nextSat,
@@ -523,6 +526,7 @@ export function hoardMarketToStash(
       qty: actualQty,
       unitPrice,
       cashDelta: -cost,
+      ...(hoardHeatDelta > 0 ? { heatDelta: hoardHeatDelta } : {}),
       titleAr: `شفط للمخزن: ${actualQty} ${item.nameAr}`,
       titleEn: `Hoarded to Stash: ${actualQty}x ${item.nameEn}`,
       detailAr: `سعر الوحدة $${unitPrice.toLocaleString()} • الإجمالي -$${cost.toLocaleString()}`,
@@ -722,11 +726,13 @@ export function peakDumpStash(state: GameState, commodityId: string, actorId: st
   );
   const crashedPrice = Math.max(5, Math.round(entry.price * crashFactor));
   const profit = (unitPrice - stashed.avgCost) * sellQty;
+  const nextDumpHeat = Math.min(100, Math.round((state.heat + heatGain) * 10) / 10);
+  const dumpHeatDelta = Math.round((nextDumpHeat - state.heat) * 10) / 10;
   let nextState = pushEcoLog(
     {
       ...state,
       dirtyCash: state.dirtyCash + revenue,
-      heat: Math.min(100, Math.round((state.heat + heatGain) * 10) / 10),
+      heat: nextDumpHeat,
       thirst: nextThirst,
       saturation: nextSat,
       stashHouses: {
@@ -781,6 +787,7 @@ export function peakDumpStash(state: GameState, commodityId: string, actorId: st
       unitPrice,
       cashDelta: revenue,
       profit,
+      ...(dumpHeatDelta > 0 ? { heatDelta: dumpHeatDelta } : {}),
       titleAr: `تفريغ ذروة: ${sellQty} ${item.nameAr}`,
       titleEn: `Peak Dump: ${sellQty}x ${item.nameEn}`,
       detailAr: `$${unitPrice.toLocaleString()}/وحدة (نقاء ${stashed.purity.toFixed(2)}x) • صافي الربح: ${profit === 0 ? '$0' : profit > 0 ? `+$${profit.toLocaleString()}` : `-$${Math.abs(profit).toLocaleString()}`}`,
@@ -1229,13 +1236,15 @@ export function sabotageRivalSupply(
       : r
   );
 
+  const nextSabHeat = Math.min(100, Math.round((state.heat + 7) * 10) / 10);
+  const sabHeatDelta = Math.round((nextSabHeat - state.heat) * 10) / 10;
   const nextState = pushEcoLog(
     {
       ...state,
       dirtyCash: paid.dirtyCash,
       cleanCash: paid.cleanCash,
       bank: { ...state.bank, checking: paid.checking },
-      heat: Math.min(100, Math.round((state.heat + 7) * 10) / 10),
+      heat: nextSabHeat,
       rivals: nextRivals,
       thirst: nextThirst,
       wholesaleListings: nextListings,
@@ -1262,6 +1271,7 @@ export function sabotageRivalSupply(
     kind: 'sabotage',
     cityId: targetCity,
     cashDelta: -cost,
+    ...(sabHeatDelta > 0 ? { heatDelta: sabHeatDelta } : {}),
     titleAr: `تخريب قوافل ${rival.nameAr}`,
     titleEn: `Sabotaged ${rival.nameEn}'s Convoys`,
     detailAr: `تعطيل إمداده 4 أيام وإشعال العطش • التكلفة -$${cost.toLocaleString()}`,

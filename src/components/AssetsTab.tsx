@@ -35,6 +35,7 @@ import {
   getAssetBatchOutput,
   getAssetDailyHeatRate,
   getAssetDailyOpEx,
+  getAssetLiquidationBreakdown,
   getAssetMaxStorage,
   getAssetTierConfig,
   getAssetUnitCostEstimate,
@@ -44,7 +45,7 @@ import {
   isAssetStorageStandby,
 } from '../engine/assets';
 import { getAssetPhysicsKind, getPrecursorsPerBatch } from '../engine/economy';
-import { getNetWorth } from '../engine/market';
+import { getCargoCapacity, getCargoUsed, getNetWorth } from '../engine/market';
 import { isLayingLow } from '../engine/heatOps';
 
 interface Props {
@@ -91,6 +92,13 @@ export const AssetsTab: React.FC<Props> = ({
   const totalEquity = getTotalAssetEquity(state);
   const precursors = state.precursors ?? 0;
   const layingLow = isLayingLow(state);
+  const isCrisis = Boolean(
+    state.gameOver ||
+      state.activeRaid ||
+      state.activeTrial ||
+      state.council?.electionPending
+  );
+  const freeCargo = Math.max(0, getCargoCapacity(state) - getCargoUsed(state.inventory));
 
   const [selectedCities, setSelectedCities] = useState<Record<string, string>>({});
   const [confirmAssetId, setConfirmAssetId] = useState<string | null>(null);
@@ -255,6 +263,9 @@ export const AssetsTab: React.FC<Props> = ({
               const netHeatDay = getAssetDailyHeatRate(asset, state);
               const inSameCity = state.cityId === asset.cityId;
               const methodCooldown = Math.max(0, asset.methodCooldownUntil - state.day);
+              const isSealed = asset.sealedDaysLeft > 0;
+              const canFitCargo = item ? freeCargo >= item.weight : false;
+              const liqInfo = getAssetLiquidationBreakdown(asset);
 
               return (
                 <div
@@ -312,7 +323,7 @@ export const AssetsTab: React.FC<Props> = ({
                     <div className="flex flex-wrap items-center gap-1.5">
                       {upgradeCost !== null && (
                         <button
-                          disabled={layingLow || asset.sealedDaysLeft > 0 || totalFunds < upgradeCost}
+                          disabled={isCrisis || layingLow || isSealed || totalFunds < upgradeCost}
                           onClick={() => onUpgrade(asset.id)}
                           className="min-h-[38px] sm:min-h-0 flex items-center gap-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-2.5 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
                         >
@@ -322,7 +333,7 @@ export const AssetsTab: React.FC<Props> = ({
                       )}
 
                       <button
-                        disabled={asset.sealedDaysLeft > 0}
+                        disabled={isCrisis || isSealed}
                         onClick={() => onToggleMothball(asset.id)}
                         className="min-h-[38px] sm:min-h-0 flex items-center gap-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-amber-300 border border-zinc-700 px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer"
                       >
@@ -341,7 +352,7 @@ export const AssetsTab: React.FC<Props> = ({
 
                       <button
                         type="button"
-                        disabled={asset.sealedDaysLeft > 0}
+                        disabled={isCrisis || isSealed}
                         onClick={() => {
                           if (confirmAssetId === asset.id) {
                             setConfirmAssetId(null);
@@ -351,9 +362,13 @@ export const AssetsTab: React.FC<Props> = ({
                           }
                         }}
                         title={
-                          isAr
-                            ? `تصفية مقابل $${Math.round(asset.investedCapEx * 0.55).toLocaleString()}`
-                            : `Liquidate for $${Math.round(asset.investedCapEx * 0.55).toLocaleString()}`
+                          liqInfo.stockSalvage > 0
+                            ? isAr
+                              ? `تصفية مقابل $${liqInfo.totalRefund.toLocaleString()} ($${liqInfo.capExRefund.toLocaleString()} رأس مال + $${liqInfo.stockSalvage.toLocaleString()} تصفية مخزون 50%)`
+                              : `Liquidate for $${liqInfo.totalRefund.toLocaleString()} ($${liqInfo.capExRefund.toLocaleString()} CapEx + $${liqInfo.stockSalvage.toLocaleString()} 50% stock salvage)`
+                            : isAr
+                            ? `تصفية مقابل $${liqInfo.totalRefund.toLocaleString()}`
+                            : `Liquidate for $${liqInfo.totalRefund.toLocaleString()}`
                         }
                         className={`min-h-[38px] sm:min-h-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold border cursor-pointer transition disabled:opacity-30 ${
                           confirmAssetId === asset.id
@@ -364,8 +379,8 @@ export const AssetsTab: React.FC<Props> = ({
                         <Trash2 className="w-3.5 h-3.5" />
                         {confirmAssetId === asset.id
                           ? isAr
-                            ? `تأكيد (+$${Math.round(asset.investedCapEx * 0.55).toLocaleString()})؟`
-                            : `Confirm (+$${Math.round(asset.investedCapEx * 0.55).toLocaleString()})?`
+                            ? `تأكيد (+$${liqInfo.totalRefund.toLocaleString()})؟`
+                            : `Confirm (+$${liqInfo.totalRefund.toLocaleString()})?`
                           : isAr
                           ? 'تصفية (55%)'
                           : 'Sell (55%)'}
@@ -396,18 +411,26 @@ export const AssetsTab: React.FC<Props> = ({
                         />
                       </div>
                       <button
-                        disabled={layingLow || !inSameCity || asset.storedQty <= 0}
+                        disabled={isCrisis || layingLow || isSealed || !inSameCity || asset.storedQty <= 0 || !canFitCargo}
                         onClick={() => onCollect(asset.id)}
                         className="w-full flex items-center justify-center gap-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white py-1 rounded-lg font-bold cursor-pointer mt-1"
                       >
                         <PackageCheck className="w-3.5 h-3.5" />
-                        {inSameCity
+                        {isSealed
                           ? isAr
-                            ? `استلام (${asset.storedQty})`
-                            : `Collect (${asset.storedQty})`
+                            ? `مشمّع (${asset.sealedDaysLeft}ي)`
+                            : `Sealed (${asset.sealedDaysLeft}d)`
+                          : !inSameCity
+                          ? isAr
+                            ? `سافر إلى ${city?.nameAr} للاستلام`
+                            : `Travel to ${city?.nameEn} to collect`
+                          : asset.storedQty > 0 && !canFitCargo
+                          ? isAr
+                            ? 'شنطتك ممتلئة (حرّر مساحة)'
+                            : 'Cargo Full (Free Space)'
                           : isAr
-                          ? `سافر إلى ${city?.nameAr} للاستلام`
-                          : `Travel to ${city?.nameEn} to collect`}
+                          ? `استلام (${asset.storedQty})`
+                          : `Collect (${asset.storedQty})`}
                       </button>
                     </div>
 
@@ -467,14 +490,14 @@ export const AssetsTab: React.FC<Props> = ({
                       </div>
                       <div className="flex gap-1.5">
                         <button
-                          disabled={asset.garrison <= 0}
+                          disabled={isCrisis || asset.garrison <= 0}
                           onClick={() => onAssignGarrison(asset.id, -1)}
                           className="flex-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 py-1 rounded font-bold cursor-pointer"
                         >
                           -1
                         </button>
                         <button
-                          disabled={freeEnforcers <= 0}
+                          disabled={isCrisis || isSealed || freeEnforcers <= 0}
                           onClick={() => onAssignGarrison(asset.id, 1)}
                           className="flex-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white py-1 rounded font-bold cursor-pointer"
                         >
@@ -501,7 +524,7 @@ export const AssetsTab: React.FC<Props> = ({
                         {isAr ? 'خط الإنتاج (تجهيز يومان)' : 'Product Line (2d retool)'}
                       </label>
                       <select
-                        disabled={asset.sealedDaysLeft > 0 || asset.storedQty > 0 || bp.allowedCommodities.length <= 1}
+                        disabled={isCrisis || isSealed || asset.storedQty > 0 || bp.allowedCommodities.length <= 1}
                         value={asset.commodityId}
                         onChange={(e) => onSwitchCommodity(asset.id, e.target.value)}
                         className="w-full min-h-[42px] md:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-2 md:py-1.5 text-sm md:text-xs text-zinc-200 disabled:opacity-50"
@@ -521,7 +544,7 @@ export const AssetsTab: React.FC<Props> = ({
                           : `Production Method ${methodCooldown > 0 ? `(${methodCooldown}d cd)` : ''}`}
                       </label>
                       <select
-                        disabled={methodCooldown > 0}
+                        disabled={isCrisis || isSealed || methodCooldown > 0}
                         value={asset.method}
                         onChange={(e) =>
                           onSetMethod(asset.id, e.target.value as ProductionMethod)
@@ -546,6 +569,7 @@ export const AssetsTab: React.FC<Props> = ({
                         {isAr ? 'عقد الإمداد والمدخلات' : 'Input Supply Contract'}
                       </label>
                       <select
+                        disabled={isCrisis || isSealed}
                         value={asset.inputContract}
                         onChange={(e) =>
                           onSetContract(asset.id, e.target.value as InputContractType)
@@ -713,7 +737,7 @@ export const AssetsTab: React.FC<Props> = ({
                       })}
                     </select>
                     <button
-                      disabled={layingLow || !canBuild}
+                      disabled={isCrisis || layingLow || !canBuild}
                       onClick={() => onBuild(bp.id, defaultCity)}
                       className="w-full sm:w-auto min-h-[42px] sm:min-h-0 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white px-3.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg font-bold cursor-pointer shrink-0"
                     >

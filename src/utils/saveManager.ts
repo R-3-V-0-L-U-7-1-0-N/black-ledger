@@ -25,6 +25,7 @@ import { normalizeHeatOpsState } from '../engine/heatOps';
 import { normalizeWantedState } from '../engine/wanted';
 import { normalizeUnderworldRepState } from '../engine/underworld';
 import { normalizeBulkMarketState } from '../engine/bulkMarket';
+import { normalizeProductionAssets } from '../engine/assets';
 import { normalizeMapEvents } from '../engine/worldEvents';
 import { DifficultyLevel, DurationMode, GameState } from '../engine/types';
 
@@ -247,11 +248,7 @@ export function hydrateSavedState(parsed: GameState): GameState {
           b.principal > 0
       )
     : [];
-  const cleanAssets = Array.isArray(parsed.assets)
-    ? parsed.assets.filter(
-        (a) => isPlainRecord(a) && typeof a.id === 'string' && typeof a.typeId === 'string' && CITY_MAP[a.cityId]
-      )
-    : [];
+  const cleanAssets = normalizeProductionAssets(parsed.assets);
   const cleanListings = Array.isArray(parsed.wholesaleListings)
     ? parsed.wholesaleListings.filter(
         (l) =>
@@ -292,6 +289,7 @@ export function hydrateSavedState(parsed: GameState): GameState {
     cargoLevel: Math.max(0, Math.min(CARGO_UPGRADES.length - 1, Math.floor(safeNum(parsed.cargoLevel, 0)))),
     hustledToday: Boolean(parsed.hustledToday),
     raidImmunityUntilDay: Math.max(0, Math.floor(safeNum(parsed.raidImmunityUntilDay, 0))),
+    policeRaidImmunityUntilDay: Math.max(0, Math.floor(safeNum(parsed.policeRaidImmunityUntilDay, 0))),
     inventory: cleanInventory,
     saturation: cleanSaturation,
     routeHeat: cleanRouteHeat,
