@@ -16,7 +16,7 @@ import path from 'path';
 import { ASSET_BLUEPRINTS, ASSET_TIERS } from '../src/data/assets';
 import { CITIES, CITY_MAP } from '../src/data/cities';
 import { CODEX_PAGES } from '../src/data/codex';
-import { COMMODITIES, COMMODITY_MAP } from '../src/data/commodities';
+import { COMMODITIES, COMMODITY_MAP, getCommodityCityPriceMult } from '../src/data/commodities';
 import { REPUTATION_RANKS } from '../src/data/reputation';
 import {
   AMMO_DEPOT_UPGRADES,
@@ -170,6 +170,38 @@ function runAssetEconomicsAudit() {
         );
       }
     }
+
+    // Verify EVERY allowed switched commodity on this blueprint has healthy positive margin (>= 30%)
+    for (const altCid of bp.allowedCommodities) {
+      const altCom = COMMODITY_MAP[altCid];
+      assertCheck(Boolean(altCom), `ASSET_BLUEPRINT invalid allowedCommodity ${bp.id}.${altCid}`);
+      const altAsset: ProductionAsset = {
+        id: `audit-${bp.id}-${altCid}`,
+        typeId: bp.id,
+        cityId: bp.idealCities[0],
+        commodityId: altCid,
+        tier: 1,
+        method: 'standard',
+        methodCooldownUntil: 1,
+        inputContract: 'standard',
+        cycleProgress: 0,
+        retoolDaysLeft: 0,
+        storedQty: 0,
+        storedAvgCost: 0,
+        storedPurity: 1.0,
+        assetHeat: 5,
+        garrison: 0,
+        mothballed: false,
+        sealedDaysLeft: 0,
+        investedCapEx: bp.baseCapEx,
+      };
+      const altUnit = getAssetUnitCostEstimate(altAsset);
+      const altMargin = Math.round(((altCom.basePrice - altUnit) / Math.max(1, altCom.basePrice)) * 100);
+      assertCheck(
+        altMargin >= 30,
+        `ASSET_SWITCH_TRAP: ${bp.id} -> ${altCid} has poor/negative margin ${altMargin}% (unit=$${altUnit} vs base=$${altCom.basePrice})`
+      );
+    }
   }
 }
 
@@ -214,7 +246,45 @@ function runThreePillarAndWorldAudit() {
     assertCheck(cnt >= 2, `City tier ${tier} has orphan count ${cnt}`);
   }
 
-  console.log('\n[3/4] 3-Pillar, Reputation & World Atlas Integrity: VERIFIED.');
+  // 5. Geographic Diversity Contract: ZERO single-city monopoly & every Luxury specialty > basePriceMult
+  for (const c of CITIES) {
+    if (c.type === 'luxury') {
+      for (const [cid, sm] of Object.entries(c.specialties)) {
+        assertCheck(
+          sm > c.basePriceMult,
+          `LUXURY_BROKEN_SPECIALTY: ${c.id}.${cid} (${sm}) <= basePriceMult (${c.basePriceMult})`
+        );
+      }
+    }
+  }
+  const worldBestCounts: Record<string, number> = {};
+  for (const com of COMMODITIES) {
+    let bestCity = CITIES[0];
+    let bestMult = -1;
+    for (const c of CITIES) {
+      const m = getCommodityCityPriceMult(c, com.id);
+      if (m > bestMult) {
+        bestMult = m;
+        bestCity = c;
+      }
+    }
+    worldBestCounts[bestCity.id] = (worldBestCounts[bestCity.id] || 0) + 1;
+  }
+  const distinctWinners = Object.keys(worldBestCounts).length;
+  assertCheck(
+    distinctWinners >= 6,
+    `GEOGRAPHIC_MONOPOLY: Only ${distinctWinners} cities hold #1 sell spots (${JSON.stringify(worldBestCounts)})`
+  );
+  for (const [cid, cnt] of Object.entries(worldBestCounts)) {
+    assertCheck(
+      cnt <= 5,
+      `GEOGRAPHIC_MONOPOLY: ${cid} dominates ${cnt}/20 commodities as #1 sell hub`
+    );
+  }
+
+  console.log(
+    `\n[3/4] 3-Pillar, Reputation & World Atlas Diversity (${distinctWinners} #1 Sell Hubs): VERIFIED.`
+  );
 }
 
 function runCodexAndAcademyDomAudit() {

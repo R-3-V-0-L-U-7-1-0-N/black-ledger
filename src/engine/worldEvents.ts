@@ -1,5 +1,5 @@
 import { CITY_MAP } from '../data/cities';
-import { COMMODITY_MAP, getCommodityCityVolumeScale } from '../data/commodities';
+import { COMMODITY_MAP, getCommodityCityPriceMult, getCommodityCityVolumeScale } from '../data/commodities';
 import {
   BANK_CONSTANTS,
   CARGO_UPGRADES,
@@ -444,7 +444,7 @@ export function estimateCargoPayoutInCity(
     hasCargo = true;
     totalUnits += inv.qty;
 
-    const cityMult = city.specialties[cid] ?? city.basePriceMult;
+    const cityMult = getCommodityCityPriceMult(city, cid);
     const sat = citySat[cid] ?? 0;
     const satFactor = Math.max(0.32, 1 - sat);
     const t = Math.max(0, Math.min(100, cityThirst[cid] ?? 0));
@@ -502,7 +502,7 @@ export function estimateCargoPayoutInCity(
       const daysForItem = Math.ceil(inv.qty / Math.max(1, estDayDemand));
       if (daysForItem > maxDaysNeeded) maxDaysNeeded = daysForItem;
       // Apply realistic saturation haircut (~12%–25%) to overflow units sold on subsequent days
-      const overflowHaircut = Math.max(0.75, 1 - Math.min(0.25, (overflowQty / Math.max(10, city.marketCapacity)) * 0.25));
+      const overflowHaircut = Math.max(0.75, 1 - Math.min(0.25, (overflowQty / Math.max(8, estDayDemand)) * 0.25));
       estRevenue += estUnit * day1Qty + Math.round(estUnit * overflowHaircut) * overflowQty;
     } else {
       estRevenue += estUnit * inv.qty;

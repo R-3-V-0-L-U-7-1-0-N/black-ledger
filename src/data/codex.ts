@@ -367,7 +367,7 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsAr: [
           'مناطق المنبع (6 مدن): مومباي (منبع الأدوية العالمي وأرخص سلائف $310)، ميديلين (كوكايين)، الشفشاون (حشيش)، تيجوانا (ميث/فينتانيل)، براغ (سبيد/كبتاجون)، وكابول (هيروين/مورفين).',
           'المواني والمطارات (5 مدن): مضيق إسطنبول (سعة 420 ورشاوى حدود أرخص -20% مقابل تسخين مسار +35%)، روتردام (520)، أنتويرب (460)، وسخيبول وهونج كونج.',
-          'الأسواق الفاخرة (6 مدن بهويات مستقلة): ميامي (كوكايين/أوكسي/كودايين)، لندن (كيتامين/هيروين/زاناكس +20% شك غسيل)، لاس فيغاس (إكستاسي ومهلوسات +35% تذبذب)، دبي (كبتاجون/حشيش/مورفين + خصم -2% لحوالة الأوفشور)، سيدني (ميث/سبيد/كراك)، وطوكيو (فينتانيل/ميث/LSD).',
+          'الأسواق الفاخرة (6 مدن بهويات مستقلة بلا احتكار لمدينة واحدة): ميامي (#1 للكوكايين/أوكسي/كودايين)، لندن (#1 للكيتامين/هيروين/زاناكس +20% شك غسيل)، لاس فيغاس (#1 للإكستاسي/DMT/ماشروم/PCP +35% تذبذب)، دبي (#1 للكبتاجون/حشيش/مورفين + خصم -2% أوفشور)، سيدني (#1 للميث/سبيد/كراك)، وطوكيو (#1 للفينتانيل/LSD) — بينما سلع الشوارع الرخيصة تتفوق في مرسيليا وخواريز!',
           'الملاذات المالية (2 مدينة — Havens): زيورخ (+40% سقف غسيل، تبريد شك 2×، -2% أوفشور مقابل غرامة تدقيق +35%)، وجزر كايمان (رحلة يوم واحد، سحب الأوفشور 0% مجانًا، إيداع أوفشور -2%، وسقف غسيل +25%).',
           'معاقل العالم السفلي (2 مدينة — Underworld): مرسيليا (-15% سلاح/ذخيرة، بيع سلاح 65%، وتبريد +1.5/يوم) وسيوداد خواريز (يوم واحد، -15% سلاح/ذخيرة، -25% صيانة أسلحة، بيع سلاح 60%، وتبريد +1.0/يوم). ملاحظة واقعية: خصم الأسلحة الثقيلة وذخيرتها الثقيلة في الخارج يتطلب حاويات شحن Cargo Lv.4+ ويرفع الـ Heat قليلًا (+1.5% محمول / +3% ثقيل).',
           'الأحداث العالمية ومعاينة ربح الشحنة الصادقة: تظهر 2–3 أحداث عالمية مؤقتة (موسم مهرجانات +45%، إضراب جمارك -45%، فائض شحنات -28%، حملة DEA، أو نافذة تمويل ظل). وعند حمل بضاعة يعرض كل كارت مدينة تقدير بيع يوم الوصول وفق سقف الطلب الفعلي بالمدينة مع تجاهل أي حدث ينتهي قبل يوم وصولك، ولا تُطبّق سمات المدينة الوجهة إلا في يوم الوصول الفعلي (وليس أثناء أيام الطيران).',
@@ -375,7 +375,7 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsEn: [
           'Source Regions (6): Mumbai (Global Pharma origin & cheapest $310 Precursors), Medellin (Cocaine), Chefchaouen (Hashish), Tijuana (Meth/Fentanyl), Prague (Speed/Captagon), Kabul (Heroin/Morphine).',
           'Ports & Airport Hubs (5): Istanbul Strait (420 cap & -20% border bribes vs +35% Route Heat), Rotterdam (520), Antwerp (460), Schiphol & Hong Kong.',
-          'Luxury Markets (6 — Distinct Identities): Miami (Cocaine/Oxy/Codeine), London (Ketamine/Heroin/Xanax, +20% launder suspicion), Las Vegas (Ecstasy/Psychedelics, +35% swings), Dubai (Captagon/Hashish/Morphine & -2% Offshore wire), Sydney (Meth/Speed/Crack), Tokyo (Fentanyl/Meth/LSD).',
+          'Luxury Markets (6 — True World #1 Identities, Zero Monopoly): Miami (#1 Cocaine/Oxy/Codeine), London (#1 Ketamine/Heroin/Xanax, +20% launder suspicion), Las Vegas (#1 Ecstasy/DMT/Shrooms/PCP, +35% swings), Dubai (#1 Captagon/Hashish/Morphine & -2% Offshore wire), Sydney (#1 Meth/Speed/Crack), Tokyo (#1 Fentanyl/LSD) — while mass-street Weed & Spice peak in Marseille & Juarez!',
           'Shadow Finance Havens (2): Zurich (+40% Safe Launder Cap, 2× Suspicion cooling, -2% Offshore wire, +35% audit fine) & Cayman Islands (1d express, 0% Offshore withdrawal, -2% wire in, +25% Safe Launder Cap).',
           'Underworld Black Markets (2): Marseille (-15% Arms/Ammo, 65% resale, +1.5/d cooling) & Ciudad Juarez (1d, -15% Arms/Ammo, -25% Weapon Repair, 60% resale, +1.0/d cooling). Realism guard: both heavy non-portable weapon AND heavy ammo discounts abroad require Cargo Lv.4+ and add minor smuggling Heat (+1.5% portable / +3% heavy).',
           'Global Map Events & Honest Arrival-Day Payout Preview: 2–3 active global events reshape routes (Festival Surge +45%, Customs Strike −45%, Supply Glut −28%, DEA Sweep, or Shadow Finance Window). City cards preview Day-1 unload revenue capped by real demand while excluding events that expire mid-flight, and destination city traits activate strictly upon arrival day.',
@@ -553,15 +553,15 @@ export const CODEX_PAGES: CodexPage[] = [
           'Your maximum facility count scales with your Legal Front (Lv.1 = 0, Lv.2 = 1, Lv.3 = 2, Lv.4 = 3, Lv.5 = 4, Lv.6 = 6), alongside each blueprint’s Net Worth and Front Level gate:',
         bulletsAr: [
           'المنشآت الزراعية (مزرعة القنب ومجمع الخشخاش): لا تُبنى إلا في مدنها المثالية فقط.',
-          'المنشآت غير الزراعية (الفارما، التخليق، الكوكايين، الفينتانيل): يمكن بناؤها في أي مدينة مفتوحة، لكن البناء خارج المدن المثالية يرفع تكلفة مدخلات الدفعة +25% ويُخضع حرارة الموقع لشراسة شرطة المدينة بالكامل.',
+          'المنشآت غير الزراعية (الفارما، التخليق، الكوكايين، الفينتانيل): يمكن بناؤها في أي مدينة مفتوحة، لكن البناء خارج المدن المثالية يرفع تكلفة مدخلات الدفعة +45%، ويفاقم حرارة الشرطة بأسّيّة مع بصمة حرارية لا يمكن إخفاؤها بالكامل داخل المدن الفاخرة عالية الرقابة (كما تدفع المعامل الكيميائية خارج موانئ السلائف رسوم نقل $120/برميل، تنخفض إلى $60 مع Cargo Lv.4+).',
           'التخزين والاستلام ووضع الاستعداد (Standby 30%): الإنتاج ينزل في مخزن الموقع (Site Storage) ويمكن تصريفه مباشرةً عبر «سوق حاويات الكارتيل (Cartel Bulk Market)»! وعند شبه امتلاء المخزن تُحسب خامات وسلائف الدفعة الجزئية تناسبيًا فقط دون هدر، وعند الامتلاء الكامل يدخل المصنع وضع استعداد (Standby) يخفض مصروفه اليومي إلى 30% ويوقف الشك المالي (0% Suspicion) ويبرّد حرارة الموقع −1/يوم.',
-          'تبديل السلعة: يتطلب تفريغ مخزن الموقع أولاً ويستغرق يومين تجهيز (Retooling).',
+          'تبديل السلعة: يتطلب تفريغ مخزن الموقع أولاً ويستغرق يومين تجهيز (Retooling بمصاريف 50% فقط). كما تحافظ المساحيق المكررة (الهيروين والمورفين) على نقائها دون تلف زراعي سريع.',
         ],
         bulletsEn: [
           'Agricultural Facilities (Cannabis Estate, Poppy Complex): Must be built in one of their Ideal Cities.',
-          'Non-Agricultural Facilities (Pharma, Synthetic Lab, Cocaine Refinery, Fentanyl Lab): Can be built in any unlocked city, but non-ideal sites incur +25% batch input cost and full city police Heat scaling.',
+          'Non-Agricultural Facilities (Pharma, Synthetic Lab, Cocaine Refinery, Fentanyl Lab): Can be built in any unlocked city, but non-ideal sites incur +45% batch input cost and steep police Heat scaling with an unshieldable residual footprint inside high-security luxury hubs (chemical labs outside Precursor ports also pay $120/drum covert haulage, halved to $60 at Cargo Lv.4+).',
           'Site Storage, Proportional Batches & Standby Relief (30% OpEx): Output lands in Site Storage and can be exported directly via Cartel Bulk Market containers! Near-full batches prorate input costs & precursors proportionally (zero waste), and full sites auto-throttle to 30% Standby OpEx with 0 Audit Suspicion and −1/day Asset Heat cooling.',
-          'Switching Commodities: Requires empty site storage and takes 2 days of Retooling.',
+          'Switching Commodities: Requires empty site storage and takes 2 days of Retooling (at 50% setup upkeep). Refined Heroin & Morphine stay chemically stable without rapid organic spoilage.',
         ],
       },
       {

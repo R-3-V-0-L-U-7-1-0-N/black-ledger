@@ -1,5 +1,5 @@
 import { CITY_MAP } from '../data/cities';
-import { COMMODITY_MAP } from '../data/commodities';
+import { COMMODITY_MAP, getCommodityCityPriceMult } from '../data/commodities';
 import {
   COMBAT_RANKS,
   ENFORCER_TIERS,
@@ -282,11 +282,14 @@ export function refreshBulkTenders(state: GameState, force: boolean = false): Ga
     const baseQty = item.basePrice >= 1200 ? 60 : item.basePrice >= 400 ? 110 : 200;
     const qty = Math.round((baseQty * (0.85 + r2.value * 0.75)) / 10) * 10;
 
-    const basePrice = item.basePrice;
+    // City-anchored Bulk pricing prevents same-city street<->container arbitrage
+    const hubCity = CITY_MAP[sl.hub.cityId];
+    const localMult = hubCity ? getCommodityCityPriceMult(hubCity, commId) : 1.0;
+    const localRef = item.basePrice * localMult;
     const unitPrice =
       sl.kind === 'buy_container'
-        ? Math.max(5, Math.round(basePrice * (0.72 + r3.value * 0.1))) // -18%..-28% container discount
-        : Math.round(basePrice * (sl.vipOnly ? 1.3 + r3.value * 0.1 : 1.15 + r3.value * 0.12)); // +15%..+40% export premium
+        ? Math.max(5, Math.round(localRef * (0.82 + r3.value * 0.08))) // -10%..-18% container discount off local market
+        : Math.max(5, Math.round(localRef * (sl.vipOnly ? 1.24 + r3.value * 0.1 : 1.1 + r3.value * 0.1))); // +10%..+34% export premium over local market
 
     const recommendedEscortFp = sl.vipOnly
       ? Math.round(280 + r2.value * 240)
@@ -640,7 +643,11 @@ export function executeBulkTender(
     }
 
 
-    const heatGain = intercepted ? 14 : 4;
+    const cleanBuyHeat = Math.min(
+      11,
+      Math.max(3, Math.round((2.2 + Math.log10(1 + totalOutlay / 25_000) * 3.0) * Math.max(0.7, item.heatFactor) * 10) / 10)
+    );
+    const heatGain = intercepted ? Math.min(22, Math.round((cleanBuyHeat * 1.9 + 6) * 10) / 10) : cleanBuyHeat;
     next = {
       ...next,
       stashHouses: nextStashHouses,
@@ -765,7 +772,11 @@ export function executeBulkTender(
   const grossPayout = Math.round(preview.totalValue * Math.min(1.4, avgPurity));
   const finalPayout = intercepted ? Math.round(grossPayout * 0.72) : grossPayout;
   const realizedProfit = finalPayout - Math.round(weightedCostSum) - preview.escortFee;
-  const heatGain = intercepted ? 15 : 5;
+  const cleanSellHeat = Math.min(
+    12,
+    Math.max(3.5, Math.round((2.5 + Math.log10(1 + finalPayout / 25_000) * 3.2) * Math.max(0.7, item.heatFactor) * 10) / 10)
+  );
+  const heatGain = intercepted ? Math.min(24, Math.round((cleanSellHeat * 1.9 + 6) * 10) / 10) : cleanSellHeat;
 
   next = {
     ...next,

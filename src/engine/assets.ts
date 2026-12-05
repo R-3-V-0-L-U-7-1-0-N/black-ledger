@@ -23,7 +23,7 @@ import {
   ProductionMethod,
 } from './types';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from './market';
-import { getAssetPhysicsKind, getPrecursorsPerBatch } from './economy';
+import { AGRICULTURAL_COMMODITIES, getAssetPhysicsKind, getPrecursorCityPrice, getPrecursorsPerBatch } from './economy';
 import { nextRand } from './prng';
 import { awardReputation } from './reputation';
 import { LedgerEntryInput, recordLedger } from './ledger';
@@ -179,6 +179,8 @@ export function getAssetDailyOpEx(asset: ProductionAsset): number {
   const methodCfg = PRODUCTION_METHODS[asset.method];
   const base = bp.baseDailyOpEx * tierCfg.opExMult * methodCfg.costMult;
   if (asset.mothballed) return Math.round(base * 0.25);
+  // Retooling facilities pay 50% technician setup upkeep instead of 100% full production bleed
+  if (asset.retoolDaysLeft > 0) return Math.round(base * 0.5);
   // Phase 3 Endgame Relief: Full-storage idle facilities throttle to 30% Standby OpEx instead of full bleed
   if (asset.storedQty >= getAssetMaxStorage(asset)) return Math.round(base * 0.3);
   return Math.round(base);
@@ -189,7 +191,7 @@ export function getAssetBatchInputCost(asset: ProductionAsset): number {
   const tierCfg = getAssetTierConfig(asset.tier);
   const methodCfg = PRODUCTION_METHODS[asset.method];
   const contractCfg = INPUT_CONTRACTS[asset.inputContract];
-  const nonIdealMult = bp.idealCities.includes(asset.cityId) ? 1.0 : 1.25;
+  const nonIdealMult = bp.idealCities.includes(asset.cityId) ? 1.0 : 1.45;
   return Math.round(
     bp.baseInputPerBatch *
       tierCfg.outputMult *
@@ -249,7 +251,8 @@ export function getAssetDailyHeatRate(
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
 
   const isIdeal = bp.idealCities.includes(asset.cityId);
-  const policeFactor = isIdeal ? 1.0 : Math.max(1.0, city?.policeMult ?? 1.2);
+  const rawCityPolice = city?.policeMult ?? 1.2;
+  const policeFactor = isIdeal ? 1.0 : Math.pow(Math.max(1.15, rawCityPolice), 1.35);
 
   const grossHeat =
     bp.baseHeatPerDay *
@@ -260,7 +263,14 @@ export function getAssetDailyHeatRate(
     diff.heatGainMult;
 
   const naturalCool = 1.5 + (state.frontLevel >= 3 ? 0.6 : 0);
-  return Math.round((grossHeat - naturalCool) * 10) / 10;
+  const baseNet = grossHeat - naturalCool;
+  // Anti-Exploit: Running a heavy non-ideal lab inside a high-police luxury hub (e.g. Tokyo Refinery)
+  // always leaves an unshieldable residual heat signature even under Shell Cover + Shell Import.
+  const nonIdealResidualFloor =
+    !isIdeal && rawCityPolice >= 1.4 && bp.baseHeatPerDay >= 2.5
+      ? bp.baseHeatPerDay * 0.35 * (rawCityPolice >= 1.8 ? 1.35 : 1.0)
+      : -99;
+  return Math.round(Math.max(nonIdealResidualFloor, baseNet) * 10) / 10;
 }
 
 export function getTotalGarrisonedEnforcers(assets: ProductionAsset[] = []): number {
@@ -853,8 +863,12 @@ export function processDailyAssetsTick(state: GameState): {
 
     let asset: ProductionAsset = { ...rawAsset, garrison: clampedGarrison };
 
-    // Agricultural freshness decay on long-uncollected storage
-    if (physics === 'agricultural' && asset.storedQty > 0 && asset.storedPurity > 0.9) {
+    // Organic agricultural produce freshness decay (refined Heroin/Morphine powders remain stable)
+    if (
+      AGRICULTURAL_COMMODITIES.has(asset.commodityId) &&
+      asset.storedQty > 0 &&
+      asset.storedPurity > 0.9
+    ) {
       asset.storedPurity = Math.max(0.9, Number((asset.storedPurity - 0.005).toFixed(3)));
     }
 
@@ -962,9 +976,18 @@ export function processDailyAssetsTick(state: GameState): {
             const reqDrums = getPrecursorsPerBatch(asset.typeId, asset.tier);
             if (precursors >= reqDrums) {
               drumsToConsume = reqDrums;
-              inputCost = Math.round(inputCost * 0.75);
-              physicsTagAr = ` • استخدم ${reqDrums} سلائف (-25% تكلفة)`;
-              physicsTagEn = ` • Used ${reqDrums} Precursors (-25% cost)`;
+              const isPortHub = getPrecursorCityPrice(asset.cityId) !== null;
+              const courierPerDrum = isPortHub ? 0 : state.cargoLevel >= 3 ? 60 : 120;
+              const courierCost = courierPerDrum * reqDrums;
+              inputCost = Math.round(inputCost * 0.75) + courierCost;
+              physicsTagAr =
+                courierCost > 0
+                  ? ` • استخدم ${reqDrums} سلائف (-25% + $${courierCost.toLocaleString()} نقل)`
+                  : ` • استخدم ${reqDrums} سلائف (-25% تكلفة)`;
+              physicsTagEn =
+                courierCost > 0
+                  ? ` • Used ${reqDrums} Precursors (-25% + $${courierCost.toLocaleString()} haul)`
+                  : ` • Used ${reqDrums} Precursors (-25% cost)`;
             } else {
               inputCost = Math.round(inputCost * 1.35);
               missingPrecursorsHeat = 6;

@@ -75,9 +75,9 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         titleAr: '2. اشترِ أول شحنة رخيصة في البرونكس',
         titleEn: '2. Buy Your First Discount Lot in The Bronx',
         bodyAr:
-          'أنت الآن في حي «البرونكس» — أرخص سوق محلي للشراء. اختر أي سلعة رخيصة (مثل القنب Weed) واشترِ منها كمية مناسبة لتبدأ أول صفقة.',
+          'أنت الآن في حي «البرونكس» — أرخص سوق محلي للشراء. اختر أي سلعة رخيصة (مثل القنب Weed أو السبايس Spice) واشترِ منها كمية مناسبة لتبدأ أول صفقة — وتذكّر أن لكل سلعة حجم سوق خاص بها يحكم الحرارة والتشبّع والعطش!',
         bodyEn:
-          'You are currently in The Bronx—the cheapest local buying hub. Pick any affordable commodity (like Weed) and buy a starter lot.',
+          'You are currently in The Bronx—the cheapest local buying hub. Pick any affordable commodity (like Weed or Spice) and buy a starter lot—each item has its own market scale governing Heat, Saturation & Thirst!',
         actionPromptAr: 'اشترِ وحدة واحدة على الأقل من أي سلعة في السوق.',
         actionPromptEn: 'Buy at least 1 unit of any commodity in the Street Market.',
         isCompleted: (state, baseline) =>

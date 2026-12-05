@@ -730,8 +730,8 @@ export const AssetsTab: React.FC<Props> = ({
                                 ? '(مثالي)'
                                 : '(Ideal)'
                               : isAr
-                              ? '(+25% مدخلات)'
-                              : '(+25% inputs)'}
+                              ? '(+45% مدخلات وحرارة أعلى)'
+                              : '(+45% inputs & high Heat)'}
                           </option>
                         );
                       })}

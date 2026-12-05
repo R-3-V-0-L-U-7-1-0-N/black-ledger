@@ -1121,6 +1121,57 @@ function stepSafehouseExploitProfile(
   return cur;
 }
 
+/**
+ * Shared survival & risk-management instincts for specialized stress bots:
+ * builds Offshore $10K+ federal safety net, buys Safe House / Lawyer, and cools Heat proactively
+ * so bots survive 180d and deeply exercise 3-Pillar, Bulk Convoys & Production Assets.
+ */
+function applySmartSurvivalInstincts(state: GameState): GameState {
+  let cur = state;
+
+  // 1. Safe daily laundering + Checking + Offshore $15K+ federal conviction insurance
+  const front = FRONT_UPGRADES[cur.frontLevel];
+  const safeRoom = Math.max(0, front.dailyCap - cur.launderedToday);
+  if (safeRoom >= 1_500 && cur.dirtyCash >= 12_000 && cur.suspicion < 45) {
+    cur = launderMoney(cur, Math.min(safeRoom, cur.dirtyCash - 8_000));
+  }
+  if (cur.cleanCash >= 5_000 && cur.suspicion < 50) {
+    const dep = Math.min(cur.cleanCash, 18_000);
+    if (dep >= 2_000) cur = depositChecking(cur, dep);
+  }
+  if (!cur.bank.offshoreUnlocked && cur.bank.checking >= 28_000) {
+    cur = unlockOffshore(cur);
+  }
+  if (cur.bank.offshoreUnlocked && cur.bank.offshore < 16_000 && cur.bank.checking >= 20_000) {
+    cur = depositOffshore(cur, 18_000);
+  }
+
+  // 2. Escape & Legal Protection (Safe House, Lawyer, Fake Passport)
+  let g = normalizeGangState(cur.gang);
+  if (!g.hasSafeHouse && getSpendableWithChecking(cur) >= 48_000) {
+    cur = gangAction(cur, 'buy_safehouse', 'player');
+    g = normalizeGangState(cur.gang);
+  }
+  if (!g.hasLawyer && getSpendableWithChecking(cur) >= 85_000) {
+    cur = gangAction(cur, 'hire_lawyer', 'player');
+    g = normalizeGangState(cur.gang);
+  }
+  if (!g.hasFakePassport && getSpendableWithChecking(cur) >= 75_000) {
+    cur = gangAction(cur, 'buy_passport', 'player');
+  }
+
+  // 3. Proactive Heat Ops before entering 76% FBI Manhunt band
+  if (cur.heat >= 60) {
+    const ops = getHeatOpsStatus(cur, 'player');
+    if (ops.dossierEligible && cur.cleanCash >= ops.dossierCost + 3_000) {
+      cur = burnFederalDossier(cur, 'player');
+    } else if (cur.heat >= 66 && ops.goDarkEligible) {
+      cur = activateGoDark(cur, 'player');
+    }
+  }
+  return cur;
+}
+
 function stepThreePillarShadowProfile(
   state: GameState,
   difficulty: DifficultyLevel,
@@ -1135,8 +1186,14 @@ function stepThreePillarShadowProfile(
     else if (getLoanSharkStatus(cur).eligible) cur = takeEmergencyLoan(cur);
   }
 
-  // Sell profitable cargo first
-  cur = sellInventorySmart(cur, cur.heat >= 70 ? 0.95 : 1.12);
+  // Sell profitable cargo first, then run survival & Heat cooling instincts
+  cur = sellInventorySmart(cur, cur.heat >= 62 ? 0.96 : 1.12);
+  cur = applySmartSurvivalInstincts(cur);
+
+  // If currently Laying Low or running hot, rest 1 calm day to cool cleanly
+  if ((cur.heatOps?.layingLowDaysLeft ?? 0) > 0 || cur.heat >= 66) {
+    return advanceDays(cur, 1, undefined, false, 'player', true, false);
+  }
 
   // Pay debt & build modest Front + Combat crew for Law Threats, Extortion & Convoy Escorts
   if (cur.debt > 0 && getPocketCash(cur) >= cur.debt + 5_000 && cur.heat < 60) {
@@ -1251,10 +1308,10 @@ function stepThreePillarShadowProfile(
     }
   }
 
-  // 4. Standard Arbitrage & Travel
+  // 4. Standard Arbitrage & Travel (keep Heat under 52% to avoid FBI death spirals)
   const allowIntl = nw >= 25_000 && getSpendableWithChecking(cur) >= 12_000;
-  if (cur.heat < 65) {
-    cur = buyInventorySmart(cur, 0.94, allowIntl ? 6_000 : 0, allowIntl);
+  if (cur.heat < 48) {
+    cur = buyInventorySmart(cur, 0.94, allowIntl ? 8_000 : 0, allowIntl);
   }
   const hasCargo = getCargoUsed(cur.inventory) > 0;
   const targetId = hasCargo ? pickBestSellCity(cur, allowIntl, false) : pickBestSourceCity(cur, allowIntl);
@@ -1288,7 +1345,12 @@ function stepIndustrialAssetsStressProfile(
     }
   }
 
-  cur = sellInventorySmart(cur, cur.heat >= 70 ? 0.95 : 1.1);
+  cur = sellInventorySmart(cur, cur.heat >= 62 ? 0.96 : 1.1);
+  cur = applySmartSurvivalInstincts(cur);
+
+  if ((cur.heatOps?.layingLowDaysLeft ?? 0) > 0 || cur.heat >= 66) {
+    return advanceDays(cur, 1, undefined, false, 'player', true, false);
+  }
 
   if (cur.debt > 0 && getPocketCash(cur) >= cur.debt + 4_000) {
     cur = payDebt(cur, cur.debt);
@@ -1373,10 +1435,10 @@ function stepIndustrialAssetsStressProfile(
     }
   }
 
-  // Trade & rotate between asset city & sell hubs
+  // Trade & rotate between asset city & sell hubs (keep Heat under 50% so industrial empire compounds)
   const allowIntl = nw >= 25_000 && getSpendableWithChecking(cur) >= 12_000;
-  if (cur.heat < 65) {
-    cur = buyInventorySmart(cur, 0.94, allowIntl ? 6_000 : 0, allowIntl);
+  if (cur.heat < 48) {
+    cur = buyInventorySmart(cur, 0.94, allowIntl ? 8_000 : 0, allowIntl);
   }
   const fullAsset = cur.assets.find((a) => a.storedQty >= Math.round(getAssetMaxStorage(a) * 0.7) && a.cityId !== cur.cityId);
   const hasCargo = getCargoUsed(cur.inventory) > 0;

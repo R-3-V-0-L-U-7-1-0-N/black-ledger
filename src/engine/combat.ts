@@ -447,9 +447,13 @@ function applyRelocationAndTime(
       : state.mapEvents || [];
   const nextListings =
     daysElapsed > 0
-      ? (state.wholesaleListings || []).filter(
-          (l) => l.qty > 0 && (l.isHuman || l.expiresDay > nextDay)
-        )
+      ? (state.wholesaleListings || [])
+          .filter((l) => l.qty > 0 && (l.isHuman || l.expiresDay > nextDay))
+          .map((l) =>
+            l.isHuman && l.expiresDay < nextDay
+              ? { ...l, expiresDay: nextDay }
+              : l
+          )
       : state.wholesaleListings || [];
 
   const pRes = generateCityPrices(
@@ -1650,7 +1654,7 @@ export function resolveTrialChoice(
         relation: Math.max(-100, rv.relation - 20),
       };
     });
-    const nextListings = (state.wholesaleListings || []).filter(
+    const nextListings = (relocated.wholesaleListings || []).filter(
       (l) => l.sellerId !== targetRivalId
     );
     const normGang = normalizeGangState(state.gang);

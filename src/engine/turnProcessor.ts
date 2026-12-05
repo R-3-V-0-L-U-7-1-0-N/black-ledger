@@ -1,5 +1,5 @@
 import { CITY_MAP } from '../data/cities';
-import { COMMODITY_MAP } from '../data/commodities';
+import { COMMODITY_MAP, getEffectiveItemMarketCap } from '../data/commodities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import {
   AMMO_DEPOT_UPGRADES,
@@ -466,6 +466,7 @@ export function computeTradeHeatGain(params: {
   tradeValue: number;
   itemHeatFactor: number;
   cityMarketCapacity: number;
+  effectiveItemCap?: number;
   cityPoliceMult: number;
   eventPoliceMult: number;
   diffHeatGainMult: number;
@@ -473,7 +474,7 @@ export function computeTradeHeatGain(params: {
   wantedStars?: number;
   isSell: boolean;
 }): number {
-  const cap = Math.max(20, params.cityMarketCapacity || 100);
+  const cap = Math.max(8, params.effectiveItemCap ?? params.cityMarketCapacity ?? 100);
   const marketShare = params.qty / cap;
 
   let volumeShock: number;
@@ -553,12 +554,17 @@ export function buyCommodity(
   const stealthMult = 1 - getDistributionStealthReduction(state.gang);
 
   const evPolMult = getCityCustomsEventModifiers(state.mapEvents, state.cityId).policeMult;
+  const itemStockCap = Math.max(
+    8,
+    entry.maxStock || getEffectiveItemMarketCap(city, commodityId, 'stock')
+  );
   const heatGain = computeTradeHeatGain({
     qty: actualQty,
     weightPerUnit: item.weight,
     tradeValue: cost,
     itemHeatFactor: item.heatFactor,
     cityMarketCapacity: city.marketCapacity,
+    effectiveItemCap: itemStockCap,
     cityPoliceMult: city.policeMult,
     eventPoliceMult: evPolMult,
     diffHeatGainMult: diff.heatGainMult,
@@ -574,10 +580,7 @@ export function buyCommodity(
     -actualQty
   );
 
-  const thirstDelta = Math.min(
-    22,
-    (actualQty / Math.max(15, city.marketCapacity * 0.65)) * 18
-  );
+  const thirstDelta = Math.min(22, (actualQty / itemStockCap) * 18);
   const nextThirst = adjustCityThirst(state.thirst, state.cityId, commodityId, thirstDelta);
 
   return recordLedger(
@@ -673,12 +676,17 @@ export function sellCommodity(
   const stealthMult = 1 - getDistributionStealthReduction(state.gang);
 
   const evPolMult = getCityCustomsEventModifiers(state.mapEvents, state.cityId).policeMult;
+  const itemDemandCap = Math.max(
+    8,
+    entry.maxDemand || getEffectiveItemMarketCap(city, commodityId, 'demand')
+  );
   const heatGain = computeTradeHeatGain({
     qty: actualQty,
     weightPerUnit: item.weight,
     tradeValue: revenue,
     itemHeatFactor: item.heatFactor,
     cityMarketCapacity: city.marketCapacity,
+    effectiveItemCap: itemDemandCap,
     cityPoliceMult: city.policeMult,
     eventPoliceMult: evPolMult,
     diffHeatGainMult: diff.heatGainMult,
@@ -694,10 +702,7 @@ export function sellCommodity(
     actualQty
   );
 
-  const thirstRelief = -Math.min(
-    28,
-    (actualQty / Math.max(15, city.marketCapacity * 0.5)) * 20
-  );
+  const thirstRelief = -Math.min(28, (actualQty / itemDemandCap) * 20);
   const nextThirst = adjustCityThirst(
     state.thirst,
     state.cityId,

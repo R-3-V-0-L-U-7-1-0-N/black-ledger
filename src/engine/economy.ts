@@ -2,11 +2,13 @@ import { CITIES, CITY_MAP } from '../data/cities';
 import {
   COMMODITIES,
   COMMODITY_MAP,
+  getCommodityCityPriceMult,
   getCommodityCityVolumeScale,
+  getEffectiveItemMarketCap,
 } from '../data/commodities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { getDistributionStealthReduction } from '../data/upgrades';
-import { getCityCustomsEventModifiers } from './worldEvents';
+import { getCityCustomsEventModifiers, getCityMarketEventModifiers } from './worldEvents';
 import {
   AssetTypeId,
   CartelPricingPolicy,
@@ -36,12 +38,11 @@ import { recordLedger } from './ledger';
 import { isLayingLow } from './heatOps';
 import { shiftUnderworldRep } from './underworld';
 
+/** Organic agricultural produce that gradually loses freshness in long storage (refined powders/vials are stable). */
 export const AGRICULTURAL_COMMODITIES = new Set<string>([
   'weed',
   'hashish',
   'shrooms',
-  'heroin',
-  'morphine',
 ]);
 
 export const PRECURSOR_HUB_PRICES: Record<string, number> = {
@@ -469,7 +470,8 @@ export function hoardMarketToStash(
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const stealthMult = 1 - getDistributionStealthReduction(state.gang);
   const evPolMult = getCityCustomsEventModifiers(state.mapEvents, state.cityId).policeMult;
-  const thirstGain = Math.min(35, (actualQty / Math.max(15, city.marketCapacity * 0.42)) * 34);
+  const hoardItemCap = Math.max(8, entry.maxStock || getEffectiveItemMarketCap(city, commodityId, 'stock'));
+  const thirstGain = Math.min(35, (actualQty / hoardItemCap) * 30);
   const nextThirst = adjustCityThirst(state.thirst, state.cityId, commodityId, thirstGain);
   const nextSat = applyTradeSaturation(state.saturation, state.cityId, commodityId, -actualQty);
 
@@ -1011,7 +1013,8 @@ export function buyWholesaleListing(
   );
 
   const city = CITY_MAP[state.cityId];
-  const thirstGain = Math.min(20, (buyQty / Math.max(20, city.marketCapacity * 0.5)) * 22);
+  const wlItemCap = getEffectiveItemMarketCap(city, listing.commodityId, 'stock');
+  const thirstGain = Math.min(20, (buyQty / wlItemCap) * 18);
   const nextThirst = adjustCityThirst(
     state.thirst,
     state.cityId,
@@ -1304,7 +1307,7 @@ export function createInitialMarketMakerListings(
 
     const qty = Math.max(8, Math.round((16 + r1.value * 24) * mult));
     const purity = Number((1.0 + (r.archetype === 'chemist' ? 0.16 : 0.08) * Math.min(1.4, mult)).toFixed(2));
-    const cityMult = city.specialties[cid] ?? city.basePriceMult;
+    const cityMult = getCommodityCityPriceMult(city, cid);
     const unitPrice = Math.max(10, Math.round(item.basePrice * cityMult * purity * 0.96));
 
     listings.push({
@@ -1408,7 +1411,8 @@ export function processLivingEconomyTick(
           Math.round(city.marketCapacity * dripVolScale * policyCfg.dripDemandShare)
         );
         const dripQty = Math.min(stashed.qty, Math.max(1, estDemand));
-        const cityMult = city.specialties[itemId] ?? city.basePriceMult;
+        const cityMult = getCommodityCityPriceMult(city, itemId);
+        const evMod = getCityMarketEventModifiers(state.mapEvents, cid, itemId);
         const tVal = nextThirst[cid]?.[itemId] ?? 0;
         const satVal = nextSaturation[cid]?.[itemId] ?? 0;
         const dripPolicyMult = tVal >= 40 ? policyCfg.priceMult : 1.0;
@@ -1418,6 +1422,7 @@ export function processLivingEconomyTick(
           Math.round(
             item.basePrice *
               cityMult *
+              evMod.priceMult *
               Math.max(0.35, 1 - satVal) *
               getThirstPriceMultiplier(tVal) *
               stashed.purity *
@@ -1437,12 +1442,11 @@ export function processLivingEconomyTick(
         nextSaturation = applyTradeSaturation(nextSaturation, cid, itemId, dripQty * 0.55);
         nextThirst = adjustCityThirst(nextThirst, cid, itemId, -3);
 
-        // Kingpin Spotlight Heat when squeezing a drought
-        if (tVal >= 55) {
-          heatDelta += policy === 'squeeze' ? 3.5 : 2.0;
-        } else {
-          heatDelta += 0.6;
-        }
+        // Realistic value, item heatFactor & city police scaled Drip Heat (capped at 8%/item/day)
+        const baseDripNoise =
+          Math.log10(1 + rev / 20_000) * 1.45 * item.heatFactor * Math.max(0.75, city.policeMult * 0.65);
+        const droughtSpotlight = tVal >= 55 ? (policy === 'squeeze' ? 3.0 : 1.5) : 0;
+        heatDelta += Math.min(8, Math.max(0.4, Math.round((baseDripNoise + droughtSpotlight) * 10) / 10));
 
         if (cid === state.cityId || rev >= 5000) {
           logs.push({
@@ -1480,11 +1484,18 @@ export function processLivingEconomyTick(
         );
 
         if (rBuy.value < effectiveBuyChance) {
+          const item = COMMODITY_MAP[l.commodityId];
+          const city = CITY_MAP[l.cityId];
+          const cityItemCap = city
+            ? getEffectiveItemMarketCap(city, l.commodityId, 'demand')
+            : 40;
+          const dailyAbsorptionCap = Math.max(12, Math.round(cityItemCap * 2.5));
           const sellQty = Math.min(
             l.qty,
+            dailyAbsorptionCap,
             Math.max(1, Math.round(l.qty * (0.35 + rBuy.value * 0.5)))
           );
-          // ENG-32: Apply brokerTax, real realized profit for RP (0 RP on loss!), and minor wholesale Heat
+          // ENG-32 + Market v2: Apply brokerTax, partial saturation/thirst impact & value-scaled wholesale Heat
           const wlBrokerTax = getEffectiveBrokerTax(state);
           const netUnit = Math.max(1, Math.round(l.unitPrice * (1 - wlBrokerTax)));
           const rev = sellQty * netUnit;
@@ -1494,9 +1505,24 @@ export function processLivingEconomyTick(
           if (realizedWlProfit > 0) {
             tradeRpEarned += computeTradeProfitRp(realizedWlProfit, l.purity);
           }
-          const item = COMMODITY_MAP[l.commodityId];
-          const city = CITY_MAP[l.cityId];
-          heatDelta += Math.min(4, Number((sellQty * (item?.weight ?? 1) * 0.045 * (item?.heatFactor ?? 1)).toFixed(2)));
+          if (city) {
+            nextSaturation = applyTradeSaturation(nextSaturation, l.cityId, l.commodityId, sellQty * 0.35);
+            const wlRelief = -Math.min(12, (sellQty / Math.max(8, cityItemCap)) * 8);
+            nextThirst = adjustCityThirst(nextThirst, l.cityId, l.commodityId, wlRelief);
+          }
+          const wlHeat = Math.min(
+            12,
+            Math.max(
+              0.5,
+              Number(
+                (
+                  (Math.log10(1 + rev / 22_000) * 1.9 + sellQty * (item?.weight ?? 1) * 0.025) *
+                  (item?.heatFactor ?? 1)
+                ).toFixed(2)
+              )
+            )
+          );
+          heatDelta += wlHeat;
           l.qty -= sellQty;
           logs.push({
             type: 'success',
@@ -1585,7 +1611,7 @@ export function processLivingEconomyTick(
 
     const qty = Math.max(6, Math.round((12 + rPost.value * 40) * mmMult));
     const purity = Number((1.0 + (r.archetype === 'chemist' ? 0.18 : 0.06)).toFixed(2));
-    const cityMult = city.specialties[cid] ?? city.basePriceMult;
+    const cityMult = getCommodityCityPriceMult(city, cid);
     const tVal = nextThirst[cityId]?.[cid] ?? 0;
     const unitPrice = Math.max(
       8,

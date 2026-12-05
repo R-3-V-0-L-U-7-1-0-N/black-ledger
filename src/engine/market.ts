@@ -1,7 +1,9 @@
 import {
   COMMODITIES,
   COMMODITY_MAP,
+  getCommodityCityPriceMult,
   getCommodityCityVolumeScale,
+  getEffectiveItemMarketCap,
 } from '../data/commodities';
 import { CITY_MAP } from '../data/cities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
@@ -305,7 +307,7 @@ export function generateCityPrices(
     const rQty = nextRand(rng);
     rng = rQty.nextState;
 
-    const cityMult = city.specialties[c.id] ?? city.basePriceMult;
+    const cityMult = getCommodityCityPriceMult(city, c.id);
     const sat = citySat[c.id] ?? 0;
     const thirst = Math.max(0, Math.min(100, Math.round(cityThirst[c.id] ?? 0)));
     const thirstMult = getThirstPriceMultiplier(thirst);
@@ -415,12 +417,13 @@ export function generateCityPrices(
       pressure.priceMult *
       (1 + swing);
 
+    const localRefPrice = c.basePrice * cityMult;
     if (status === 'crackdown') {
       rawPrice *= 1.12;
     } else if (status === 'shortage') {
-      rawPrice = Math.max(rawPrice * (thirst >= 55 ? 1.05 : 1.14), c.basePrice * 1.15);
+      rawPrice = Math.max(rawPrice * (thirst >= 55 ? 1.05 : 1.14), localRefPrice * 1.15);
     } else if (status === 'surplus') {
-      rawPrice = Math.min(rawPrice * 0.86, c.basePrice * 0.84);
+      rawPrice = Math.min(rawPrice * 0.86, localRefPrice * 0.84);
     }
 
     const prevEntry = prevPrices?.[c.id];
@@ -486,12 +489,12 @@ export function applyTradeSaturation(
 ): GameState['saturation'] {
   const city = CITY_MAP[cityId];
   if (!city) return saturationMap;
-  const item = COMMODITY_MAP[commodityId];
   const citySat = { ...(saturationMap[cityId] || {}) };
   const current = citySat[commodityId] ?? 0;
 
-  const valueWeight = item ? Math.pow(Math.max(1, item.basePrice / 90), 0.35) : 1;
-  const impact = (deltaQty * valueWeight) / (city.marketCapacity * 1.45);
+  // Item-specific market scale: dumping 100% of local demand saturates ~45% uniformly across Fentanyl & Weed
+  const itemCap = getEffectiveItemMarketCap(city, commodityId, 'demand');
+  const impact = deltaQty / (itemCap * 2.2);
   const next = Math.max(-0.65, Math.min(0.65, current + impact));
   citySat[commodityId] = Math.round(next * 1000) / 1000;
 

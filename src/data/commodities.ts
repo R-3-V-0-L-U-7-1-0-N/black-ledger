@@ -1,4 +1,4 @@
-import { CityType, Commodity } from '../engine/types';
+import { City, CityType, Commodity } from '../engine/types';
 
 export const COMMODITIES: Commodity[] = [
   // Cannabis
@@ -34,12 +34,12 @@ export const COMMODITIES: Commodity[] = [
     nameAr: 'سبايس',
     category: 'cannabis',
     basePrice: 24,
-    weight: 0.8,
-    heatFactor: 1.15,
-    customsFactor: 0.6,
+    weight: 0.6,
+    heatFactor: 0.68,
+    customsFactor: 0.55,
     volatility: 0.14,
-    descAr: 'رخيص جدًا وسريع التصريف، لكنه يرفع انتباه الشرطة بسرعة.',
-    descEn: 'Dirt cheap and fast-moving, but spikes street police attention.',
+    descAr: 'رخيص وخفيف وسريع التصريف بكميات ضخمة في الأحياء الشعبية ومعاقل الشارع.',
+    descEn: 'Cheap, compact, and high-turnover in street districts and underworld ports.',
   },
 
   // Pharma
@@ -115,13 +115,13 @@ export const COMMODITIES: Commodity[] = [
     nameEn: 'PCP',
     nameAr: 'بي سي بي',
     category: 'hallucinogens',
-    basePrice: 260,
+    basePrice: 290,
     weight: 0.8,
-    heatFactor: 1.3,
-    customsFactor: 0.9,
+    heatFactor: 1.1,
+    customsFactor: 0.85,
     volatility: 0.15,
-    descAr: 'سعره متقلب جدًا ويسبب فوضى ترفع الـ Heat.',
-    descEn: 'Highly volatile pricing and causes street chaos that raises Heat.',
+    descAr: 'منبعه حدود تيجوانا ويحقق قفزات حادة في لاس فيغاس وخواريز.',
+    descEn: 'Sourced cheap on the Tijuana border with wild spikes in Vegas & Juarez.',
   },
   {
     id: 'lsd',
@@ -363,4 +363,58 @@ export function getCommodityCityVolumeScale(
   }
 
   return (profile.liquidityMult * demoMult) / priceDivisor;
+}
+
+/**
+ * Single Source of Truth for socioeconomic & geographic city price multiplier:
+ * - Explicit city specialties always apply verbatim (giving each hub an authentic world #1 niche).
+ * - Non-specialty cheap street items (Spice, Crack, Mass-Street Cannabis) trade at a realistic
+ *   socioeconomic discount in ultra-wealthy hubs (Tokyo, Dubai, Zurich, Manhattan, etc.).
+ */
+export function getCommodityCityPriceMult(
+  city: Pick<City, 'id' | 'type' | 'basePriceMult' | 'specialties'>,
+  commodityId: string
+): number {
+  if (commodityId in city.specialties) {
+    return city.specialties[commodityId];
+  }
+  let mult = city.basePriceMult;
+  const isWealthyHub =
+    city.type === 'luxury' || city.type === 'haven' || city.id === 'manhattan';
+  if (isWealthyHub) {
+    const tier = COMMODITY_VOLUME_PROFILES[commodityId]?.tier;
+    if (commodityId === 'spice' || commodityId === 'crack') {
+      mult *= 0.78;
+    } else if (tier === 'mass_street') {
+      mult *= 0.86;
+    }
+  }
+  return Number(mult.toFixed(3));
+}
+
+/**
+ * Effective daily market size (in units) for a specific commodity inside a specific city.
+ * Anchors Saturation, Thirst, and Heat 3.0 volume-shock to each item's REAL market scale
+ * (e.g., ~11u for Tokyo Fentanyl vs ~450u for Tokyo Weed) so rare drugs cannot silently flood cities.
+ */
+export function getEffectiveItemMarketCap(
+  city: Pick<City, 'id' | 'type' | 'marketCapacity' | 'basePriceMult' | 'specialties'>,
+  commodityId: string,
+  side: 'stock' | 'demand' = 'demand'
+): number {
+  const scale = getCommodityCityVolumeScale(commodityId, city.id, city.type, side);
+  const cm = getCommodityCityPriceMult(city, commodityId);
+  const affinity =
+    side === 'demand'
+      ? cm >= 1.35
+        ? 1.45
+        : cm <= 0.72
+        ? 0.5
+        : 1.0
+      : cm <= 0.72
+      ? 1.55
+      : cm >= 1.4
+      ? 0.55
+      : 1.0;
+  return Math.max(8, Math.round(city.marketCapacity * scale * affinity));
 }
