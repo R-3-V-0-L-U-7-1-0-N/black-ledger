@@ -11,7 +11,9 @@ export interface RoomStore {
   flushAll(): Promise<void>;
 }
 
-const LOCAL_STORE_PATH = path.resolve(process.cwd(), 'server', '.rooms-store.json');
+const LOCAL_STORE_PATH =
+  process.env.ROOM_STORE_PATH?.trim() ||
+  path.resolve(process.cwd(), 'server', '.rooms-store.json');
 const SAVE_DEBOUNCE_MS = 1200;
 const STALE_ROOM_HOURS = 24;
 

@@ -10,7 +10,11 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "test": "vitest run",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "qa:hunter": "tsx scripts/anomaly-hunter.ts --runs=2 --days=180 --strict",
+    "qa:balance": "tsx scripts/balance-and-integrity-audit.ts",
+    "qa:mp": "tsx scripts/mp-e2e-audit.ts",
+    "qa:daily": "npm run lint && npm test && npm run qa:balance && npm run qa:hunter && npm run qa:mp"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",

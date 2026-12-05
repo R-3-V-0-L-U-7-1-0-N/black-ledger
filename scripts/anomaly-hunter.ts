@@ -1,13 +1,17 @@
 /**
- * Black Ledger — Automated Playtest Anomaly, Bug & Exploit Hunter (v3)
+ * Black Ledger — Automated Playtest Anomaly, Bug & Exploit Hunter (v4)
  *
- * Runs deterministic multi-profile simulation bots across all 4 difficulties and
- * inspects strict engine invariants + real exploit telemetry (Safe House + +7d + Bribe).
+ * Runs deterministic 6-profile simulation bots across all 4 difficulties covering:
+ *   - Core Trading, Banking, Stash Houses & Wholesale Board
+ *   - Safe House + +7d + Cheap Bribe Exploit Telemetry
+ *   - Aggressive FBI/Loan/Combat Stress
+ *   - 3-Pillar Shadow Ops (Wanted, Law Perks, Kompromat Blackmail, Direct Threats, Mafia Diplomacy & Cartel Bulk Convoys)
+ *   - Industrial Production Assets Stress (Build, Upgrade, Methods, Contracts, Switch, Mothball, Garrison, Collect, Liquidate)
  *
  * Usage:
- *   npx tsx scripts/anomaly-hunter.ts
- *   npx tsx scripts/anomaly-hunter.ts --profile=safehouse_exploit --days=365 --runs=3
- *   npx tsx scripts/anomaly-hunter.ts --profile=safehouse_exploit --difficulty=legendary --runs=5 --days=365
+ *   npx tsx scripts/anomaly-hunter.ts --runs=2 --days=180 --strict
+ *   npx tsx scripts/anomaly-hunter.ts --profile=three_pillar_shadow --days=365 --runs=3
+ *   npx tsx scripts/anomaly-hunter.ts --profile=industrial_assets_stress --difficulty=legendary --runs=3
  */
 
 import { CITIES, CITY_MAP } from '../src/data/cities';
@@ -52,7 +56,38 @@ import {
   getEffectiveBrokerTax,
   getHeatEffects,
 } from '../src/engine/market';
-import { isWantedNoFlyActive } from '../src/engine/wanted';
+import {
+  LAW_AGENCIES,
+  UNIDENTIFIED_WP_CAP,
+  WANTED_MAX_POINTS,
+  buyLawPerk,
+  executeBlackmailOfficial,
+  executeDirectThreat,
+  gatherAgencyIntel,
+  getDirectThreatPreview,
+  getGatherIntelCost,
+  isWantedNoFlyActive,
+  normalizeWantedState,
+} from '../src/engine/wanted';
+import {
+  UNDERWORLD_REP_MAX,
+  UNDERWORLD_REP_MIN,
+  executeFamilyExtort,
+  executeFamilyGift,
+  getFamilyGiftCost,
+  getPlayerUnderworldAlignment,
+  getUnderworldTributeCost,
+  normalizeUnderworldRepState,
+  washUnderworldReputation,
+} from '../src/engine/underworld';
+import {
+  BULK_MARKET_CONFIG,
+  estimateConvoyEscortFp,
+  executeBulkTender,
+  getBulkTenderPreview,
+  manualRefreshBulkTenders,
+  normalizeBulkMarketState,
+} from '../src/engine/bulkMarket';
 import {
   activateGoDark,
   burnFederalDossier,
@@ -60,14 +95,21 @@ import {
   getHeatOpsStatus,
   getPlayerHeatFloor,
 } from '../src/engine/heatOps';
-import { resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
+import { getActiveFirepower, resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
 import { castElectionVote, issueGodfatherDecree, lobbyRival } from '../src/engine/council';
 import {
+  assignAssetGarrison,
   buildAsset,
   collectAssetOutput,
+  getAssetMaxStorage,
   getAssetUpgradeCost,
+  getAvailableEnforcers,
   getTotalGarrisonedEnforcers,
+  liquidateAsset,
+  setAssetContract,
   setAssetMethod,
+  switchAssetCommodity,
+  toggleMothballAsset,
   upgradeAsset,
 } from '../src/engine/assets';
 import {
@@ -81,11 +123,14 @@ import {
 import {
   buyPrecursors,
   depositCargoToStash,
+  getPrecursorCityPrice,
   getStashOpenOrUpgradeCost,
   hoardMarketToStash,
   openOrUpgradeStashHouse,
   peakDumpStash,
   postWholesaleListing,
+  sabotageRivalSupply,
+  sellPrecursors,
   setCartelPolicy,
   toggleStashDrip,
 } from '../src/engine/economy';
@@ -103,7 +148,9 @@ type BotProfile =
   | 'balanced_empire'
   | 'safehouse_exploit'
   | 'aggressive_fbi_stress'
-  | 'bank_stash_tycoon';
+  | 'bank_stash_tycoon'
+  | 'three_pillar_shadow'
+  | 'industrial_assets_stress';
 
 type AnomalySeverity = 'P0_BUG' | 'P1_BUG' | 'P2_DRIFT' | 'EXPLOIT_METRIC';
 
@@ -132,6 +179,14 @@ interface ExploitTelemetry {
   customsSafeTrips: number;
   nightlyFbiRaids: number;
   nightlyPoliceRaids: number;
+  kompromatGathered: number;
+  blackmailsExecuted: number;
+  directThreatsExecuted: number;
+  mafiaDiplomacyOps: number;
+  bulkTendersCompleted: number;
+  assetsBuilt: number;
+  assetsCollected: number;
+  assetsLiquidated: number;
 }
 
 interface RunContext {
@@ -159,6 +214,8 @@ const ALL_PROFILES: BotProfile[] = [
   'safehouse_exploit',
   'aggressive_fbi_stress',
   'bank_stash_tycoon',
+  'three_pillar_shadow',
+  'industrial_assets_stress',
 ];
 
 const ALL_DIFFICULTIES: DifficultyLevel[] = ['easy', 'medium', 'hard', 'legendary'];
@@ -456,15 +513,95 @@ function checkStateInvariants(
     }
   }
 
-  // 14. Production Asset invariants
+  // 14. Production Asset invariants (bounds, storage cap, purity, tier)
   for (const a of state.assets || []) {
-    if (a.storedQty < 0 || a.garrison < 0 || a.assetHeat < -0.1 || a.assetHeat > 100.1) {
+    const maxSt = getAssetMaxStorage(a);
+    if (
+      a.storedQty < 0 ||
+      a.storedQty > maxSt ||
+      a.garrison < 0 ||
+      a.assetHeat < -0.1 ||
+      a.assetHeat > 100.1 ||
+      a.tier < 1 ||
+      a.tier > 4 ||
+      a.storedPurity < 0.5 ||
+      a.storedPurity > 2.0 ||
+      a.cycleProgress < 0
+    ) {
       emit(
-        'OUT_OF_RANGE_METERS',
+        'ASSET_INVARIANT_BREACH',
         'P1_BUG',
-        `asset.${a.typeId} stored=${a.storedQty} garrison=${a.garrison} heat=${a.assetHeat}`
+        `asset.${a.typeId} stored=${a.storedQty}/${maxSt} tier=${a.tier} purity=${a.storedPurity} garrison=${a.garrison} heat=${a.assetHeat}`
       );
     }
+  }
+
+  // 15. 3-Pillar Wanted invariants (points bounds, Ghost 1★ cap, Kompromat & Mole bounds)
+  const w = normalizeWantedState(state.wanted);
+  if (w.points < 0 || w.points > WANTED_MAX_POINTS) {
+    emit('WANTED_INVARIANT', 'P0_BUG', `wanted.points=${w.points} out of [0..${WANTED_MAX_POINTS}]`);
+  }
+  if (!w.identified && w.points > UNIDENTIFIED_WP_CAP) {
+    emit(
+      'WANTED_INVARIANT',
+      'P1_BUG',
+      `Unidentified Ghost exceeded cap: points=${w.points} > ${UNIDENTIFIED_WP_CAP}`
+    );
+  }
+  if (w.leverageFiles.length > 12) {
+    emit('WANTED_INVARIANT', 'P1_BUG', `leverageFiles overflow: ${w.leverageFiles.length}`);
+  }
+  for (const c of w.compromisedOfficials) {
+    if (c.strength < 0.05 || c.strength > 0.55) {
+      emit('WANTED_INVARIANT', 'P1_BUG', `compromisedOfficial.${c.agency} strength=${c.strength}`);
+    }
+  }
+
+  // 16. 3-Pillar Underworld Reputation invariants (bounds & unique history IDs)
+  const uw = normalizeUnderworldRepState(state.underworldRep);
+  if (uw.score < UNDERWORLD_REP_MIN || uw.score > UNDERWORLD_REP_MAX) {
+    emit('UNDERWORLD_INVARIANT', 'P0_BUG', `underworldRep.score=${uw.score}`);
+  }
+  const uwIds = uw.history.map((h) => h.id);
+  if (new Set(uwIds).size !== uwIds.length) {
+    emit('UNDERWORLD_INVARIANT', 'P1_BUG', `Duplicate underworldRep history IDs detected`);
+  }
+
+  // 17. Cartel Bulk Market invariants (valid tenders, quota, ZERO same-city buy/sell arbitrage pair)
+  const bm = normalizeBulkMarketState(state.bulkMarket);
+  if ((bm.dailyExecutedCount ?? 0) > BULK_MARKET_CONFIG.maxDailyContracts) {
+    emit(
+      'BULK_MARKET_INVARIANT',
+      'P1_BUG',
+      `dailyExecutedCount=${bm.dailyExecutedCount} > max ${BULK_MARKET_CONFIG.maxDailyContracts}`
+    );
+  }
+  for (const t of bm.tenders) {
+    if (t.qty < 1 || t.unitPrice < 1 || !CITY_MAP[t.cityId] || !COMMODITY_MAP[t.commodityId]) {
+      emit('BULK_MARKET_INVARIANT', 'P0_BUG', `Invalid bulk tender ${t.id}`);
+    }
+    if (t.kind === 'buy_container') {
+      const opp = bm.tenders.find(
+        (o) => o.kind === 'sell_contract' && o.cityId === t.cityId && o.commodityId === t.commodityId
+      );
+      if (opp) {
+        emit(
+          'BULK_MARKET_INVARIANT',
+          'P1_BUG',
+          `Same-city arbitrage pair on board: ${t.cityId}.${t.commodityId}`
+        );
+      }
+    }
+  }
+
+  // 18. Strict 1:1 Firepower & Escort Parity invariant
+  const activeFp = getActiveFirepower(state);
+  const escortFp = estimateConvoyEscortFp(state);
+  if (!Number.isFinite(activeFp) || activeFp < 0 || !Number.isFinite(escortFp) || escortFp < 0) {
+    emit('FIREPOWER_PARITY', 'P0_BUG', `activeFp=${activeFp} escortFp=${escortFp}`);
+  }
+  if (g.enforcers === 0 && (activeFp > 0 || escortFp > 0)) {
+    emit('FIREPOWER_PARITY', 'P1_BUG', `0 enforcers yet activeFp=${activeFp} escortFp=${escortFp}`);
   }
 
   return localHits;
@@ -984,6 +1121,276 @@ function stepSafehouseExploitProfile(
   return cur;
 }
 
+function stepThreePillarShadowProfile(
+  state: GameState,
+  difficulty: DifficultyLevel,
+  telemetry: ExploitTelemetry
+): GameState {
+  let cur = state;
+  const diff = DIFFICULTY_CONFIGS[difficulty];
+  const nw = calculateNetWorth(cur, 'player');
+
+  if (getPocketCash(cur) < 600 && getCargoUsed(cur.inventory) === 0) {
+    if (diff.allowStreetHustle && !cur.hustledToday) cur = doStreetHustle(cur);
+    else if (getLoanSharkStatus(cur).eligible) cur = takeEmergencyLoan(cur);
+  }
+
+  // Sell profitable cargo first
+  cur = sellInventorySmart(cur, cur.heat >= 70 ? 0.95 : 1.12);
+
+  // Pay debt & build modest Front + Combat crew for Law Threats, Extortion & Convoy Escorts
+  if (cur.debt > 0 && getPocketCash(cur) >= cur.debt + 5_000 && cur.heat < 60) {
+    cur = payDebt(cur, cur.debt);
+  }
+  const nextFront = FRONT_UPGRADES[cur.frontLevel + 1];
+  if (nextFront && cur.frontLevel < 3 && getPocketCash(cur) >= nextFront.cost + 25_000) {
+    cur = upgradeFront(cur);
+  }
+  const nextCargo = CARGO_UPGRADES[cur.cargoLevel + 1];
+  if (nextCargo && cur.cargoLevel < 3 && getPocketCash(cur) >= nextCargo.cost + 20_000) {
+    cur = upgradeCargo(cur);
+  }
+
+  const g = normalizeGangState(cur.gang);
+  if (g.enforcers < 4 && getSpendableWithChecking(cur) >= 18_000) {
+    cur = gangAction(cur, 'hire_combat:soldiers', 'player');
+  }
+  if (g.enforcers >= 1 && (g.arsenal.shotgun_tac.qty < 2) && getSpendableWithChecking(cur) >= 22_000) {
+    cur = gangAction(cur, 'buy_weapon:shotgun_tac', 'player');
+    cur = gangAction(cur, 'restock_ammo:shotgun_tac', 'player');
+  }
+
+  // 1. Law Enforcement Perks + Kompromat Gathering + Blackmail (Expunge & Compromise) + Direct Threats
+  const w = normalizeWantedState(cur.wanted);
+  if (!w.hasWiretapNetwork && getSpendableWithChecking(cur) >= 75_000) {
+    cur = buyLawPerk(cur, 'wiretap');
+  } else if (!w.hasIronNerve && getSpendableWithChecking(cur) >= 85_000) {
+    cur = buyLawPerk(cur, 'iron_nerve');
+  } else if (!w.hasMediaFixer && getSpendableWithChecking(cur) >= 105_000) {
+    cur = buyLawPerk(cur, 'fixer');
+  }
+
+  const wNow = normalizeWantedState(cur.wanted);
+  if (cur.day >= (wNow.intelCooldownUntil ?? 1) && wNow.leverageFiles.length < 4) {
+    const agency = LAW_AGENCIES[cur.day % LAW_AGENCIES.length].id;
+    const intelCost = getGatherIntelCost(cur, agency);
+    if (getSpendableWithChecking(cur) >= intelCost + 18_000) {
+      const beforeFiles = wNow.leverageFiles.length;
+      cur = gatherAgencyIntel(cur, agency);
+      if (normalizeWantedState(cur.wanted).leverageFiles.length > beforeFiles) {
+        telemetry.kompromatGathered += 1;
+      }
+    }
+  }
+
+  const wAfterIntel = normalizeWantedState(cur.wanted);
+  if (cur.day >= (wAfterIntel.blackmailCooldownUntil ?? 1) && wAfterIntel.leverageFiles.length > 0) {
+    const file = wAfterIntel.leverageFiles[0];
+    const mode = cur.day % 2 === 0 && (wAfterIntel.points > 0 || cur.heat > 15) ? 'expunge' : 'compromise';
+    const beforeFiles = wAfterIntel.leverageFiles.length;
+    cur = executeBlackmailOfficial(cur, file.id, mode, 'player');
+    if (normalizeWantedState(cur.wanted).leverageFiles.length < beforeFiles) {
+      telemetry.blackmailsExecuted += 1;
+    }
+  }
+
+  const threatPrev = getDirectThreatPreview(cur, 'local_pd');
+  if (threatPrev.eligible && threatPrev.successChancePct >= 62 && cur.day % 5 === 0) {
+    const beforeCd = normalizeWantedState(cur.wanted).threatCooldownUntil ?? 1;
+    cur = executeDirectThreat(cur, 'local_pd', 'player');
+    if ((normalizeWantedState(cur.wanted).threatCooldownUntil ?? 1) > beforeCd) {
+      telemetry.directThreatsExecuted += 1;
+    }
+  }
+
+  // 2. Mafia Hub Diplomacy: Reputation Washing (Honor <-> Infamy), Family Gift, Family Extort & Sabotage
+  const uw = normalizeUnderworldRepState(cur.underworldRep);
+  const align = getPlayerUnderworldAlignment(cur);
+  if (cur.day >= (uw.washCooldownUntil ?? 1) && getSpendableWithChecking(cur) >= getUnderworldTributeCost(cur) + 25_000) {
+    const dir = align.side === 'infamy' && cur.day % 2 === 0 ? 'honor' : 'infamous';
+    const prevScore = uw.score;
+    cur = washUnderworldReputation(cur, dir);
+    if (normalizeUnderworldRepState(cur.underworldRep).score !== prevScore) {
+      telemetry.mafiaDiplomacyOps += 1;
+    }
+  }
+
+  const uw2 = normalizeUnderworldRepState(cur.underworldRep);
+  if (cur.day >= (uw2.familyActionCooldownUntil ?? 1) && cur.rivals.length > 0) {
+    const target = cur.rivals[cur.day % cur.rivals.length];
+    const prevCd = uw2.familyActionCooldownUntil ?? 1;
+    if (cur.day % 2 === 0 && getSpendableWithChecking(cur) >= getFamilyGiftCost(target.netWorth) + 15_000) {
+      cur = executeFamilyGift(cur, target.id);
+    } else if (normalizeGangState(cur.gang).enforcers >= 2) {
+      cur = executeFamilyExtort(cur, target.id);
+    }
+    if ((normalizeUnderworldRepState(cur.underworldRep).familyActionCooldownUntil ?? 1) > prevCd) {
+      telemetry.mafiaDiplomacyOps += 1;
+    }
+  }
+
+  if (cur.day % 19 === 0 && cur.rivals.length > 0 && getSpendableWithChecking(cur) >= 35_000) {
+    cur = sabotageRivalSupply(cur, cur.rivals[0].id, 'player');
+  }
+
+  // 3. Cartel Bulk Market (Container Buys & Export Contracts with Armed Escort)
+  if (cur.day % 13 === 0 && getSpendableWithChecking(cur) >= BULK_MARKET_CONFIG.manualRefreshFee + 30_000) {
+    cur = manualRefreshBulkTenders(cur);
+  }
+  const bm = normalizeBulkMarketState(cur.bulkMarket);
+  for (const t of bm.tenders) {
+    const useEscort = estimateConvoyEscortFp(cur) > 0;
+    const prev = getBulkTenderPreview(cur, t, useEscort);
+    if (prev.canExecute) {
+      const doneBefore = normalizeBulkMarketState(cur.bulkMarket).completedCount;
+      cur = executeBulkTender(cur, t.id, useEscort, 'player');
+      if (normalizeBulkMarketState(cur.bulkMarket).completedCount > doneBefore) {
+        telemetry.bulkTendersCompleted += 1;
+      }
+      break;
+    }
+  }
+
+  // 4. Standard Arbitrage & Travel
+  const allowIntl = nw >= 25_000 && getSpendableWithChecking(cur) >= 12_000;
+  if (cur.heat < 65) {
+    cur = buyInventorySmart(cur, 0.94, allowIntl ? 6_000 : 0, allowIntl);
+  }
+  const hasCargo = getCargoUsed(cur.inventory) > 0;
+  const targetId = hasCargo ? pickBestSellCity(cur, allowIntl, false) : pickBestSourceCity(cur, allowIntl);
+  const wantBribe = Boolean(
+    targetId && doesCustomsBribeApply(cur, targetId) && calculateCustomsRisk(cur, targetId, false) >= 0.35
+  );
+  return safeTravelOrStay(cur, targetId, wantBribe).nextState;
+}
+
+function stepIndustrialAssetsStressProfile(
+  state: GameState,
+  difficulty: DifficultyLevel,
+  telemetry: ExploitTelemetry
+): GameState {
+  let cur = state;
+  const diff = DIFFICULTY_CONFIGS[difficulty];
+  const nw = calculateNetWorth(cur, 'player');
+
+  if (getPocketCash(cur) < 600 && getCargoUsed(cur.inventory) === 0) {
+    if (diff.allowStreetHustle && !cur.hustledToday) cur = doStreetHustle(cur);
+    else if (getLoanSharkStatus(cur).eligible) cur = takeEmergencyLoan(cur);
+  }
+
+  // Collect output from any local facility
+  for (const a of cur.assets) {
+    if (a.cityId === cur.cityId && a.storedQty > 0 && a.sealedDaysLeft <= 0) {
+      const before = a.storedQty;
+      cur = collectAssetOutput(cur, a.id);
+      const after = cur.assets.find((x) => x.id === a.id)?.storedQty ?? 0;
+      if (after < before) telemetry.assetsCollected += 1;
+    }
+  }
+
+  cur = sellInventorySmart(cur, cur.heat >= 70 ? 0.95 : 1.1);
+
+  if (cur.debt > 0 && getPocketCash(cur) >= cur.debt + 4_000) {
+    cur = payDebt(cur, cur.debt);
+  }
+
+  // Scale Front & Cargo rapidly to unlock Asset slots
+  const nextFront = FRONT_UPGRADES[cur.frontLevel + 1];
+  if (nextFront && cur.frontLevel < 4 && getSpendableWithChecking(cur) >= nextFront.cost + 20_000) {
+    cur = upgradeFront(cur);
+  }
+  const nextCargo = CARGO_UPGRADES[cur.cargoLevel + 1];
+  if (nextCargo && cur.cargoLevel < 3 && getSpendableWithChecking(cur) >= nextCargo.cost + 15_000) {
+    cur = upgradeCargo(cur);
+  }
+
+  // Recruit combat crew to exercise Garrison assignment & withdrawal
+  const g = normalizeGangState(cur.gang);
+  if (g.enforcers < 4 && getSpendableWithChecking(cur) >= 20_000) {
+    cur = gangAction(cur, 'hire_combat:soldiers', 'player');
+  }
+
+  // Buy & sell Precursors in port hubs
+  const precPrice = getPrecursorCityPrice(cur.cityId);
+  if (precPrice !== null) {
+    if ((cur.precursors ?? 0) < 15 && getSpendableWithChecking(cur) >= precPrice * 10 + 25_000) {
+      cur = buyPrecursors(cur, 10);
+    } else if ((cur.precursors ?? 0) >= 25 && cur.day % 29 === 0) {
+      cur = sellPrecursors(cur, 5);
+    }
+  }
+
+  // Build Assets aggressively up to 3 facilities
+  if (cur.assets.length < getMaxAssets(cur.frontLevel) && cur.assets.length < 3) {
+    const bp = ASSET_BLUEPRINTS.find(
+      (b) =>
+        cur.frontLevel >= b.unlockFrontLevel &&
+        nw >= b.unlockNetWorth &&
+        (!b.agricultural || b.idealCities.includes(cur.cityId)) &&
+        getSpendableWithChecking(cur) >= b.baseCapEx + 25_000
+    );
+    if (bp) {
+      const beforeLen = cur.assets.length;
+      cur = buildAsset(cur, bp.id, cur.cityId, 'player');
+      if (cur.assets.length > beforeLen) telemetry.assetsBuilt += 1;
+    }
+  }
+
+  // Stress-cycle EVERY Production Asset mutation cleanly
+  if (cur.assets.length > 0) {
+    const a0 = cur.assets[0];
+    const upCost = getAssetUpgradeCost(a0);
+    if (upCost !== null && a0.tier < 3 && getSpendableWithChecking(cur) >= upCost + 30_000) {
+      cur = upgradeAsset(cur, a0.id, 'player');
+    }
+    if (cur.day % 9 === 0) {
+      const methods = ['standard', 'overdrive', 'dirty_dumping', 'shell_cover'] as const;
+      cur = setAssetMethod(cur, a0.id, methods[(cur.day / 9) % methods.length]);
+    }
+    if (cur.day % 11 === 0) {
+      const contracts = ['standard', 'black_market', 'shell_import'] as const;
+      cur = setAssetContract(cur, a0.id, contracts[(cur.day / 11) % contracts.length]);
+    }
+    if (a0.storedQty === 0 && cur.day % 23 === 0) {
+      const bp = ASSET_BLUEPRINTS.find((b) => b.id === a0.typeId);
+      const alt = bp?.allowedCommodities.find((c) => c !== a0.commodityId);
+      if (alt) cur = switchAssetCommodity(cur, a0.id, alt);
+    }
+    if (getAvailableEnforcers(cur) > 0 && a0.garrison < 2) {
+      cur = assignAssetGarrison(cur, a0.id, 1);
+    } else if (cur.day % 17 === 0 && a0.garrison > 0) {
+      cur = assignAssetGarrison(cur, a0.id, -1);
+    }
+    if ((a0.assetHeat >= 58 && !a0.mothballed) || (a0.assetHeat <= 18 && a0.mothballed)) {
+      cur = toggleMothballAsset(cur, a0.id);
+    }
+    // Periodically liquidate 3rd asset (even if stocked, testing 50% stock salvage!)
+    if (cur.assets.length >= 3 && cur.day % 53 === 0) {
+      const last = cur.assets[cur.assets.length - 1];
+      const beforeLen = cur.assets.length;
+      cur = liquidateAsset(cur, last.id);
+      if (cur.assets.length < beforeLen) telemetry.assetsLiquidated += 1;
+    }
+  }
+
+  // Trade & rotate between asset city & sell hubs
+  const allowIntl = nw >= 25_000 && getSpendableWithChecking(cur) >= 12_000;
+  if (cur.heat < 65) {
+    cur = buyInventorySmart(cur, 0.94, allowIntl ? 6_000 : 0, allowIntl);
+  }
+  const fullAsset = cur.assets.find((a) => a.storedQty >= Math.round(getAssetMaxStorage(a) * 0.7) && a.cityId !== cur.cityId);
+  const hasCargo = getCargoUsed(cur.inventory) > 0;
+  const targetId = hasCargo
+    ? pickBestSellCity(cur, allowIntl, false)
+    : fullAsset
+    ? fullAsset.cityId
+    : pickBestSourceCity(cur, allowIntl);
+  const wantBribe = Boolean(
+    targetId && doesCustomsBribeApply(cur, targetId) && calculateCustomsRisk(cur, targetId, false) >= 0.35
+  );
+  return safeTravelOrStay(cur, targetId, wantBribe).nextState;
+}
+
 function stepProfileTurn(
   state: GameState,
   profile: BotProfile,
@@ -995,6 +1402,12 @@ function stepProfileTurn(
 ): GameState {
   if (profile === 'safehouse_exploit') {
     return stepSafehouseExploitProfile(state, difficulty, seed, ctx, telemetry, collector);
+  }
+  if (profile === 'three_pillar_shadow') {
+    return stepThreePillarShadowProfile(state, difficulty, telemetry);
+  }
+  if (profile === 'industrial_assets_stress') {
+    return stepIndustrialAssetsStressProfile(state, difficulty, telemetry);
   }
 
   let cur = state;
@@ -1243,6 +1656,14 @@ function executeSingleRun(
     customsSafeTrips: 0,
     nightlyFbiRaids: 0,
     nightlyPoliceRaids: 0,
+    kompromatGathered: 0,
+    blackmailsExecuted: 0,
+    directThreatsExecuted: 0,
+    mafiaDiplomacyOps: 0,
+    bulkTendersCompleted: 0,
+    assetsBuilt: 0,
+    assetsCollected: 0,
+    assetsLiquidated: 0,
   };
 
   while (!state.gameOver && state.day <= maxDays) {
@@ -1381,6 +1802,7 @@ function main() {
   const baseSeed = parseNumArg('seed', 20261201);
   const profileArg = parseStrArg('profile');
   const diffArg = parseStrArg('difficulty');
+  const strictMode = process.argv.includes('--strict');
 
   const profiles = profileArg
     ? ALL_PROFILES.filter((p) => p === profileArg)
@@ -1400,7 +1822,7 @@ function main() {
 
   const totalRuns = profiles.length * difficulties.length * runsPerPair;
   console.log('======================================================================');
-  console.log('  BLACK LEDGER — AUTOMATED ANOMALY, BUG & EXPLOIT HUNTER (v3)');
+  console.log('  BLACK LEDGER — AUTOMATED ANOMALY, BUG & EXPLOIT HUNTER (v4)');
   console.log(
     `  Profiles: ${profiles.join(', ')} | Difficulties: ${difficulties.join(', ')}`
   );
@@ -1423,7 +1845,7 @@ function main() {
         reports.push(rep);
         const tag = rep.anomaliesCount > 0 ? `[!${rep.anomaliesCount}]` : '[OK]';
         console.log(
-          `${tag} ${profile.padEnd(22)} | ${difficulty.padEnd(9)} | seed=${seed} | D${String(rep.daysPlayed).padStart(3)} | NW=$${rep.finalNetWorth.toLocaleString().padStart(12)} | PeakNW=$${rep.peakNetWorth.toLocaleString().padStart(12)} | R${String(rep.finalRank).padEnd(2)} | Heat=${rep.peakHeat.toFixed(0).padStart(3)}% | Crises=${String(rep.crisesCount).padStart(3)} | ${rep.endReason}`
+          `${tag} ${profile.padEnd(24)} | ${difficulty.padEnd(9)} | seed=${seed} | D${String(rep.daysPlayed).padStart(3)} | NW=$${rep.finalNetWorth.toLocaleString().padStart(12)} | PeakNW=$${rep.peakNetWorth.toLocaleString().padStart(12)} | R${String(rep.finalRank).padEnd(2)} | Heat=${rep.peakHeat.toFixed(0).padStart(3)}% | Crises=${String(rep.crisesCount).padStart(3)} | ${rep.endReason}`
         );
       }
     }
@@ -1464,7 +1886,26 @@ function main() {
     );
   }
 
+  const totKomp = reports.reduce((a, r) => a + r.telemetry.kompromatGathered, 0);
+  const totBm = reports.reduce((a, r) => a + r.telemetry.blackmailsExecuted, 0);
+  const totThr = reports.reduce((a, r) => a + r.telemetry.directThreatsExecuted, 0);
+  const totMafia = reports.reduce((a, r) => a + r.telemetry.mafiaDiplomacyOps, 0);
+  const totBulk = reports.reduce((a, r) => a + r.telemetry.bulkTendersCompleted, 0);
+  const totABuilt = reports.reduce((a, r) => a + r.telemetry.assetsBuilt, 0);
+  const totAColl = reports.reduce((a, r) => a + r.telemetry.assetsCollected, 0);
+  const totALiq = reports.reduce((a, r) => a + r.telemetry.assetsLiquidated, 0);
+  if (totKomp + totBm + totThr + totMafia + totBulk + totABuilt > 0) {
+    console.log('\n[3-PILLAR & ASSETS COVERAGE TELEMETRY]');
+    console.log(
+      `  Law & Mafia Ops  : Kompromat=${totKomp} | Blackmails=${totBm} | Threats=${totThr} | Mafia Diplomacy=${totMafia} | Bulk Tenders=${totBulk}`
+    );
+    console.log(
+      `  Production Assets: Built=${totABuilt} | Batches Collected=${totAColl} | Liquidated=${totALiq}`
+    );
+  }
+
   const counts = collector.getCodeCounts();
+  let hasBlockingBug = false;
   if (counts.size === 0) {
     console.log('\n  [CLEAN] ZERO engine bugs, ZERO NaNs, ZERO desyncs, ZERO anomalies detected!');
   } else {
@@ -1472,6 +1913,9 @@ function main() {
     const samples = collector.getSamples();
     for (const [code, count] of counts.entries()) {
       const first = samples.find((s) => s.code === code);
+      if (first?.severity === 'P0_BUG' || first?.severity === 'P1_BUG') {
+        hasBlockingBug = true;
+      }
       console.log(`  - ${first?.severity ?? 'INFO'} | ${code}: ${count} hit(s)`);
       for (const s of samples.filter((x) => x.code === code).slice(0, 3)) {
         console.log(
@@ -1482,6 +1926,9 @@ function main() {
   }
 
   console.log('\nDone.');
+  if (strictMode && hasBlockingBug) {
+    process.exit(1);
+  }
 }
 
 main();
