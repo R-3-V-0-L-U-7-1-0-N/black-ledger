@@ -23,6 +23,8 @@ import {
   MarketItemStatus,
   MarketPriceEntry,
 } from './types';
+import { getCouncilCustomsModifiers, getCouncilMarketModifiers } from './councilDecrees';
+import { MONOPOLY_CONFIG, WorldMarketContext } from './monopoly';
 import { nextRand } from './prng';
 import {
   getCityCustomsEventModifiers,
@@ -279,7 +281,8 @@ export function generateCityPrices(
   thirstMap?: Record<string, Record<string, number>>,
   mapEvents?: GlobalMapEvent[],
   gang?: GameState['gang'],
-  syndicateRank: number = 1
+  syndicateRank: number = 1,
+  worldMarketCtx?: WorldMarketContext
 ): { prices: Record<string, MarketPriceEntry>; nextPrng: number } {
   const city = CITY_MAP[cityId] || CITY_MAP.bronx;
   const diff = DIFFICULTY_CONFIGS[difficulty] || DIFFICULTY_CONFIGS.medium;
@@ -351,6 +354,20 @@ export function generateCityPrices(
     const supplyAffinity = cityMult <= 0.72 ? 1.55 : cityMult >= 1.4 ? 0.55 : 1.0;
     const demandAffinity = cityMult >= 1.35 ? 1.45 : cityMult <= 0.72 ? 0.5 : 1.0;
 
+    const phys = worldMarketCtx?.physicalSupply?.[c.id];
+    const physStockMult = phys ? phys.stockMult : 1.0;
+    const dominantStockMult = worldMarketCtx?.dominantCommodities?.has(c.id) ? 0.8 : 1.0;
+    const councilMod = getCouncilMarketModifiers(
+      worldMarketCtx?.council,
+      cityId,
+      c.id,
+      c.category,
+      worldMarketCtx?.currentDay ?? 1
+    );
+    if (phys && phys.supplyIndex <= 0.55 && status === 'normal' && !protectStarter) {
+      status = 'shortage';
+    }
+
     const thirstStockFactor = Math.max(0.18, 1 - (thirst / 100) * 0.82);
     let rawStock =
       city.marketCapacity *
@@ -360,6 +377,9 @@ export function generateCityPrices(
       diff.stockMult *
       thirstStockFactor *
       evMod.stockMult *
+      physStockMult *
+      dominantStockMult *
+      councilMod.stockMult *
       (0.75 + rQty.value * 0.5);
 
     if (status === 'crackdown') rawStock = 0;
@@ -382,10 +402,12 @@ export function generateCityPrices(
     if (sat > 0.15) macroRawDemand *= Math.max(0.35, 1 - sat);
 
     // Substitution Effect: extreme Thirst (>=65) drives street users to cheaper alternatives
-    if (thirst >= 65) {
+    // UNLESS a Syndicate holds a Category Lock (75%+ Monopoly on 2+ items in this category in this city)!
+    const categoryLocked = Boolean(worldMarketCtx?.lockedCategories?.has(c.category));
+    if (thirst >= 65 && !categoryLocked) {
       const escapeFactor = 1 - ((thirst - 65) / 35) * 0.35;
       macroRawDemand *= Math.max(0.6, escapeFactor);
-    } else if (thirstyCategories.has(c.category) && thirst < 35) {
+    } else if (thirstyCategories.has(c.category) && thirst < 35 && !categoryLocked) {
       macroRawDemand *= 1.25;
     }
 
@@ -408,6 +430,14 @@ export function generateCityPrices(
     // 3. Couple Price Directly to Macro Supply–Demand Equilibrium Pressure
     const pressure = getSupplyDemandPressure(maxStock, macroDemand);
     const satFactor = Math.max(0.32, 1 - sat);
+    const physPriceMult = phys ? phys.priceMult : 1.0;
+    const hasSourceBottleneck = Boolean(
+      worldMarketCtx?.sourceBottlenecks?.[c.id] &&
+        (city.type === 'luxury' || city.type === 'hub')
+    );
+    const bottleneckMult = hasSourceBottleneck
+      ? 1 + MONOPOLY_CONFIG.sourceBottleneckPriceBonus
+      : 1.0;
     let rawPrice =
       c.basePrice *
       cityMult *
@@ -415,6 +445,9 @@ export function generateCityPrices(
       thirstMult *
       evMod.priceMult *
       pressure.priceMult *
+      physPriceMult *
+      bottleneckMult *
+      councilMod.priceMult *
       (1 + swing);
 
     const localRefPrice = c.basePrice * cityMult;
@@ -540,6 +573,68 @@ export function decayRouteHeat(
   return next;
 }
 
+const MASKING_DECOY_IDS = new Set<string>(['weed', 'hashish', 'spice', 'xanax', 'codeine', 'shrooms']);
+
+export interface CargoMaskingAssessment {
+  active: boolean;
+  /** Risk & bribe reduction fraction (0, or 0.12..0.20) */
+  reductionFrac: number;
+  reductionPct: number;
+  hotWeight: number;
+  decoyWeight: number;
+  requiredDecoyWeight: number;
+}
+
+/**
+ * Explicit, bounded Cargo Masking (Grand Economy 3.0):
+ * Carrying serious decoy bulk (mass-street/pharma >= 40w AND >= 2.5x hot cargo weight)
+ * conceals high-risk Elite contraband (customsFactor >= 1.0) for a transparent -12%..-20% customs reduction.
+ */
+export function getCargoMaskingAssessment(
+  inventory: GameState['inventory']
+): CargoMaskingAssessment {
+  let hotWeight = 0;
+  let decoyWeight = 0;
+  for (const [id, slot] of Object.entries(inventory || {})) {
+    if (!slot || slot.qty <= 0) continue;
+    const com = COMMODITY_MAP[id];
+    if (!com) continue;
+    const w = slot.qty * com.weight;
+    if (com.customsFactor >= 1.0) {
+      hotWeight += w;
+    } else if (MASKING_DECOY_IDS.has(id)) {
+      decoyWeight += w;
+    }
+  }
+  hotWeight = Math.round(hotWeight * 10) / 10;
+  decoyWeight = Math.round(decoyWeight * 10) / 10;
+  const requiredDecoyWeight = hotWeight > 0 ? Math.max(40, Math.round(hotWeight * 2.5)) : 0;
+
+  if (hotWeight <= 0 || decoyWeight < requiredDecoyWeight) {
+    return {
+      active: false,
+      reductionFrac: 0,
+      reductionPct: 0,
+      hotWeight,
+      decoyWeight,
+      requiredDecoyWeight,
+    };
+  }
+
+  const ratio = decoyWeight / Math.max(1, hotWeight);
+  // Scales smoothly from 12% at 2.5x decoy cover up to 20% cap at 4.0x+ decoy cover
+  const frac = Math.min(0.2, 0.12 + Math.max(0, ratio - 2.5) * (0.08 / 1.5));
+  const reductionFrac = Math.round(frac * 1000) / 1000;
+  return {
+    active: true,
+    reductionFrac,
+    reductionPct: Math.round(reductionFrac * 100),
+    hotWeight,
+    decoyWeight,
+    requiredDecoyWeight,
+  };
+}
+
 export function calculateCustomsRisk(
   state: GameState,
   targetCityId: string,
@@ -555,14 +650,26 @@ export function calculateCustomsRisk(
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const heatFx = getHeatEffects(state.heat);
 
-  let weightedFactor = 0;
+  // Anti-Exploit Customs Re-Weighting: blend Value-weighted (60%) + Peak-item (25%) + Weight-weighted (15%)
+  // so $600 of cheap Spice filler can NEVER dilute Fentanyl customs risk by -58%!
+  let weightWeightedSum = 0;
+  let valueWeightedSum = 0;
+  let totalValue = 0;
+  let peakFactor = 0;
   for (const [id, item] of Object.entries(state.inventory)) {
     if (item.qty > 0 && COMMODITY_MAP[id]) {
-      const w = item.qty * COMMODITY_MAP[id].weight;
-      weightedFactor += w * COMMODITY_MAP[id].customsFactor;
+      const com = COMMODITY_MAP[id];
+      const w = item.qty * com.weight;
+      const v = item.qty * com.basePrice * (item.purity ?? 1);
+      weightWeightedSum += w * com.customsFactor;
+      valueWeightedSum += v * com.customsFactor;
+      totalValue += v;
+      if (com.customsFactor > peakFactor) peakFactor = com.customsFactor;
     }
   }
-  const avgCustomsFactor = weightedFactor / cargoUsed;
+  const weightAvg = weightWeightedSum / cargoUsed;
+  const valueAvg = totalValue > 0 ? valueWeightedSum / totalValue : weightAvg;
+  const avgCustomsFactor = valueAvg * 0.6 + peakFactor * 0.25 + weightAvg * 0.15;
 
   const baseRisk = Math.max(target.customsBaseRisk, current.customsBaseRisk * 0.72);
   const weightPenalty = Math.min(0.32, (cargoUsed / 350) * 0.16);
@@ -594,6 +701,21 @@ export function calculateCustomsRisk(
   const syndicateCover = getSyndicateCustomsCover(state.gang);
   risk *= Math.max(0.2, 1 - frontRed - cargoRed - syndicateCover);
 
+  const masking = getCargoMaskingAssessment(state.inventory);
+  if (masking.active) {
+    risk *= 1 - masking.reductionFrac;
+  }
+
+  const councilCustoms = getCouncilCustomsModifiers(
+    state.council,
+    state.cityId,
+    targetCityId,
+    state.day
+  );
+  if (councilCustoms.corridorActive) {
+    risk *= councilCustoms.riskMult;
+  }
+
   if (withBribe) {
     risk *= 0.45;
   }
@@ -619,6 +741,14 @@ export function getCustomsBribeCost(state: GameState, targetCityId: string): num
   const cityBribeMult = target.traits?.bribeCostMult ?? 1.0;
   const evCustoms = getCityCustomsEventModifiers(state.mapEvents, targetCityId);
   const syndicateBribeMult = 1 - getSyndicateCustomsCover(state.gang);
+  const masking = getCargoMaskingAssessment(state.inventory);
+  const maskingBribeMult = masking.active ? 1 - masking.reductionFrac * 0.5 : 1.0;
+  const councilCustoms = getCouncilCustomsModifiers(
+    state.council,
+    state.cityId,
+    targetCityId,
+    state.day
+  );
   const valueCut = cargoBaseValue * 0.042;
   const base =
     (target.travelCost * 0.85 + cargoUsed * 16 + valueCut) *
@@ -626,6 +756,8 @@ export function getCustomsBribeCost(state: GameState, targetCityId: string): num
     routeMult *
     cityBribeMult *
     evCustoms.bribeMult *
-    syndicateBribeMult;
+    syndicateBribeMult *
+    maskingBribeMult *
+    councilCustoms.bribeMult;
   return Math.max(1000, Math.round(base / 100) * 100);
 }

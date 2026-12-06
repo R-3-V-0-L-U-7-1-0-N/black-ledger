@@ -39,6 +39,7 @@ import {
   CombatRankId,
   DifficultyLevel,
   DurationMode,
+  GameMode,
   GameState,
   PagerMessage,
   RunnerRankId,
@@ -62,7 +63,6 @@ import {
   isCrossBorderRoute,
 } from './market';
 import {
-  CARTEL_POLICY_CONFIG,
   adjustCityThirst,
   createInitialMarketMakerListings,
   getPrecursorCityPrice,
@@ -85,6 +85,16 @@ import {
   shiftUnderworldRep,
 } from './underworld';
 import { createInitialBulkMarket, refreshBulkTenders } from './bulkMarket';
+import { createInitialSyndicateWorld, processDailySyndicateWorldTick } from './syndicates';
+import { createInitialWarfareState, processDailyWarfareTick } from './warfare';
+import {
+  MONOPOLY_CONFIG,
+  applyMarketShareGain,
+  buildWorldMarketContext,
+  createInitialMarketControl,
+  getMonopolyPolicySellMultiplier,
+  processDailyMonopolyTick,
+} from './monopoly';
 import {
   createInitialCouncil,
   createInitialRivals,
@@ -161,7 +171,8 @@ export function appendLog(
 export function createInitialState(
   durationMode: DurationMode = '90d',
   seed: number = Math.floor(Date.now() % 1000000),
-  difficulty: DifficultyLevel = 'medium'
+  difficulty: DifficultyLevel = 'medium',
+  gameMode: GameMode = 'tycoon'
 ): GameState {
   const cfg = DURATION_CONFIGS[durationMode];
   const diff = DIFFICULTY_CONFIGS[difficulty];
@@ -175,6 +186,8 @@ export function createInitialState(
     {}
   );
   const rivals = createInitialRivals(difficulty);
+  const syndicateWorld = createInitialSyndicateWorld(rivals, difficulty);
+  const marketControl = createInitialMarketControl(rivals);
   const council = createInitialCouncil();
   const mmInit = createInitialMarketMakerListings(rivals, difficulty, nextPrng);
 
@@ -185,6 +198,7 @@ export function createInitialState(
     maxDays: cfg.days,
     durationMode,
     difficulty,
+    gameMode,
     cityId: 'bronx',
 
     dirtyCash: diff.startDirtyCash,
@@ -211,6 +225,8 @@ export function createInitialState(
     stashHouses: {},
     wholesaleListings: mmInit.listings,
     cartelPolicy: 'balanced',
+    cityCartelPolicies: {},
+    marketControl,
     precursors: 0,
 
     bank: {
@@ -232,6 +248,8 @@ export function createInitialState(
       lastActionEn: rivals[0].lastActionEn,
     },
     rivals,
+    syndicateWorld,
+    warfare: createInitialWarfareState(),
     council,
     reputation: createInitialReputation(),
     loanShark: createInitialLoanShark(),
@@ -652,10 +670,14 @@ export function sellCommodity(
   const brokerTax = getEffectiveBrokerTax(state);
   const purityMult = owned.purity ?? 1;
   const thirstVal = entry.thirst ?? state.thirst?.[state.cityId]?.[commodityId] ?? 0;
-  const policyMult =
-    thirstVal >= 40
-      ? CARTEL_POLICY_CONFIG[state.cartelPolicy || 'balanced'].priceMult
-      : 1.0;
+  const monEval = getMonopolyPolicySellMultiplier(
+    state,
+    state.cityId,
+    commodityId,
+    thirstVal,
+    actorId
+  );
+  const policyMult = monEval.mult;
 
   const effectiveUnitPrice = Math.max(
     1,
@@ -710,6 +732,18 @@ export function sellCommodity(
     thirstRelief
   );
 
+  // Phase 3: Selling builds organic Market Share (1.75x faster during an Undercut Price War!)
+  const rawShareGain =
+    Math.min(14, Math.max(0.5, (actualQty / Math.max(8, itemDemandCap)) * 12)) *
+    (monEval.policy === 'undercut' ? MONOPOLY_CONFIG.undercutShareMult : 1.0);
+  const nextMarketControl = applyMarketShareGain(
+    state.marketControl,
+    state.cityId,
+    commodityId,
+    actorId,
+    rawShareGain
+  );
+
   let nextState: GameState = {
     ...state,
     dirtyCash: state.dirtyCash + revenue,
@@ -725,6 +759,7 @@ export function sellCommodity(
     },
     saturation: nextSat,
     thirst: nextThirst,
+    marketControl: nextMarketControl,
   };
 
   const realizedProfit = (effectiveUnitPrice - owned.avgCost) * actualQty;
@@ -2857,6 +2892,48 @@ export function advanceDays(
       for (const l of councilRes.logs) {
         current = appendLog(current, l.type, l.ar, l.en);
       }
+
+      // Phase 2: Actor-Agnostic Syndicate World tick (Dons real assets, Rising Crews, Patronage tribute & Commission Petitions)
+      const synTick = processDailySyndicateWorldTick(current, actorId);
+      current.syndicateWorld = synTick.nextWorld;
+      current.rivals = synTick.nextRivals;
+      if (synTick.tributeDirtyCashDelta > 0) {
+        councilDirtyCashDelta += synTick.tributeDirtyCashDelta;
+        current.dirtyCash += synTick.tributeDirtyCashDelta;
+      }
+      for (const l of synTick.logs) {
+        current = appendLog(current, l.type, l.ar, l.en);
+      }
+
+      // Phase 3: Daily Monopoly maintenance, Rival Counter-Dumping, Street Skim & Kingpin Scrutiny
+      const monTick = processDailyMonopolyTick(current, actorId);
+      current.marketControl = monTick.nextMarketControl;
+      if (monTick.streetSkimDirtyCash > 0) {
+        councilDirtyCashDelta += monTick.streetSkimDirtyCash;
+        current.dirtyCash += monTick.streetSkimDirtyCash;
+      }
+      if (monTick.scrutinyHeatDelta > 0) {
+        councilHeatDelta = Math.round((councilHeatDelta + monTick.scrutinyHeatDelta) * 10) / 10;
+        current.heat = Math.min(100, Math.round((current.heat + monTick.scrutinyHeatDelta) * 10) / 10);
+      }
+      if (monTick.scrutinyWpDelta > 0) {
+        current = addWantedPoints(current, monTick.scrutinyWpDelta, {
+          identifyOnAdd: false,
+          frontCoverApplies: true,
+          godfatherApplies: true,
+          actorId,
+          agency: 'fbi',
+        });
+      }
+      for (const l of monTick.logs) {
+        current = appendLog(current, l.type, l.ar, l.en);
+      }
+
+      // Phase 4: Daily Cartel Warfare tick (active Blood Feuds, Ultimatums, Bankruptcy Eliminations & Last Don Standing)
+      current = processDailyWarfareTick(current, actorId);
+      if (current.gameOver) {
+        break;
+      }
     }
 
     // Emit single clean Daily P&L Ledger Summary (ENG-47 & ENG-52: reconciles exact real cash paid + wholesale fees/liquidations!)
@@ -3092,7 +3169,8 @@ export function advanceDays(
       });
     };
 
-    // Refresh city prices, stock, demand, thirst & dynamic events
+    // Refresh city prices, stock, demand, thirst, Asset-Backed Supply, Category Lock & Source Bottleneck
+    const worldMarketCtx = buildWorldMarketContext(current, current.cityId);
     const pRes = generateCityPrices(
       current.cityId,
       current.saturation,
@@ -3103,7 +3181,8 @@ export function advanceDays(
       current.thirst,
       current.mapEvents,
       current.gang,
-      current.reputation?.rank ?? 1
+      current.reputation?.rank ?? 1,
+      worldMarketCtx
     );
     current.prices = pRes.prices;
     current.prngState = pRes.nextPrng;
@@ -3181,18 +3260,41 @@ export function advanceDays(
     if (current.suspicion >= 65) {
       const rAud = nextRand(current.prngState);
       current.prngState = rAud.nextState;
-      if (rAud.value < 0.25) {
+      const isSevereAudit = current.suspicion >= 85;
+      const auditProb = isSevereAudit ? 0.45 : 0.25;
+      if (rAud.value < auditProb) {
         const prevSusp = current.suspicion;
         const prevClean = current.cleanCash;
+        const prevChecking = current.bank.checking;
         const auditMult = CITY_MAP[current.cityId]?.traits?.auditFineMult ?? 1.0;
-        const fine = Math.round((current.cleanCash * 0.25 + 2500) * auditMult);
-        current.cleanCash = Math.max(0, current.cleanCash - fine);
-        taxAuditActualFine = Math.max(0, prevClean - current.cleanCash);
+        // Audit Suspicion 2.0: Assesses Clean Cash (25%) + Domestic Checking (15%, or 22% at 85%+) + $2,500
+        // Closes the "$0 fine by parking Clean Cash in Checking" loophole while leaving Offshore strictly untouched!
+        const checkingRate = isSevereAudit ? 0.22 : 0.15;
+        const fine = Math.round(
+          (current.cleanCash * 0.25 + current.bank.checking * checkingRate + 2500) * auditMult
+        );
+        let remFine = fine;
+        if (current.cleanCash >= remFine) {
+          current.cleanCash -= remFine;
+          remFine = 0;
+        } else {
+          remFine -= current.cleanCash;
+          current.cleanCash = 0;
+        }
+        if (remFine > 0 && current.bank.checking > 0) {
+          const fromChecking = Math.min(current.bank.checking, remFine);
+          current.bank = { ...current.bank, checking: current.bank.checking - fromChecking };
+          remFine -= fromChecking;
+        }
+        taxAuditActualFine =
+          Math.max(0, prevClean - current.cleanCash) +
+          Math.max(0, prevChecking - current.bank.checking);
         current.suspicion = 20;
         const prevHeatAud = current.heat;
-        current.heat = Math.min(100, current.heat + 15);
+        const auditHeatBump = isSevereAudit ? 18 : 15;
+        current.heat = Math.min(100, current.heat + auditHeatBump);
         taxAuditHeatGain = Math.round((current.heat - prevHeatAud) * 10) / 10;
-        current = addWantedPoints(current, 75, {
+        current = addWantedPoints(current, isSevereAudit ? 100 : 75, {
           identifyOnAdd: false,
           frontCoverApplies: true,
           godfatherApplies: true,
@@ -3202,8 +3304,12 @@ export function advanceDays(
         current = appendLog(
           current,
           'danger',
-          `تفتيش ضريبي مفاجئ! غرامة $${fine.toLocaleString()} من الكاش النظيف وارتفاع الـ Heat.`,
-          `Surprise financial audit! Fined $${fine.toLocaleString()} from Clean Cash and Heat spiked.`
+          isSevereAudit
+            ? `تفتيش ضريبي فيدرالي شديد (شك ${Math.round(prevSusp)}%)! خُصمت غرامة $${taxAuditActualFine.toLocaleString()} من النظيف والجاري وارتفع الـ Heat +${auditHeatBump}%.`
+            : `تفتيش ضريبي مفاجئ! غرامة $${taxAuditActualFine.toLocaleString()} من الكاش النظيف والجاري وارتفاع الـ Heat.`,
+          isSevereAudit
+            ? `Severe Federal Tax Audit (${Math.round(prevSusp)}% Suspicion)! Seized $${taxAuditActualFine.toLocaleString()} from Clean Cash & Checking (+${auditHeatBump}% Heat).`
+            : `Surprise financial audit! Fined $${taxAuditActualFine.toLocaleString()} from Clean Cash & Checking and Heat spiked.`
         );
         current = recordLedger(
           current,
@@ -3216,8 +3322,8 @@ export function advanceDays(
             suspicionDelta: Math.round((20 - prevSusp) * 10) / 10,
             titleAr: `غرامة تفتيش ضريبي (-$${taxAuditActualFine.toLocaleString()})`,
             titleEn: `Tax Audit Fine (-$${taxAuditActualFine.toLocaleString()})`,
-            detailAr: 'خصم من الكاش النظيف +15% Heat',
-            detailEn: 'Deducted from Clean Cash • +15% Heat',
+            detailAr: `خصم من النظيف/الجاري (دون الأوفشور) • +${auditHeatBump}% Heat`,
+            detailEn: `Deducted from Clean/Checking (Offshore safe) • +${auditHeatBump}% Heat`,
             severity: 'danger',
             factors: [
               { code: 'suspicion_trigger', val: Math.round(prevSusp), unit: '%', tone: 'warn' },

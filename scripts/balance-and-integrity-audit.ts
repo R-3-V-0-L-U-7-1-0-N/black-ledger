@@ -29,6 +29,10 @@ import {
   getAssetDailyOpEx,
   getAssetUnitCostEstimate,
 } from '../src/engine/assets';
+import { MODE_CONFIGS } from '../src/data/modes';
+import { DON_MEMBERSHIP_REQUIREMENTS, RESERVE_SYNDICATES } from '../src/data/syndicates';
+import { getRequiredMajorityVotes } from '../src/engine/syndicates';
+import { BULK_HUB_SPECS } from '../src/engine/bulkMarket';
 import { PRECURSOR_HUB_PRICES } from '../src/engine/economy';
 import { ProductionAsset } from '../src/engine/types';
 import {
@@ -282,8 +286,37 @@ function runThreePillarAndWorldAudit() {
     );
   }
 
+  // 6. Bulk Market 20/20 Commodity Coverage & Mode Config Integrity
+  const bulkCovered = new Set<string>();
+  for (const hub of BULK_HUB_SPECS) {
+    assertCheck(Boolean(CITY_MAP[hub.cityId]), `BULK_HUB invalid city ${hub.cityId}`);
+    for (const cid of hub.commodities) {
+      assertCheck(Boolean(COMMODITY_MAP[cid]), `BULK_HUB invalid commodity ${cid}`);
+      bulkCovered.add(cid);
+    }
+  }
+  for (const com of COMMODITIES) {
+    assertCheck(bulkCovered.has(com.id), `BULK_MARKET_MISSING_COMMODITY: ${com.id} not in any Bulk Hub`);
+  }
+  assertCheck(Boolean(MODE_CONFIGS.tycoon && MODE_CONFIGS.domination), 'MODE_CONFIGS missing modes');
+
+  // 7. Reserve Syndicates Referential Integrity & Strict Majority Commission Math
+  assertCheck(RESERVE_SYNDICATES.length >= 6, 'RESERVE_SYNDICATES count < 6');
+  for (const rs of RESERVE_SYNDICATES) {
+    assertCheck(Boolean(CITY_MAP[rs.homeCityId]), `RESERVE_SYNDICATE invalid homeCityId: ${rs.id}`);
+    assertCheck(
+      rs.specialtyCommodities.every((c) => Boolean(COMMODITY_MAP[c])),
+      `RESERVE_SYNDICATE invalid specialty commodity: ${rs.id}`
+    );
+  }
+  assertCheck(getRequiredMajorityVotes(5) === 3, 'Majority(5) must be 3');
+  assertCheck(getRequiredMajorityVotes(6) === 4, 'Majority(6) must be 4');
+  assertCheck(getRequiredMajorityVotes(7) === 4, 'Majority(7) must be 4');
+  assertCheck(getRequiredMajorityVotes(8) === 5, 'Majority(8) must be 5');
+  assertCheck(DON_MEMBERSHIP_REQUIREMENTS.gracePeriodDays >= 10, 'Grace period too short');
+
   console.log(
-    `\n[3/4] 3-Pillar, Reputation & World Atlas Diversity (${distinctWinners} #1 Sell Hubs): VERIFIED.`
+    `\n[3/4] 3-Pillar, Reputation, Bulk 20/20 Coverage & World Atlas Diversity (${distinctWinners} #1 Sell Hubs): VERIFIED.`
   );
 }
 

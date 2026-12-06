@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Bell,
   BookOpen,
   DollarSign,
   EyeOff,
@@ -23,13 +24,15 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import { DifficultyLevel, DurationMode, GameState, Lang } from '../engine/types';
+import { DifficultyLevel, DurationMode, GameMode, GameState, Lang } from '../engine/types';
+import { MODE_CONFIGS } from '../data/modes';
 import { SandboxPolicy } from '../engine/sandbox';
 import { CITY_MAP } from '../data/cities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { DURATION_CONFIGS } from '../data/upgrades';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from '../engine/market';
 import { isBankrupt } from '../engine/turnProcessor';
+import { AlertTargetRoute, computeOperationalAlerts } from '../engine/alerts';
 import { getReputationEffects } from '../engine/reputation';
 import { getPlayerWantedStars, normalizeWantedState } from '../engine/wanted';
 import {
@@ -52,6 +55,7 @@ interface Props {
   onOpenSandbox?: () => void;
   onOpenMultiplayer?: () => void;
   onChangeDifficulty?: (diff: DifficultyLevel) => void;
+  onChangeGameMode?: (gameMode: GameMode) => void;
   tutorialActive?: boolean;
   tutorialCompletedCount?: number;
   onOpenTutorial?: () => void;
@@ -64,6 +68,7 @@ interface Props {
   onOpenHeat: () => void;
   onOpenLaw?: () => void;
   onOpenMafia?: () => void;
+  onNavigateAlert?: (route: AlertTargetRoute) => void;
   onNewGame: (mode: DurationMode) => void;
   onPayDebt: (amount: number) => void;
   onSurrender: () => void;
@@ -90,6 +95,7 @@ export const TopBar: React.FC<Props> = ({
   onOpenSandbox,
   onOpenMultiplayer,
   onChangeDifficulty,
+  onChangeGameMode,
   tutorialActive = false,
   tutorialCompletedCount = 0,
   onOpenTutorial,
@@ -102,6 +108,7 @@ export const TopBar: React.FC<Props> = ({
   onOpenHeat,
   onOpenLaw,
   onOpenMafia,
+  onNavigateAlert,
   onNewGame,
   onPayDebt,
   onSurrender,
@@ -131,16 +138,20 @@ export const TopBar: React.FC<Props> = ({
   const [customDebtAmt, setCustomDebtAmt] = useState<string>('');
   const [surrenderModalOpen, setSurrenderModalOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const alerts = computeOperationalAlerts(state);
+  const dangerAlertsCount = alerts.filter((a) => a.severity === 'danger').length;
 
   const isDebtModalOpen = debtModalOpen && state.debt > 0;
   const isSurrenderModalOpen = surrenderModalOpen && !state.gameOver;
 
   useEffect(() => {
-    if (!isDebtModalOpen && !isSurrenderModalOpen && !mobileMenuOpen) return;
+    if (!isDebtModalOpen && !isSurrenderModalOpen && !mobileMenuOpen && !alertsOpen) return;
     const closeAll = () => {
       setDebtModalOpen(false);
       setSurrenderModalOpen(false);
       setMobileMenuOpen(false);
+      setAlertsOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeAll();
@@ -151,7 +162,7 @@ export const TopBar: React.FC<Props> = ({
       window.removeEventListener('keydown', onKey);
       unsubBack();
     };
-  }, [isDebtModalOpen, isSurrenderModalOpen, mobileMenuOpen]);
+  }, [isDebtModalOpen, isSurrenderModalOpen, mobileMenuOpen, alertsOpen]);
 
   const openDebtModal = () => {
     if (state.debt <= 0 || maxPayable <= 0) return;
@@ -364,6 +375,22 @@ export const TopBar: React.FC<Props> = ({
                 <ShieldAlert className="w-3 h-3 shrink-0" />
                 <span>{Math.round(state.suspicion)}%</span>
               </div>
+            )}
+
+            {alerts.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setAlertsOpen((v) => !v)}
+                title={isAr ? `مركز التنبيهات (${alerts.length})` : `Operational Alerts (${alerts.length})`}
+                className={`flex items-center justify-center gap-1 border rounded-lg px-2 py-1 text-[11px] font-mono font-bold cursor-pointer shrink-0 ${
+                  dangerAlertsCount > 0
+                    ? 'bg-rose-950/80 border-rose-500/65 text-rose-200 animate-pulse'
+                    : 'bg-amber-950/75 border-amber-500/55 text-amber-200'
+                }`}
+              >
+                <Bell className="w-3.5 h-3.5 shrink-0" />
+                <span>{alerts.length}</span>
+              </button>
             )}
 
             <button
@@ -619,6 +646,31 @@ export const TopBar: React.FC<Props> = ({
 
               {!isOnline && (
                 <>
+                  {onChangeGameMode && (
+                    <select
+                      aria-label={isAr ? 'نمط اللعب' : 'Game Mode'}
+                      value={state.gameMode || 'tycoon'}
+                      onChange={(e) => onChangeGameMode(e.target.value as GameMode)}
+                      title={
+                        isAr
+                          ? 'تبديل نمط اللعب: اقتصادي (Tycoon) أو حروب الكارتيلات (Last Don Standing)'
+                          : 'Switch Game Mode: Syndicate Tycoon or Cartel War (Last Don Standing)'
+                      }
+                      className={`border rounded-lg px-2 py-1.5 text-xs font-bold cursor-pointer ${
+                        state.gameMode === 'domination'
+                          ? 'bg-rose-950/70 text-rose-200 border-rose-500/50'
+                          : 'bg-zinc-900 text-emerald-300 border-emerald-500/40'
+                      }`}
+                    >
+                      <option value="tycoon">
+                        {isAr ? 'نمط: اقتصادي (Tycoon)' : 'Mode: Tycoon'}
+                      </option>
+                      <option value="domination">
+                        {isAr ? 'نمط: حروب الكارتيلات ⚔' : 'Mode: Cartel War ⚔'}
+                      </option>
+                    </select>
+                  )}
+
                   <select
                     aria-label={isAr ? 'مدة الجولة' : 'Run duration'}
                     value={state.durationMode}
@@ -842,10 +894,75 @@ export const TopBar: React.FC<Props> = ({
                     <span className="font-mono font-bold">{state.suspicion}%</span>
                   </div>
                 )}
+
+                {alerts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setAlertsOpen((v) => !v)}
+                    title={isAr ? `مركز التنبيهات (${alerts.length})` : `Operational Alerts (${alerts.length})`}
+                    className={`border rounded-lg px-2.5 py-1 flex items-center gap-1.5 cursor-pointer transition hover:brightness-115 ${
+                      dangerAlertsCount > 0
+                        ? 'bg-rose-950/75 border-rose-500/60 text-rose-200'
+                        : 'bg-amber-950/65 border-amber-500/50 text-amber-200'
+                    }`}
+                  >
+                    <Bell className="w-3.5 h-3.5 shrink-0" />
+                    <span className="font-mono font-bold text-[11px]">{alerts.length}</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
         </div>
+
+        {/* Free Operational Alert Center Popover */}
+        {alertsOpen && alerts.length > 0 && (
+          <div className="max-w-7xl mx-auto px-3 sm:px-4 pb-2.5">
+            <div className="bg-zinc-950/98 border border-white/[0.12] rounded-2xl p-3 shadow-2xl space-y-2">
+              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/[0.08]">
+                <div className="flex items-center gap-2 text-xs font-bold text-zinc-100">
+                  <Bell className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>
+                    {isAr
+                      ? `مركز التنبيهات التشغيلية (${alerts.length})`
+                      : `Operational Alert Center (${alerts.length})`}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAlertsOpen(false)}
+                  className="p-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-60 overflow-y-auto">
+                {alerts.map((al) => (
+                  <button
+                    key={al.id}
+                    type="button"
+                    onClick={() => {
+                      setAlertsOpen(false);
+                      onNavigateAlert?.(al.route);
+                    }}
+                    className={`text-start rounded-xl border px-3 py-2 text-xs transition cursor-pointer hover:brightness-110 ${
+                      al.severity === 'danger'
+                        ? 'bg-rose-950/45 border-rose-500/45 text-rose-100'
+                        : al.severity === 'warn'
+                        ? 'bg-amber-950/40 border-amber-500/40 text-amber-100'
+                        : 'bg-purple-950/40 border-purple-500/40 text-purple-100'
+                    }`}
+                  >
+                    <div className="font-bold">{isAr ? al.titleAr : al.titleEn}</div>
+                    <div className="text-[11px] opacity-85 mt-0.5">
+                      {isAr ? al.detailAr : al.detailEn}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* ================= PHONE MENU & EXACT STATS DRAWER ================= */}
@@ -1113,6 +1230,39 @@ export const TopBar: React.FC<Props> = ({
                               {isAr
                                 ? DIFFICULTY_CONFIGS[d].nameAr
                                 : DIFFICULTY_CONFIGS[d].nameEn}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {onChangeGameMode && (
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold text-zinc-300 block">
+                        {isAr ? 'نمط اللعب (Game Mode):' : 'Game Mode:'}
+                      </label>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {(['tycoon', 'domination'] as GameMode[]).map((gm) => {
+                          const active = (state.gameMode || 'tycoon') === gm;
+                          const cfg = MODE_CONFIGS[gm];
+                          return (
+                            <button
+                              key={gm}
+                              type="button"
+                              onClick={() => {
+                                setMobileMenuOpen(false);
+                                onChangeGameMode(gm);
+                              }}
+                              className={`min-h-[40px] px-2 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer ${
+                                active
+                                  ? gm === 'domination'
+                                    ? 'bg-rose-600/25 border-rose-500 text-rose-200'
+                                    : 'bg-emerald-600/25 border-emerald-500 text-emerald-200'
+                                  : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                              }`}
+                            >
+                              {isAr ? (gm === 'domination' ? 'حروب الكارتيلات ⚔' : 'اقتصادي (Tycoon)') : cfg.nameEn.split('—')[0].trim()}
                             </button>
                           );
                         })}

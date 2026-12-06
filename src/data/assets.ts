@@ -1,6 +1,7 @@
 import {
   AssetTypeId,
   InputContractType,
+  ProductionAsset,
   ProductionMethod,
 } from '../engine/types';
 
@@ -350,4 +351,57 @@ export function getMaxAssets(frontLevel: number): number {
   if (frontLevel <= 0) return 0;
   if (frontLevel >= 5) return 6;
   return frontLevel;
+}
+
+/**
+ * Flexible Duplicate Scaling (NO hard cap per blueprint):
+ * Building duplicate facilities of the same type escalates CapEx and adds ongoing
+ * specialist/logistics OpEx (+20%/extra copy) and DEA pattern Heat & Suspicion (+25%/extra copy).
+ */
+export const DUPLICATE_ASSET_CAPEX_MULTS = [1.0, 1.85, 3.2, 5.2, 8.0, 12.0] as const;
+export const DUPLICATE_OPEX_DRAG_PER_COPY = 0.2;
+export const DUPLICATE_HEAT_SUSP_DRAG_PER_COPY = 0.25;
+
+export interface IndustrialSynergies {
+  /** Highest active (non-mothballed, non-sealed) Pharma Diversion tier (0 if none) */
+  pharmaTier: number;
+  /** Safe daily launder cap bonus (+6%..+24%) */
+  launderCapBonusPct: number;
+  /** Chemical lab batch input discount (-4%..-16%) */
+  chemInputDiscountPct: number;
+  /** Highest active (non-mothballed, non-sealed) Cannabis Estate tier (0 if none) */
+  cannabisTier: number;
+  /** Daily gang loyalty stabilization (+1 at T1-T2, +2 at T3-T4) */
+  dailyLoyaltyBonus: number;
+  /** Facility crew mutiny probability multiplier (0.5x when active Cannabis Estate exists) */
+  mutinyRiskMult: number;
+}
+
+/**
+ * Pure, non-stacking Industrial Synergies calculated from highest active Tier per support blueprint.
+ * Gives early-game assets (Pharma Diversion & Cannabis Estate) vital permanent endgame value.
+ */
+export function getIndustrialSynergies(
+  assets: ProductionAsset[] = []
+): IndustrialSynergies {
+  let pharmaTier = 0;
+  let cannabisTier = 0;
+
+  for (const a of assets || []) {
+    if (!a || a.mothballed || a.sealedDaysLeft > 0) continue;
+    if (a.typeId === 'pharma_diversion' && a.tier > pharmaTier) {
+      pharmaTier = a.tier;
+    } else if (a.typeId === 'cannabis_estate' && a.tier > cannabisTier) {
+      cannabisTier = a.tier;
+    }
+  }
+
+  return {
+    pharmaTier,
+    launderCapBonusPct: Number((pharmaTier * 0.06).toFixed(2)),
+    chemInputDiscountPct: Number((pharmaTier * 0.04).toFixed(2)),
+    cannabisTier,
+    dailyLoyaltyBonus: cannabisTier >= 3 ? 2 : cannabisTier >= 1 ? 1 : 0,
+    mutinyRiskMult: cannabisTier >= 1 ? 0.5 : 1.0,
+  };
 }

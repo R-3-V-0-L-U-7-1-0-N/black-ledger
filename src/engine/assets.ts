@@ -1,8 +1,12 @@
 import {
   ASSET_BLUEPRINT_MAP,
   ASSET_TIERS,
+  DUPLICATE_ASSET_CAPEX_MULTS,
+  DUPLICATE_HEAT_SUSP_DRAG_PER_COPY,
+  DUPLICATE_OPEX_DRAG_PER_COPY,
   INPUT_CONTRACTS,
   PRODUCTION_METHODS,
+  getIndustrialSynergies,
   getMaxAssets,
 } from '../data/assets';
 import { CITY_MAP } from '../data/cities';
@@ -27,6 +31,7 @@ import { AGRICULTURAL_COMMODITIES, getAssetPhysicsKind, getPrecursorCityPrice, g
 import { nextRand } from './prng';
 import { awardReputation } from './reputation';
 import { LedgerEntryInput, recordLedger } from './ledger';
+import { getCouncilPrecursorModifiers } from './councilDecrees';
 import { isLayingLow } from './heatOps';
 
 function pushLog(
@@ -148,6 +153,7 @@ export function normalizeProductionAssets(raw: unknown): ProductionAsset[] {
       mothballed: Boolean(a.mothballed),
       sealedDaysLeft: Math.max(0, Math.min(30, Math.floor(num(a.sealedDaysLeft, 0)))),
       investedCapEx: Math.max(0, Math.round(num(a.investedCapEx, bp.baseCapEx))),
+      ownerId: typeof a.ownerId === 'string' && a.ownerId.trim() ? a.ownerId.slice(0, 80) : 'player',
     };
     const maxSt = getAssetMaxStorage(baseAsset);
     baseAsset.storedQty = Math.max(0, Math.min(maxSt, Math.floor(num(a.storedQty, 0))));
@@ -173,11 +179,58 @@ export function isAssetStorageStandby(asset: ProductionAsset): boolean {
   return asset.storedQty >= getAssetMaxStorage(asset);
 }
 
-export function getAssetDailyOpEx(asset: ProductionAsset): number {
+export function getDuplicateAssetCount(
+  assets: ProductionAsset[] = [],
+  typeId: AssetTypeId,
+  excludeAssetId?: string
+): number {
+  let count = 0;
+  for (const a of assets || []) {
+    if (a.typeId === typeId && a.id !== excludeAssetId) count += 1;
+  }
+  return count;
+}
+
+export function getAssetBuildCapEx(
+  typeId: AssetTypeId,
+  existingAssets: ProductionAsset[] = []
+): { cost: number; existingCopies: number; mult: number } {
+  const bp = ASSET_BLUEPRINT_MAP[typeId];
+  if (!bp) return { cost: 0, existingCopies: 0, mult: 1 };
+  const existingCopies = getDuplicateAssetCount(existingAssets, typeId);
+  const idx = Math.min(existingCopies, DUPLICATE_ASSET_CAPEX_MULTS.length - 1);
+  const mult = DUPLICATE_ASSET_CAPEX_MULTS[idx];
+  return {
+    cost: Math.round(bp.baseCapEx * mult),
+    existingCopies,
+    mult,
+  };
+}
+
+export function getAssetDuplicateDrag(
+  asset: ProductionAsset,
+  allAssets?: ProductionAsset[]
+): { extraCopies: number; opExMult: number; heatSuspMult: number } {
+  if (!allAssets || allAssets.length <= 1) {
+    return { extraCopies: 0, opExMult: 1, heatSuspMult: 1 };
+  }
+  const extraCopies = getDuplicateAssetCount(allAssets, asset.typeId, asset.id);
+  return {
+    extraCopies,
+    opExMult: Number((1 + extraCopies * DUPLICATE_OPEX_DRAG_PER_COPY).toFixed(2)),
+    heatSuspMult: Number((1 + extraCopies * DUPLICATE_HEAT_SUSP_DRAG_PER_COPY).toFixed(2)),
+  };
+}
+
+export function getAssetDailyOpEx(
+  asset: ProductionAsset,
+  allAssets?: ProductionAsset[]
+): number {
   const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
   const tierCfg = getAssetTierConfig(asset.tier);
   const methodCfg = PRODUCTION_METHODS[asset.method];
-  const base = bp.baseDailyOpEx * tierCfg.opExMult * methodCfg.costMult;
+  const drag = getAssetDuplicateDrag(asset, allAssets);
+  const base = bp.baseDailyOpEx * tierCfg.opExMult * methodCfg.costMult * drag.opExMult;
   if (asset.mothballed) return Math.round(base * 0.25);
   // Retooling facilities pay 50% technician setup upkeep instead of 100% full production bleed
   if (asset.retoolDaysLeft > 0) return Math.round(base * 0.5);
@@ -222,10 +275,14 @@ export function getAssetMaxStorage(asset: ProductionAsset): number {
   return Math.max(20, Math.round(bp.baseStorage * tierCfg.storageMult * volScale));
 }
 
-export function getAssetUnitCostEstimate(asset: ProductionAsset): number {
+export function getAssetUnitCostEstimate(
+  asset: ProductionAsset,
+  allAssets?: ProductionAsset[]
+): number {
   const bp = ASSET_BLUEPRINT_MAP[asset.typeId];
   const batchOut = getAssetBatchOutput(asset);
-  const cycleOpEx = getAssetDailyOpEx({ ...asset, mothballed: false, storedQty: 0 }) * bp.cycleDays;
+  const cycleOpEx =
+    getAssetDailyOpEx({ ...asset, mothballed: false, storedQty: 0 }, allAssets) * bp.cycleDays;
   const inputCost = getAssetBatchInputCost(asset);
   return Math.max(1, Math.round((cycleOpEx + inputCost) / Math.max(1, batchOut)));
 }
@@ -254,12 +311,14 @@ export function getAssetDailyHeatRate(
   const rawCityPolice = city?.policeMult ?? 1.2;
   const policeFactor = isIdeal ? 1.0 : Math.pow(Math.max(1.15, rawCityPolice), 1.35);
 
+  const drag = getAssetDuplicateDrag(asset, state.assets);
   const grossHeat =
     bp.baseHeatPerDay *
     tierCfg.heatMult *
     methodCfg.heatMult *
     contractCfg.heatMult *
     policeFactor *
+    drag.heatSuspMult *
     diff.heatGainMult;
 
   const naturalCool = 1.5 + (state.frontLevel >= 3 ? 0.6 : 0);
@@ -394,7 +453,9 @@ export function buildAsset(
   if (city.unlockMinNetWorth > 0 && netWorth < city.unlockMinNetWorth) return state;
   if (bp.agricultural && !bp.idealCities.includes(cityId)) return state;
 
-  const paid = spendFunds(state, bp.baseCapEx, true);
+  const capExInfo = getAssetBuildCapEx(typeId, assets);
+  const buildCost = capExInfo.cost;
+  const paid = spendFunds(state, buildCost, true);
   if (!paid) return state;
 
   const newAsset: ProductionAsset = {
@@ -415,7 +476,8 @@ export function buildAsset(
     garrison: 0,
     mothballed: false,
     sealedDaysLeft: 0,
-    investedCapEx: bp.baseCapEx,
+    investedCapEx: buildCost,
+    ownerId: actorId,
   };
 
   let next = pushLog(
@@ -427,8 +489,12 @@ export function buildAsset(
       assets: [...assets, newAsset],
     },
     'success',
-    `تم تأسيس ${bp.nameAr} في ${city.nameAr} مقابل $${bp.baseCapEx.toLocaleString()}!`,
-    `Established ${bp.nameEn} in ${city.nameEn} for $${bp.baseCapEx.toLocaleString()}!`
+    `تم تأسيس ${bp.nameAr} في ${city.nameAr} مقابل $${buildCost.toLocaleString()}${
+      capExInfo.existingCopies > 0 ? ` (نسخة #${capExInfo.existingCopies + 1} ×${capExInfo.mult})` : ''
+    }!`,
+    `Established ${bp.nameEn} in ${city.nameEn} for $${buildCost.toLocaleString()}${
+      capExInfo.existingCopies > 0 ? ` (Copy #${capExInfo.existingCopies + 1} ×${capExInfo.mult})` : ''
+    }!`
   );
   // One-time milestone per blueprint type prevents infinite same-day Build -> Liquidate RP farming (S1.7)
   next = awardReputation(
@@ -451,9 +517,9 @@ export function buildAsset(
     cityId,
     titleAr: `تأسيس منشأة: ${bp.nameAr}`,
     titleEn: `Built Facility: ${bp.nameEn}`,
-    detailAr: `المدينة: ${city.nameAr} • رأس المال: $${bp.baseCapEx.toLocaleString()}`,
-    detailEn: `City: ${city.nameEn} • CapEx: $${bp.baseCapEx.toLocaleString()}`,
-    cashDelta: -bp.baseCapEx,
+    detailAr: `المدينة: ${city.nameAr} • رأس المال: $${buildCost.toLocaleString()}`,
+    detailEn: `City: ${city.nameEn} • CapEx: $${buildCost.toLocaleString()}`,
+    cashDelta: -buildCost,
     severity: 'positive',
   });
 }
@@ -848,10 +914,16 @@ export function processDailyAssetsTick(state: GameState): {
     legendary: 0.85,
   };
 
+  const allAssetsSnapshot = state.assets || [];
+  const synergies = getIndustrialSynergies(allAssetsSnapshot);
+  if (synergies.dailyLoyaltyBonus > 0) {
+    loyaltyDelta += synergies.dailyLoyaltyBonus;
+  }
+
   let remainingEnforcersPool = state.gang.enforcers;
   const survivingAssets: ProductionAsset[] = [];
 
-  for (const rawAsset of state.assets || []) {
+  for (const rawAsset of allAssetsSnapshot) {
     const bp = ASSET_BLUEPRINT_MAP[rawAsset.typeId];
     const city = CITY_MAP[rawAsset.cityId];
     const item = COMMODITY_MAP[rawAsset.commodityId];
@@ -887,8 +959,8 @@ export function processDailyAssetsTick(state: GameState): {
       continue;
     }
 
-    // 2. Daily Fixed OpEx
-    const dailyOpEx = getAssetDailyOpEx(asset);
+    // 2. Daily Fixed OpEx (includes Duplicate Drag if owning multiple copies of same blueprint)
+    const dailyOpEx = getAssetDailyOpEx(asset, allAssetsSnapshot);
     let opExPaid = true;
     if (dailyOpEx > 0) {
       const avail = dirtyCash + cleanCash + checking;
@@ -973,6 +1045,19 @@ export function processDailyAssetsTick(state: GameState): {
           let drumsToConsume = 0;
           let missingPrecursorsHeat = 0;
           if (physics === 'chemical') {
+            // Active Pharma Diversion Network cuts chemical batch input cost (-4%..-16%)
+            if (synergies.chemInputDiscountPct > 0) {
+              inputCost = Math.max(1, Math.round(inputCost * (1 - synergies.chemInputDiscountPct)));
+            }
+            // Phase 5 Council Precursor Quota Redirect (-15% for Godfather, +15% if squeezed by hostile AI Godfather)
+            const quotaMod = getCouncilPrecursorModifiers(
+              state.council,
+              asset.ownerId || 'player',
+              state.day
+            );
+            if (quotaMod.active) {
+              inputCost = Math.max(1, Math.round(inputCost * quotaMod.chemInputMult));
+            }
             const reqDrums = getPrecursorsPerBatch(asset.typeId, asset.tier);
             if (precursors >= reqDrums) {
               drumsToConsume = reqDrums;
@@ -1057,7 +1142,7 @@ export function processDailyAssetsTick(state: GameState): {
 
             const tierCfg = getAssetTierConfig(asset.tier);
             const cycleOpEx =
-              getAssetDailyOpEx({ ...asset, mothballed: false, storedQty: 0 }) * bp.cycleDays;
+              getAssetDailyOpEx({ ...asset, mothballed: false, storedQty: 0 }, allAssetsSnapshot) * bp.cycleDays;
             const realizedUnitCost = Math.max(
               1,
               Math.round((cycleOpEx * batchFillRatio + inputCost) / Math.max(1, produced))
@@ -1112,16 +1197,18 @@ export function processDailyAssetsTick(state: GameState): {
     if (opExPaid && !startedAtMaxStorage) {
       const methodCfg = PRODUCTION_METHODS[asset.method];
       const contractCfg = INPUT_CONTRACTS[asset.inputContract];
+      const dupDrag = getAssetDuplicateDrag(asset, allAssetsSnapshot);
       const dailySusp =
-        bp.baseSuspPerDay * methodCfg.suspMult + contractCfg.extraSuspPerDay;
+        (bp.baseSuspPerDay * methodCfg.suspMult + contractCfg.extraSuspPerDay) *
+        dupDrag.heatSuspMult;
       suspicionDelta += dailySusp;
     }
 
-    // 7. Low Loyalty Mutiny / Theft Check
+    // 7. Low Loyalty Mutiny / Theft Check (active Cannabis Estate halves mutiny risk!)
     if (state.gang.loyalty < 35 && asset.storedQty > 0) {
       const rMut = nextRand(rng);
       rng = rMut.nextState;
-      if (rMut.value < 0.12) {
+      if (rMut.value < 0.12 * synergies.mutinyRiskMult) {
         const stolen = Math.max(1, Math.round(asset.storedQty * 0.3));
         const estLoss = Math.round(stolen * (asset.storedAvgCost || item.basePrice));
         asset.storedQty -= stolen;

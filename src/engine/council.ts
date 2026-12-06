@@ -1,15 +1,27 @@
 import { CITIES, CITY_MAP } from '../data/cities';
-import { COMMODITIES } from '../data/commodities';
+import { COMMODITIES, COMMODITY_MAP } from '../data/commodities';
+import { getModeConfig } from '../data/modes';
 import { getParamilitaryCouncilInfluence } from '../data/upgrades';
 import {
+  ActiveCouncilDecree,
   AutoVoteMode,
+  CommodityCategory,
   CouncilRival,
   CouncilState,
   DifficultyLevel,
   ElectionCandidate,
+  ExpandedCouncilDecreeKind,
+  ExpandedDecreePayload,
   GameState,
   GodfatherDecree,
 } from './types';
+import {
+  COUNCIL_V2_CONFIG,
+  clampLegitimacy,
+  evaluateCouncilCoup,
+  getActiveCouncilDecrees,
+  getCouncilLegitimacy,
+} from './councilDecrees';
 import { nextRand } from './prng';
 import { applyTradeSaturation } from './market';
 import { DIFFICULTY_MARKET_MAKER_MULT, adjustCityThirst } from './economy';
@@ -181,6 +193,8 @@ export function createInitialCouncil(): CouncilState {
     marketTaxActiveUntil: 0,
     autoVoteMode: 'manual',
     electionDeadlineTs: null,
+    legitimacy: COUNCIL_V2_CONFIG.initialLegitimacy,
+    activeDecrees: [],
     lastElectionSummaryAr: `دون كارلو يترأس المجلس حاليًا. الانتخابات شهرية (كل ${ELECTION_CYCLE_DAYS} يوم).`,
     lastElectionSummaryEn: `Don Carlo currently leads the Council. Elections are monthly (every ${ELECTION_CYCLE_DAYS} days).`,
   };
@@ -224,14 +238,14 @@ export function processRivalsAndCouncilTurn(
   nextPrng: number;
   dirtyCashDelta: number;
   heatDelta: number;
-  logs: { type: 'rival' | 'info' | 'warn' | 'success'; ar: string; en: string }[];
+  logs: { type: 'rival' | 'info' | 'warn' | 'success' | 'danger'; ar: string; en: string }[];
 } {
   let rng = state.prngState;
   let nextSaturation = state.saturation;
   let nextThirst = state.thirst || {};
   let dirtyCashDelta = 0;
   let heatDelta = 0;
-  const logs: { type: 'rival' | 'info' | 'warn' | 'success'; ar: string; en: string }[] = [];
+  const logs: { type: 'rival' | 'info' | 'warn' | 'success' | 'danger'; ar: string; en: string }[] = [];
   const mm = DIFFICULTY_MARKET_MAKER_MULT[state.difficulty || 'medium'] ?? 1.0;
 
   const nextRivals = state.rivals.map((rival) => {
@@ -343,9 +357,19 @@ export function processRivalsAndCouncilTurn(
     };
   });
 
+  const liveDecrees = getActiveCouncilDecrees(state.council, state.day);
+  const curLegit = getCouncilLegitimacy(state.council);
+  // Gentle daily legitimacy recovery (+1/d up to 75) when not actively taxing or ruling harshly
+  const nextLegit =
+    curLegit < COUNCIL_V2_CONFIG.initialLegitimacy && state.day > state.council.marketTaxActiveUntil
+      ? Math.min(COUNCIL_V2_CONFIG.initialLegitimacy, curLegit + 1)
+      : curLegit;
+
   const nextCouncil: CouncilState = {
     ...state.council,
     electionInterval: ELECTION_CYCLE_DAYS,
+    legitimacy: nextLegit,
+    activeDecrees: liveDecrees,
   };
 
   if (
@@ -355,6 +379,63 @@ export function processRivalsAndCouncilTurn(
     const totalRivalWealth = nextRivals.reduce((s, r) => s + r.netWorth, 0);
     const tribute = Math.min(25000, Math.round(totalRivalWealth * 0.008));
     dirtyCashDelta += tribute;
+  }
+
+  // Phase 5 Bidirectional Politics: A hostile AI Godfather (relation <= -40, Day >= 20) can issue a real Market Embargo!
+  if (
+    nextCouncil.godfatherId !== actorId &&
+    state.day >= 20 &&
+    state.day >= nextCouncil.decreeCooldownUntil &&
+    liveDecrees.length < COUNCIL_V2_CONFIG.maxActiveDecrees &&
+    !nextCouncil.electionPending
+  ) {
+    const gfRival = nextRivals.find((r) => r.id === nextCouncil.godfatherId);
+    if (gfRival && gfRival.relation <= -40 && (gfRival.disruptedDaysLeft ?? 0) <= 0) {
+      const rAiDec = nextRand(rng);
+      rng = rAiDec.nextState;
+      if (rAiDec.value < 0.08) {
+        const targetCityId = CITY_MAP[state.cityId] ? state.cityId : 'bronx';
+        const targetCommId = (gfRival.specialtyCommodities && gfRival.specialtyCommodities[0]) || 'cocaine';
+        const cityObj = CITY_MAP[targetCityId];
+        const commObj = COMMODITY_MAP[targetCommId];
+        if (cityObj && commObj) {
+          const aiDecree: ActiveCouncilDecree = {
+            id: `dec-ai-${gfRival.id}-${state.day}`,
+            kind: 'market_embargo',
+            issuedBy: gfRival.id,
+            issuedDay: state.day,
+            expiresDay: state.day + COUNCIL_V2_CONFIG.decrees.market_embargo.durationDays,
+            cityId: targetCityId,
+            commodityId: targetCommId,
+            titleAr: `حظر سوق (${commObj.nameAr} في ${cityObj.nameAr})`,
+            titleEn: `Market Embargo (${commObj.nameEn} in ${cityObj.nameEn})`,
+          };
+          nextCouncil.activeDecrees = [...liveDecrees, aiDecree];
+          nextCouncil.decreeCooldownUntil = state.day + 8;
+          nextThirst = adjustCityThirst(nextThirst, targetCityId, targetCommId, 18);
+          logs.push({
+            type: 'rival',
+            ar: `مرسوم معادٍ من العرّاب ${gfRival.nameAr}! فرض حظر سوق لمدة 6 أيام على ${commObj.nameAr} في ${cityObj.nameAr}!`,
+            en: `HOSTILE GODFATHER DECREE! ${gfRival.nameEn} imposed a 6-day Market Embargo on ${commObj.nameEn} in ${cityObj.nameEn}!`,
+          });
+        }
+      }
+    }
+  }
+
+  // Phase 5 Council Coup Check: tyrannical player Godfather with collapsed legitimacy faces Emergency Snap Election!
+  if (nextCouncil.godfatherId === actorId && !nextCouncil.electionPending) {
+    const coup = evaluateCouncilCoup(nextCouncil, nextRivals);
+    if (coup.triggered) {
+      nextCouncil.electionPending = true;
+      nextCouncil.electionDeadlineTs = Date.now() + ELECTION_WINDOW_SECONDS * 1000;
+      nextCouncil.legitimacy = 45;
+      logs.push({
+        type: 'danger',
+        ar: `انقلاب في مجلس المافيا! انهارت شرعيتك (${coup.legitimacy}%) وتوحّد ${coup.hostileCount} دونات لعزلك — انتخابات طارئة فورية!`,
+        en: `COMMISSION COUP! Your legitimacy collapsed (${coup.legitimacy}%) and ${coup.hostileCount} hostile Dons forced an Emergency Snap Election!`,
+      });
+    }
   }
 
   if (state.day >= nextCouncil.nextElectionDay && !nextCouncil.electionPending) {
@@ -480,6 +561,7 @@ export function castElectionVote(state: GameState, candidateId: string): GameSta
     electionDeadlineTs: null,
     electionInterval: ELECTION_CYCLE_DAYS,
     nextElectionDay: state.day + ELECTION_CYCLE_DAYS,
+    legitimacy: COUNCIL_V2_CONFIG.initialLegitimacy,
     lastElectionSummaryAr: `فاز ${winner.nameAr} بانتخابات العرّاب (${winner.votes} أصوات من ${totalVoters})!`,
     lastElectionSummaryEn: `${winner.nameEn} won the Godfather Election (${winner.votes}/${totalVoters} votes)!`,
   };
@@ -705,6 +787,7 @@ export function issueGodfatherDecree(
           ...state.council,
           decreeCooldownUntil: nextCooldown,
           marketTaxActiveUntil: state.day + 5,
+          legitimacy: clampLegitimacy(getCouncilLegitimacy(state.council) - 10),
         },
       },
       'success',
@@ -771,6 +854,7 @@ export function issueGodfatherDecree(
           ...state.council,
           decreeCooldownUntil: martialCooldown,
           nextElectionDay: state.council.nextElectionDay + 5,
+          legitimacy: clampLegitimacy(getCouncilLegitimacy(state.council) - 22),
         },
       },
       'warn',
@@ -832,7 +916,11 @@ export function issueGodfatherDecree(
           rivals: nextRivals,
           thirst: nextThirst,
           wholesaleListings: nextListings,
-          council: { ...paid.council, decreeCooldownUntil: nextCooldown },
+          council: {
+            ...paid.council,
+            decreeCooldownUntil: nextCooldown,
+            legitimacy: clampLegitimacy(getCouncilLegitimacy(paid.council) - 15),
+          },
         },
         'warn',
         `قرار العرّاب: وجّهت مداهمة FBI ضد ${target.nameAr} (-18% ثروة + تعطيل إمداده 5 أيام وإشعال العطش في سوقه)!`,
@@ -864,6 +952,396 @@ export function issueGodfatherDecree(
       },
       { totalFinesAndBribes: cost }
     );
+  }
+
+  return state;
+}
+
+const CATEGORY_LABELS: Record<CommodityCategory, { ar: string; en: string }> = {
+  cannabis: { ar: 'القنب', en: 'Cannabis' },
+  pharma: { ar: 'الأدوية', en: 'Pharma' },
+  hallucinogens: { ar: 'المهلوسات', en: 'Hallucinogens' },
+  stimulants: { ar: 'المنشطات', en: 'Stimulants' },
+  depressants: { ar: 'المهدئات والأفيونيات', en: 'Depressants & Opiates' },
+};
+
+/**
+ * Phase 5: Godfather Council 2.0 — Issues Strategic Market & War Decrees
+ * Enforces max 2 concurrent active decrees, mode gating for war decrees, and Legitimacy shifts!
+ */
+export function issueExpandedCouncilDecree(
+  state: GameState,
+  kind: ExpandedCouncilDecreeKind,
+  payload: ExpandedDecreePayload = {},
+  myActorId: string = 'player'
+): GameState {
+  if (
+    state.council.godfatherId !== myActorId ||
+    state.day < state.council.decreeCooldownUntil ||
+    state.gameOver ||
+    state.activeRaid ||
+    state.activeTrial ||
+    state.council?.electionPending
+  ) {
+    return state;
+  }
+
+  const cfg = COUNCIL_V2_CONFIG.decrees[kind];
+  if (!cfg) return state;
+
+  const modeCfg = getModeConfig(state.gameMode);
+  if (cfg.warOnly && !modeCfg.councilWarDecrees) {
+    return state;
+  }
+
+  const liveDecrees = getActiveCouncilDecrees(state.council, state.day);
+  if (liveDecrees.length >= COUNCIL_V2_CONFIG.maxActiveDecrees) {
+    return state;
+  }
+
+  const paid = spendCash(state, cfg.cost);
+  if (!paid) return state;
+
+  const curLegit = getCouncilLegitimacy(paid.council);
+  const nextCooldown = state.day + cfg.cooldownDays;
+  const expiresDay = state.day + cfg.durationDays;
+
+  if (kind === 'market_embargo') {
+    const cityId = payload.cityId && CITY_MAP[payload.cityId] ? payload.cityId : state.cityId;
+    const commodityId =
+      payload.commodityId && COMMODITY_MAP[payload.commodityId] ? payload.commodityId : 'cocaine';
+    const city = CITY_MAP[cityId];
+    const com = COMMODITY_MAP[commodityId];
+    if (!city || !com) return state;
+
+    const decree: ActiveCouncilDecree = {
+      id: `dec-embargo-${state.day}-${cityId}-${commodityId}`,
+      kind,
+      issuedBy: myActorId,
+      issuedDay: state.day,
+      expiresDay,
+      cityId,
+      commodityId,
+      titleAr: `حظر سوق: ${com.nameAr} في ${city.nameAr}`,
+      titleEn: `Market Embargo: ${com.nameEn} in ${city.nameEn}`,
+    };
+    const nextThirst = adjustCityThirst(paid.thirst, cityId, commodityId, 20);
+    const nextRivals = paid.rivals.map((r) =>
+      r.homeCityId === cityId || (r.specialtyCommodities || []).includes(commodityId)
+        ? { ...r, relation: Math.max(-100, r.relation - 15) }
+        : r
+    );
+    const next = appendLog(
+      {
+        ...paid,
+        thirst: nextThirst,
+        rivals: nextRivals,
+        council: {
+          ...paid.council,
+          decreeCooldownUntil: nextCooldown,
+          legitimacy: clampLegitimacy(curLegit + cfg.legitimacyDelta),
+          activeDecrees: [...liveDecrees, decree],
+        },
+      },
+      'warn',
+      `مرسوم العرّاب: فرضت حظر سوق على ${com.nameAr} في ${city.nameAr} لمدة ${cfg.durationDays} أيام (-55% معروض منافس و+22% سعر و+20 عطش)!`,
+      `Godfather Decree: Imposed a ${cfg.durationDays}d Market Embargo on ${com.nameEn} in ${city.nameEn} (-55% stock, +22% price, +20 Thirst)!`
+    );
+    return recordLedger(next, {
+      category: 'empire',
+      kind: 'decree_embargo',
+      cityId,
+      itemId: commodityId,
+      cashDelta: -cfg.cost,
+      titleAr: decree.titleAr,
+      titleEn: decree.titleEn,
+      detailAr: `${cfg.durationDays} أيام • شرعية ${cfg.legitimacyDelta}`,
+      detailEn: `${cfg.durationDays}d • Legitimacy ${cfg.legitimacyDelta}`,
+      severity: 'warn',
+    });
+  }
+
+  if (kind === 'price_floor') {
+    const category: CommodityCategory =
+      payload.category && CATEGORY_LABELS[payload.category] ? payload.category : 'stimulants';
+    const catLbl = CATEGORY_LABELS[category];
+    const decree: ActiveCouncilDecree = {
+      id: `dec-floor-${state.day}-${category}`,
+      kind,
+      issuedBy: myActorId,
+      issuedDay: state.day,
+      expiresDay,
+      category,
+      titleAr: `تثبيت سعر الكارتيل: ${catLbl.ar} (+15%)`,
+      titleEn: `Cartel Price Floor: ${catLbl.en} (+15%)`,
+    };
+    const nextRivals = paid.rivals.map((r) => ({
+      ...r,
+      relation: Math.min(100, r.relation + 6),
+    }));
+    const next = appendLog(
+      {
+        ...paid,
+        rivals: nextRivals,
+        council: {
+          ...paid.council,
+          decreeCooldownUntil: nextCooldown,
+          legitimacy: clampLegitimacy(curLegit + cfg.legitimacyDelta),
+          activeDecrees: [...liveDecrees, decree],
+        },
+      },
+      'success',
+      `مرسوم العرّاب: تثبيت سعر فئة ${catLbl.ar} (+15% في الأسواق الفاخرة والمواني لمدة ${cfg.durationDays} أيام • +${cfg.legitimacyDelta} شرعية).`,
+      `Godfather Decree: Set a +15% Cartel Price Floor for ${catLbl.en} in Luxury & Hub markets for ${cfg.durationDays}d (+${cfg.legitimacyDelta} Legitimacy).`
+    );
+    return recordLedger(next, {
+      category: 'empire',
+      kind: 'decree_price_floor',
+      cityId: state.cityId,
+      cashDelta: -cfg.cost,
+      titleAr: decree.titleAr,
+      titleEn: decree.titleEn,
+      detailAr: `${cfg.durationDays} أيام • +${cfg.legitimacyDelta} شرعية و+6 علاقات`,
+      detailEn: `${cfg.durationDays}d • +${cfg.legitimacyDelta} Legitimacy & +6 relations`,
+      severity: 'positive',
+    });
+  }
+
+  if (kind === 'precursor_quota') {
+    const decree: ActiveCouncilDecree = {
+      id: `dec-precursor-${state.day}`,
+      kind,
+      issuedBy: myActorId,
+      issuedDay: state.day,
+      expiresDay,
+      titleAr: 'توجيه حصص السلائف (-25% براميل / -15% معامل)',
+      titleEn: 'Precursor Quota Redirect (-25% Drums / -15% Lab Inputs)',
+    };
+    const nextRivals = paid.rivals.map((r) => ({
+      ...r,
+      relation: Math.max(-100, r.relation - 8),
+    }));
+    const next = appendLog(
+      {
+        ...paid,
+        rivals: nextRivals,
+        council: {
+          ...paid.council,
+          decreeCooldownUntil: nextCooldown,
+          legitimacy: clampLegitimacy(curLegit + cfg.legitimacyDelta),
+          activeDecrees: [...liveDecrees, decree],
+        },
+      },
+      'success',
+      `مرسوم العرّاب: توجيه حصص السلائف الكيميائية لصالحك لمدة ${cfg.durationDays} أيام (-25% سعر البراميل و-15% تكلفة خامات المعامل)!`,
+      `Godfather Decree: Redirected Precursor Quotas for ${cfg.durationDays}d (-25% drum prices & -15% chemical lab inputs)!`
+    );
+    return recordLedger(next, {
+      category: 'empire',
+      kind: 'decree_precursor_quota',
+      cityId: state.cityId,
+      cashDelta: -cfg.cost,
+      titleAr: decree.titleAr,
+      titleEn: decree.titleEn,
+      detailAr: `${cfg.durationDays} أيام • شرعية ${cfg.legitimacyDelta}`,
+      detailEn: `${cfg.durationDays}d • Legitimacy ${cfg.legitimacyDelta}`,
+      severity: 'positive',
+    });
+  }
+
+  if (kind === 'customs_corridor') {
+    const cityId = payload.cityId && CITY_MAP[payload.cityId] ? payload.cityId : state.cityId;
+    const city = CITY_MAP[cityId];
+    if (!city) return state;
+    const decree: ActiveCouncilDecree = {
+      id: `dec-corridor-${state.day}-${cityId}`,
+      kind,
+      issuedBy: myActorId,
+      issuedDay: state.day,
+      expiresDay,
+      cityId,
+      titleAr: `ممر جمركي آمن: ${city.nameAr} (-30% خطر)`,
+      titleEn: `Customs Corridor: ${city.nameEn} (-30% Risk)`,
+    };
+    const nextRivals = paid.rivals.map((r) => ({
+      ...r,
+      relation: Math.min(100, r.relation + 8),
+    }));
+    const next = appendLog(
+      {
+        ...paid,
+        rivals: nextRivals,
+        council: {
+          ...paid.council,
+          decreeCooldownUntil: nextCooldown,
+          legitimacy: clampLegitimacy(curLegit + cfg.legitimacyDelta),
+          activeDecrees: [...liveDecrees, decree],
+        },
+      },
+      'success',
+      `مرسوم العرّاب: فتح ممر جمركي منسّق في ${city.nameAr} لمدة ${cfg.durationDays} أيام (-30% خطر جمارك و-20% تكلفة رشوة • +${cfg.legitimacyDelta} شرعية)!`,
+      `Godfather Decree: Opened a Syndicate Customs Corridor in ${city.nameEn} for ${cfg.durationDays}d (-30% risk, -20% bribe • +${cfg.legitimacyDelta} Legitimacy)!`
+    );
+    return recordLedger(next, {
+      category: 'empire',
+      kind: 'decree_corridor',
+      cityId,
+      cashDelta: -cfg.cost,
+      titleAr: decree.titleAr,
+      titleEn: decree.titleEn,
+      detailAr: `${cfg.durationDays} أيام • +${cfg.legitimacyDelta} شرعية`,
+      detailEn: `${cfg.durationDays}d • +${cfg.legitimacyDelta} Legitimacy`,
+      severity: 'positive',
+    });
+  }
+
+  if (kind === 'pax_mafiosa') {
+    const decree: ActiveCouncilDecree = {
+      id: `dec-pax-${state.day}`,
+      kind,
+      issuedBy: myActorId,
+      issuedDay: state.day,
+      expiresDay,
+      titleAr: 'هدنة المجلس العليا (Pax Mafiosa — 10 أيام)',
+      titleEn: 'Pax Mafiosa Commission Ceasefire (10d)',
+    };
+    const nextRivals = paid.rivals.map((r) => ({
+      ...r,
+      relation: Math.min(100, r.relation + 10),
+    }));
+    const nextWarfare = paid.warfare
+      ? { ...paid.warfare, activeWars: [], pendingUltimatum: null }
+      : paid.warfare;
+    let next = appendLog(
+      {
+        ...paid,
+        rivals: nextRivals,
+        warfare: nextWarfare,
+        council: {
+          ...paid.council,
+          decreeCooldownUntil: nextCooldown,
+          legitimacy: clampLegitimacy(curLegit + cfg.legitimacyDelta),
+          activeDecrees: [...liveDecrees, decree],
+        },
+      },
+      'success',
+      `مرسوم العرّاب: فرضت «هدنة المجلس العليا (Pax Mafiosa)» لمدة ${cfg.durationDays} أيام! أُوقفت جميع الحروب النشطة، وخرقها يفرض عقوبة −300 رهبة!`,
+      `Godfather Decree: Declared Pax Mafiosa for ${cfg.durationDays}d! All active Blood Feuds halted; breaking the ceasefire costs −300 Infamy!`
+    );
+    next = shiftUnderworldRep(next, 55, 'فرض هدنة المجلس العليا (Pax Mafiosa)', 'Enforced Pax Mafiosa Commission Ceasefire');
+    return recordLedger(next, {
+      category: 'empire',
+      kind: 'decree_pax_mafiosa',
+      cityId: state.cityId,
+      cashDelta: -cfg.cost,
+      titleAr: decree.titleAr,
+      titleEn: decree.titleEn,
+      detailAr: `وقف شامل للحروب 10 أيام • +${cfg.legitimacyDelta} شرعية`,
+      detailEn: `10d global ceasefire • +${cfg.legitimacyDelta} Legitimacy`,
+      severity: 'positive',
+    });
+  }
+
+  if (kind === 'council_sanction' && payload.targetRivalId) {
+    const target = paid.rivals.find((r) => r.id === payload.targetRivalId);
+    if (!target) return state;
+
+    const decree: ActiveCouncilDecree = {
+      id: `dec-sanction-${state.day}-${target.id}`,
+      kind,
+      issuedBy: myActorId,
+      issuedDay: state.day,
+      expiresDay,
+      targetRivalId: target.id,
+      titleAr: `عقوبة مجلس: ${target.nameAr} (10 أيام)`,
+      titleEn: `Commission Sanction: ${target.nameEn} (10d)`,
+    };
+
+    const nextListings = (paid.wholesaleListings || []).filter((l) => l.sellerId !== target.id);
+    const nextRivals = paid.rivals.map((r) =>
+      r.id === target.id
+        ? {
+            ...r,
+            relation: -100,
+            bribedForElection: false,
+            disruptedDaysLeft: Math.max(r.disruptedDaysLeft ?? 0, 5),
+            lastActionAr: 'تحت عقوبة المجلس! رُفعت عنه الحماية وجُمّدت عروضه.',
+            lastActionEn: 'Under Commission Sanction! Protection stripped & listings wiped.',
+          }
+        : r
+    );
+
+    // Strip target's Commission Grace Period if active & grant valid Casus Belli to the Godfather
+    const nextWorld = paid.syndicateWorld
+      ? {
+          ...paid.syndicateWorld,
+          dons: paid.syndicateWorld.dons[target.id]
+            ? {
+                ...paid.syndicateWorld.dons,
+                [target.id]: {
+                  ...paid.syndicateWorld.dons[target.id],
+                  commissionGraceUntilDay: state.day,
+                  disruptedDaysLeft: Math.max(paid.syndicateWorld.dons[target.id].disruptedDaysLeft, 5),
+                },
+              }
+            : paid.syndicateWorld.dons,
+        }
+      : paid.syndicateWorld;
+
+    const hasPriorCb = Boolean(
+      paid.warfare?.grievances?.some(
+        (g) => !g.consumed && g.expiresDay >= state.day && g.victimId === myActorId && g.againstId === target.id
+      )
+    );
+    const legitDelta = hasPriorCb ? -5 : cfg.legitimacyDelta;
+    const nextWarfare = paid.warfare
+      ? {
+          ...paid.warfare,
+          grievances: [
+            ...paid.warfare.grievances,
+            {
+              id: `cb-sanction-${myActorId}-${target.id}-${state.day}`,
+              victimId: myActorId,
+              againstId: target.id,
+              reasonAr: `عقد عقوبة مجلس رسمي ضد ${target.nameAr}`,
+              reasonEn: `Official Commission Sanction against ${target.nameEn}`,
+              createdDay: state.day,
+              expiresDay,
+              consumed: false,
+            },
+          ].slice(-40),
+        }
+      : paid.warfare;
+
+    const next = appendLog(
+      {
+        ...paid,
+        rivals: nextRivals,
+        wholesaleListings: nextListings,
+        syndicateWorld: nextWorld,
+        warfare: nextWarfare,
+        council: {
+          ...paid.council,
+          decreeCooldownUntil: nextCooldown,
+          legitimacy: clampLegitimacy(curLegit + legitDelta),
+          activeDecrees: [...liveDecrees, decree],
+        },
+      },
+      'warn',
+      `مرسوم العرّاب: أصدرت «عقوبة المجلس» ضد ${target.nameAr}! رُفعت عنه الحماية، مُسحت عروضه، ومُنحت حق ضربه بشرف (Casus Belli) لمدة 10 أيام!`,
+      `Godfather Decree: Issued Commission Sanction on ${target.nameEn}! Protection stripped, wholesale wiped, and valid Casus Belli granted for 10 days!`
+    );
+    return recordLedger(next, {
+      category: 'empire',
+      kind: 'decree_sanction',
+      cityId: target.cityId,
+      cashDelta: -cfg.cost,
+      titleAr: decree.titleAr,
+      titleEn: decree.titleEn,
+      detailAr: `رفع الحماية + Casus Belli 10 أيام • شرعية ${legitDelta}`,
+      detailEn: `Protection stripped + 10d Casus Belli • Legitimacy ${legitDelta}`,
+      severity: 'warn',
+    });
   }
 
   return state;

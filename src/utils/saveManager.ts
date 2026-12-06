@@ -25,9 +25,13 @@ import { normalizeHeatOpsState } from '../engine/heatOps';
 import { normalizeWantedState } from '../engine/wanted';
 import { normalizeUnderworldRepState } from '../engine/underworld';
 import { normalizeBulkMarketState } from '../engine/bulkMarket';
+import { normalizeMarketControl } from '../engine/monopoly';
+import { normalizeSyndicateWorldState } from '../engine/syndicates';
+import { getCouncilLegitimacy, sanitizeActiveDecrees } from '../engine/councilDecrees';
+import { normalizeWarfareState } from '../engine/warfare';
 import { normalizeProductionAssets } from '../engine/assets';
 import { normalizeMapEvents } from '../engine/worldEvents';
-import { DifficultyLevel, DurationMode, GameState } from '../engine/types';
+import { CartelPricingPolicy, DifficultyLevel, DurationMode, GameState } from '../engine/types';
 
 export const SAVE_SCHEMA_VERSION = 1;
 export const SAVE_MAGIC = 'BLACK_LEDGER_SAVE' as const;
@@ -202,15 +206,22 @@ export function hydrateSavedState(parsed: GameState): GameState {
         capacity: Math.max(100, Math.round(safeNum(house.capacity, 350))),
         dailyUpkeep: Math.max(0, Math.round(safeNum(house.dailyUpkeep, 160))),
         items,
+        ownerId:
+          typeof house.ownerId === 'string' && house.ownerId.trim()
+            ? house.ownerId.slice(0, 80)
+            : 'player',
       };
     }
   }
 
+  const hydratedDay = Math.max(1, Math.floor(safeNum(parsed.day, 1)));
   const councilBase = isPlainRecord(parsed.council)
     ? {
         ...createInitialCouncil(),
         ...parsed.council,
         electionInterval: ELECTION_CYCLE_DAYS,
+        legitimacy: getCouncilLegitimacy(parsed.council),
+        activeDecrees: sanitizeActiveDecrees(parsed.council.activeDecrees, hydratedDay),
       }
     : createInitialCouncil();
 
@@ -261,6 +272,14 @@ export function hydrateSavedState(parsed: GameState): GameState {
           l.qty > 0
       )
     : [];
+  const cleanCityPolicies: Record<string, CartelPricingPolicy> = {};
+  if (isPlainRecord(parsed.cityCartelPolicies)) {
+    for (const [cid, pol] of Object.entries(parsed.cityCartelPolicies)) {
+      if (CITY_MAP[cid] && (pol === 'undercut' || pol === 'balanced' || pol === 'squeeze')) {
+        cleanCityPolicies[cid] = pol;
+      }
+    }
+  }
   const cleanRivals =
     Array.isArray(parsed.rivals) &&
     parsed.rivals.length > 0 &&
@@ -277,6 +296,7 @@ export function hydrateSavedState(parsed: GameState): GameState {
     prngState,
     prices,
     difficulty: diff,
+    gameMode: parsed.gameMode === 'domination' ? 'domination' : 'tycoon',
     dirtyCash: Math.max(0, Math.round(safeNum(parsed.dirtyCash, 0))),
     cleanCash: Math.max(0, Math.round(safeNum(parsed.cleanCash, 0))),
     debt: Math.max(0, Math.round(safeNum(parsed.debt, 0))),
@@ -300,6 +320,8 @@ export function hydrateSavedState(parsed: GameState): GameState {
       parsed.cartelPolicy === 'undercut' || parsed.cartelPolicy === 'squeeze'
         ? parsed.cartelPolicy
         : 'balanced',
+    cityCartelPolicies: cleanCityPolicies,
+    marketControl: normalizeMarketControl(parsed.marketControl, cleanRivals),
     precursors: Math.max(0, Math.min(500, Math.floor(safeNum(parsed.precursors, 0)))),
     bank: {
       checking: Math.max(0, Math.round(safeNum(safeBank.checking, 0))),
@@ -315,6 +337,8 @@ export function hydrateSavedState(parsed: GameState): GameState {
     pagerLog: Array.isArray(parsed.pagerLog) ? parsed.pagerLog : [],
     gang: normalizeGangState(isPlainRecord(parsed.gang) ? parsed.gang : ({} as GameState['gang'])),
     rivals: cleanRivals,
+    syndicateWorld: normalizeSyndicateWorldState(parsed.syndicateWorld, cleanRivals, diff),
+    warfare: normalizeWarfareState(parsed.warfare),
     council: councilBase,
     reputation: normalizeReputationState(parsed.reputation),
     loanShark: normalizeLoanSharkState(parsed.loanShark),

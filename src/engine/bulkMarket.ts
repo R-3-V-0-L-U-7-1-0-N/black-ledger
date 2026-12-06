@@ -16,6 +16,7 @@ import {
 import { nextRand } from './prng';
 import { getCargoCapacity, getCargoUsed } from './market';
 import { getAvailableEnforcers } from './assets';
+import { getCityMarketEventModifiers } from './worldEvents';
 import { getStashUsedWeight } from './economy';
 import { isLayingLow } from './heatOps';
 import { recordLedger } from './ledger';
@@ -45,54 +46,78 @@ interface BulkHubSpec {
   sponsorEn: string;
 }
 
-const BULK_HUB_SPECS: BulkHubSpec[] = [
+export const BULK_HUB_SPECS: BulkHubSpec[] = [
   {
     cityId: 'local_docks',
-    commodities: ['weed', 'hashish', 'ecstasy', 'cocaine'],
+    commodities: ['weed', 'hashish', 'spice', 'ecstasy', 'cocaine'],
     sponsorAr: 'نقابة أرصفة الميناء المحلي',
     sponsorEn: 'Local Docks Container Syndicate',
   },
   {
     cityId: 'rotterdam',
-    commodities: ['ecstasy', 'lsd', 'cocaine', 'hashish'],
+    commodities: ['ecstasy', 'lsd', 'speed', 'cocaine', 'hashish'],
     sponsorAr: 'شركة شحن روتردام الأوروبية',
     sponsorEn: 'Rotterdam Euro-Freight Cartel',
   },
   {
     cityId: 'antwerp',
-    commodities: ['cocaine', 'crack', 'ketamine'],
+    commodities: ['cocaine', 'crack', 'ketamine', 'captagon'],
     sponsorAr: 'كونسورتيوم ميناء أنتويرب',
     sponsorEn: 'Antwerp Port Consortium',
   },
   {
     cityId: 'medellin',
-    commodities: ['cocaine', 'crack'],
+    commodities: ['cocaine', 'crack', 'weed'],
     sponsorAr: 'كارتل التصدير الكولومبي',
     sponsorEn: 'Medellin Export Cartel',
   },
   {
     cityId: 'miami',
-    commodities: ['cocaine', 'oxycodone', 'ecstasy'],
+    commodities: ['cocaine', 'oxycodone', 'codeine', 'ecstasy'],
     sponsorAr: 'وسطاء الخليج السريع — ميامي',
     sponsorEn: 'Miami Bay Bulk Brokers',
   },
   {
     cityId: 'tijuana',
-    commodities: ['meth', 'heroin', 'fentanyl'],
+    commodities: ['meth', 'heroin', 'fentanyl', 'pcp'],
     sponsorAr: 'عصابات الأنفاق — تيخوانا',
     sponsorEn: 'Tijuana Border Tunnel Collective',
   },
   {
     cityId: 'hongkong',
-    commodities: ['fentanyl', 'meth', 'ketamine', 'heroin'],
+    commodities: ['fentanyl', 'meth', 'ketamine', 'dmt', 'heroin'],
     sponsorAr: 'ثلاثية شحن هونج كونج',
     sponsorEn: 'Hong Kong Harbor Triad',
   },
   {
     cityId: 'marseille',
-    commodities: ['hashish', 'heroin', 'cocaine'],
+    commodities: ['hashish', 'weed', 'spice', 'heroin', 'cocaine'],
     sponsorAr: 'مجمع المتوسط — مرسيليا',
     sponsorEn: 'Marseille Mediterranean Freight',
+  },
+  {
+    cityId: 'mumbai',
+    commodities: ['xanax', 'codeine', 'oxycodone', 'ketamine'],
+    sponsorAr: 'نقابة الشحن الدوائي — مومباي',
+    sponsorEn: 'Mumbai Pharma Freight Ring',
+  },
+  {
+    cityId: 'dubai',
+    commodities: ['captagon', 'hashish', 'morphine', 'cocaine'],
+    sponsorAr: 'وسطاء جبل علي — دبي',
+    sponsorEn: 'Dubai Free-Port Syndicate',
+  },
+  {
+    cityId: 'vegas',
+    commodities: ['ecstasy', 'dmt', 'shrooms', 'pcp'],
+    sponsorAr: 'اتحاد الترفيه السري — فيغاس',
+    sponsorEn: 'Vegas Strip Bulk Collective',
+  },
+  {
+    cityId: 'prague',
+    commodities: ['speed', 'captagon', 'meth', 'morphine'],
+    sponsorAr: 'خطوط شرق أوروبا — براغ',
+    sponsorEn: 'Prague Euro-Corridor Cartel',
   },
 ];
 
@@ -282,14 +307,34 @@ export function refreshBulkTenders(state: GameState, force: boolean = false): Ga
     const baseQty = item.basePrice >= 1200 ? 60 : item.basePrice >= 400 ? 110 : 200;
     const qty = Math.round((baseQty * (0.85 + r2.value * 0.75)) / 10) * 10;
 
-    // City-anchored Bulk pricing prevents same-city street<->container arbitrage
+    // City-anchored Bulk pricing coupled to live Street Thirst, Saturation & Global Events (bounded)
     const hubCity = CITY_MAP[sl.hub.cityId];
     const localMult = hubCity ? getCommodityCityPriceMult(hubCity, commId) : 1.0;
     const localRef = item.basePrice * localMult;
+    const cityThirst = state.thirst?.[sl.hub.cityId]?.[commId] ?? 0;
+    const citySat = state.saturation?.[sl.hub.cityId]?.[commId] ?? 0;
+    const evMod = getCityMarketEventModifiers(state.mapEvents, sl.hub.cityId, commId);
+
+    let liveMarketMult = 1.0;
+    if (sl.kind === 'sell_contract') {
+      if (cityThirst >= 45 || evMod.priceMult > 1.1) {
+        liveMarketMult *= Math.min(1.18, 1 + (cityThirst >= 45 ? 0.12 : 0) + (evMod.priceMult > 1.1 ? 0.08 : 0));
+      }
+      if (citySat >= 0.35) {
+        liveMarketMult *= 0.85;
+      }
+    } else {
+      if (evMod.priceMult < 0.85) {
+        liveMarketMult *= 0.88;
+      } else if (cityThirst >= 55) {
+        liveMarketMult *= 1.1;
+      }
+    }
+
     const unitPrice =
       sl.kind === 'buy_container'
-        ? Math.max(5, Math.round(localRef * (0.82 + r3.value * 0.08))) // -10%..-18% container discount off local market
-        : Math.max(5, Math.round(localRef * (sl.vipOnly ? 1.24 + r3.value * 0.1 : 1.1 + r3.value * 0.1))); // +10%..+34% export premium over local market
+        ? Math.max(5, Math.round(localRef * liveMarketMult * (0.82 + r3.value * 0.08))) // -10%..-18% container discount off local market
+        : Math.max(5, Math.round(localRef * liveMarketMult * (sl.vipOnly ? 1.24 + r3.value * 0.1 : 1.1 + r3.value * 0.1))); // +10%..+34% export premium over local market
 
     const recommendedEscortFp = sl.vipOnly
       ? Math.round(280 + r2.value * 240)

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Crown,
   Droplets,
   EyeOff,
   Flame,
@@ -47,6 +48,16 @@ import {
 } from '../engine/economy';
 import { MarketMatrixView, MarketRowData } from './MarketMatrixView';
 import { isLayingLow } from '../engine/heatOps';
+import {
+  MONOPOLY_CONFIG,
+  computeGlobalPhysicalSupply,
+  getActorMarketShare,
+  getEffectiveCartelPolicy,
+  getLockedCategoriesInCity,
+  getMarketController,
+  getMonopolyPolicySellMultiplier,
+  getSourceBottleneckCommodities,
+} from '../engine/monopoly';
 import { isWantedNoFlyActive } from '../engine/wanted';
 import { formatSignedMoney } from '../utils/format';
 
@@ -64,6 +75,7 @@ interface Props {
   onToggleDrip?: (id: string) => void;
   onPeakDump?: (id: string) => void;
   onSetCartelPolicy?: (policy: CartelPricingPolicy) => void;
+  onSetCityCartelPolicy?: (cityId: string, policy: CartelPricingPolicy) => void;
   onBuyPrecursors?: (drums: number) => void;
   onSellPrecursors?: (drums: number) => void;
   onPostWholesale?: (
@@ -117,6 +129,7 @@ export const MarketTab: React.FC<Props> = ({
   onToggleDrip,
   onPeakDump,
   onSetCartelPolicy,
+  onSetCityCartelPolicy,
   onBuyPrecursors,
   onSellPrecursors,
   onPostWholesale,
@@ -202,7 +215,13 @@ export const MarketTab: React.FC<Props> = ({
     [filter]
   );
 
-  const policy = state.cartelPolicy || 'balanced';
+  const policy = getEffectiveCartelPolicy(state, state.cityId);
+  const physicalSupply = useMemo(() => computeGlobalPhysicalSupply(state), [state]);
+  const lockedCatsInCity = useMemo(
+    () => getLockedCategoriesInCity(state, state.cityId),
+    [state]
+  );
+  const sourceBottlenecks = useMemo(() => getSourceBottleneckCommodities(state), [state]);
   const postSourceQty = effectivePostFromStash
     ? localStash?.items?.[postItem]?.qty ?? 0
     : state.inventory[postItem]?.qty ?? 0;
@@ -224,8 +243,14 @@ export const MarketTab: React.FC<Props> = ({
       const ownedQty = inv?.qty ?? 0;
       const purity = inv?.purity ?? 1;
 
-      const policyMult =
-        thirst >= 40 ? CARTEL_POLICY_CONFIG[policy].priceMult : 1.0;
+      const monEval = getMonopolyPolicySellMultiplier(
+        state,
+        state.cityId,
+        c.id,
+        thirst,
+        myActorId
+      );
+      const policyMult = monEval.mult;
       const buyUnitPrice = Math.round(p.price * (1 + effectiveBrokerTax));
       const sellUnitPrice = Math.max(
         1,
@@ -272,11 +297,8 @@ export const MarketTab: React.FC<Props> = ({
     return out;
   }, [
     visible,
-    state.prices,
-    state.thirst,
-    state.cityId,
-    state.inventory,
-    policy,
+    state,
+    myActorId,
     effectiveBrokerTax,
     totalCash,
     freeCargo,
@@ -351,6 +373,14 @@ export const MarketTab: React.FC<Props> = ({
                     {isAr
                       ? `وسطاء ${Math.round(effectiveBrokerTax * 100)}%`
                       : `Broker ${Math.round(effectiveBrokerTax * 100)}%`}
+                  </span>
+                )}
+                {lockedCatsInCity.size > 0 && (
+                  <span className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/40 text-amber-200 font-bold inline-flex items-center gap-1">
+                    <Crown className="w-3 h-3 text-amber-400" />
+                    {isAr
+                      ? `قفل بدائل نشط (${lockedCatsInCity.size})`
+                      : `Category Lock (${lockedCatsInCity.size})`}
                   </span>
                 )}
               </div>
@@ -716,6 +746,33 @@ export const MarketTab: React.FC<Props> = ({
                               {isAr ? 'فائض' : 'Surplus'}
                             </span>
                           )}
+                          {(() => {
+                            const mySh = getActorMarketShare(state, state.cityId, c.id, myActorId);
+                            const ctrl = getMarketController(state, state.cityId, c.id);
+                            if (mySh >= MONOPOLY_CONFIG.monopolyThreshold) {
+                              return (
+                                <span className="text-[10px] font-mono font-bold bg-amber-500/20 border border-amber-500/45 text-amber-200 px-1.5 py-0.5 rounded inline-flex items-center gap-0.5">
+                                  <Crown className="w-2.5 h-2.5 text-amber-400" />
+                                  {Math.round(mySh)}%
+                                </span>
+                              );
+                            }
+                            if (mySh >= 15) {
+                              return (
+                                <span className="text-[10px] font-mono bg-sky-500/15 border border-sky-500/35 text-sky-200 px-1.5 py-0.5 rounded">
+                                  {isAr ? `حصتك ${Math.round(mySh)}%` : `Share ${Math.round(mySh)}%`}
+                                </span>
+                              );
+                            }
+                            if (ctrl.controllerId && ctrl.controllerId !== myActorId && ctrl.share >= 50) {
+                              return (
+                                <span className="text-[10px] font-mono bg-rose-950/60 border border-rose-500/35 text-rose-300 px-1.5 py-0.5 rounded">
+                                  {isAr ? `مسيطر ${Math.round(ctrl.share)}%` : `Rival ${Math.round(ctrl.share)}%`}
+                                </span>
+                              );
+                            }
+                            return null;
+                          })()}
                         </div>
                       </div>
 
@@ -999,6 +1056,49 @@ export const MarketTab: React.FC<Props> = ({
                               {isAr ? 'فائض' : 'Surplus'}
                             </span>
                           )}
+                          {(() => {
+                            const mySh = getActorMarketShare(state, state.cityId, c.id, myActorId);
+                            const ctrl = getMarketController(state, state.cityId, c.id);
+                            const phys = physicalSupply[c.id];
+                            const hasBtl = Boolean(sourceBottlenecks[c.id]);
+                            return (
+                              <>
+                                {mySh >= MONOPOLY_CONFIG.monopolyThreshold ? (
+                                  <span
+                                    title={
+                                      isAr
+                                        ? 'احتكار محلي (75%+): يمكنك عصر السعر بـ Squeeze حتى عند عطش 0% وتحصيل إتاوة الشارع!'
+                                        : 'Local Monopoly (75%+): Squeeze works even at 0% Thirst + daily Street Skim!'
+                                    }
+                                    className="text-[10px] font-mono font-bold bg-amber-500/20 border border-amber-500/45 text-amber-200 px-1.5 py-0.5 rounded inline-flex items-center gap-0.5"
+                                  >
+                                    <Crown className="w-2.5 h-2.5 text-amber-400" />
+                                    {Math.round(mySh)}%
+                                  </span>
+                                ) : mySh >= 15 ? (
+                                  <span className="text-[10px] font-mono bg-sky-500/15 border border-sky-500/35 text-sky-200 px-1.5 py-0.5 rounded">
+                                    {isAr ? `حصتك ${Math.round(mySh)}%` : `Share ${Math.round(mySh)}%`}
+                                  </span>
+                                ) : ctrl.controllerId && ctrl.controllerId !== myActorId && ctrl.share >= 50 ? (
+                                  <span className="text-[10px] font-mono bg-rose-950/60 border border-rose-500/35 text-rose-300 px-1.5 py-0.5 rounded">
+                                    {isAr ? `نفوذ منافس ${Math.round(ctrl.share)}%` : `Rival ${Math.round(ctrl.share)}%`}
+                                  </span>
+                                ) : null}
+                                {hasBtl && (city?.type === 'luxury' || city?.type === 'hub') && (
+                                  <span className="text-[10px] font-mono bg-fuchsia-500/20 border border-fuchsia-500/40 text-fuchsia-200 px-1.5 py-0.5 rounded">
+                                    {isAr ? 'احتكار منبع +10%' : 'Source Lock +10%'}
+                                  </span>
+                                )}
+                                {phys && phys.supplyIndex <= 0.65 && (
+                                  <span className="text-[10px] font-mono bg-orange-500/20 border border-orange-500/40 text-orange-200 px-1.5 py-0.5 rounded">
+                                    {isAr
+                                      ? `إمداد مصانع ${Math.round(phys.supplyIndex * 100)}%`
+                                      : `Supply ${Math.round(phys.supplyIndex * 100)}%`}
+                                  </span>
+                                )}
+                              </>
+                            );
+                          })()}
                         </div>
                         <div className="text-[11px] text-zinc-500 leading-snug">
                           {isAr ? c.descAr : c.descEn}
@@ -1265,13 +1365,20 @@ export const MarketTab: React.FC<Props> = ({
             )}
           </div>
 
-          {/* Cartel Pricing Policy Buttons */}
-          {onSetCartelPolicy && (
+          {/* Per-City Cartel Pricing Policy & Price War Controls */}
+          {(onSetCityCartelPolicy || onSetCartelPolicy) && (
             <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3 space-y-2">
-              <div className="font-bold text-zinc-200">
-                {isAr
-                  ? 'سياسة تسعير الكارتيل (تؤثر على التقطير والبيع أثناء العطش)'
-                  : 'Cartel Pricing Policy (Controls Drip Sales & Drought Margin)'}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-zinc-200">
+                  {isAr
+                    ? `سياسة تسعير الكارتيل في ${city?.nameAr || state.cityId} (حرب أسعار / احتكار)`
+                    : `Cartel Policy in ${city?.nameEn || state.cityId} (Price War / Monopoly)`}
+                </div>
+                <span className="text-[10px] font-mono text-zinc-400">
+                  {isAr
+                    ? 'مستقلة لكل مدينة • Undercut يضاعف كسب الحصة 1.75×'
+                    : 'Per-city override • Undercut builds Share 1.75× faster'}
+                </span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
                 {(['undercut', 'balanced', 'squeeze'] as CartelPricingPolicy[]).map(
@@ -1280,7 +1387,10 @@ export const MarketTab: React.FC<Props> = ({
                     return (
                       <button
                         key={pol}
-                        onClick={() => onSetCartelPolicy(pol)}
+                        onClick={() => {
+                          if (onSetCityCartelPolicy) onSetCityCartelPolicy(state.cityId, pol);
+                          else onSetCartelPolicy?.(pol);
+                        }}
                         className={`min-h-[44px] p-2.5 rounded-xl sm:rounded-lg border text-start cursor-pointer transition ${
                           policy === pol
                             ? 'bg-emerald-600/20 border-emerald-500 text-emerald-200'
@@ -1293,15 +1403,15 @@ export const MarketTab: React.FC<Props> = ({
                         <div className="text-[10px] opacity-80 mt-0.5">
                           {pol === 'undercut'
                             ? isAr
-                              ? 'تصريف سريع وصد المهربين'
-                              : 'Fast volume & deters rival smugglers'
+                              ? 'حرب أسعار (-10%): كسب حصة سوقية 1.75× أسرع!'
+                              : 'Price War (-10%): Captures Market Share 1.75× faster!'
                             : pol === 'balanced'
                             ? isAr
-                              ? 'ربح متوازن وحرارة معتدلة'
-                              : 'Balanced margin & moderate Heat'
+                              ? 'محتكر هادئ: ربح متوازن بدون استنفار DEA'
+                              : 'Quiet Monopolist: steady margin, zero DEA scrutiny'
                             : isAr
-                            ? 'أقصى هامش ربح لكنه يجذب قوافل المنافسين!'
-                            : 'Max margin, attracts Smuggler Magnet faster!'}
+                            ? 'عصر احتكاري (+22% / +30% مع قفل البدائل) — يجذب DEA والمنافسين!'
+                            : 'Monopoly Squeeze (+22% / +30% Category Lock) — draws DEA & rivals!'}
                         </div>
                       </button>
                     );

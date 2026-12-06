@@ -17,6 +17,7 @@ import {
   CD_OPTIONS,
   FRONT_UPGRADES,
 } from '../data/upgrades';
+import { getIndustrialSynergies } from '../data/assets';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { GameState, Lang } from '../engine/types';
 import { getLoanSharkStatus } from '../engine/loanShark';
@@ -130,8 +131,10 @@ export const BankFrontTab: React.FC<Props> = ({
   const curTraits = curCity?.traits;
   const activeCityEvent = getActiveCityEvent(state.mapEvents, state.cityId);
   const hasShadowEvent = activeCityEvent?.kind === 'shadow_amnesty';
+  const pharmaSynergy = getIndustrialSynergies(state.assets);
   const hasFinanceModifier = Boolean(
     hasShadowEvent ||
+      pharmaSynergy.pharmaTier > 0 ||
       curTraits?.offshoreFeeDelta ||
       curTraits?.offshoreWithdrawDelta ||
       curTraits?.launderCapMult ||
@@ -140,6 +143,7 @@ export const BankFrontTab: React.FC<Props> = ({
   );
   const isFinanceWarningOnly = Boolean(
     !hasShadowEvent &&
+      pharmaSynergy.pharmaTier === 0 &&
       curTraits?.launderSuspMult &&
       !curTraits?.offshoreFeeDelta &&
       !curTraits?.launderCapMult
@@ -252,7 +256,9 @@ export const BankFrontTab: React.FC<Props> = ({
               </div>
               <div
                 className={`text-sm font-black mt-0.5 ${
-                  state.suspicion >= 65
+                  state.suspicion >= 85
+                    ? 'text-rose-400 animate-pulse'
+                    : state.suspicion >= 65
                     ? 'text-rose-400'
                     : state.suspicion >= 35
                     ? 'text-purple-300'
@@ -260,6 +266,11 @@ export const BankFrontTab: React.FC<Props> = ({
                 }`}
               >
                 {Math.round(state.suspicion)}%
+                {state.suspicion >= 65 && (
+                  <span className="ms-1 text-[10px] font-mono text-rose-300">
+                    ({state.suspicion >= 85 ? '45%/d' : '25%/d'})
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -290,6 +301,11 @@ export const BankFrontTab: React.FC<Props> = ({
                       ? isAr
                         ? 'نافذة تمويل ظل (-2% أوفشور • +30% سقف غسيل)'
                         : 'Shadow Finance Window (-2% Offshore • +30% Launder Cap)'
+                      : null,
+                    pharmaSynergy.pharmaTier > 0
+                      ? isAr
+                        ? `تآزر الفارما T${pharmaSynergy.pharmaTier} (+${Math.round(pharmaSynergy.launderCapBonusPct * 100)}% سقف غسيل)`
+                        : `Pharma Synergy T${pharmaSynergy.pharmaTier} (+${Math.round(pharmaSynergy.launderCapBonusPct * 100)}% Launder Cap)`
                       : null,
                   ]
                     .filter(Boolean)

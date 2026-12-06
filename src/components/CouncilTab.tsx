@@ -1,25 +1,61 @@
 import React, { useState } from 'react';
 import {
+  CheckCircle2,
   Clock,
   Crown,
+  Factory,
   Flame,
   Gavel,
   Gift,
   Handshake,
+  Shield,
   ShieldAlert,
   ShieldCheck,
   Shuffle,
   Siren,
   Skull,
   Sparkles,
+  Swords,
+  TrendingUp,
   UserCheck,
   Users,
+  XCircle,
 } from 'lucide-react';
-import { CITY_MAP } from '../data/cities';
-import { COMMODITY_MAP } from '../data/commodities';
+import { CITIES, CITY_MAP } from '../data/cities';
+import { COMMODITIES, COMMODITY_MAP } from '../data/commodities';
 import { normalizeGangState } from '../data/upgrades';
-import { AutoVoteMode, GameState, GodfatherDecree, Lang } from '../engine/types';
+import {
+  AutoVoteMode,
+  CommodityCategory,
+  ExpandedCouncilDecreeKind,
+  ExpandedDecreePayload,
+  FacilityRaidMode,
+  GameState,
+  GodfatherDecree,
+  Lang,
+} from '../engine/types';
+import {
+  COUNCIL_V2_CONFIG,
+  getActiveCouncilDecrees,
+  getCouncilLegitimacy,
+} from '../engine/councilDecrees';
+import { getModeConfig } from '../data/modes';
+import { DON_MEMBERSHIP_REQUIREMENTS, SPONSORSHIP_CONFIG } from '../data/syndicates';
+import { ASSET_BLUEPRINT_MAP } from '../data/assets';
+import {
+  WARFARE_CONFIG,
+  canRaidFacilityLocally,
+  hasValidCasusBelli,
+  isAtWar,
+  isCommissionSanctioned,
+  normalizeWarfareState,
+} from '../engine/warfare';
 import { getEffectiveLobbyCost } from '../engine/reputation';
+import {
+  checkDonRequirements,
+  isCommissionGraceActive,
+  normalizeSyndicateWorldState,
+} from '../engine/syndicates';
 import {
   UNDERWORLD_LADDER_HONOR,
   UNDERWORLD_LADDER_INFAMY,
@@ -40,14 +76,23 @@ interface Props {
   isOnline?: boolean;
   onLobby: (rivalId: string) => void;
   onDecree: (decree: GodfatherDecree, targetRivalId?: string) => void;
+  onExpandedDecree?: (kind: ExpandedCouncilDecreeKind, payload: ExpandedDecreePayload) => void;
   onSabotage?: (rivalId: string) => void;
   onSetAutoVoteMode?: (mode: AutoVoteMode) => void;
   onWashRep?: (direction: 'honor' | 'infamous') => void;
   onFamilyGift?: (rivalId: string) => void;
   onFamilyExtort?: (rivalId: string) => void;
+  onSponsorCrew?: (crewId: string) => void;
+  onSetVassalTribute?: (targetId: string, rate: number) => void;
+  onVotePetition?: (vote: 'approve' | 'reject') => void;
+  onRaidFacility?: (targetRivalId: string, facilityId: string, mode: FacilityRaidMode) => void;
+  onDemandCapitulation?: (targetRivalId: string) => void;
+  onStrongholdEliminate?: (targetRivalId: string) => void;
+  onNegotiateTruce?: (rivalId: string) => void;
+  onRespondUltimatum?: (choice: 'pay' | 'defy') => void;
 }
 
-type MafiaView = 'overview' | 'families' | 'council';
+type MafiaView = 'overview' | 'families' | 'rising' | 'council';
 
 export const CouncilTab: React.FC<Props> = ({
   state,
@@ -56,15 +101,27 @@ export const CouncilTab: React.FC<Props> = ({
   isOnline = false,
   onLobby,
   onDecree,
+  onExpandedDecree,
   onSabotage,
   onSetAutoVoteMode,
   onWashRep,
   onFamilyGift,
   onFamilyExtort,
+  onSponsorCrew,
+  onSetVassalTribute,
+  onVotePetition,
+  onRaidFacility,
+  onDemandCapitulation,
+  onStrongholdEliminate,
+  onNegotiateTruce,
+  onRespondUltimatum,
 }) => {
   const isAr = lang === 'ar';
   const [view, setView] = useState<MafiaView>('overview');
   const [targetId, setTargetId] = useState(state.rivals[0]?.id || 'marco');
+  const [decreeCityId, setDecreeCityId] = useState(state.cityId || 'miami');
+  const [decreeCommId, setDecreeCommId] = useState('cocaine');
+  const [decreeCategory, setDecreeCategory] = useState<CommodityCategory>('stimulants');
 
   const isGodfather = state.council.godfatherId === myActorId;
   const daysToElection = Math.max(0, state.council.nextElectionDay - state.day);
@@ -131,7 +188,19 @@ export const CouncilTab: React.FC<Props> = ({
       : `Requires $${UNDERWORLD_WASH_CONFIG.bloodStatementCost.toLocaleString()}`
     : '';
 
+  const synWorld = normalizeSyndicateWorldState(state.syndicateWorld, state.rivals, state.difficulty);
+  const risingCrewList = Object.values(synWorld.risingCrews);
+  const pendingPetition = synWorld.pendingPetition;
+  const modeCfg = getModeConfig(state.gameMode);
+  const warfare = normalizeWarfareState(state.warfare);
+  const raidCdLeft = Math.max(0, warfare.raidCooldownUntil - state.day);
+  const sanctioned = isCommissionSanctioned(warfare, state.day);
+  const councilLegit = getCouncilLegitimacy(state.council);
+  const activeDecrees = getActiveCouncilDecrees(state.council, state.day);
+  const atDecreeCap = activeDecrees.length >= COUNCIL_V2_CONFIG.maxActiveDecrees;
+
   const showFamilies = view === 'overview' || view === 'families';
+  const showRising = view === 'overview' || view === 'rising';
   const showCouncil = view === 'overview' || view === 'council';
 
   // Display Infamy left-to-right from Tier 5 (-1300) inward to Tier 1 (-100)
@@ -468,12 +537,19 @@ export const CouncilTab: React.FC<Props> = ({
         </div>
 
         {/* Segmented Mafia Section Switcher */}
-        <div className="grid grid-cols-3 border-t border-white/[0.07] bg-zinc-900/60">
+        <div className="grid grid-cols-2 sm:grid-cols-4 border-t border-white/[0.07] bg-zinc-900/60">
           {(
             [
-              { id: 'overview', icon: Crown, ar: 'نظرة شاملة', en: 'Overview' },
-              { id: 'families', icon: Users, ar: 'العائلات السبع', en: 'The 7 Families' },
-              { id: 'council', icon: Gavel, ar: 'مجلس العرّاب', en: 'Godfather Council' },
+              { id: 'overview', icon: Crown, ar: 'نظرة شاملة', en: 'Overview', badge: 0 },
+              { id: 'families', icon: Users, ar: `الدونات (${state.rivals.length})`, en: `Dons (${state.rivals.length})`, badge: 0 },
+              {
+                id: 'rising',
+                icon: TrendingUp,
+                ar: `العصابات الصاعدة (${risingCrewList.length})`,
+                en: `Rising Crews (${risingCrewList.length})`,
+                badge: pendingPetition ? 1 : 0,
+              },
+              { id: 'council', icon: Gavel, ar: 'مجلس العرّاب', en: 'Council', badge: 0 },
             ] as const
           ).map((tabOpt) => {
             const Icon = tabOpt.icon;
@@ -491,6 +567,11 @@ export const CouncilTab: React.FC<Props> = ({
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">{isAr ? tabOpt.ar : tabOpt.en}</span>
+                {tabOpt.badge > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-zinc-950 font-mono text-[9px] font-black animate-pulse">
+                    !
+                  </span>
+                )}
               </button>
             );
           })}
@@ -537,8 +618,44 @@ export const CouncilTab: React.FC<Props> = ({
                     {expectedVotes} / {totalSeats}
                   </div>
                 </div>
+                <div className="col-span-2 sm:col-span-1 bg-zinc-950 border border-white/[0.07] rounded-xl px-3 py-2 text-center">
+                  <div className="text-[10px] text-zinc-400">
+                    {isAr ? 'شرعية العرّاب' : 'Legitimacy'}
+                  </div>
+                  <div
+                    className={`text-sm font-black ${
+                      councilLegit <= 25
+                        ? 'text-rose-400 animate-pulse'
+                        : councilLegit <= 50
+                        ? 'text-amber-300'
+                        : 'text-emerald-400'
+                    }`}
+                  >
+                    {councilLegit}%
+                  </div>
+                </div>
               </div>
             </div>
+
+            {activeDecrees.length > 0 && (
+              <div className="pt-2.5 border-t border-amber-500/20 space-y-1.5">
+                <div className="text-[10px] font-mono font-bold text-amber-300 uppercase">
+                  {isAr
+                    ? `المراسيم النشطة (${activeDecrees.length}/${COUNCIL_V2_CONFIG.maxActiveDecrees})`
+                    : `Active Commission Decrees (${activeDecrees.length}/${COUNCIL_V2_CONFIG.maxActiveDecrees})`}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {activeDecrees.map((ad) => (
+                    <span
+                      key={ad.id}
+                      className="text-[10px] font-mono bg-amber-500/15 border border-amber-500/40 text-amber-100 px-2 py-1 rounded-lg"
+                    >
+                      ⚖ {isAr ? ad.titleAr : ad.titleEn} ({Math.max(1, ad.expiresDay - state.day)}d)
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {onSetAutoVoteMode && (
               <div
@@ -677,8 +794,258 @@ export const CouncilTab: React.FC<Props> = ({
                 </div>
               </div>
             </div>
+
+            {/* Phase 5: Godfather Council 2.0 Strategic Market & War Decrees */}
+            {onExpandedDecree && (
+              <div className="pt-3 border-t border-white/[0.08] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-black text-xs text-amber-300 flex items-center gap-1.5">
+                    <Crown className="w-3.5 h-3.5" />
+                    {isAr
+                      ? 'مراسيم السوق والسياسة العليا (Council 2.0)'
+                      : 'Strategic Market & Law Decrees (Council 2.0)'}
+                  </div>
+                  <span className="text-[10px] font-mono text-zinc-400">
+                    {isAr
+                      ? `حد أقصى مرسومان نشطان (${activeDecrees.length}/${COUNCIL_V2_CONFIG.maxActiveDecrees})`
+                      : `Max ${COUNCIL_V2_CONFIG.maxActiveDecrees} concurrent (${activeDecrees.length}/${COUNCIL_V2_CONFIG.maxActiveDecrees})`}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {/* 5. Market Embargo */}
+                  <div className="bg-zinc-900/70 border border-white/[0.07] rounded-xl p-3 space-y-2">
+                    <div className="font-bold text-amber-300 text-xs">
+                      {isAr ? '5. حظر سوق (Embargo • $12,000)' : '5. Market Embargo ($12,000)'}
+                    </div>
+                    <div className="text-[10px] text-zinc-400">
+                      {isAr ? '-55% معروض منافس • +22% سعر • +20 عطش (6 أيام • -12 شرعية)' : '-55% stock • +22% price • +20 Thirst (6d • -12 Legitimacy)'}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <select
+                        value={decreeCityId}
+                        onChange={(e) => setDecreeCityId(e.target.value)}
+                        className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-200 text-[10px]"
+                      >
+                        {CITIES.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {isAr ? c.nameAr : c.nameEn}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={decreeCommId}
+                        onChange={(e) => setDecreeCommId(e.target.value)}
+                        className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-200 text-[10px]"
+                      >
+                        {COMMODITIES.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {isAr ? c.nameAr : c.nameEn}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalCash < 12000}
+                        onClick={() =>
+                          onExpandedDecree('market_embargo', {
+                            cityId: decreeCityId,
+                            commodityId: decreeCommId,
+                          })
+                        }
+                        className="bg-amber-600 hover:bg-amber-500 disabled:opacity-35 text-white px-2.5 py-1 rounded-lg font-bold text-[10px] cursor-pointer"
+                      >
+                        {isAr ? 'حظر' : 'Enact'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 6. Cartel Price Floor */}
+                  <div className="bg-zinc-900/70 border border-white/[0.07] rounded-xl p-3 space-y-2">
+                    <div className="font-bold text-emerald-300 text-xs">
+                      {isAr ? '6. تثبيت سعر الفئة ($10,000)' : '6. Cartel Price Floor ($10,000)'}
+                    </div>
+                    <div className="text-[10px] text-zinc-400">
+                      {isAr ? '+15% سعر في الفاخرة والمواني لمدة 6 أيام (+6 شرعية)' : '+15% price in Luxury/Hubs for 6d (+6 Legitimacy)'}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <select
+                        value={decreeCategory}
+                        onChange={(e) => setDecreeCategory(e.target.value as CommodityCategory)}
+                        className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-200 text-[10px]"
+                      >
+                        <option value="cannabis">{isAr ? 'القنب' : 'Cannabis'}</option>
+                        <option value="pharma">{isAr ? 'الأدوية' : 'Pharma'}</option>
+                        <option value="hallucinogens">{isAr ? 'المهلوسات' : 'Hallucinogens'}</option>
+                        <option value="stimulants">{isAr ? 'المنشطات' : 'Stimulants'}</option>
+                        <option value="depressants">{isAr ? 'المهدئات والأفيونيات' : 'Depressants'}</option>
+                      </select>
+                      <button
+                        type="button"
+                        disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalCash < 10000}
+                        onClick={() => onExpandedDecree('price_floor', { category: decreeCategory })}
+                        className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white px-2.5 py-1 rounded-lg font-bold text-[10px] cursor-pointer"
+                      >
+                        {isAr ? 'تثبيت' : 'Enact'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 7. Precursor Quota Redirect */}
+                  <button
+                    type="button"
+                    disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalCash < 9000}
+                    onClick={() => onExpandedDecree('precursor_quota', {})}
+                    className="bg-zinc-900/70 hover:bg-zinc-900 disabled:opacity-35 border border-white/[0.07] rounded-xl p-3 text-start cursor-pointer transition space-y-1"
+                  >
+                    <div className="font-bold text-purple-300 text-xs">
+                      {isAr ? '7. توجيه حصص السلائف ($9,000)' : '7. Precursor Quota Redirect ($9,000)'}
+                    </div>
+                    <div className="text-[10px] text-zinc-400">
+                      {isAr
+                        ? '-25% سعر براميل السلائف و-15% خامات معامل الكيمياء (7 أيام • -10 شرعية)'
+                        : '-25% precursor drum cost & -15% chem lab inputs (7d • -10 Legitimacy)'}
+                    </div>
+                  </button>
+
+                  {/* 8. Syndicate Customs Corridor */}
+                  <div className="bg-zinc-900/70 border border-white/[0.07] rounded-xl p-3 space-y-2">
+                    <div className="font-bold text-sky-300 text-xs">
+                      {isAr ? '8. فتح ممر جمركي ($14,000)' : '8. Customs Corridor ($14,000)'}
+                    </div>
+                    <div className="text-[10px] text-zinc-400">
+                      {isAr ? '-30% خطر جمارك و-20% رشوة لمدة 5 أيام (+8 شرعية)' : '-30% customs risk & -20% bribe for 5d (+8 Legitimacy)'}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <select
+                        value={decreeCityId}
+                        onChange={(e) => setDecreeCityId(e.target.value)}
+                        className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-200 text-[10px]"
+                      >
+                        {CITIES.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {isAr ? c.nameAr : c.nameEn}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalCash < 14000}
+                        onClick={() => onExpandedDecree('customs_corridor', { cityId: decreeCityId })}
+                        className="bg-sky-600 hover:bg-sky-500 disabled:opacity-35 text-white px-2.5 py-1 rounded-lg font-bold text-[10px] cursor-pointer"
+                      >
+                        {isAr ? 'فتح' : 'Open'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 9 & 10: War Decrees (Active in Cartel War / Domination Mode) */}
+                  {modeCfg.councilWarDecrees && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalCash < 8000}
+                        onClick={() => onExpandedDecree('pax_mafiosa', {})}
+                        className="bg-emerald-950/35 hover:bg-emerald-950/55 disabled:opacity-35 border border-emerald-500/35 rounded-xl p-3 text-start cursor-pointer transition space-y-1"
+                      >
+                        <div className="font-bold text-emerald-300 text-xs">
+                          {isAr ? '9. هدنة المجلس العليا — Pax Mafiosa ($8,000)' : '9. Pax Mafiosa Ceasefire ($8,000)'}
+                        </div>
+                        <div className="text-[10px] text-zinc-300">
+                          {isAr
+                            ? 'توقف كل الحروب 10 أيام • +12 شرعية • +55 شرف • كسرها يخصم -300 رهبة!'
+                            : 'Halts all Blood Feuds 10d • +12 Legitimacy • +55 Honor • Breaking costs -300 Infamy!'}
+                        </div>
+                      </button>
+
+                      <div className="bg-rose-950/30 border border-rose-500/35 rounded-xl p-3 space-y-2">
+                        <div className="font-bold text-rose-300 text-xs">
+                          {isAr ? '10. عقوبة مجلس ورفع حماية ($12,000)' : '10. Commission Sanction ($12,000)'}
+                        </div>
+                        <div className="text-[10px] text-zinc-300">
+                          {isAr ? 'تمسح عروضه وتمنحك Casus Belli شريف 10 أيام (-18 شرعية)' : 'Wipes listings & grants 10d Casus Belli (-18 Legitimacy)'}
+                        </div>
+                        <div className="flex gap-1.5">
+                          <select
+                            value={targetId}
+                            onChange={(e) => setTargetId(e.target.value)}
+                            className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-200 text-[10px]"
+                          >
+                            {state.rivals.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {isAr ? r.nameAr : r.nameEn}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalCash < 12000}
+                            onClick={() => onExpandedDecree('council_sanction', { targetRivalId: targetId })}
+                            className="bg-rose-600 hover:bg-rose-500 disabled:opacity-35 text-white px-2.5 py-1 rounded-lg font-bold text-[10px] cursor-pointer"
+                          >
+                            {isAr ? 'معاقبة' : 'Sanction'}
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </>
+      )}
+
+      {/* ================= CARTEL WARFARE: PENDING ULTIMATUM & SANCTION BANNER ================= */}
+      {showFamilies && modeCfg.allowKineticWarfare && (warfare.pendingUltimatum || sanctioned) && (
+        <div className="space-y-2.5">
+          {warfare.pendingUltimatum && (
+            <div className="rounded-2xl border border-rose-500/60 bg-rose-950/35 p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-black text-rose-200 text-xs flex items-center gap-1.5">
+                    <Swords className="w-4 h-4 text-rose-400" />
+                    {isAr
+                      ? `إنذار حرب من ${warfare.pendingUltimatum.fromNameAr} (المهلة: اليوم ${warfare.pendingUltimatum.deadlineDay})`
+                      : `WAR ULTIMATUM from ${warfare.pendingUltimatum.fromNameEn} (Deadline: Day ${warfare.pendingUltimatum.deadlineDay})`}
+                  </div>
+                  <p className="text-[11px] text-rose-100/80 mt-0.5">
+                    {isAr ? warfare.pendingUltimatum.reasonAr : warfare.pendingUltimatum.reasonEn}
+                  </p>
+                </div>
+                {onRespondUltimatum && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isBlocked || totalWithChecking < warfare.pendingUltimatum.demandCash}
+                      onClick={() => onRespondUltimatum('pay')}
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-35 text-white font-bold text-xs cursor-pointer"
+                    >
+                      {isAr
+                        ? `دفع ($${warfare.pendingUltimatum.demandCash.toLocaleString()})`
+                        : `Pay ($${warfare.pendingUltimatum.demandCash.toLocaleString()})`}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBlocked}
+                      onClick={() => onRespondUltimatum('defy')}
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-35 text-white font-bold text-xs cursor-pointer"
+                    >
+                      {isAr ? 'تحدّي (حرب + Casus Belli)' : 'Defy (War + Casus Belli)'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+          {sanctioned && (
+            <div className="rounded-xl border border-rose-500/45 bg-rose-950/25 px-3.5 py-2 text-[11px] text-rose-200 font-semibold">
+              {isAr
+                ? `عقوبة مجلس نشطة حتى اليوم ${warfare.sanctionedUntilDay} بسبب خرق حصانة الوافد الجديد!`
+                : `Active Commission Sanction until Day ${warfare.sanctionedUntilDay} for violating Blood Law Grace!`}
+            </div>
+          )}
+        </div>
       )}
 
       {/* ================= THE 7 MAFIA FAMILIES ================= */}
@@ -712,6 +1079,12 @@ export const CouncilTab: React.FC<Props> = ({
               const affinity = getFamilyAlignmentAffinity(r.archetype);
               const city = CITY_MAP[r.cityId];
               const disrupted = (r.disruptedDaysLeft ?? 0) > 0;
+              const donActor = synWorld.dons[r.id];
+              const inGrace = isCommissionGraceActive(donActor, state.day);
+              const graceLeft = inGrace && donActor?.commissionGraceUntilDay
+                ? Math.max(1, donActor.commissionGraceUntilDay - state.day)
+                : 0;
+              const isMyVassal = donActor?.sponsorId === myActorId;
 
               return (
                 <div
@@ -734,6 +1107,17 @@ export const CouncilTab: React.FC<Props> = ({
                               : `Disrupted (${r.disruptedDaysLeft}d)`}
                           </span>
                         )}
+                        {inGrace && (
+                          <span className="text-[10px] font-mono bg-sky-500/20 border border-sky-500/40 text-sky-200 px-1.5 py-0.5 rounded inline-flex items-center gap-0.5">
+                            <Shield className="w-2.5 h-2.5" />
+                            {isAr ? `حصانة ${graceLeft}ي` : `Grace ${graceLeft}d`}
+                          </span>
+                        )}
+                        {isMyVassal && (
+                          <span className="text-[10px] font-mono bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 px-1.5 py-0.5 rounded">
+                            {isAr ? 'تابع لك' : 'VASSAL'}
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] text-zinc-400">
                         {isAr ? r.roleAr : r.roleEn}
@@ -751,6 +1135,25 @@ export const CouncilTab: React.FC<Props> = ({
                       </div>
                     </div>
                   </div>
+
+                  {donActor && (
+                    <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono text-zinc-300 bg-zinc-950/80 border border-white/[0.05] rounded-lg px-2 py-1">
+                      <span className="inline-flex items-center gap-1 text-rose-300">
+                        <Swords className="w-3 h-3" /> {donActor.firepower} FP
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-amber-300">
+                        <Factory className="w-3 h-3" /> {donActor.assets.length}{' '}
+                        {isAr ? 'منشأة' : 'Site(s)'}
+                      </span>
+                      {isMyVassal && (
+                        <span className="text-emerald-300">
+                          {isAr
+                            ? `ولاء ${donActor.sponsorLoyalty ?? 70}% • طموح ${donActor.ambition ?? 20}%`
+                            : `Loy ${donActor.sponsorLoyalty ?? 70}% • Amb ${donActor.ambition ?? 20}%`}
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   {r.specialtyCommodities && r.specialtyCommodities.length > 0 && (
                     <div className="flex flex-wrap gap-1">
@@ -851,11 +1254,388 @@ export const CouncilTab: React.FC<Props> = ({
                         </span>
                       </button>
                     </div>
+
+                    {/* Phase 4: Cartel Warfare Operations (Active in Domination / Cartel War Mode) */}
+                    {modeCfg.allowKineticWarfare && donActor && (
+                      <div className="pt-2 border-t border-rose-500/20 space-y-2">
+                        {(() => {
+                          const warActive = isAtWar(warfare, myActorId, r.id, state.day);
+                          const hasCb = hasValidCasusBelli(warfare, myActorId, r.id, state.day);
+                          const activeSites = donActor.assets.filter((a) => a.sealedDaysLeft <= 0);
+                          const truceCost = Math.max(
+                            WARFARE_CONFIG.truceBaseCost,
+                            Math.min(75_000, Math.round(donActor.netWorth * 0.12))
+                          );
+                          return (
+                            <>
+                              <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono">
+                                <span className="font-bold text-rose-300 flex items-center gap-1">
+                                  <Swords className="w-3 h-3" />
+                                  {isAr ? 'عمليات حرب الكارتيلات' : 'Cartel Warfare Ops'}
+                                </span>
+                                <div className="flex items-center gap-1">
+                                  {warActive && (
+                                    <span className="px-1.5 py-0.5 rounded bg-rose-600/35 text-rose-200 font-bold">
+                                      {isAr ? 'حرب نشطة' : 'AT WAR'}
+                                    </span>
+                                  )}
+                                  {hasCb && (
+                                    <span className="px-1.5 py-0.5 rounded bg-emerald-600/25 border border-emerald-500/40 text-emerald-200 font-bold">
+                                      {isAr ? 'ثأر شريف (+Honor)' : 'Casus Belli (+Honor)'}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              {activeSites.length > 0 && onRaidFacility && (
+                                <div className="space-y-1.5">
+                                  {activeSites.slice(0, 2).map((site) => {
+                                    const bp = ASSET_BLUEPRINT_MAP[site.typeId];
+                                    const siteCity = CITY_MAP[site.cityId];
+                                    const localReach = canRaidFacilityLocally(state, site.cityId);
+                                    const canRaid =
+                                      !isBlocked &&
+                                      !layingLow &&
+                                      raidCdLeft === 0 &&
+                                      localReach &&
+                                      enforcersCount >= 2;
+                                    return (
+                                      <div
+                                        key={site.id}
+                                        className="bg-zinc-950/90 border border-white/[0.06] rounded-lg p-2 space-y-1.5"
+                                      >
+                                        <div className="flex items-center justify-between text-[10px] font-mono text-zinc-300">
+                                          <span className="truncate font-bold">
+                                            {isAr ? bp?.nameAr : bp?.nameEn} ({isAr ? siteCity?.nameAr : siteCity?.nameEn})
+                                          </span>
+                                          <span className="text-amber-300 shrink-0">
+                                            {site.storedQty}u • {site.garrison}G
+                                          </span>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-1.5">
+                                          <button
+                                            type="button"
+                                            disabled={!canRaid}
+                                            title={
+                                              !localReach
+                                                ? isAr
+                                                  ? `يتطلب التواجد في ${siteCity?.nameAr} أو فتح مخزن سري هناك`
+                                                  : `Travel to ${siteCity?.nameEn} or open a local Stash House`
+                                                : ''
+                                            }
+                                            onClick={() => onRaidFacility(r.id, site.id, 'smash_grab')}
+                                            className="min-h-[30px] px-2 py-1 rounded bg-amber-600/20 hover:bg-amber-600/35 disabled:opacity-30 text-amber-200 border border-amber-500/40 font-bold text-[10px] cursor-pointer"
+                                          >
+                                            {isAr ? 'نهب سريع (Smash)' : 'Smash & Grab'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={!canRaid}
+                                            title={
+                                              !localReach
+                                                ? isAr
+                                                  ? `يتطلب التواجد في ${siteCity?.nameAr} أو فتح مخزن سري هناك`
+                                                  : `Travel to ${siteCity?.nameEn} or open a local Stash House`
+                                                : ''
+                                            }
+                                            onClick={() => onRaidFacility(r.id, site.id, 'loot_burn')}
+                                            className="min-h-[30px] px-2 py-1 rounded bg-rose-600/25 hover:bg-rose-600/40 disabled:opacity-30 text-rose-200 border border-rose-500/45 font-bold text-[10px] cursor-pointer"
+                                          >
+                                            {isAr ? 'نهب وحرق (Burn)' : 'Loot & Burn'}
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+
+                              <div className="flex flex-wrap gap-1.5">
+                                {warActive && onNegotiateTruce && (
+                                  <button
+                                    type="button"
+                                    disabled={isBlocked || totalWithChecking < truceCost}
+                                    onClick={() => onNegotiateTruce(r.id)}
+                                    className="flex-1 min-h-[30px] px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 border border-zinc-600 font-bold text-[10px] cursor-pointer"
+                                  >
+                                    {isAr ? `هدنة ($${truceCost.toLocaleString()})` : `Truce ($${truceCost.toLocaleString()})`}
+                                  </button>
+                                )}
+                                {activeSites.length === 0 && onDemandCapitulation && (
+                                  <button
+                                    type="button"
+                                    disabled={isBlocked}
+                                    onClick={() => onDemandCapitulation(r.id)}
+                                    className="flex-1 min-h-[30px] px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white font-bold text-[10px] cursor-pointer"
+                                  >
+                                    {isAr ? 'طلب استسلام وتصفية' : 'Demand Capitulation'}
+                                  </button>
+                                )}
+                                {activeSites.length === 0 && onStrongholdEliminate && (
+                                  <button
+                                    type="button"
+                                    disabled={isBlocked || layingLow || enforcersCount < 3}
+                                    onClick={() => onStrongholdEliminate(r.id)}
+                                    className="flex-1 min-h-[30px] px-2 py-1 rounded bg-rose-700 hover:bg-rose-600 disabled:opacity-30 text-white font-bold text-[10px] cursor-pointer"
+                                  >
+                                    {isAr ? 'الضربة القاضية للمقر' : 'Final Stronghold Hit'}
+                                  </button>
+                                )}
+                              </div>
+                            </>
+                          );
+                        })()}
+                      </div>
+                    )}
                   </div>
                 </div>
               );
             })}
           </div>
+
+          {synWorld.fallenSyndicates.length > 0 && (
+            <div className="pt-3 border-t border-white/[0.06] space-y-1.5">
+              <div className="text-[11px] font-bold text-zinc-400">
+                {isAr
+                  ? `سجل العائلات الساقطة (${synWorld.fallenSyndicates.length})`
+                  : `Fallen Syndicates Archive (${synWorld.fallenSyndicates.length})`}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {synWorld.fallenSyndicates.map((f) => (
+                  <span
+                    key={f.id}
+                    className="text-[10px] font-mono bg-zinc-900/90 border border-zinc-800 text-zinc-400 px-2 py-1 rounded-lg"
+                  >
+                    ☠ {isAr ? f.nameAr : f.nameEn} (D{f.eliminatedDay})
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================= RISING STREET CREWS & COMMISSION PETITIONS ================= */}
+      {showRising && (
+        <div className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-black text-sm text-zinc-100 flex items-center gap-1.5">
+              <TrendingUp className="w-4 h-4 text-emerald-400" />
+              {isAr
+                ? 'العصابات الصاعدة وتصويت الانضمام للمجلس'
+                : 'Rising Street Crews & Commission Admissions'}
+            </h3>
+            <span className="text-[11px] font-mono text-zinc-400">
+              {isAr
+                ? `شروط الـ Don: $${DON_MEMBERSHIP_REQUIREMENTS.minNetWorth.toLocaleString()} • ${DON_MEMBERSHIP_REQUIREMENTS.minFirepower} FP • ${DON_MEMBERSHIP_REQUIREMENTS.minAssets}+ منشأة • ${DON_MEMBERSHIP_REQUIREMENTS.minSurvivalDays}+ يوم`
+                : `Don Reqs: $${DON_MEMBERSHIP_REQUIREMENTS.minNetWorth.toLocaleString()} • ${DON_MEMBERSHIP_REQUIREMENTS.minFirepower} FP • ${DON_MEMBERSHIP_REQUIREMENTS.minAssets}+ Site • ${DON_MEMBERSHIP_REQUIREMENTS.minSurvivalDays}+d`}
+            </span>
+          </div>
+
+          {pendingPetition && (
+            <div className="rounded-xl border border-amber-500/50 bg-amber-950/30 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-black text-amber-200 text-xs flex items-center gap-1.5">
+                    <Gavel className="w-4 h-4 text-amber-400" />
+                    {isAr
+                      ? `طلب انضمام للمجلس: ${pendingPetition.crewNameAr}`
+                      : `Commission Membership Petition: ${pendingPetition.crewNameEn}`}
+                  </div>
+                  <p className="text-[11px] text-amber-100/80 mt-0.5">
+                    {isAr
+                      ? `استوفت العصابة كل شروط الـ Don. يتطلب القبول أغلبية صارمة (${pendingPetition.requiredVotes} من ${pendingPetition.totalVoters} أصوات).`
+                      : `Crew satisfied all Don requirements. Admission requires a strict majority (${pendingPetition.requiredVotes}/${pendingPetition.totalVoters} votes).`}
+                  </p>
+                </div>
+                {onVotePetition && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isBlocked}
+                      onClick={() => onVotePetition('approve')}
+                      className="min-h-[36px] flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white font-bold text-xs cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {isAr ? 'موافقة (قبول)' : 'Approve Seat'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBlocked}
+                      onClick={() => onVotePetition('reject')}
+                      className="min-h-[36px] flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-35 text-white font-bold text-xs cursor-pointer"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      {isAr ? 'رفض (15ي)' : 'Reject (15d)'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {risingCrewList.length === 0 ? (
+            <div className="text-xs text-zinc-500 italic py-4 text-center">
+              {isAr
+                ? 'لا توجد عصابات صاعدة نشطة حاليًا.'
+                : 'No active Rising Street Crews at the moment.'}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {risingCrewList.map((crew) => {
+                const req = checkDonRequirements(crew, state.day);
+                const city = CITY_MAP[crew.homeCityId];
+                const isSponsoredByMe = crew.sponsorId === myActorId;
+                const canSponsor =
+                  !isBlocked &&
+                  !layingLow &&
+                  !crew.sponsorId &&
+                  totalWithChecking >= SPONSORSHIP_CONFIG.sponsorCost;
+                const rebelDanger =
+                  isSponsoredByMe &&
+                  (crew.ambition ?? 0) >= SPONSORSHIP_CONFIG.betrayalWarningAmbition &&
+                  (crew.sponsorLoyalty ?? 100) <= SPONSORSHIP_CONFIG.betrayalWarningLoyalty;
+
+                return (
+                  <div
+                    key={crew.id}
+                    className={`bg-zinc-900/70 border rounded-xl p-3.5 space-y-2.5 ${
+                      rebelDanger
+                        ? 'border-rose-500/60'
+                        : isSponsoredByMe
+                        ? 'border-emerald-500/40'
+                        : 'border-white/[0.07]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-zinc-100 flex flex-wrap items-center gap-1.5">
+                          <span>{isAr ? crew.nameAr : crew.nameEn}</span>
+                          {isSponsoredByMe && (
+                            <span className="text-[10px] font-mono bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 px-1.5 py-0.5 rounded">
+                              {isAr ? 'تحت رعايتك' : 'SPONSORED'}
+                            </span>
+                          )}
+                          {rebelDanger && (
+                            <span className="text-[10px] font-mono bg-rose-600/30 border border-rose-500/50 text-rose-200 px-1.5 py-0.5 rounded animate-pulse">
+                              {isAr ? 'خطر انقلاب!' : 'REBELLION RISK!'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-zinc-400">
+                          {isAr ? crew.roleAr : crew.roleEn}
+                        </div>
+                      </div>
+                      <div className="text-end font-mono">
+                        <div className="text-emerald-400 font-bold">
+                          ${crew.netWorth.toLocaleString()}
+                        </div>
+                        <div className="text-[10px] text-zinc-500">
+                          {city ? (isAr ? city.nameAr : city.nameEn) : crew.homeCityId}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5 text-[10px] font-mono">
+                      <div
+                        className={`px-2 py-1 rounded border ${
+                          req.meetsNetWorth
+                            ? 'bg-emerald-950/40 border-emerald-500/35 text-emerald-300'
+                            : 'bg-zinc-950 border-white/[0.06] text-zinc-400'
+                        }`}
+                      >
+                        {req.meetsNetWorth ? '✓' : '○'} NW: ${(crew.netWorth / 1000).toFixed(0)}K / 250K
+                      </div>
+                      <div
+                        className={`px-2 py-1 rounded border ${
+                          req.meetsFirepower
+                            ? 'bg-emerald-950/40 border-emerald-500/35 text-emerald-300'
+                            : 'bg-zinc-950 border-white/[0.06] text-zinc-400'
+                        }`}
+                      >
+                        {req.meetsFirepower ? '✓' : '○'} FP: {crew.firepower} / {DON_MEMBERSHIP_REQUIREMENTS.minFirepower}
+                      </div>
+                      <div
+                        className={`px-2 py-1 rounded border ${
+                          req.meetsAssets
+                            ? 'bg-emerald-950/40 border-emerald-500/35 text-emerald-300'
+                            : 'bg-zinc-950 border-white/[0.06] text-zinc-400'
+                        }`}
+                      >
+                        {req.meetsAssets ? '✓' : '○'} {isAr ? 'منشآت:' : 'Sites:'} {req.activeAssetsCount} / 1
+                      </div>
+                      <div
+                        className={`px-2 py-1 rounded border ${
+                          req.meetsDays
+                            ? 'bg-emerald-950/40 border-emerald-500/35 text-emerald-300'
+                            : 'bg-zinc-950 border-white/[0.06] text-zinc-400'
+                        }`}
+                      >
+                        {req.meetsDays ? '✓' : '○'} {isAr ? 'صمود:' : 'Age:'} {req.daysActive} / {DON_MEMBERSHIP_REQUIREMENTS.minSurvivalDays}d
+                      </div>
+                    </div>
+
+                    <div className="text-[11px] text-zinc-400 italic">
+                      {isAr ? crew.lastActionAr : crew.lastActionEn}
+                    </div>
+
+                    {isSponsoredByMe ? (
+                      <div className="pt-2 border-t border-white/[0.06] space-y-2">
+                        <div className="flex items-center justify-between text-[11px] font-mono">
+                          <span className="text-emerald-300">
+                            {isAr ? `الولاء: ${crew.sponsorLoyalty ?? 75}%` : `Loyalty: ${crew.sponsorLoyalty ?? 75}%`}
+                          </span>
+                          <span className={(crew.ambition ?? 0) >= 65 ? 'text-rose-400 font-bold' : 'text-amber-300'}>
+                            {isAr ? `الطموح: ${crew.ambition ?? 20}%` : `Ambition: ${crew.ambition ?? 20}%`}
+                          </span>
+                        </div>
+                        {onSetVassalTribute && (
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] text-zinc-400">
+                              {isAr ? 'الإتاوة:' : 'Tribute:'}
+                            </span>
+                            {SPONSORSHIP_CONFIG.tributeRates.map((rate) => {
+                              const active = Math.abs((crew.tributeRate ?? 0.12) - rate) < 0.01;
+                              return (
+                                <button
+                                  key={rate}
+                                  type="button"
+                                  onClick={() => onSetVassalTribute(crew.id, rate)}
+                                  className={`px-2 py-1 rounded text-[10px] font-mono font-bold border cursor-pointer ${
+                                    active
+                                      ? 'bg-emerald-600 text-white border-emerald-400'
+                                      : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:border-zinc-600'
+                                  }`}
+                                >
+                                  {Math.round(rate * 100)}%
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      onSponsorCrew && !crew.sponsorId && (
+                        <div className="pt-2 border-t border-white/[0.06]">
+                          <button
+                            type="button"
+                            disabled={!canSponsor}
+                            onClick={() => onSponsorCrew(crew.id)}
+                            className="w-full min-h-[34px] flex items-center justify-center gap-1.5 bg-emerald-600/20 hover:bg-emerald-600/35 disabled:opacity-35 text-emerald-200 border border-emerald-500/40 px-3 py-1.5 rounded-lg font-bold text-[11px] cursor-pointer"
+                          >
+                            <Handshake className="w-3.5 h-3.5" />
+                            {isAr
+                              ? `رعاية وتبنّي ($${SPONSORSHIP_CONFIG.sponsorCost.toLocaleString()})`
+                              : `Sponsor Crew ($${SPONSORSHIP_CONFIG.sponsorCost.toLocaleString()})`}
+                          </button>
+                        </div>
+                      )
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

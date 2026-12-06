@@ -96,6 +96,7 @@ import {
   getPlayerHeatFloor,
 } from '../src/engine/heatOps';
 import { getActiveFirepower, resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
+import { normalizeSyndicateWorldState } from '../src/engine/syndicates';
 import { castElectionVote, issueGodfatherDecree, lobbyRival } from '../src/engine/council';
 import {
   assignAssetGarrison,
@@ -602,6 +603,98 @@ function checkStateInvariants(
   }
   if (g.enforcers === 0 && (activeFp > 0 || escortFp > 0)) {
     emit('FIREPOWER_PARITY', 'P1_BUG', `0 enforcers yet activeFp=${activeFp} escortFp=${escortFp}`);
+  }
+
+  // 19. Phase 2 SyndicateWorld Actor-Agnostic Integrity (dons <-> rivals parity, bounds, ownerId)
+  if (state.syndicateWorld) {
+    const sw = normalizeSyndicateWorldState(state.syndicateWorld, state.rivals, state.difficulty);
+    for (const r of state.rivals) {
+      if (!sw.dons[r.id]) {
+        emit('SYNDICATE_WORLD_DESYNC', 'P1_BUG', `Rival ${r.id} missing from syndicateWorld.dons`);
+      }
+    }
+    for (const actor of [...Object.values(sw.dons), ...Object.values(sw.risingCrews)]) {
+      if (
+        !Number.isFinite(actor.netWorth) ||
+        actor.netWorth < 0 ||
+        actor.firepower < 0 ||
+        actor.loyalty < 0 ||
+        actor.loyalty > 100 ||
+        (actor.ambition !== undefined && (actor.ambition < 0 || actor.ambition > 100))
+      ) {
+        emit(
+          'SYNDICATE_WORLD_DESYNC',
+          'P1_BUG',
+          `Actor ${actor.id} out-of-range: nw=${actor.netWorth} fp=${actor.firepower} loy=${actor.loyalty} amb=${actor.ambition}`
+        );
+      }
+      for (const a of actor.assets) {
+        if (a.ownerId !== actor.id) {
+          emit('SYNDICATE_WORLD_DESYNC', 'P1_BUG', `Asset ${a.id} ownerId=${a.ownerId} != ${actor.id}`);
+        }
+      }
+    }
+  }
+
+  // 20. Phase 3 MarketControl & Monopoly Share Invariants (valid IDs, 0..100 bounds, sum <= 100.5)
+  if (state.marketControl) {
+    for (const [cid, items] of Object.entries(state.marketControl)) {
+      if (!CITY_MAP[cid]) {
+        emit('MARKET_CONTROL_INVARIANT', 'P1_BUG', `Invalid cityId in marketControl: ${cid}`);
+        continue;
+      }
+      for (const [comId, entry] of Object.entries(items || {})) {
+        if (!COMMODITY_MAP[comId]) {
+          emit('MARKET_CONTROL_INVARIANT', 'P1_BUG', `Invalid commodityId in marketControl: ${comId}`);
+          continue;
+        }
+        let sum = 0;
+        for (const [aid, sh] of Object.entries(entry.shares || {})) {
+          if (!Number.isFinite(sh) || sh < 0 || sh > 100) {
+            emit('MARKET_CONTROL_INVARIANT', 'P0_BUG', `Invalid share ${cid}.${comId}.${aid}=${sh}`);
+          }
+          sum += sh;
+        }
+        if (sum > 100.5) {
+          emit('MARKET_CONTROL_INVARIANT', 'P1_BUG', `Market share sum overflow ${cid}.${comId}=${sum.toFixed(1)}%`);
+        }
+      }
+    }
+  }
+
+  // 21. Phase 4 CartelWarfare Invariants (valid bounds, no self-war, valid ultimatum cash)
+  if (state.warfare) {
+    for (const w of state.warfare.activeWars || []) {
+      if (w.actorA === w.actorB || w.casualtiesA < 0 || w.casualtiesB < 0) {
+        emit('WARFARE_INVARIANT', 'P1_BUG', `Corrupt war record ${w.id}: ${w.actorA} vs ${w.actorB}`);
+      }
+    }
+    if (
+      state.warfare.pendingUltimatum &&
+      (!Number.isFinite(state.warfare.pendingUltimatum.demandCash) ||
+        state.warfare.pendingUltimatum.demandCash <= 0)
+    ) {
+      emit('WARFARE_INVARIANT', 'P1_BUG', `Invalid ultimatum cash ${state.warfare.pendingUltimatum.demandCash}`);
+    }
+  }
+
+  // 22. Phase 5 Council 2.0 Invariants (Legitimacy 0..100, activeDecrees cap <= 4)
+  if (state.council) {
+    if (
+      state.council.legitimacy !== undefined &&
+      (!Number.isFinite(state.council.legitimacy) ||
+        state.council.legitimacy < 0 ||
+        state.council.legitimacy > 100)
+    ) {
+      emit('COUNCIL_V2_INVARIANT', 'P1_BUG', `Out-of-range council legitimacy=${state.council.legitimacy}`);
+    }
+    if (Array.isArray(state.council.activeDecrees) && state.council.activeDecrees.length > 4) {
+      emit(
+        'COUNCIL_V2_INVARIANT',
+        'P1_BUG',
+        `activeDecrees overflow: ${state.council.activeDecrees.length}`
+      );
+    }
   }
 
   return localHits;

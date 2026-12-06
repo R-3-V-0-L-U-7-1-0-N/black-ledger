@@ -36,6 +36,8 @@ import {
 } from './reputation';
 import { recordLedger } from './ledger';
 import { isLayingLow } from './heatOps';
+import { getCouncilPrecursorModifiers } from './councilDecrees';
+import { applySabotageMarketShareHit } from './monopoly';
 import { shiftUnderworldRep } from './underworld';
 
 /** Organic agricultural produce that gradually loses freshness in long storage (refined powders/vials are stable). */
@@ -230,7 +232,10 @@ function spendAnyCash(
 
 // === 1. Stash House Actions ===
 
-export function openOrUpgradeStashHouse(state: GameState): GameState {
+export function openOrUpgradeStashHouse(
+  state: GameState,
+  actorId: string = 'player'
+): GameState {
   if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
   const houses = state.stashHouses || {};
   const existing = houses[state.cityId];
@@ -249,6 +254,7 @@ export function openOrUpgradeStashHouse(state: GameState): GameState {
     capacity: nextTier.capacity,
     dailyUpkeep: nextTier.upkeep,
     items: existing ? { ...existing.items } : {},
+    ownerId: existing?.ownerId || actorId,
   };
 
   const nextState = pushEcoLog(
@@ -805,11 +811,17 @@ export function peakDumpStash(state: GameState, commodityId: string, actorId: st
 
 // === 2. Chemical Precursors ===
 
-export function buyPrecursors(state: GameState, drums: number): GameState {
+export function buyPrecursors(
+  state: GameState,
+  drums: number,
+  actorId: string = 'player'
+): GameState {
   const safeDrums = safePosInt(drums);
   if (safeDrums <= 0 || state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
-  const unitPrice = getPrecursorCityPrice(state.cityId);
-  if (!unitPrice) return state;
+  const baseUnitPrice = getPrecursorCityPrice(state.cityId);
+  if (!baseUnitPrice) return state;
+  const quotaMod = getCouncilPrecursorModifiers(state.council, actorId, state.day);
+  const unitPrice = Math.max(50, Math.round(baseUnitPrice * quotaMod.buyMult));
 
   const current = state.precursors || 0;
   const actualDrums = Math.min(safeDrums, Math.max(0, 500 - current));
@@ -1241,6 +1253,14 @@ export function sabotageRivalSupply(
 
   const nextSabHeat = Math.min(100, Math.round((state.heat + 7) * 10) / 10);
   const sabHeatDelta = Math.round((nextSabHeat - state.heat) * 10) / 10;
+  const nextMarketControl = applySabotageMarketShareHit(
+    state.marketControl,
+    targetCity,
+    rival.specialtyCommodities || ['cocaine', 'hashish'],
+    rivalId,
+    actorId
+  );
+
   const nextState = pushEcoLog(
     {
       ...state,
@@ -1251,6 +1271,7 @@ export function sabotageRivalSupply(
       rivals: nextRivals,
       thirst: nextThirst,
       wholesaleListings: nextListings,
+      marketControl: nextMarketControl,
     },
     'warn',
     `ضربة إمداد ناجحة ضد ${rival.nameAr} ($${cost.toLocaleString()})! توقفت شحناته لـ 4 أيام وبدأ السوق يعطش!`,
@@ -1478,9 +1499,31 @@ export function processLivingEconomyTick(
         const buyChance =
           l.priceTier === 'undercut' ? 0.85 : l.priceTier === 'market' ? 0.58 : 0.34;
         const purityBonus = l.purity > 1.05 ? 0.14 : 0;
+
+        // Grand Economy 3.0: Couple Wholesale demand speed directly to live Street Thirst, Saturation & Events
+        const wlCity = CITY_MAP[l.cityId];
+        const wlItem = COMMODITY_MAP[l.commodityId];
+        const wlThirst = nextThirst[l.cityId]?.[l.commodityId] ?? 0;
+        const wlSat = nextSaturation[l.cityId]?.[l.commodityId] ?? 0;
+        const wlEv = getCityMarketEventModifiers(state.mapEvents, l.cityId, l.commodityId);
+        let streetCouplingDelta = 0;
+        if (wlThirst >= 40) streetCouplingDelta += 0.15;
+        if (wlEv.priceMult > 1.1) streetCouplingDelta += 0.1;
+        if (wlSat >= 0.25) streetCouplingDelta -= wlSat >= 0.45 ? 0.28 : 0.18;
+        if (wlCity && wlItem) {
+          const liveStreetEst =
+            wlItem.basePrice *
+            getCommodityCityPriceMult(wlCity, l.commodityId) *
+            Math.max(0.35, 1 - wlSat) *
+            (l.purity || 1);
+          if (l.unitPrice > liveStreetEst * 1.35) {
+            streetCouplingDelta -= 0.18;
+          }
+        }
+
         const effectiveBuyChance = Math.max(
           0.15,
-          Math.min(0.95, buyChance + purityBonus + repFx.wholesaleSaleBonus)
+          Math.min(0.95, buyChance + purityBonus + repFx.wholesaleSaleBonus + streetCouplingDelta)
         );
 
         if (rBuy.value < effectiveBuyChance) {

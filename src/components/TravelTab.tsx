@@ -16,6 +16,7 @@ import { CityType, GameState, Lang } from '../engine/types';
 import {
   calculateCustomsRisk,
   doesCustomsBribeApply,
+  getCargoMaskingAssessment,
   getCargoUsed,
   getCustomsBribeCost,
   getHeatEffects,
@@ -179,6 +180,28 @@ export const TravelTab: React.FC<Props> = ({
                       {isAr ? 'جواز مزوّر ✓' : 'FAKE PASSPORT ✓'}
                     </span>
                   )}
+                  {(() => {
+                    const mask = getCargoMaskingAssessment(state.inventory);
+                    if (mask.active) {
+                      return (
+                        <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-teal-500/15 border border-teal-500/40 text-teal-200">
+                          {isAr
+                            ? `تمويه جمركي نشط: −${mask.reductionPct}% خطر`
+                            : `CARGO MASKING: −${mask.reductionPct}% RISK`}
+                        </span>
+                      );
+                    }
+                    if (mask.hotWeight > 0) {
+                      return (
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-zinc-800/80 border border-white/[0.08] text-zinc-400">
+                          {isAr
+                            ? `تمويه جمركي: أضف ${Math.max(0, Math.ceil(mask.requiredDecoyWeight - mask.decoyWeight))}w غطاء (قنب/أدوية)`
+                            : `Masking: add ${Math.max(0, Math.ceil(mask.requiredDecoyWeight - mask.decoyWeight))}w decoy cover`}
+                        </span>
+                      );
+                    }
+                    return null;
+                  })()}
                   {(heatFx.internationalBlocked || isWantedNoFlyActive(state)) &&
                     !state.gang.hasFakePassport && (
                       <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/40 text-rose-300">

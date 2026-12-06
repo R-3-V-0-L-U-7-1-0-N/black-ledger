@@ -26,6 +26,10 @@ import {
   CartelPricingPolicy,
   DifficultyLevel,
   DurationMode,
+  ExpandedCouncilDecreeKind,
+  ExpandedDecreePayload,
+  FacilityRaidMode,
+  GameMode,
   GameState,
   InputContractType,
   Lang,
@@ -54,10 +58,24 @@ import {
 } from './engine/turnProcessor';
 import {
   castElectionVote,
+  issueExpandedCouncilDecree,
   issueGodfatherDecree,
   lobbyRival,
   setAutoVoteMode,
 } from './engine/council';
+import {
+  setVassalTributeRate,
+  sponsorRisingCrew,
+  voteOnMembershipPetition,
+} from './engine/syndicates';
+import { setCityCartelPolicy } from './engine/monopoly';
+import {
+  demandSyndicateCapitulation,
+  executeStrongholdElimination,
+  negotiateWarTruce,
+  raidRivalFacility,
+  respondToUltimatum,
+} from './engine/warfare';
 import {
   breakCD,
   buyBond,
@@ -247,6 +265,7 @@ export default function App() {
   const [pendingNewGame, setPendingNewGame] = useState<{
     mode: DurationMode;
     diff?: DifficultyLevel;
+    gameMode?: GameMode;
   } | null>(null);
   const [localSandbox, setLocalSandbox] = useState(false);
   const [sandboxEverUsed, setSandboxEverUsed] = useState<boolean>(() => {
@@ -952,22 +971,33 @@ export default function App() {
     setLocalState((s) => surrenderGame(s));
   };
 
-  const startFreshRun = (mode: DurationMode, diff?: DifficultyLevel) => {
+  const startFreshRun = (mode: DurationMode, diff?: DifficultyLevel, gameMode?: GameMode) => {
     if (mpRoom) handleLeaveRoom();
     const targetDiff = diff || localState.difficulty || 'medium';
-    setLocalState(createInitialState(mode, undefined, targetDiff));
+    const targetGameMode = gameMode || localState.gameMode || 'tycoon';
+    setLocalState(createInitialState(mode, undefined, targetDiff, targetGameMode));
     setSandboxEverUsed(localSandbox);
     setPendingNewGame(null);
     stopAutoEndDay();
     setTab('market');
   };
 
-  const handleNewGame = (mode: DurationMode, diff?: DifficultyLevel) => {
+  const handleNewGame = (mode: DurationMode, diff?: DifficultyLevel, gameMode?: GameMode) => {
     if (!mpRoom && localState.day > 1 && !localState.gameOver) {
-      setPendingNewGame({ mode, diff });
+      setPendingNewGame({ mode, diff, gameMode });
       return;
     }
-    startFreshRun(mode, diff);
+    startFreshRun(mode, diff, gameMode);
+  };
+
+  const handleChangeGameMode = (newGameMode: GameMode) => {
+    if (mpRoom) return;
+    if (newGameMode === (localState.gameMode || 'tycoon')) return;
+    if (localState.day > 1 && !localState.gameOver) {
+      setPendingNewGame({ mode: localState.durationMode, diff: localState.difficulty, gameMode: newGameMode });
+      return;
+    }
+    startFreshRun(localState.durationMode, localState.difficulty, newGameMode);
   };
 
   const handleLoadSave = (envelope: SaveEnvelope) => {
@@ -1218,6 +1248,7 @@ export default function App() {
         onOpenSandbox={() => setSandboxPanelOpen(true)}
         onOpenMultiplayer={() => setMpModalOpen(true)}
         onChangeDifficulty={handleChangeDifficulty}
+        onChangeGameMode={handleChangeGameMode}
         onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
         tutorialActive={tutorialChapterId !== null}
         tutorialCompletedCount={tutorialProgress.completedChapterIds.length}
@@ -1230,6 +1261,13 @@ export default function App() {
         onOpenHeat={() => setHeatModalOpen(true)}
         onOpenLaw={() => handleSelectTab('law', true)}
         onOpenMafia={() => handleSelectTab('council', true)}
+        onNavigateAlert={(route) => {
+          if (route === 'heat_modal') {
+            setHeatModalOpen(true);
+            return;
+          }
+          handleSelectTab(route, true);
+        }}
         onNewGame={(mode) => handleNewGame(mode)}
         onPayDebt={(amt) => {
           SFX.cash();
@@ -1386,6 +1424,14 @@ export default function App() {
                 if (mpRoom) emitMp('cartel_set_policy', { policy });
                 else setLocalState((s) => setCartelPolicy(s, policy));
               }}
+              onSetCityCartelPolicy={
+                mpRoom
+                  ? undefined
+                  : (cityId: string, policy: CartelPricingPolicy) => {
+                      SFX.pager();
+                      setLocalState((s) => setCityCartelPolicy(s, cityId, policy));
+                    }
+              }
               onBuyPrecursors={(drums) => {
                 SFX.cash();
                 if (mpRoom) emitMp('buy_precursors', { drums });
@@ -1617,6 +1663,16 @@ export default function App() {
                 if (mpRoom) emitMp('council_decree', { decree, targetRivalId });
                 else applyLocalWithBankruptcy((s) => issueGodfatherDecree(s, decree, targetRivalId));
               }}
+              onExpandedDecree={
+                mpRoom
+                  ? undefined
+                  : (kind: ExpandedCouncilDecreeKind, payload: ExpandedDecreePayload) => {
+                      SFX.pager();
+                      applyLocalWithBankruptcy((s) =>
+                        issueExpandedCouncilDecree(s, kind, payload, 'player')
+                      );
+                    }
+              }
               onSabotage={(rivalId) => {
                 SFX.danger();
                 if (mpRoom) emitMp('council_sabotage', { rivalId });
@@ -1638,6 +1694,75 @@ export default function App() {
                 if (mpRoom) emitMp('mafia_family_extort', { rivalId });
                 else applyLocalWithBankruptcy((s) => executeFamilyExtort(s, rivalId));
               }}
+              onSponsorCrew={
+                mpRoom
+                  ? undefined
+                  : (crewId) => {
+                      SFX.cash();
+                      applyLocalWithBankruptcy((s) => sponsorRisingCrew(s, crewId, 'player'));
+                    }
+              }
+              onSetVassalTribute={
+                mpRoom
+                  ? undefined
+                  : (targetId, rate) => {
+                      applyLocalWithBankruptcy((s) => setVassalTributeRate(s, targetId, rate, 'player'));
+                    }
+              }
+              onVotePetition={
+                mpRoom
+                  ? undefined
+                  : (vote) => {
+                      SFX.pager();
+                      applyLocalWithBankruptcy((s) => voteOnMembershipPetition(s, vote, 'player'));
+                    }
+              }
+              onRaidFacility={
+                mpRoom
+                  ? undefined
+                  : (targetRivalId: string, facilityId: string, mode: FacilityRaidMode) => {
+                      SFX.danger();
+                      applyLocalWithBankruptcy((s) =>
+                        raidRivalFacility(s, targetRivalId, facilityId, mode, 'player')
+                      );
+                    }
+              }
+              onDemandCapitulation={
+                mpRoom
+                  ? undefined
+                  : (targetRivalId: string) => {
+                      SFX.cash();
+                      applyLocalWithBankruptcy((s) =>
+                        demandSyndicateCapitulation(s, targetRivalId, 'player')
+                      );
+                    }
+              }
+              onStrongholdEliminate={
+                mpRoom
+                  ? undefined
+                  : (targetRivalId: string) => {
+                      SFX.danger();
+                      applyLocalWithBankruptcy((s) =>
+                        executeStrongholdElimination(s, targetRivalId, 'player')
+                      );
+                    }
+              }
+              onNegotiateTruce={
+                mpRoom
+                  ? undefined
+                  : (rivalId: string) => {
+                      SFX.cash();
+                      applyLocalWithBankruptcy((s) => negotiateWarTruce(s, rivalId, 'player'));
+                    }
+              }
+              onRespondUltimatum={
+                mpRoom
+                  ? undefined
+                  : (choice: 'pay' | 'defy') => {
+                      SFX.pager();
+                      applyLocalWithBankruptcy((s) => respondToUltimatum(s, choice, 'player'));
+                    }
+              }
             />
           )}
 
@@ -2162,7 +2287,7 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => startFreshRun(pendingNewGame.mode, pendingNewGame.diff)}
+                  onClick={() => startFreshRun(pendingNewGame.mode, pendingNewGame.diff, pendingNewGame.gameMode)}
                   className="min-h-[42px] bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-black cursor-pointer"
                 >
                   {isAr ? 'تجاهل والبدء' : 'Discard & Start'}

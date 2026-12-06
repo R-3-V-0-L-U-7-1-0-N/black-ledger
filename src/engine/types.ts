@@ -4,6 +4,8 @@ export type DurationMode = '30d' | '90d' | '180d' | '1y' | '5y' | '10y' | 'endle
 
 export type DifficultyLevel = 'easy' | 'medium' | 'hard' | 'legendary';
 
+export type GameMode = 'tycoon' | 'domination';
+
 export type CommodityCategory =
   | 'cannabis'
   | 'pharma'
@@ -212,6 +214,7 @@ export interface ProductionAsset {
   mothballed: boolean;
   sealedDaysLeft: number; // > 0 if temporarily sealed after a raid
   investedCapEx: number; // Cumulative CapEx for 55% liquidation value
+  ownerId?: string; // Actor-agnostic owner ('player', AI rival id, or online playerId)
 }
 
 export type MarketItemStatus = 'normal' | 'shortage' | 'crackdown' | 'surplus';
@@ -232,6 +235,22 @@ export interface MarketPriceEntry {
 // === Living Economy (Golden Architecture) ===
 export type CartelPricingPolicy = 'undercut' | 'balanced' | 'squeeze';
 
+export interface MarketControlEntry {
+  /** Actor-agnostic market share map (actorId -> 0..100, sum <= 100) */
+  shares: Record<string, number>;
+  /** Dominant controller (>= 50% share), or null if contested */
+  controllerId: string | null;
+}
+
+export interface PhysicalSupplyProfile {
+  /** 0.25 (Artisanal Baseline floor) to 1.45 (industrial boom) */
+  supplyIndex: number;
+  stockMult: number;
+  priceMult: number;
+  activeSites: number;
+  disruptedSites: number;
+}
+
 export type WholesalePriceTier = 'undercut' | 'market' | 'premium';
 
 export interface StashItem {
@@ -247,6 +266,7 @@ export interface CityStashHouse {
   capacity: number; // weight units (350 -> 750 -> 1400)
   dailyUpkeep: number;
   items: Record<string, StashItem>;
+  ownerId?: string; // Actor-agnostic owner ('player', AI rival id, or online playerId)
 }
 
 export interface WholesaleListing {
@@ -361,7 +381,185 @@ export type GodfatherDecree =
   | 'bribe_precinct'
   | 'martial_law';
 
+// === Phase 5 (Black Ledger 2.0): Godfather Council 2.0 Expanded Decrees & Legitimacy ===
+export type ExpandedCouncilDecreeKind =
+  | 'market_embargo'
+  | 'price_floor'
+  | 'precursor_quota'
+  | 'customs_corridor'
+  | 'pax_mafiosa'
+  | 'council_sanction';
+
+export interface ActiveCouncilDecree {
+  id: string;
+  kind: ExpandedCouncilDecreeKind;
+  issuedBy: string;
+  issuedDay: number;
+  expiresDay: number;
+  cityId?: string;
+  commodityId?: string;
+  category?: CommodityCategory;
+  targetRivalId?: string;
+  titleAr: string;
+  titleEn: string;
+}
+
+export interface ExpandedDecreePayload {
+  cityId?: string;
+  commodityId?: string;
+  category?: CommodityCategory;
+  targetRivalId?: string;
+}
+
 export type AutoVoteMode = 'manual' | 'self' | 'random';
+
+// === Phase 2 (Black Ledger 2.0): Actor-Agnostic Syndicate Entities & Rising Crews ===
+export type SyndicateTier = 'don' | 'rising';
+
+export interface SyndicateActor {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  roleAr: string;
+  roleEn: string;
+  archetype: RivalArchetype;
+  tier: SyndicateTier;
+  isHuman: boolean;
+  cityId: string;
+  homeCityId: string;
+  specialtyCommodities: string[];
+  cash: number;
+  netWorth: number;
+  firepower: number;
+  enforcers: number;
+  loyalty: number;
+  underworldScore: number;
+  influence: number;
+  relation: number;
+  bribedForElection: boolean;
+  disruptedDaysLeft: number;
+  assets: ProductionAsset[];
+  bankruptDays: number;
+  foundedDay: number;
+  joinedCommissionDay?: number;
+  /** 14-day Blood Law protection upon joining the Commission */
+  commissionGraceUntilDay?: number;
+  /** Patronage / Vassalage tracking ('player', another Don id, or null) */
+  sponsorId?: string | null;
+  sponsorLoyalty?: number;
+  ambition?: number;
+  tributeRate?: number;
+  /** 15-day cooldown after a rejected Commission membership petition */
+  nextPetitionDay?: number;
+  lastActionAr: string;
+  lastActionEn: string;
+}
+
+export interface FallenSyndicate {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  archetype: RivalArchetype;
+  homeCityId: string;
+  eliminatedDay: number;
+  reasonAr: string;
+  reasonEn: string;
+}
+
+export interface CommissionPetition {
+  id: string;
+  crewId: string;
+  crewNameAr: string;
+  crewNameEn: string;
+  proposedDay: number;
+  expiresDay: number;
+  requiredVotes: number;
+  totalVoters: number;
+  playerVote?: 'approve' | 'reject' | null;
+}
+
+// === Phase 4 (Black Ledger 2.0): Cartel Warfare, Casus Belli & Rational Blood Feuds ===
+export type FacilityRaidMode = 'smash_grab' | 'loot_burn';
+
+export type RivalWarResponse = 'vendetta' | 'asymmetric' | 'concede';
+
+export interface CartelWar {
+  id: string;
+  actorA: string;
+  actorB: string;
+  startedDay: number;
+  expiresDay: number;
+  aggressorId: string;
+  casualtiesA: number;
+  casualtiesB: number;
+  lastStrikeDay?: number;
+}
+
+export interface CasusBelliRecord {
+  id: string;
+  victimId: string;
+  againstId: string;
+  reasonAr: string;
+  reasonEn: string;
+  createdDay: number;
+  expiresDay: number;
+  consumed: boolean;
+}
+
+export interface RivalUltimatum {
+  id: string;
+  fromRivalId: string;
+  fromNameAr: string;
+  fromNameEn: string;
+  cityId: string;
+  demandCash: number;
+  issuedDay: number;
+  deadlineDay: number;
+  reasonAr: string;
+  reasonEn: string;
+}
+
+export interface CartelWarfareState {
+  activeWars: CartelWar[];
+  grievances: CasusBelliRecord[];
+  pendingUltimatum: RivalUltimatum | null;
+  /** Cooldown day for kinetic raid operations (1 op per 2 days) */
+  raidCooldownUntil: number;
+  /** Automatic 15-day Commission Sanction when breaking Blood Law Grace Period */
+  sanctionedUntilDay: number;
+  /** Total syndicates eliminated during this run */
+  eliminatedCount: number;
+}
+
+export interface SyndicateWorldState {
+  /** Normalized O(1) Commission Don actors keyed by actorId (MMO & 10+ player ready) */
+  dons: Record<string, SyndicateActor>;
+  /** Active street crews competing to satisfy Minimum Don Requirements */
+  risingCrews: Record<string, SyndicateActor>;
+  /** Compact read-only archive of eliminated/bankrupt syndicates (prevents roster bloat) */
+  fallenSyndicates: FallenSyndicate[];
+  /** Pending strict-majority (>50%) Commission admission vote */
+  pendingPetition: CommissionPetition | null;
+  /** IDs consumed from RESERVE_SYNDICATES */
+  usedReserveIds: string[];
+}
+
+export interface PublicActorSummary {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  isHuman: boolean;
+  tier: SyndicateTier;
+  cityId: string;
+  netWorth: number;
+  firepower: number;
+  enforcers: number;
+  assetCount: number;
+  underworldScore: number;
+  influence: number;
+  inCommissionGrace: boolean;
+  sponsorId: string | null;
+}
 
 export interface CouncilState {
   godfatherId: string;
@@ -377,6 +575,10 @@ export interface CouncilState {
   candidates?: ElectionCandidate[];
   autoVoteMode?: AutoVoteMode;
   electionDeadlineTs?: number | null;
+  /** Phase 5: Godfather Legitimacy (0..100). Falling <= 20 with 4+ hostile Dons triggers an Emergency Coup! */
+  legitimacy?: number;
+  /** Phase 5: Max 2 concurrent active Council 2.0 Decrees */
+  activeDecrees?: ActiveCouncilDecree[];
 }
 
 export interface ReputationEvent {
@@ -635,6 +837,7 @@ export interface GameState {
   maxDays: number | null;
   durationMode: DurationMode;
   difficulty: DifficultyLevel;
+  gameMode?: GameMode;
   cityId: string;
 
   dirtyCash: number;
@@ -663,6 +866,10 @@ export interface GameState {
   stashHouses?: Record<string, CityStashHouse>;
   wholesaleListings?: WholesaleListing[];
   cartelPolicy?: CartelPricingPolicy;
+  /** Per-city policy override so you can Undercut in one hub while Squeezing a Monopoly in another */
+  cityCartelPolicies?: Record<string, CartelPricingPolicy>;
+  /** Actor-agnostic City x Commodity Market Share & Monopoly control (cityId -> commodityId -> entry) */
+  marketControl?: Record<string, Record<string, MarketControlEntry>>;
   precursors?: number; // Chemical precursor drums for synthetic/refinery labs
 
   bank: BankState;
@@ -670,6 +877,8 @@ export interface GameState {
   assets: ProductionAsset[];
   rival: RivalState;
   rivals: CouncilRival[];
+  syndicateWorld?: SyndicateWorldState;
+  warfare?: CartelWarfareState;
   council: CouncilState;
   reputation?: ReputationState;
   loanShark?: LoanSharkState;

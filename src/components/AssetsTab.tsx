@@ -19,6 +19,7 @@ import {
   ASSET_BLUEPRINT_MAP,
   INPUT_CONTRACTS,
   PRODUCTION_METHODS,
+  getIndustrialSynergies,
   getMaxAssets,
 } from '../data/assets';
 import { CITIES, CITY_MAP } from '../data/cities';
@@ -33,8 +34,10 @@ import {
 import {
   computeGarrisonDefenseScore,
   getAssetBatchOutput,
+  getAssetBuildCapEx,
   getAssetDailyHeatRate,
   getAssetDailyOpEx,
+  getAssetDuplicateDrag,
   getAssetLiquidationBreakdown,
   getAssetMaxStorage,
   getAssetTierConfig,
@@ -86,9 +89,10 @@ export const AssetsTab: React.FC<Props> = ({
   const totalFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
   const freeEnforcers = getAvailableEnforcers(state);
   const totalDailyOpEx = assets.reduce(
-    (sum, a) => sum + (a.sealedDaysLeft > 0 ? 0 : getAssetDailyOpEx(a)),
+    (sum, a) => sum + (a.sealedDaysLeft > 0 ? 0 : getAssetDailyOpEx(a, assets)),
     0
   );
+  const synergies = getIndustrialSynergies(assets);
   const totalEquity = getTotalAssetEquity(state);
   const precursors = state.precursors ?? 0;
   const layingLow = isLayingLow(state);
@@ -238,6 +242,27 @@ export const AssetsTab: React.FC<Props> = ({
               </div>
             </div>
           </div>
+
+          {(synergies.pharmaTier > 0 || synergies.cannabisTier > 0) && (
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/[0.06] text-[11px]">
+              {synergies.pharmaTier > 0 && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/35 text-sky-200 font-semibold">
+                  <Stethoscope className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                  {isAr
+                    ? `تآزر الفارما T${synergies.pharmaTier}: سقف غسيل +${Math.round(synergies.launderCapBonusPct * 100)}% • خامات الكيمياء -${Math.round(synergies.chemInputDiscountPct * 100)}%`
+                    : `Pharma Synergy T${synergies.pharmaTier}: +${Math.round(synergies.launderCapBonusPct * 100)}% Safe Launder Cap • -${Math.round(synergies.chemInputDiscountPct * 100)}% Chem Inputs`}
+                </span>
+              )}
+              {synergies.cannabisTier > 0 && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 font-semibold">
+                  <Sprout className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                  {isAr
+                    ? `تآزر القنب T${synergies.cannabisTier}: +${synergies.dailyLoyaltyBonus} ولاء/يوم • خطر التمرد -50%`
+                    : `Cannabis Synergy T${synergies.cannabisTier}: +${synergies.dailyLoyaltyBonus} Loyalty/d • -50% Mutiny Risk`}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -258,8 +283,9 @@ export const AssetsTab: React.FC<Props> = ({
               const upgradeCost = getAssetUpgradeCost(asset);
               const maxStorage = getAssetMaxStorage(asset);
               const batchOut = getAssetBatchOutput(asset);
-              const dailyOpEx = getAssetDailyOpEx(asset);
-              const unitCost = getAssetUnitCostEstimate(asset);
+              const dailyOpEx = getAssetDailyOpEx(asset, assets);
+              const unitCost = getAssetUnitCostEstimate(asset, assets);
+              const dupDrag = getAssetDuplicateDrag(asset, assets);
               const netHeatDay = getAssetDailyHeatRate(asset, state);
               const inSameCity = state.cityId === asset.cityId;
               const methodCooldown = Math.max(0, asset.methodCooldownUntil - state.day);
@@ -307,6 +333,20 @@ export const AssetsTab: React.FC<Props> = ({
                             {isAr
                               ? `مشمع (${asset.sealedDaysLeft} يوم)`
                               : `SEALED (${asset.sealedDaysLeft}d)`}
+                          </span>
+                        )}
+                        {dupDrag.extraCopies > 0 && (
+                          <span
+                            title={
+                              isAr
+                                ? 'تكرار نفس نوع المنشأة يرفع مصاريف التشغيل وحرارة/شك الموقع'
+                                : 'Owning duplicate facilities of the same blueprint increases OpEx & DEA pattern Heat/Suspicion'
+                            }
+                            className="text-[10px] font-mono bg-orange-500/20 border border-orange-500/40 text-orange-300 px-1.5 py-0.5 rounded font-bold"
+                          >
+                            {isAr
+                              ? `ضغط تكرار: تشغيل ×${dupDrag.opExMult} • حرارة ×${dupDrag.heatSuspMult}`
+                              : `Dup Drag: OpEx ×${dupDrag.opExMult} • Heat ×${dupDrag.heatSuspMult}`}
                           </span>
                         )}
                       </div>
@@ -637,11 +677,12 @@ export const AssetsTab: React.FC<Props> = ({
               state.frontLevel >= bp.unlockFrontLevel &&
               netWorth >= bp.unlockNetWorth;
             const atCap = assets.length >= maxAssets;
+            const buildCapExInfo = getAssetBuildCapEx(bp.id, assets);
             const canBuild =
               unlocked &&
               !atCap &&
               Boolean(defaultCity) &&
-              totalFunds >= bp.baseCapEx;
+              totalFunds >= buildCapExInfo.cost;
 
             const defCommodity = COMMODITY_MAP[bp.defaultCommodityId];
             const estUnitCost = Math.round(
@@ -671,9 +712,18 @@ export const AssetsTab: React.FC<Props> = ({
                         {isAr ? bp.descAr : bp.descEn}
                       </div>
                     </div>
-                    <span className="font-mono font-bold text-emerald-400 shrink-0">
-                      ${bp.baseCapEx.toLocaleString()}
-                    </span>
+                    <div className="text-end shrink-0">
+                      <span className="font-mono font-bold text-emerald-400 block">
+                        ${buildCapExInfo.cost.toLocaleString()}
+                      </span>
+                      {buildCapExInfo.existingCopies > 0 && (
+                        <span className="text-[10px] font-mono text-orange-300">
+                          {isAr
+                            ? `نسخة #${buildCapExInfo.existingCopies + 1} (×${buildCapExInfo.mult})`
+                            : `Copy #${buildCapExInfo.existingCopies + 1} (×${buildCapExInfo.mult})`}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-mono text-zinc-300 bg-zinc-950 border border-zinc-800 rounded-lg p-2">

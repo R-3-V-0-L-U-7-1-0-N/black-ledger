@@ -1,3 +1,4 @@
+import { getIndustrialSynergies } from '../data/assets';
 import { CITY_MAP } from '../data/cities';
 import { COMMODITY_MAP, getCommodityCityPriceMult, getCommodityCityVolumeScale } from '../data/commodities';
 import {
@@ -272,7 +273,8 @@ export function getEffectiveDailyLaunderCap(state: GameState): number {
   const cityMult = CITY_MAP[state.cityId]?.traits?.launderCapMult ?? 1.0;
   const ev = getActiveCityEvent(state.mapEvents, state.cityId);
   const eventMult = ev?.kind === 'shadow_amnesty' ? 1.3 : 1.0;
-  return Math.round(baseCap * cityMult * eventMult);
+  const pharmaSynergyMult = 1 + getIndustrialSynergies(state.assets).launderCapBonusPct;
+  return Math.round(baseCap * cityMult * eventMult * pharmaSynergyMult);
 }
 
 /**

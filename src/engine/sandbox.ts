@@ -172,7 +172,7 @@ export function computeMathXRay(state: GameState, actorId: string = 'player'): M
   const assetOpEx = layingLow
     ? 0
     : (state.assets || []).reduce(
-        (sum, a) => sum + (a.sealedDaysLeft > 0 ? 0 : getAssetDailyOpEx(a)),
+        (sum, a) => sum + (a.sealedDaysLeft > 0 ? 0 : getAssetDailyOpEx(a, state.assets)),
         0
       );
   const stashUpkeep = Object.values(state.stashHouses || {}).reduce(
