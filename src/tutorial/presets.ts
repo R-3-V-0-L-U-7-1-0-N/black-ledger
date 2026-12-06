@@ -2,6 +2,7 @@ import { normalizeGangState } from '../data/upgrades';
 import { createInitialState } from '../engine/turnProcessor';
 import { generateCityPrices } from '../engine/market';
 import { GameState } from '../engine/types';
+import { applyMarketShareGain } from '../engine/monopoly';
 
 export function createBeginnerPreset(): GameState {
   const base = createInitialState('90d', 90101, 'easy');
@@ -165,5 +166,91 @@ export function createMasterPreset(): GameState {
         expiresDay: 33,
       },
     ],
+  };
+}
+
+export function createSovereignV2Preset(): GameState {
+  const base = createInitialState('endless', 90505, 'medium', 'domination', 'open');
+  const normGang = normalizeGangState(base.gang);
+  const gang = normalizeGangState({
+    ...normGang,
+    hasSafeHouse: true,
+    hasLawyer: true,
+    hasFakePassport: true,
+    hasEscapeVehicle: true,
+    loyalty: 90,
+    armoryLevel: 3,
+    ammoDepotLevel: 3,
+    combatUnits: { soldiers: 6, sicarios: 4, militia: 2, specops: 2 },
+    runnerUnits: { mules: 2, couriers: 2, lieutenants: 1, capos: 0 },
+    arsenal: {
+      ...normGang.arsenal,
+      rifle_ak: { qty: 10, ammo: 80, condition: 100 },
+      rpg_7: { qty: 2, ammo: 8, condition: 100 },
+    },
+  });
+
+  const marcoSite = base.syndicateWorld!.dons.marco.assets[0];
+  const targetCityId = marcoSite?.cityId || 'local_docks';
+  const pRes = generateCityPrices(
+    targetCityId,
+    {},
+    null,
+    base.prngState,
+    'medium',
+    false,
+    {},
+    base.mapEvents
+  );
+
+  const firstCrew = Object.values(base.syndicateWorld!.risingCrews)[0];
+  const mc = applyMarketShareGain(base.marketControl, targetCityId, 'cocaine', 'player', 78);
+
+  return {
+    ...base,
+    prngState: pRes.nextPrng,
+    prices: pRes.prices,
+    day: 32,
+    cityId: targetCityId,
+    dirtyCash: 480_000,
+    cleanCash: 160_000,
+    debt: 0,
+    heat: 22,
+    suspicion: 10,
+    frontLevel: 4,
+    cargoLevel: 4,
+    gang,
+    marketControl: mc,
+    inventory: {
+      cocaine: { qty: 10, avgCost: 1100, purity: 1.15 },
+      hashish: { qty: 50, avgCost: 50, purity: 1.0 },
+    },
+    council: {
+      ...base.council,
+      godfatherId: 'player',
+      godfatherNameAr: 'أنت (الزعيم)',
+      godfatherNameEn: 'You (Boss)',
+      decreeCooldownUntil: 1,
+      nextElectionDay: 60,
+      electionPending: false,
+      legitimacy: 75,
+      activeDecrees: [],
+    },
+    syndicateWorld: {
+      ...base.syndicateWorld!,
+      pendingPetition: firstCrew
+        ? {
+            id: 'pet-tut-sov',
+            crewId: firstCrew.id,
+            crewNameAr: firstCrew.nameAr,
+            crewNameEn: firstCrew.nameEn,
+            proposedDay: 32,
+            expiresDay: 37,
+            requiredVotes: 5,
+            totalVoters: 8,
+            playerVote: null,
+          }
+        : null,
+    },
   };
 }

@@ -558,6 +558,7 @@ export const CouncilTab: React.FC<Props> = ({
               <button
                 key={tabOpt.id}
                 type="button"
+                data-tour={`council-subtab-${tabOpt.id}`}
                 onClick={() => setView(tabOpt.id)}
                 className={`min-h-[42px] flex items-center justify-center gap-1.5 px-2 py-2.5 font-bold text-[11px] cursor-pointer transition border-b-2 ${
                   active
@@ -797,7 +798,7 @@ export const CouncilTab: React.FC<Props> = ({
 
             {/* Phase 5: Godfather Council 2.0 Strategic Market & War Decrees */}
             {onExpandedDecree && (
-              <div className="pt-3 border-t border-white/[0.08] space-y-2.5">
+              <div data-tour="council-v2-decrees" className="pt-3 border-t border-white/[0.08] space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-black text-xs text-amber-300 flex items-center gap-1.5">
                     <Crown className="w-3.5 h-3.5" />

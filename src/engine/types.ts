@@ -6,6 +6,13 @@ export type DifficultyLevel = 'easy' | 'medium' | 'hard' | 'legendary';
 
 export type GameMode = 'tycoon' | 'domination';
 
+export type VictoryGoalId =
+  | 'open'
+  | 'net_worth'
+  | 'rank_apex'
+  | 'monopoly_king'
+  | 'godfather_hegemon';
+
 export type CommodityCategory =
   | 'cannabis'
   | 'pharma'
@@ -838,6 +845,7 @@ export interface GameState {
   durationMode: DurationMode;
   difficulty: DifficultyLevel;
   gameMode?: GameMode;
+  victoryGoal?: VictoryGoalId;
   cityId: string;
 
   dirtyCash: number;

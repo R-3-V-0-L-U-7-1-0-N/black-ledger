@@ -1,6 +1,7 @@
 import { CITY_MAP } from '../data/cities';
 import { COMMODITIES, COMMODITY_MAP } from '../data/commodities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
+import { normalizeVictoryGoal } from '../data/modes';
 import { getRankConfig } from '../data/reputation';
 import {
   CARGO_UPGRADES,
@@ -297,6 +298,7 @@ export function hydrateSavedState(parsed: GameState): GameState {
     prices,
     difficulty: diff,
     gameMode: parsed.gameMode === 'domination' ? 'domination' : 'tycoon',
+    victoryGoal: normalizeVictoryGoal(parsed.victoryGoal),
     dirtyCash: Math.max(0, Math.round(safeNum(parsed.dirtyCash, 0))),
     cleanCash: Math.max(0, Math.round(safeNum(parsed.cleanCash, 0))),
     debt: Math.max(0, Math.round(safeNum(parsed.debt, 0))),

@@ -26,7 +26,7 @@ interface Props {
 }
 
 const ACCENT_STYLES: Record<
-  'emerald' | 'sky' | 'amber' | 'fuchsia',
+  'emerald' | 'sky' | 'amber' | 'fuchsia' | 'rose',
   { border: string; badge: string; btn: string }
 > = {
   emerald: {
@@ -48,6 +48,11 @@ const ACCENT_STYLES: Record<
     border: 'border-fuchsia-500/40 hover:border-fuchsia-400/70',
     badge: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/40',
     btn: 'bg-fuchsia-600 hover:bg-fuchsia-500 text-white',
+  },
+  rose: {
+    border: 'border-rose-500/45 hover:border-rose-400/75',
+    badge: 'bg-rose-500/15 text-rose-300 border-rose-500/45',
+    btn: 'bg-rose-600 hover:bg-rose-500 text-white',
   },
 };
 
@@ -104,8 +109,8 @@ export const TutorialHubModal: React.FC<Props> = ({
               <h2 className="font-black text-sm sm:text-base text-zinc-100 flex items-center gap-2 flex-wrap">
                 <span>
                   {isAr
-                    ? 'أكاديمية Black Ledger (مبتدئ ← Master)'
-                    : 'Black Ledger Command Academy (Beginner → Master)'}
+                    ? 'أكاديمية Black Ledger 2.0 (مبتدئ ← سيادة 2.0)'
+                    : 'Black Ledger 2.0 Academy (Beginner → Sovereign)'}
                 </span>
                 {allMastered && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full">

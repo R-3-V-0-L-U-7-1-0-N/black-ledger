@@ -1367,7 +1367,7 @@ export const MarketTab: React.FC<Props> = ({
 
           {/* Per-City Cartel Pricing Policy & Price War Controls */}
           {(onSetCityCartelPolicy || onSetCartelPolicy) && (
-            <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3 space-y-2">
+            <div data-tour="market-cartel-policy" className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="font-bold text-zinc-200">
                   {isAr

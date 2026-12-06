@@ -216,17 +216,29 @@ function buildRisingCrewFromSpec(
 
 export function createInitialSyndicateWorld(
   rivals: CouncilRival[],
-  difficulty: DifficultyLevel = 'medium'
+  difficulty: DifficultyLevel = 'medium',
+  seed: number = 1337
 ): SyndicateWorldState {
   const dons: Record<string, SyndicateActor> = {};
   rivals.forEach((r, idx) => {
     dons[r.id] = buildDonActorFromRival(r, difficulty, idx);
   });
 
-  // Spawn 3 initial Rising Crews so the Rising Gangs sub-section is alive from Day 1
+  // Deterministic Seeded Fisher-Yates Shuffle so every New Game draws a fresh trio from 14 Noir Rising Crews!
+  const pool = [...RESERVE_SYNDICATES];
+  let rng = ((Math.floor(seed) ^ 0x5bd1e995) >>> 0) || 1337;
+  for (let i = pool.length - 1; i > 0; i--) {
+    const step = nextRand(rng);
+    rng = step.nextState;
+    const j = Math.floor(step.value * (i + 1));
+    const tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
+
   const risingCrews: Record<string, SyndicateActor> = {};
   const usedReserveIds: string[] = [];
-  for (const spec of RESERVE_SYNDICATES.slice(0, 3)) {
+  for (const spec of pool.slice(0, 3)) {
     risingCrews[spec.id] = buildRisingCrewFromSpec(spec, 1, difficulty);
     usedReserveIds.push(spec.id);
   }
@@ -984,12 +996,16 @@ export function processDailySyndicateWorldTick(
     nextRising[id] = crew;
   }
 
-  // 3. Replenish Rising Crews from RESERVE_SYNDICATES if below 3 active & reserve available
+  // 3. Replenish Rising Crews randomly (seeded) from remaining RESERVE_SYNDICATES
   const usedIds = new Set(world.usedReserveIds);
   if (Object.keys(nextRising).length < 3 && state.day % 12 === 0) {
-    const nextSpec = RESERVE_SYNDICATES.find(
+    const candidates = RESERVE_SYNDICATES.filter(
       (s) => !usedIds.has(s.id) && !nextDons[s.id] && !nextRising[s.id]
     );
+    const rPick = nextRand(rng);
+    rng = rPick.nextState;
+    const nextSpec =
+      candidates.length > 0 ? candidates[Math.floor(rPick.value * candidates.length)] : undefined;
     if (nextSpec) {
       nextRising[nextSpec.id] = buildRisingCrewFromSpec(nextSpec, state.day, state.difficulty);
       usedIds.add(nextSpec.id);

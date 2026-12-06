@@ -11,6 +11,7 @@ import {
   createBeginnerPreset,
   createMasterPreset,
   createOperatorPreset,
+  createSovereignV2Preset,
   createSyndicatePreset,
 } from './presets';
 import { TutorialChapter, TutorialChapterId } from './types';
@@ -680,9 +681,169 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         titleAr: '8. تخرّجت برتبة Master! الطريق إلى الـ $2,000,000+',
         titleEn: '8. Master Graduated! Ready for Legendary Runs',
         bodyAr:
-          'أنهيت المنهج الكامل لأكاديمية Black Ledger! تذكّر في مستوى Legendary: لا يوجد مرابي ولا شغل شارع، وتبرد الحرارة اللحظية حتى 0% عند الهدوء — لكن حافظ على هويتك كشبح (تجنّب القبض) وأبقِ قوة ردع ≥120 FP فوق $2M لتفادي فراغ السلطة. أغلق التوتوريال الآن للعودة فورًا لحفظك الحقيقي!',
+          'أنهيت منهج الأساسيات والمتقدم بنجاح! انتقل الآن إلى الفصل الخامس «سيادة 2.0» لإتقان الاحتكار، العصابات الصاعدة، حروب الكارتيلات ومراسيم العرّاب الجديدة.',
         bodyEn:
-          'You completed the full Black Ledger Academy! Remember on Legendary: no Loan Shark or Street Hustle, and tactical Heat cools all the way to 0% when calm — stay an unidentified Ghost (avoid arrest) and keep ≥120 FP deterrence above $2M against Power Vacuum extortion. Exit Tutorial Mode anytime to return straight to your real save untouched.',
+          'You completed the Master curriculum! Continue to Chapter 5 (Sovereign 2.0) to master Monopoly Wars, Rising Crews, Cartel Warfare, and Godfather Council 2.0.',
+      },
+    ],
+  },
+
+  // ============================================================================
+  // CHAPTER 5: BLACK LEDGER 2.0 — MONOPOLY, CARTEL WAR & COUNCIL 2.0
+  // ============================================================================
+  {
+    id: 'sovereign',
+    level: 5,
+    badgeAr: 'المستوى 5 • سيادة 2.0',
+    badgeEn: 'LEVEL 5 • SOVEREIGN 2.0',
+    titleAr: 'الاحتكار، حروب الكارتيلات، ومجلس العرّاب 2.0',
+    titleEn: 'Black Ledger 2.0: Monopoly, Cartel War & Council 2.0',
+    subtitleAr: 'التمويه الجمركي، قفل البدائل، العصابات الصاعدة، غارات Loot & Burn ومراسيم العرّاب العليا',
+    subtitleEn: 'Cargo Masking, Monopoly & Category Lock, Rising Crews, Loot & Burn Raids, and Council 2.0 Decrees',
+    briefingAr:
+      'في هذا التدريب المتقدم على أنظمة Black Ledger 2.0: تقف على قمة العالم السفلي كعرّاب في نمط حروب الكارتيلات. ستجرب عمليًا سياسات المدن والاحتكار، التصويت على العصابات الصاعدة، شن غارة مسلحة، وإصدار مراسيم السوق والحرب.',
+    briefingEn:
+      'Welcome to Black Ledger 2.0 Mastery! You enter as a seated Godfather in Cartel War mode. You will hands-on test Per-City Policies, Commission admission votes, kinetic facility raids, and Council 2.0 Decrees.',
+    masteryTakeawaysAr: [
+      'فهم نمطي اللعب (Tycoon بأهداف فوز اختيارية vs Cartel War الناجي الأخير) ومركز التنبيهات',
+      'التآزر الصناعي (Pharma & Cannabis) والتكرار المرن والتمويه الجمركي الصريح',
+      'بناء الاحتكار المحلي (75%+) وقفل البدائل عبر سياسات التسعير لكل مدينة',
+      'إدارة العصابات الصاعدة، غارات Smash & Grab / Loot & Burn، ومراسيم العرّاب 2.0 وشرعية المجلس',
+    ],
+    masteryTakeawaysEn: [
+      'Master both Game Modes (Tycoon + optional Victory Goals vs Cartel War) & Operational Alerts',
+      'Leverage Industrial Synergies (Pharma & Cannabis), Duplicate Scaling & Cargo Masking',
+      'Capture 75%+ Local Monopolies & Category Locks using per-city Cartel Policies',
+      'Vote on Rising Crews, launch Loot & Burn raids, and govern with Council 2.0 Decrees & Legitimacy',
+    ],
+    accentColor: 'rose',
+    createPreset: createSovereignV2Preset,
+    steps: [
+      {
+        id: 'sov-1-modes-alerts',
+        chapterId: 'sovereign',
+        mode: 'info',
+        target: 'topbar-mode-selector',
+        titleAr: '1. أنماط اللعب، أهداف الفوز الاختيارية، ومركز التنبيهات',
+        titleEn: '1. Game Modes, Optional Victory Goals & Alert Center',
+        bodyAr:
+          'من الشريط العلوي اختر بين «النمط الاقتصادي (Tycoon)» — الذي يبدأ كلعب مفتوح مع خيار تحديد هدف فوز مخصص لكل مدة (سباق الثروة، قمة الرتب، إمبراطور الاحتكار، أو هيمنة العرّاب) — أو نمط «حروب الكارتيلات» للقضاء على كل الدونات! كما يراقب جرس التنبيهات كل الأخطار والفرص مجانًا.',
+        bodyEn:
+          'Switch in the Top Bar between Syndicate Tycoon (Open Play by default, plus optional duration-scaled Victory Goals like Net Worth Race, Apex Rank, Monopoly King, or Godfather Hegemony) and Cartel War (Last Don Standing). The free Alert Bell tracks every critical risk.',
+      },
+      {
+        id: 'sov-2-synergies-dups',
+        chapterId: 'sovereign',
+        mode: 'info',
+        target: 'assets-blueprints',
+        requiredTab: 'assets',
+        titleAr: '2. التآزر الصناعي والتكرار المرن للمصانع',
+        titleEn: '2. Industrial Synergies & Flexible Duplicate Scaling',
+        bodyAr:
+          'يمكنك بناء أكثر من مصنع من نفس النوع بتكلفة متصاعدة (1.85× ← 3.2×) مع ضغط تشغيل وحرارة (+20% / +25%). وبالمقابل، تمنحك شبكة الفارما النشطة (+6% إلى +24% سقف غسيل وخصم خامات كيمياء) ومزرعة القنب النشطة (+1 إلى +2 ولاء يومي و−50% تمرد)!',
+        bodyEn:
+          'No rigid per-blueprint hard cap: duplicate facilities scale CapEx (1.85× → 3.2×) with +20% OpEx & +25% Heat/Suspicion drag. Meanwhile, active Pharma Diversion boosts Safe Launder Cap (+6%–24%) & cuts Chem inputs, and active Cannabis Estate grants +1–2 daily Loyalty & −50% Mutiny risk!',
+      },
+      {
+        id: 'sov-3-cargo-masking',
+        chapterId: 'sovereign',
+        mode: 'info',
+        target: 'travel-bribe-toggle',
+        requiredTab: 'travel',
+        titleAr: '3. التمويه الجمركي الصريح (Cargo Masking)',
+        titleEn: '3. Explicit Cargo Masking at Customs',
+        bodyAr:
+          'أصبح خطر الجمارك مرجّحًا بالقيمة (60%) وأخطر صنف (25%)، ومع ذلك يمكنك تفعيل «تمويه جمركي» رسمي (−12% إلى −20% خطر) بحمل غطاء حقيقي من القنب أو الأدوية بوزن ≥ 40w و≥ 2.5× وزن الشحنة الخطرة — لاحظ شارة التمويه النشطة في أطلس السفر الآن!',
+        bodyEn:
+          'Customs risk is now value-weighted, but carrying serious decoy bulk (mass-street/pharma ≥ 40w & ≥ 2.5× hot cargo weight) activates official Cargo Masking (−12% to −20% risk & lower bribes) — shown live on the Travel Atlas!',
+      },
+      {
+        id: 'sov-4-city-policy',
+        chapterId: 'sovereign',
+        mode: 'action',
+        target: 'market-cartel-policy',
+        requiredTab: 'market',
+        titleAr: '4. سياسة المدينة والاحتكار وقفل البدائل',
+        titleEn: '4. Per-City Cartel Policy, Monopoly & Category Lock',
+        bodyAr:
+          'افتح «المخزن السري (Stash)» داخل السوق وجرّب تغيير سياسة التسعير لهذه المدينة (Undercut لسرعة احتكار 1.75×، أو Squeeze لعصر الاحتكار المحلي +22% حتى عند 0% عطش)!',
+        bodyEn:
+          'Open the Stash sub-tab in Market and switch this city’s Cartel Policy (Undercut builds Market Share 1.75× faster; Squeeze extracts +22% on 75%+ Local Monopolies even at 0% Thirst)!',
+        actionPromptAr: 'افتح المخزن السري (Stash) وغيّر سياسة التسعير لهذه المدينة.',
+        actionPromptEn: 'Open Stash sub-tab and switch this city’s Cartel Policy.',
+        isCompleted: (state, baseline) => {
+          const prev = baseline.cityCartelPolicies?.[baseline.cityId] || baseline.cartelPolicy;
+          const now = state.cityCartelPolicies?.[state.cityId] || state.cartelPolicy;
+          return now !== prev;
+        },
+      },
+      {
+        id: 'sov-5-rising-vote',
+        chapterId: 'sovereign',
+        mode: 'action',
+        target: 'council-subtab-rising',
+        requiredTab: 'council',
+        titleAr: '5. العصابات الصاعدة وتصويت الأغلبية الصارمة (>50%)',
+        titleEn: '5. Rising Street Crews & Strict Majority (>50%) Vote',
+        bodyAr:
+          'لا تترقى أي عصابة صاعدة إلى Don تلقائيًا؛ بل بعد استيفاء 4 شروط ثم تصويت أغلبية صارمة في المجلس (مع حصانة 14 يومًا للمقبول). افتح تبويب «العصابات الصاعدة» وصوّت على الطلب المعلّق أو ارعَ عصابة!',
+        bodyEn:
+          'No Rising Crew auto-promotes—they must meet 4 Don requirements and win a >50% Commission vote (earning 14d Blood Law grace). Open "Rising Crews" and vote on the pending petition or sponsor a crew!',
+        actionPromptAr: 'صوّت بالموافقة أو الرفض على طلب الانضمام للمجلس (أو ارعَ عصابة صاعدة).',
+        actionPromptEn: 'Approve or Reject the pending Commission petition (or Sponsor a crew).',
+        isCompleted: (state, baseline) => {
+          const hadPet = Boolean(baseline.syndicateWorld?.pendingPetition);
+          const hasPet = Boolean(state.syndicateWorld?.pendingPetition);
+          const prevSp = Object.values(baseline.syndicateWorld?.risingCrews || {}).filter((c) => c.sponsorId === 'player').length;
+          const nowSp = Object.values(state.syndicateWorld?.risingCrews || {}).filter((c) => c.sponsorId === 'player').length;
+          return (hadPet && !hasPet) || nowSp > prevSp;
+        },
+      },
+      {
+        id: 'sov-6-cartel-raid',
+        chapterId: 'sovereign',
+        mode: 'action',
+        target: 'council-rivals',
+        requiredTab: 'council',
+        titleAr: '6. حروب الكارتيلات: Smash & Grab وLoot & Burn',
+        titleEn: '6. Cartel War Raids: Smash & Grab vs Loot & Burn',
+        bodyAr:
+          'في نمط حروب الكارتيلات يمكنك نهب مخزون مصنع منافس في مدينتك أو حرقه لتدمير العرض العالمي (مع ميزة +35% لـ RPG-7). جرّب تنفيذ غارة على منشأة «فيتو كاستيلّانو» في هذه المدينة الآن!',
+        bodyEn:
+          'In Cartel War mode you can loot stored goods (Smash & Grab) or loot and burn rival facilities (with +35% RPG-7 bonus) to shock global supply. Launch a raid on Vito Castellano’s local facility now!',
+        actionPromptAr: 'نفّذ عملية Smash & Grab أو Loot & Burn ضد منشأة منافس في مدينتك.',
+        actionPromptEn: 'Execute a Smash & Grab or Loot & Burn raid on a local rival site.',
+        isCompleted: (state, baseline) =>
+          (state.warfare?.raidCooldownUntil ?? 1) > (baseline.warfare?.raidCooldownUntil ?? 1),
+      },
+      {
+        id: 'sov-7-council-v2',
+        chapterId: 'sovereign',
+        mode: 'action',
+        target: 'council-v2-decrees',
+        requiredTab: 'council',
+        titleAr: '7. مراسيم العرّاب العليا وشرعية المجلس (Council 2.0)',
+        titleEn: '7. Godfather Council 2.0 Decrees & Legitimacy',
+        bodyAr:
+          'كعرّاب حالي، يمكنك تشغيل مرسومين استراتيجيين معًا (حظر سوق، تثبيت سعر فئة، توجيه السلائف، ممر جمركي، هدنة Pax Mafiosa، أو عقوبة مجلس) — لكن احذر انهيار الشرعية إلى 20% وإلا انقلب عليك المجلس! أصدر أي مرسوم Council 2.0 الآن.',
+        bodyEn:
+          'As Godfather, run up to 2 concurrent strategic decrees (Embargo, Price Floor, Precursor Quota, Customs Corridor, Pax Mafiosa, or Commission Sanction) — while protecting Legitimacy from a snap Coup! Enact any Council 2.0 Decree now.',
+        actionPromptAr: 'أصدر أي مرسوم من قسم «مراسيم السوق والسياسة العليا (Council 2.0)».',
+        actionPromptEn: 'Issue any strategic decree in the Council 2.0 panel.',
+        isCompleted: (state, baseline) =>
+          (state.council.activeDecrees?.length ?? 0) > (baseline.council.activeDecrees?.length ?? 0),
+      },
+      {
+        id: 'sov-8-sovereign-grad',
+        chapterId: 'sovereign',
+        mode: 'info',
+        target: 'topbar-telemetry',
+        titleAr: '8. تخرّجت برتبة السيادة المطلقة (Sovereign 2.0)!',
+        titleEn: '8. Sovereign 2.0 Graduated — The World Is Yours!',
+        bodyAr:
+          'أتقنت كل منظومة Black Ledger 2.0 من التجارة والاحتكار إلى حروب الكارتيلات وإدارة مجلس العرّاب! أغلق التوتوريال الآن للعودة لحفظك الحقيقي واختيار نمطك وهدف الفوز الخاص بك.',
+        bodyEn:
+          'You have mastered the entire Black Ledger 2.0 simulation—from monopolies and industrial synergies to cartel warfare and Council 2.0 governance! Exit Tutorial Mode to return straight to your real save.',
       },
     ],
   },

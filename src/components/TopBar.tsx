@@ -20,12 +20,14 @@ import {
   ShieldCheck,
   Skull,
   Star,
+  Trophy,
   Wallet,
   Wifi,
   X,
 } from 'lucide-react';
-import { DifficultyLevel, DurationMode, GameMode, GameState, Lang } from '../engine/types';
-import { MODE_CONFIGS } from '../data/modes';
+import { DifficultyLevel, DurationMode, GameMode, GameState, Lang, VictoryGoalId } from '../engine/types';
+import { MODE_CONFIGS, VICTORY_GOAL_CONFIGS, normalizeVictoryGoal } from '../data/modes';
+import { evaluateVictoryGoalStatus } from '../engine/victory';
 import { SandboxPolicy } from '../engine/sandbox';
 import { CITY_MAP } from '../data/cities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
@@ -56,6 +58,7 @@ interface Props {
   onOpenMultiplayer?: () => void;
   onChangeDifficulty?: (diff: DifficultyLevel) => void;
   onChangeGameMode?: (gameMode: GameMode) => void;
+  onChangeVictoryGoal?: (goal: VictoryGoalId) => void;
   tutorialActive?: boolean;
   tutorialCompletedCount?: number;
   onOpenTutorial?: () => void;
@@ -96,6 +99,7 @@ export const TopBar: React.FC<Props> = ({
   onOpenMultiplayer,
   onChangeDifficulty,
   onChangeGameMode,
+  onChangeVictoryGoal,
   tutorialActive = false,
   tutorialCompletedCount = 0,
   onOpenTutorial,
@@ -140,6 +144,7 @@ export const TopBar: React.FC<Props> = ({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const alerts = computeOperationalAlerts(state);
+  const goalStatus = evaluateVictoryGoalStatus(state, myActorId);
   const dangerAlertsCount = alerts.filter((a) => a.severity === 'danger').length;
 
   const isDebtModalOpen = debtModalOpen && state.debt > 0;
@@ -648,6 +653,7 @@ export const TopBar: React.FC<Props> = ({
                 <>
                   {onChangeGameMode && (
                     <select
+                      data-tour="topbar-mode-selector"
                       aria-label={isAr ? 'نمط اللعب' : 'Game Mode'}
                       value={state.gameMode || 'tycoon'}
                       onChange={(e) => onChangeGameMode(e.target.value as GameMode)}
@@ -668,6 +674,32 @@ export const TopBar: React.FC<Props> = ({
                       <option value="domination">
                         {isAr ? 'نمط: حروب الكارتيلات ⚔' : 'Mode: Cartel War ⚔'}
                       </option>
+                    </select>
+                  )}
+
+                  {onChangeVictoryGoal && (state.gameMode || 'tycoon') === 'tycoon' && (
+                    <select
+                      aria-label={isAr ? 'هدف الفوز' : 'Victory Goal'}
+                      value={normalizeVictoryGoal(state.victoryGoal)}
+                      onChange={(e) => onChangeVictoryGoal(e.target.value as VictoryGoalId)}
+                      title={
+                        isAr
+                          ? 'هدف فوز اختياري للجولة (الافتراضي: لعب مفتوح بلا شروط)'
+                          : 'Optional Victory Goal (default: Open Free Play)'
+                      }
+                      className={`border rounded-lg px-2 py-1.5 text-xs font-semibold cursor-pointer ${
+                        normalizeVictoryGoal(state.victoryGoal) !== 'open'
+                          ? 'bg-amber-950/60 text-amber-200 border-amber-500/45'
+                          : 'bg-zinc-900 text-zinc-300 border-zinc-700'
+                      }`}
+                    >
+                      {(Object.keys(VICTORY_GOAL_CONFIGS) as VictoryGoalId[]).map((gid) => (
+                        <option key={gid} value={gid}>
+                          {isAr
+                            ? `الهدف: ${VICTORY_GOAL_CONFIGS[gid].shortAr}`
+                            : `Goal: ${VICTORY_GOAL_CONFIGS[gid].shortEn}`}
+                        </option>
+                      ))}
                     </select>
                   )}
 
@@ -886,6 +918,20 @@ export const TopBar: React.FC<Props> = ({
                       {uwState.score > 0 ? `+${uwState.score}` : uwState.score}
                     </span>
                   </button>
+                )}
+
+                {goalStatus.active && (
+                  <div
+                    title={isAr ? goalStatus.detailAr : goalStatus.detailEn}
+                    className={`border rounded-lg px-2.5 py-1 flex items-center gap-1.5 font-mono text-[11px] font-bold ${
+                      state.gameMode === 'domination'
+                        ? 'bg-rose-950/55 border-rose-500/45 text-rose-200'
+                        : 'bg-amber-950/55 border-amber-500/45 text-amber-200'
+                    }`}
+                  >
+                    <Trophy className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isAr ? goalStatus.labelAr : goalStatus.labelEn}</span>
+                  </div>
                 )}
 
                 {state.suspicion > 0 && (
@@ -1267,6 +1313,30 @@ export const TopBar: React.FC<Props> = ({
                           );
                         })}
                       </div>
+                    </div>
+                  )}
+
+                  {onChangeVictoryGoal && (state.gameMode || 'tycoon') === 'tycoon' && (
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold text-zinc-300 block">
+                        {isAr ? 'هدف الفوز الاختياري (Victory Goal):' : 'Optional Victory Goal:'}
+                      </label>
+                      <select
+                        value={normalizeVictoryGoal(state.victoryGoal)}
+                        onChange={(e) => {
+                          setMobileMenuOpen(false);
+                          onChangeVictoryGoal(e.target.value as VictoryGoalId);
+                        }}
+                        className="w-full min-h-[42px] bg-zinc-950 text-zinc-100 border border-zinc-700 rounded-xl px-3 py-2 text-sm cursor-pointer"
+                      >
+                        {(Object.keys(VICTORY_GOAL_CONFIGS) as VictoryGoalId[]).map((gid) => (
+                          <option key={gid} value={gid}>
+                            {isAr
+                              ? VICTORY_GOAL_CONFIGS[gid].nameAr
+                              : VICTORY_GOAL_CONFIGS[gid].nameEn}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   )}
 

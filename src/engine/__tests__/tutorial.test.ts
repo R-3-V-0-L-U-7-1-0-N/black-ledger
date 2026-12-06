@@ -22,7 +22,10 @@ import { activateGoDark } from '../heatOps';
 import { resolveRaidChoice } from '../combat';
 import { openOrUpgradeStashHouse, postWholesaleListing } from '../economy';
 import { buildAsset } from '../assets';
-import { lobbyRival } from '../council';
+import { issueExpandedCouncilDecree, lobbyRival } from '../council';
+import { setCityCartelPolicy } from '../monopoly';
+import { voteOnMembershipPetition } from '../syndicates';
+import { raidRivalFacility } from '../warfare';
 
 function hasAnyNan(obj: unknown): boolean {
   if (typeof obj === 'number') return !Number.isFinite(obj);
@@ -32,9 +35,9 @@ function hasAnyNan(obj: unknown): boolean {
 }
 
 describe('Interactive Tutorial Mode (Beginner -> Master) Integrity Suite', () => {
-  it('defines 4 structured chapters totaling 32 unique bilingual steps with valid NaN-free presets', () => {
-    expect(TUTORIAL_CHAPTERS.length).toBe(4);
-    expect(TOTAL_TUTORIAL_STEPS).toBe(32);
+  it('defines 5 structured chapters totaling 40 unique bilingual steps with valid NaN-free presets', () => {
+    expect(TUTORIAL_CHAPTERS.length).toBe(5);
+    expect(TOTAL_TUTORIAL_STEPS).toBe(40);
 
     const seenStepIds = new Set<string>();
     for (const ch of TUTORIAL_CHAPTERS) {
@@ -153,6 +156,25 @@ describe('Interactive Tutorial Mode (Beginner -> Master) Integrity Suite', () =>
 
     const lobbied = lobbyRival(s4, s4.rivals[0].id, 'player');
     expect(mas.steps[4].isCompleted!(lobbied, s4, { activeTab: 'council', openModal: null })).toBe(true);
+
+    // Chapter 5 (Sovereign 2.0) action predicates: City Policy, Petition Vote, Kinetic Raid & Council 2.0 Decree
+    const sov = TUTORIAL_CHAPTER_MAP.sovereign;
+    let s5 = sov.createPreset();
+    const polChanged = setCityCartelPolicy(s5, s5.cityId, 'undercut');
+    expect(sov.steps[3].isCompleted!(polChanged, s5, { activeTab: 'market', openModal: null })).toBe(true);
+    s5 = polChanged;
+
+    const voted = voteOnMembershipPetition(s5, 'approve', 'player');
+    expect(sov.steps[4].isCompleted!(voted, s5, { activeTab: 'council', openModal: null })).toBe(true);
+    s5 = voted;
+
+    const marcoSite = s5.syndicateWorld!.dons.marco.assets[0];
+    const raided = raidRivalFacility(s5, 'marco', marcoSite.id, 'smash_grab', 'player');
+    expect(sov.steps[5].isCompleted!(raided, s5, { activeTab: 'council', openModal: null })).toBe(true);
+    s5 = raided;
+
+    const decreed = issueExpandedCouncilDecree(s5, 'price_floor', { category: 'pharma' }, 'player');
+    expect(sov.steps[6].isCompleted!(decreed, s5, { activeTab: 'council', openModal: null })).toBe(true);
   });
 
   it('progress storage helpers deduplicate steps and chapters cleanly', () => {

@@ -41,6 +41,7 @@ import {
   DurationMode,
   GameMode,
   GameState,
+  VictoryGoalId,
   PagerMessage,
   RunnerRankId,
   WeaponId,
@@ -87,6 +88,7 @@ import {
 import { createInitialBulkMarket, refreshBulkTenders } from './bulkMarket';
 import { createInitialSyndicateWorld, processDailySyndicateWorldTick } from './syndicates';
 import { createInitialWarfareState, processDailyWarfareTick } from './warfare';
+import { evaluateVictoryGoalStatus } from './victory';
 import {
   MONOPOLY_CONFIG,
   applyMarketShareGain,
@@ -172,7 +174,8 @@ export function createInitialState(
   durationMode: DurationMode = '90d',
   seed: number = Math.floor(Date.now() % 1000000),
   difficulty: DifficultyLevel = 'medium',
-  gameMode: GameMode = 'tycoon'
+  gameMode: GameMode = 'tycoon',
+  victoryGoal: VictoryGoalId = 'open'
 ): GameState {
   const cfg = DURATION_CONFIGS[durationMode];
   const diff = DIFFICULTY_CONFIGS[difficulty];
@@ -186,7 +189,7 @@ export function createInitialState(
     {}
   );
   const rivals = createInitialRivals(difficulty);
-  const syndicateWorld = createInitialSyndicateWorld(rivals, difficulty);
+  const syndicateWorld = createInitialSyndicateWorld(rivals, difficulty, seed);
   const marketControl = createInitialMarketControl(rivals);
   const council = createInitialCouncil();
   const mmInit = createInitialMarketMakerListings(rivals, difficulty, nextPrng);
@@ -199,6 +202,7 @@ export function createInitialState(
     durationMode,
     difficulty,
     gameMode,
+    victoryGoal: gameMode === 'domination' ? 'open' : victoryGoal,
     cityId: 'bronx',
 
     dirtyCash: diff.startDirtyCash,
@@ -3187,6 +3191,23 @@ export function advanceDays(
     current.prices = pRes.prices;
     current.prngState = pRes.nextPrng;
 
+    // Optional Tycoon Victory Goal Evaluation (inactive when victoryGoal === 'open'!)
+    if (
+      current.gameMode !== 'domination' &&
+      current.victoryGoal &&
+      current.victoryGoal !== 'open'
+    ) {
+      const goalStatus = evaluateVictoryGoalStatus(current, actorId);
+      if (goalStatus.won || goalStatus.lost) {
+        current.gameOver = true;
+        current.victory = goalStatus.won;
+        current.endReasonAr = goalStatus.reasonAr;
+        current.endReasonEn = goalStatus.reasonEn;
+        commitDaySnapshot();
+        break;
+      }
+    }
+
     if (current.maxDays !== null && current.day >= current.maxDays) {
       if (pendingArrival) {
         current = appendLog(
@@ -3201,10 +3222,22 @@ export function advanceDays(
         );
         pendingArrival = null;
       }
+      const chosenGoal = current.victoryGoal || 'open';
       current.gameOver = true;
-      current.victory = true;
-      current.endReasonAr = `أنهيت مدة الجولة (${current.maxDays} يوم) بنجاح!`;
-      current.endReasonEn = `You completed the ${current.maxDays}-day run!`;
+      if (chosenGoal !== 'open' && current.gameMode !== 'domination') {
+        const finalEval = evaluateVictoryGoalStatus(current, actorId);
+        current.victory = finalEval.won;
+        current.endReasonAr = finalEval.won
+          ? finalEval.reasonAr
+          : `انتهت مدة الجولة (${current.maxDays} يوم) قبل إتمام هدف الفوز المختار (${finalEval.labelAr}).`;
+        current.endReasonEn = finalEval.won
+          ? finalEval.reasonEn
+          : `Time expired (${current.maxDays}d) before completing your chosen Victory Goal (${finalEval.labelEn}).`;
+      } else {
+        current.victory = true;
+        current.endReasonAr = `أنهيت مدة الجولة (${current.maxDays} يوم) بنجاح!`;
+        current.endReasonEn = `You completed the ${current.maxDays}-day run!`;
+      }
       commitDaySnapshot();
       break;
     }

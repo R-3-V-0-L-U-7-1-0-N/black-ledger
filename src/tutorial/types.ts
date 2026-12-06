@@ -1,6 +1,6 @@
 import { GameState } from '../engine/types';
 
-export type TutorialChapterId = 'beginner' | 'operator' | 'syndicate' | 'master';
+export type TutorialChapterId = 'beginner' | 'operator' | 'syndicate' | 'master' | 'sovereign';
 
 export type TutorialTabId =
   | 'market'
@@ -56,7 +56,7 @@ export interface TutorialStep {
 
 export interface TutorialChapter {
   id: TutorialChapterId;
-  level: 1 | 2 | 3 | 4;
+  level: 1 | 2 | 3 | 4 | 5;
   badgeAr: string;
   badgeEn: string;
   titleAr: string;
@@ -67,7 +67,7 @@ export interface TutorialChapter {
   briefingEn: string;
   masteryTakeawaysAr: string[];
   masteryTakeawaysEn: string[];
-  accentColor: 'emerald' | 'sky' | 'amber' | 'fuchsia';
+  accentColor: 'emerald' | 'sky' | 'amber' | 'fuchsia' | 'rose';
   createPreset: () => GameState;
   steps: TutorialStep[];
 }

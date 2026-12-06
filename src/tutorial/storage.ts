@@ -7,6 +7,7 @@ const VALID_CHAPTERS = new Set<TutorialChapterId>([
   'operator',
   'syndicate',
   'master',
+  'sovereign',
 ]);
 
 export function createDefaultTutorialProgress(): TutorialProgress {

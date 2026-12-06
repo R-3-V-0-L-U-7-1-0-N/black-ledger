@@ -31,6 +31,7 @@ import {
   FacilityRaidMode,
   GameMode,
   GameState,
+  VictoryGoalId,
   InputContractType,
   Lang,
   ProductionMethod,
@@ -69,6 +70,7 @@ import {
   voteOnMembershipPetition,
 } from './engine/syndicates';
 import { setCityCartelPolicy } from './engine/monopoly';
+import { continueAfterVictory } from './engine/victory';
 import {
   demandSyndicateCapitulation,
   executeStrongholdElimination,
@@ -266,6 +268,7 @@ export default function App() {
     mode: DurationMode;
     diff?: DifficultyLevel;
     gameMode?: GameMode;
+    victoryGoal?: VictoryGoalId;
   } | null>(null);
   const [localSandbox, setLocalSandbox] = useState(false);
   const [sandboxEverUsed, setSandboxEverUsed] = useState<boolean>(() => {
@@ -971,33 +974,56 @@ export default function App() {
     setLocalState((s) => surrenderGame(s));
   };
 
-  const startFreshRun = (mode: DurationMode, diff?: DifficultyLevel, gameMode?: GameMode) => {
+  const startFreshRun = (
+    mode: DurationMode,
+    diff?: DifficultyLevel,
+    gameMode?: GameMode,
+    victoryGoal?: VictoryGoalId
+  ) => {
     if (mpRoom) handleLeaveRoom();
     const targetDiff = diff || localState.difficulty || 'medium';
     const targetGameMode = gameMode || localState.gameMode || 'tycoon';
-    setLocalState(createInitialState(mode, undefined, targetDiff, targetGameMode));
+    const targetGoal = victoryGoal || localState.victoryGoal || 'open';
+    setLocalState(createInitialState(mode, undefined, targetDiff, targetGameMode, targetGoal));
     setSandboxEverUsed(localSandbox);
     setPendingNewGame(null);
     stopAutoEndDay();
     setTab('market');
   };
 
-  const handleNewGame = (mode: DurationMode, diff?: DifficultyLevel, gameMode?: GameMode) => {
+  const handleNewGame = (
+    mode: DurationMode,
+    diff?: DifficultyLevel,
+    gameMode?: GameMode,
+    victoryGoal?: VictoryGoalId
+  ) => {
     if (!mpRoom && localState.day > 1 && !localState.gameOver) {
-      setPendingNewGame({ mode, diff, gameMode });
+      setPendingNewGame({ mode, diff, gameMode, victoryGoal });
       return;
     }
-    startFreshRun(mode, diff, gameMode);
+    startFreshRun(mode, diff, gameMode, victoryGoal);
   };
 
   const handleChangeGameMode = (newGameMode: GameMode) => {
     if (mpRoom) return;
     if (newGameMode === (localState.gameMode || 'tycoon')) return;
     if (localState.day > 1 && !localState.gameOver) {
-      setPendingNewGame({ mode: localState.durationMode, diff: localState.difficulty, gameMode: newGameMode });
+      setPendingNewGame({
+        mode: localState.durationMode,
+        diff: localState.difficulty,
+        gameMode: newGameMode,
+        victoryGoal: newGameMode === 'domination' ? 'open' : localState.victoryGoal,
+      });
       return;
     }
-    startFreshRun(localState.durationMode, localState.difficulty, newGameMode);
+    startFreshRun(localState.durationMode, localState.difficulty, newGameMode, newGameMode === 'domination' ? 'open' : localState.victoryGoal);
+  };
+
+  const handleChangeVictoryGoal = (newGoal: VictoryGoalId) => {
+    if (mpRoom) return;
+    if (newGoal === (localState.victoryGoal || 'open')) return;
+    // Allow freely toggling optional Victory Goal mid-run or on Day 1 without wiping progress!
+    setLocalState((s) => ({ ...s, victoryGoal: newGoal }));
   };
 
   const handleLoadSave = (envelope: SaveEnvelope) => {
@@ -1249,6 +1275,7 @@ export default function App() {
         onOpenMultiplayer={() => setMpModalOpen(true)}
         onChangeDifficulty={handleChangeDifficulty}
         onChangeGameMode={handleChangeGameMode}
+        onChangeVictoryGoal={handleChangeVictoryGoal}
         onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
         tutorialActive={tutorialChapterId !== null}
         tutorialCompletedCount={tutorialProgress.completedChapterIds.length}
@@ -2287,7 +2314,7 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => startFreshRun(pendingNewGame.mode, pendingNewGame.diff, pendingNewGame.gameMode)}
+                  onClick={() => startFreshRun(pendingNewGame.mode, pendingNewGame.diff, pendingNewGame.gameMode, pendingNewGame.victoryGoal)}
                   className="min-h-[42px] bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-black cursor-pointer"
                 >
                   {isAr ? 'تجاهل والبدء' : 'Discard & Start'}
@@ -2463,6 +2490,20 @@ export default function App() {
                 })()}
               </div>
             </div>
+            {!mpRoom && state.victory && (
+              <button
+                type="button"
+                onClick={() => {
+                  SFX.pager();
+                  setLocalState((s) => continueAfterVictory(s));
+                }}
+                className="w-full min-h-[44px] bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/50 py-2 rounded-xl font-bold cursor-pointer"
+              >
+                {isAr
+                  ? 'مواصلة اللعب الحر (Continue Endless)'
+                  : 'Continue Playing (Free Endless)'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

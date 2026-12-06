@@ -47,10 +47,10 @@ export function createInitialRivals(
   return [
     {
       id: 'marco',
-      nameAr: 'ماركو (الحوت)',
-      nameEn: 'Marco the Whale',
-      roleAr: 'صانع سوق ضخم يسيطر على الميناء المحلي',
-      roleEn: 'Bulk market maker controlling Local Docks',
+      nameAr: 'فيتو كاستيلّانو (قيصر الأرصفة)',
+      nameEn: 'Vito Castellano ("The Dockmaster")',
+      roleAr: 'بارون الحاويات المهيمن على أرصفة الميناء المحلي',
+      roleEn: 'Ironfisted container baron commanding Local Docks',
       archetype: 'whale',
       cityId: 'local_docks',
       homeCityId: 'local_docks',
@@ -66,10 +66,10 @@ export function createInitialRivals(
     },
     {
       id: 'viktor',
-      nameAr: 'فيكتور (الشبح)',
-      nameEn: 'Viktor the Ghost',
-      roleAr: 'خبير غسيل وإمداد قنب من الشفشاون',
-      roleEn: 'Stealthy laundering & cannabis supplier',
+      nameAr: 'نقولا ديميتروف (شبح صوفيا)',
+      nameEn: 'Nikolai Dimitrov ("Ghost of Sofia")',
+      roleAr: 'صراف الظل وسيد خطوط قنب الشفشاون السرية',
+      roleEn: 'Shadow financier running silent Chefchaouen hashish corridors',
       archetype: 'ghost',
       cityId: 'bronx',
       homeCityId: 'chefchaouen',
@@ -85,10 +85,10 @@ export function createInitialRivals(
     },
     {
       id: 'elena',
-      nameAr: 'إيلينا (الكيميائية)',
-      nameEn: 'Elena the Chemist',
-      roleAr: 'مُصنّعة المنشطات والمهلوسات عالية النقاء',
-      roleEn: 'High-purity synth & luxury chemist',
+      nameAr: 'فاليريا فورونوفا (الأرملة البيضاء)',
+      nameEn: 'Valeria Voronova ("The White Widow")',
+      roleAr: 'سيدة معامل البراتفا في براغ للمنشطات والمهلوسات الفائقة',
+      roleEn: 'Bratva master chemist ruling Prague apex synths & hallucinogens',
       archetype: 'chemist',
       cityId: 'manhattan',
       homeCityId: 'prague',
@@ -104,10 +104,10 @@ export function createInitialRivals(
     },
     {
       id: 'salem',
-      nameAr: 'سالم (المهرّب)',
-      nameEn: 'Salem the Smuggler',
-      roleAr: 'مهرب خطوط ميديلين وميامي السريع',
-      roleEn: 'Fast Medellin-to-Miami corridor runner',
+      nameAr: 'أوكتافيو ميندوزا (إل باترون)',
+      nameEn: 'Octavio Mendoza ("El Patrón")',
+      roleAr: 'بارون كارتيل ميديلين وسيد خطوط الكوكايين إلى ميامي',
+      roleEn: 'Medellin cartel lord commanding rapid Miami cocaine corridors',
       archetype: 'smuggler',
       cityId: 'miami',
       homeCityId: 'medellin',
@@ -123,10 +123,10 @@ export function createInitialRivals(
     },
     {
       id: 'carlo',
-      nameAr: 'دون كارلو (السياسي)',
-      nameEn: 'Don Carlo',
-      roleAr: 'نفوذ سياسي عالٍ وشبكة أدوية فاخرة',
-      roleEn: 'High political influence & pharma syndicate',
+      nameAr: 'الدون سالفاتوري موريلّي (العجوز)',
+      nameEn: 'Don Salvatore Morelli ("Il Vecchio")',
+      roleAr: 'بطريرك اللجنة الصقلية في مانهاتن وشبكة الأدوية الفاخرة',
+      roleEn: 'Patriarch of Manhattan’s Old Sicilian Commission & luxury pharma',
       archetype: 'enforcer',
       cityId: 'manhattan',
       homeCityId: 'manhattan',
@@ -142,10 +142,10 @@ export function createInitialRivals(
     },
     {
       id: 'raven',
-      nameAr: 'رايفن (الوشّاي)',
-      nameEn: 'Raven the Snitch',
-      roleAr: 'يستهدف المتصدرين ببلاغات للشرطة',
-      roleEn: 'Tips off cops on market leaders',
+      nameAr: 'إيميليو فاسكيز (القبر المفتوح)',
+      nameEn: 'Emilio Vasquez ("El Soplón")',
+      roleAr: 'سمسار استخبارات غادر يبيع المتصدرين للادعاء الفيدرالي',
+      roleEn: 'Treacherous Bronx intel broker selling leaders to federal agents',
       archetype: 'snitch',
       cityId: 'bronx',
       homeCityId: 'bronx',
@@ -161,10 +161,10 @@ export function createInitialRivals(
     },
     {
       id: 'yuki',
-      nameAr: 'يوكي (المقرضة)',
-      nameEn: 'Yuki the Shark',
-      roleAr: 'ممولة خطوط آسيا والأفيونيات الثقيلة',
-      roleEn: 'Asian corridor & heavy opiates financier',
+      nameAr: 'كوميكو كوروغاوا (الأفعى القرمزية)',
+      nameEn: 'Kumiko Kurogawa ("Crimson Viper")',
+      roleAr: 'ممولة ثالوث هونج كونج وسيدة الأفيونيات الثقيلة في آسيا',
+      roleEn: 'Hong Kong Triad financier ruling Asian heavy opiates & credit',
       archetype: 'shark',
       cityId: 'local_docks',
       homeCityId: 'hongkong',
@@ -184,8 +184,8 @@ export function createInitialRivals(
 export function createInitialCouncil(): CouncilState {
   return {
     godfatherId: 'carlo',
-    godfatherNameAr: 'دون كارلو (السياسي)',
-    godfatherNameEn: 'Don Carlo',
+    godfatherNameAr: 'الدون سالفاتوري موريلّي (العجوز)',
+    godfatherNameEn: 'Don Salvatore Morelli ("Il Vecchio")',
     nextElectionDay: ELECTION_CYCLE_DAYS,
     electionInterval: ELECTION_CYCLE_DAYS,
     electionPending: false,
@@ -195,8 +195,8 @@ export function createInitialCouncil(): CouncilState {
     electionDeadlineTs: null,
     legitimacy: COUNCIL_V2_CONFIG.initialLegitimacy,
     activeDecrees: [],
-    lastElectionSummaryAr: `دون كارلو يترأس المجلس حاليًا. الانتخابات شهرية (كل ${ELECTION_CYCLE_DAYS} يوم).`,
-    lastElectionSummaryEn: `Don Carlo currently leads the Council. Elections are monthly (every ${ELECTION_CYCLE_DAYS} days).`,
+    lastElectionSummaryAr: `الدون سالفاتوري موريلّي يترأس المجلس حاليًا. الانتخابات شهرية (كل ${ELECTION_CYCLE_DAYS} يوم).`,
+    lastElectionSummaryEn: `Don Salvatore Morelli currently chairs the Commission. Elections are monthly (every ${ELECTION_CYCLE_DAYS} days).`,
   };
 }
 
@@ -343,8 +343,8 @@ export function processRivalsAndCouncilTurn(
       heatDelta += 6;
       logs.push({
         type: 'warn',
-        ar: `رايفن (الوشّاي) سرّب معلومات عنك للشرطة! (+6% Heat)`,
-        en: `Raven the Snitch tipped off the police on you! (+6% Heat)`,
+        ar: `إيميليو فاسكيز (القبر المفتوح) سرّب معلومات عنك للشرطة! (+6% Heat)`,
+        en: `Emilio Vasquez ("El Soplón") tipped off the police on you! (+6% Heat)`,
       });
     }
 
