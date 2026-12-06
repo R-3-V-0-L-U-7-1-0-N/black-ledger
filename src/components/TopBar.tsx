@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Bell,
   BookOpen,
+  ChevronDown,
   DollarSign,
   EyeOff,
   Flag,
@@ -83,7 +84,7 @@ function formatCompactMoney(amount: number): string {
   if (abs >= 1_000_000_000) return `${neg}$${(abs / 1_000_000_000).toFixed(2)}B`;
   if (abs >= 1_000_000) return `${neg}$${(abs / 1_000_000).toFixed(2)}M`;
   if (abs >= 10_000) return `${neg}$${(abs / 1_000).toFixed(1)}K`;
-  return `${neg}$${Math.round(abs).toLocaleString()}`;
+  return `${neg}$${Math.round(abs).toLocaleString('en-US')}`;
 }
 
 export const TopBar: React.FC<Props> = ({
@@ -142,8 +143,10 @@ export const TopBar: React.FC<Props> = ({
   const [customDebtAmt, setCustomDebtAmt] = useState<string>('');
   const [surrenderModalOpen, setSurrenderModalOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [desktopMenuOpen, setDesktopMenuOpen] = useState(false);
+  const [confirmRestart, setConfirmRestart] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
-  const alerts = computeOperationalAlerts(state);
+  const alerts = computeOperationalAlerts(state, myActorId);
   const goalStatus = evaluateVictoryGoalStatus(state, myActorId);
   const dangerAlertsCount = alerts.filter((a) => a.severity === 'danger').length;
 
@@ -151,11 +154,26 @@ export const TopBar: React.FC<Props> = ({
   const isSurrenderModalOpen = surrenderModalOpen && !state.gameOver;
 
   useEffect(() => {
-    if (!isDebtModalOpen && !isSurrenderModalOpen && !mobileMenuOpen && !alertsOpen) return;
+    if (!confirmRestart) return;
+    const t = setTimeout(() => setConfirmRestart(false), 4000);
+    return () => clearTimeout(t);
+  }, [confirmRestart]);
+
+  useEffect(() => {
+    if (
+      !isDebtModalOpen &&
+      !isSurrenderModalOpen &&
+      !mobileMenuOpen &&
+      !desktopMenuOpen &&
+      !alertsOpen
+    )
+      return;
     const closeAll = () => {
       setDebtModalOpen(false);
       setSurrenderModalOpen(false);
       setMobileMenuOpen(false);
+      setDesktopMenuOpen(false);
+      setConfirmRestart(false);
       setAlertsOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
@@ -167,7 +185,7 @@ export const TopBar: React.FC<Props> = ({
       window.removeEventListener('keydown', onKey);
       unsubBack();
     };
-  }, [isDebtModalOpen, isSurrenderModalOpen, mobileMenuOpen, alertsOpen]);
+  }, [isDebtModalOpen, isSurrenderModalOpen, mobileMenuOpen, desktopMenuOpen, alertsOpen]);
 
   const openDebtModal = () => {
     if (state.debt <= 0 || maxPayable <= 0) return;
@@ -516,10 +534,11 @@ export const TopBar: React.FC<Props> = ({
 
         {/* ================= DESKTOP 2-TIER COMMAND HEADER (>= 1024px) ================= */}
         <div className="hidden lg:block">
-          {/* Tier 1: Brand + Custom Rank Crest + Day/City (Start) | Primary Controls (responsive wrap at 1024px) */}
-          <div className="max-w-7xl mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-y-2 gap-x-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <h1 className="text-base xl:text-lg font-black tracking-wider text-emerald-400 shrink-0">
+          {/* Tier 1: Single-Row Luxury Noir Bar — Identity (Start) | Unified Controls + Run Menu (End) */}
+          <div className="max-w-7xl mx-auto px-4 py-2 flex items-center justify-between gap-3">
+            {/* Start: Brand, Rank Crest, Day/City & Interactive Difficulty Badge */}
+            <div className="flex items-center gap-2 min-w-0">
+              <h1 className="text-sm xl:text-base font-black tracking-wider text-emerald-400 shrink-0">
                 BLACK LEDGER
               </h1>
 
@@ -537,9 +556,9 @@ export const TopBar: React.FC<Props> = ({
                     : repFx.rankConfig.badgeColor
                 }`}
               >
-                <RankEmblem rank={repFx.rank} isSnitch={repFx.isSnitch} size={16} />
+                <RankEmblem rank={repFx.rank} isSnitch={repFx.isSnitch} size={15} />
                 <span className="font-mono font-black">R{repFx.rank}</span>
-                <span className="whitespace-nowrap">
+                <span className="whitespace-nowrap hidden xl:inline">
                   {isAr ? repFx.rankConfig.nameAr : repFx.rankConfig.nameEn}
                 </span>
                 {repFx.isSnitch && (
@@ -552,8 +571,8 @@ export const TopBar: React.FC<Props> = ({
               <span className="h-4 w-px bg-zinc-800 shrink-0" />
 
               <p className="text-xs text-zinc-400 truncate">
-                <span className="font-mono text-zinc-300 font-semibold">
-                  {isAr ? `اليوم ${state.day}` : `Day ${state.day}`}
+                <span className="font-mono text-zinc-200 font-semibold">
+                  {isAr ? `ي${state.day}` : `D${state.day}`}
                   {state.maxDays ? `/${state.maxDays}` : '/∞'}
                 </span>{' '}
                 •{' '}
@@ -563,19 +582,21 @@ export const TopBar: React.FC<Props> = ({
               </p>
 
               {!isOnline && (
-                <span
+                <button
+                  type="button"
+                  onClick={() => setDesktopMenuOpen((v) => !v)}
                   title={
                     isAr
-                      ? DIFFICULTY_CONFIGS[state.difficulty || 'medium'].descAr
-                      : DIFFICULTY_CONFIGS[state.difficulty || 'medium'].descEn
+                      ? `${DIFFICULTY_CONFIGS[state.difficulty || 'medium'].descAr} — اضغط لتعديل إعدادات الجولة`
+                      : `${DIFFICULTY_CONFIGS[state.difficulty || 'medium'].descEn} — Click to open Run & Difficulty menu`
                   }
-                  className={`text-[10px] font-mono font-black px-2 py-0.5 rounded-md border shrink-0 ${
+                  className={`text-[10px] font-mono font-black px-2 py-0.5 rounded-md border shrink-0 cursor-pointer transition hover:brightness-115 ${
                     state.difficulty === 'legendary'
-                      ? 'bg-rose-950/80 text-rose-200 border-rose-500/60'
+                      ? 'bg-rose-950/75 text-rose-200 border-rose-500/55'
                       : state.difficulty === 'hard'
-                      ? 'bg-amber-950/75 text-amber-200 border-amber-500/50'
+                      ? 'bg-amber-950/70 text-amber-200 border-amber-500/45'
                       : state.difficulty === 'easy'
-                      ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/40'
+                      ? 'bg-emerald-950/65 text-emerald-300 border-emerald-500/40'
                       : 'bg-zinc-900 text-zinc-300 border-zinc-700'
                   }`}
                 >
@@ -586,45 +607,30 @@ export const TopBar: React.FC<Props> = ({
                     : isAr
                     ? DIFFICULTY_CONFIGS[state.difficulty || 'medium'].nameAr.split(' ')[0]
                     : DIFFICULTY_CONFIGS[state.difficulty || 'medium'].nameEn.toUpperCase()}
-                </span>
+                </button>
               )}
             </div>
 
-            {/* Primary Controls — Clean Responsive Row 1 */}
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-              {!isOnline && onToggleSandbox && !sandboxEnabled && (
-                <button
-                  type="button"
-                  onClick={onToggleSandbox}
-                  title={
-                    isAr
-                      ? 'تفعيل وضع المختبر الحر (Sandbox)'
-                      : 'Enable Solo Sandbox Lab Mode'
-                  }
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border bg-zinc-900 hover:bg-zinc-800 text-fuchsia-300 border-fuchsia-500/40 cursor-pointer transition"
-                >
-                  <FlaskConical className="w-3.5 h-3.5" />
-                  {isAr ? 'مختبر' : 'Sandbox'}
-                </button>
-              )}
-
+            {/* End: Sleek Single-Row Luxury Noir Action Strip (Zero Wrapping!) */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Active Sandbox Lab Pill (only shown in Tier 1 when Sandbox is ON) */}
               {!isOnline && sandboxEnabled && onOpenSandbox && onToggleSandbox && (
                 <div className="inline-flex items-stretch rounded-lg border border-fuchsia-400/70 bg-fuchsia-600 overflow-hidden shadow-sm">
                   <button
                     type="button"
                     onClick={onOpenSandbox}
                     title={isAr ? 'فتح لوحة المختبر' : 'Open Lab Console'}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-fuchsia-500 cursor-pointer transition"
+                    className="flex items-center gap-1 px-2 py-1.5 text-xs font-bold text-white hover:bg-fuchsia-500 cursor-pointer transition"
                   >
                     <FlaskConical className="w-3.5 h-3.5" />
-                    {isAr ? 'لوحة المختبر' : 'Lab Console'}
+                    <span>{isAr ? 'المختبر' : 'Lab'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={onToggleSandbox}
                     title={isAr ? 'إيقاف وضع المختبر' : 'Disable Sandbox Mode'}
                     aria-label={isAr ? 'إيقاف وضع المختبر' : 'Disable Sandbox Mode'}
-                    className="px-2 py-1.5 border-s border-fuchsia-400/50 bg-fuchsia-700/80 hover:bg-rose-600 text-fuchsia-100 hover:text-white cursor-pointer transition flex items-center justify-center"
+                    className="px-1.5 py-1.5 border-s border-fuchsia-400/50 bg-fuchsia-700/80 hover:bg-rose-600 text-fuchsia-100 hover:text-white cursor-pointer transition flex items-center justify-center"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -639,78 +645,76 @@ export const TopBar: React.FC<Props> = ({
                   className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-fuchsia-600 hover:bg-fuchsia-500 text-white border border-fuchsia-400 cursor-pointer transition shadow-sm"
                 >
                   <FlaskConical className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'لوحة المختبر' : 'Lab Console'}</span>
-                  <span className="text-[10px] font-mono bg-black/30 px-1.5 py-0.5 rounded">
+                  <span>{isAr ? 'المختبر' : 'Lab'}</span>
+                  <span className="text-[10px] font-mono bg-black/30 px-1 rounded">
                     {sandboxPolicy === 'host_gm' ? 'GM' : 'OPEN'}
                   </span>
                 </button>
               )}
 
-              {onOpenTutorial && !isOnline && (
+              {/* Primary Workspace Tools — Calm Unified Luxury Noir Surface */}
+              <div className="inline-flex items-center bg-zinc-900/90 border border-zinc-800 rounded-xl p-0.5 gap-0.5">
                 <button
                   type="button"
-                  data-tour="topbar-tutorial"
-                  onClick={onOpenTutorial}
-                  title={
-                    isAr
-                      ? 'أكاديمية التدريب التفاعلي (مبتدئ ← Master)'
-                      : 'Interactive Command Academy (Beginner → Master)'
-                  }
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition ${
-                    tutorialActive
-                      ? 'bg-teal-600 text-white border-teal-400 shadow-sm'
-                      : 'bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border-teal-500/40'
-                  }`}
+                  data-tour="topbar-ledger"
+                  onClick={onOpenLedger}
+                  title={isAr ? 'السجل الأسود v3 — المستشار المالي والتحليل الاستراتيجي' : 'Black Ledger v3 — CFO & Strategy Dossier'}
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/35 cursor-pointer transition"
                 >
-                  <GraduationCap className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'تدريب' : 'Academy'}</span>
-                  {tutorialCompletedCount > 0 && (
-                    <span className="font-mono text-[10px] bg-black/25 px-1 rounded">
-                      {tutorialCompletedCount}/4
-                    </span>
-                  )}
+                  <ScrollText className="w-3.5 h-3.5 text-amber-400" />
+                  <span>{isAr ? 'السجل' : 'Ledger'}</span>
                 </button>
-              )}
 
-              <button
-                type="button"
-                data-tour="topbar-ledger"
-                onClick={onOpenLedger}
-                title={isAr ? 'سجل التعاملات والمحاسبة الكامل' : 'Open Audit & Activity Ledger'}
-                className="flex items-center gap-1.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
-              >
-                <ScrollText className="w-3.5 h-3.5" />
-                {isAr ? 'السجل' : 'Ledger'}
-              </button>
+                <button
+                  type="button"
+                  onClick={onOpenSaves}
+                  title={isAr ? 'حفظ وتحميل الجولات' : 'Save & Load Runs'}
+                  className="flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-semibold text-zinc-200 hover:bg-zinc-800 cursor-pointer transition"
+                >
+                  <Save className="w-3.5 h-3.5 text-sky-400" />
+                  <span>{isAr ? 'حفظ' : 'Saves'}</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={onOpenSaves}
-                title={isAr ? 'حفظ وتحميل الجولات' : 'Save & Load Runs'}
-                className="flex items-center gap-1.5 bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5" />
-                {isAr ? 'حفظ' : 'Saves'}
-              </button>
+                {onOpenTutorial && !isOnline && (
+                  <button
+                    type="button"
+                    data-tour="topbar-tutorial"
+                    onClick={onOpenTutorial}
+                    title={
+                      isAr
+                        ? 'أكاديمية التدريب التفاعلي (5 فصول)'
+                        : 'Interactive Command Academy (5 Chapters)'
+                    }
+                    className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                      tutorialActive
+                        ? 'bg-teal-600 text-white'
+                        : 'text-zinc-200 hover:bg-zinc-800'
+                    }`}
+                  >
+                    <GraduationCap className={`w-3.5 h-3.5 ${tutorialActive ? 'text-white' : 'text-teal-400'}`} />
+                    <span>{isAr ? 'تدريب' : 'Academy'}</span>
+                    {tutorialCompletedCount > 0 && (
+                      <span className="font-mono text-[10px] text-teal-300 bg-black/30 px-1 rounded">
+                        {tutorialCompletedCount}/5
+                      </span>
+                    )}
+                  </button>
+                )}
 
-              <button
-                onClick={onOpenCodex}
-                className="flex items-center gap-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                {isAr ? 'الدليل' : 'Codex'}
-              </button>
+                <button
+                  type="button"
+                  onClick={onOpenCodex}
+                  title={isAr ? 'الدليل والموسوعة (16 فصلاً)' : 'Interactive Codex (16 Chapters)'}
+                  className="flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-semibold text-zinc-200 hover:bg-zinc-800 cursor-pointer transition"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="hidden xl:inline">{isAr ? 'الدليل' : 'Codex'}</span>
+                </button>
+              </div>
 
-              <button
-                onClick={onToggleLang}
-                className="flex items-center gap-1 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-700 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer"
-              >
-                <Globe className="w-3.5 h-3.5" />
-                {isAr ? 'EN' : 'عربي'}
-              </button>
-
+              {/* Mode & Victory Goals Cluster */}
               {!isOnline && (
-                <>
+                <div className="inline-flex items-center gap-1.5">
                   {onChangeGameMode && (
                     <select
                       data-tour="topbar-mode-selector"
@@ -719,20 +723,20 @@ export const TopBar: React.FC<Props> = ({
                       onChange={(e) => onChangeGameMode(e.target.value as GameMode)}
                       title={
                         isAr
-                          ? 'تبديل نمط اللعب: اقتصادي (Tycoon) أو حروب الكارتيلات (Last Don Standing)'
-                          : 'Switch Game Mode: Syndicate Tycoon or Cartel War (Last Don Standing)'
+                          ? 'تبديل نمط اللعب: اقتصادي (Tycoon) أو حروب الكارتيلات'
+                          : 'Switch Game Mode: Syndicate Tycoon or Cartel War'
                       }
-                      className={`border rounded-lg px-2 py-1.5 text-xs font-bold cursor-pointer ${
+                      className={`border rounded-xl px-2.5 py-1.5 text-xs font-bold cursor-pointer transition outline-none ${
                         state.gameMode === 'domination'
-                          ? 'bg-rose-950/70 text-rose-200 border-rose-500/50'
-                          : 'bg-zinc-900 text-emerald-300 border-emerald-500/40'
+                          ? 'bg-rose-950/60 text-rose-200 border-rose-500/45'
+                          : 'bg-zinc-900/90 text-emerald-300 border-zinc-800 hover:border-emerald-500/45'
                       }`}
                     >
                       <option value="tycoon">
-                        {isAr ? 'نمط: اقتصادي (Tycoon)' : 'Mode: Tycoon'}
+                        {isAr ? 'اقتصادي (Tycoon)' : 'Tycoon'}
                       </option>
                       <option value="domination">
-                        {isAr ? 'نمط: حروب الكارتيلات ⚔' : 'Mode: Cartel War ⚔'}
+                        {isAr ? 'حروب الكارتيلات ⚔' : 'Cartel War ⚔'}
                       </option>
                     </select>
                   )}
@@ -742,20 +746,24 @@ export const TopBar: React.FC<Props> = ({
                       type="button"
                       onClick={onOpenVictoryModal}
                       title={
-                        isAr
-                          ? 'فتح نافذة تخصيص أهداف الفوز ومتابعة التقدّم'
-                          : 'Open Customizable Victory Goals & Progress Tracker'
+                        goalStatus.active
+                          ? isAr
+                            ? goalStatus.detailAr
+                            : goalStatus.detailEn
+                          : isAr
+                          ? 'تخصيص أهداف الفوز ومتابعة التقدّم'
+                          : 'Customize Victory Goals & Progress'
                       }
-                      className={`flex items-center gap-1.5 border rounded-lg px-2.5 py-1.5 text-xs font-bold cursor-pointer transition ${
+                      className={`flex items-center gap-1.5 border rounded-xl px-2.5 py-1.5 text-xs font-bold cursor-pointer transition ${
                         state.gameMode === 'domination'
-                          ? 'bg-rose-950/65 hover:bg-rose-900/70 text-rose-200 border-rose-500/50'
+                          ? 'bg-rose-950/55 hover:bg-rose-900/60 text-rose-200 border-rose-500/45'
                           : goalStatus.active
-                          ? 'bg-amber-950/65 hover:bg-amber-900/70 text-amber-200 border-amber-500/50'
-                          : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border-zinc-700'
+                          ? 'bg-amber-950/55 hover:bg-amber-900/60 text-amber-200 border-amber-500/45'
+                          : 'bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 border-zinc-800'
                       }`}
                     >
                       <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span>
+                      <span className="max-w-[110px] truncate">
                         {goalStatus.active
                           ? isAr
                             ? goalStatus.labelAr
@@ -766,47 +774,218 @@ export const TopBar: React.FC<Props> = ({
                       </span>
                     </button>
                   )}
-
-                  <select
-                    aria-label={isAr ? 'مدة الجولة' : 'Run duration'}
-                    value={state.durationMode}
-                    onChange={(e) => onNewGame(e.target.value as DurationMode)}
-                    title={isAr ? 'بدء جولة جديدة بمدة محددة' : 'Start new run with duration'}
-                    className="bg-zinc-900 text-zinc-200 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs cursor-pointer"
-                  >
-                    {(Object.keys(DURATION_CONFIGS) as DurationMode[]).map((m) => (
-                      <option key={m} value={m}>
-                        {isAr
-                          ? `جولة: ${DURATION_CONFIGS[m].labelAr}`
-                          : `Run: ${DURATION_CONFIGS[m].labelEn}`}
-                      </option>
-                    ))}
-                  </select>
-
-                  <button
-                    type="button"
-                    aria-label={isAr ? 'إعادة الجولة' : 'Restart Run'}
-                    onClick={() => onNewGame(state.durationMode)}
-                    title={isAr ? 'إعادة الجولة' : 'Restart Run'}
-                    className="p-1.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-700 rounded-lg cursor-pointer"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                  </button>
-                </>
+                </div>
               )}
 
-              {!state.gameOver && (
-                <button
-                  onClick={() => setSurrenderModalOpen(true)}
-                  title={isAr ? 'استسلام وإنهاء الجولة' : 'Surrender / Give Up'}
-                  className="flex items-center gap-1 bg-rose-950/50 hover:bg-rose-900/60 text-rose-300 border border-rose-500/40 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition"
-                >
-                  <Flag className="w-3.5 h-3.5" />
-                  {isAr ? 'استسلام' : 'Give Up'}
-                </button>
-              )}
+              {/* Language Toggle */}
+              <button
+                type="button"
+                onClick={onToggleLang}
+                title={isAr ? 'Switch to English' : 'التبديل للعربية'}
+                className="flex items-center gap-1 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 hover:border-zinc-700 px-2 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition"
+              >
+                <Globe className="w-3.5 h-3.5 text-zinc-400" />
+                <span>{isAr ? 'EN' : 'عربي'}</span>
+              </button>
+
+              {/* Run Settings, Difficulty, Sandbox & Danger Actions Popover Trigger */}
+              <button
+                type="button"
+                onClick={() => {
+                  setDesktopMenuOpen((v) => !v);
+                  setAlertsOpen(false);
+                }}
+                aria-expanded={desktopMenuOpen}
+                aria-label={isAr ? 'إعدادات الجولة والمزيد' : 'Run Settings & More'}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition ${
+                  desktopMenuOpen
+                    ? 'bg-zinc-800 text-white border-zinc-600'
+                    : 'bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 border-zinc-800 hover:border-zinc-700'
+                }`}
+              >
+                <Menu className="w-3.5 h-3.5 text-zinc-400" />
+                <span>{isAr ? 'الجولة' : 'Run'}</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
+                    desktopMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
             </div>
           </div>
+
+          {/* Desktop Run, Difficulty, Sandbox & Safe Destructive Controls Popover */}
+          {desktopMenuOpen && (
+            <div className="relative max-w-7xl mx-auto px-4">
+              <div
+                className="fixed inset-0 z-30"
+                onClick={() => {
+                  setDesktopMenuOpen(false);
+                  setConfirmRestart(false);
+                }}
+              />
+              <div className="absolute end-4 top-1 z-40 w-[340px] bg-zinc-950/98 backdrop-blur-xl border border-zinc-700/80 rounded-2xl p-3.5 shadow-[0_20px_50px_rgba(0,0,0,0.85)] space-y-3 text-xs">
+                <div className="flex items-center justify-between pb-2 border-b border-zinc-800/90">
+                  <span className="font-black text-zinc-100">
+                    {isAr ? 'إعدادات الجولة والتحكم' : 'Run Settings & Controls'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDesktopMenuOpen(false);
+                      setConfirmRestart(false);
+                    }}
+                    className="p-1 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {!isOnline && (
+                  <>
+                    {/* Difficulty Switcher (now directly accessible on Desktop!) */}
+                    {onChangeDifficulty && (
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-bold text-zinc-400 flex items-center gap-1.5">
+                          <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
+                          <span>{isAr ? 'مستوى الصعوبة (يبدأ جولة جديدة)' : 'Difficulty (Starts New Run)'}</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {(Object.keys(DIFFICULTY_CONFIGS) as DifficultyLevel[]).map((d) => {
+                            const active = (state.difficulty || 'medium') === d;
+                            return (
+                              <button
+                                key={d}
+                                type="button"
+                                onClick={() => {
+                                  if (!active) onChangeDifficulty(d);
+                                  setDesktopMenuOpen(false);
+                                }}
+                                className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                                  active
+                                    ? d === 'legendary'
+                                      ? 'bg-rose-500/20 text-rose-200 border-rose-500/60'
+                                      : 'bg-amber-500/20 text-amber-200 border-amber-500/60'
+                                    : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border-zinc-800'
+                                }`}
+                              >
+                                {isAr ? DIFFICULTY_CONFIGS[d].nameAr : DIFFICULTY_CONFIGS[d].nameEn}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Run Duration Selector */}
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold text-zinc-400 block">
+                        {isAr ? 'مدة الجولة (Duration):' : 'Run Duration:'}
+                      </label>
+                      <select
+                        aria-label={isAr ? 'مدة الجولة' : 'Run duration'}
+                        value={state.durationMode}
+                        onChange={(e) => {
+                          onNewGame(e.target.value as DurationMode);
+                          setDesktopMenuOpen(false);
+                        }}
+                        className="w-full bg-zinc-900 text-zinc-100 border border-zinc-700 rounded-xl px-2.5 py-2 text-xs font-semibold cursor-pointer"
+                      >
+                        {(Object.keys(DURATION_CONFIGS) as DurationMode[]).map((m) => (
+                          <option key={m} value={m}>
+                            {isAr
+                              ? `جولة: ${DURATION_CONFIGS[m].labelAr}`
+                              : `Run: ${DURATION_CONFIGS[m].labelEn}`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Sandbox Lab Toggle */}
+                    {onToggleSandbox && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onToggleSandbox();
+                          setDesktopMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                          sandboxEnabled
+                            ? 'bg-fuchsia-950/50 hover:bg-fuchsia-900/50 text-fuchsia-200 border-fuchsia-500/50'
+                            : 'bg-zinc-900 hover:bg-zinc-800 text-fuchsia-300 border-zinc-800 hover:border-fuchsia-500/40'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <FlaskConical className="w-3.5 h-3.5" />
+                          {sandboxEnabled
+                            ? isAr
+                              ? 'إيقاف وضع المختبر (Sandbox)'
+                              : 'Disable Sandbox Lab'
+                            : isAr
+                            ? 'تفعيل وضع المختبر الحر (Sandbox)'
+                            : 'Enable Sandbox Lab Mode'}
+                        </span>
+                        <span className="text-[10px] font-mono opacity-80">
+                          {sandboxEnabled ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+                    )}
+                  </>
+                )}
+
+                {/* Safe Danger Zone: 2-Step Restart + Surrender */}
+                <div className="pt-2 border-t border-zinc-800/90 grid grid-cols-2 gap-2">
+                  {!isOnline && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (confirmRestart) {
+                          setConfirmRestart(false);
+                          setDesktopMenuOpen(false);
+                          onNewGame(state.durationMode);
+                        } else {
+                          setConfirmRestart(true);
+                        }
+                      }}
+                      className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                        confirmRestart
+                          ? 'bg-amber-600 text-white border-amber-400'
+                          : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-zinc-700'
+                      }`}
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>
+                        {confirmRestart
+                          ? isAr
+                            ? 'تأكيد الإعادة؟'
+                            : 'Confirm?'
+                          : isAr
+                          ? 'إعادة الجولة'
+                          : 'Restart'}
+                      </span>
+                    </button>
+                  )}
+
+                  {!state.gameOver && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDesktopMenuOpen(false);
+                        setConfirmRestart(false);
+                        setSurrenderModalOpen(true);
+                      }}
+                      className={`${
+                        isOnline ? 'col-span-2' : ''
+                      } flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border bg-rose-950/55 hover:bg-rose-900/70 text-rose-200 border-rose-500/45 text-xs font-bold cursor-pointer transition`}
+                    >
+                      <Flag className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'استسلام' : 'Give Up'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Tier 2: Slim Live Financial & Risk Telemetry Strip (Balanced Full-Width Single Row) */}
           <div data-tour="topbar-telemetry" className="border-t border-zinc-800/80 bg-zinc-900/45">
@@ -981,22 +1160,6 @@ export const TopBar: React.FC<Props> = ({
                     <span className="font-mono text-[10px] opacity-85">
                       {uwState.score > 0 ? `+${uwState.score}` : uwState.score}
                     </span>
-                  </button>
-                )}
-
-                {goalStatus.active && onOpenVictoryModal && (
-                  <button
-                    type="button"
-                    onClick={onOpenVictoryModal}
-                    title={isAr ? goalStatus.detailAr : goalStatus.detailEn}
-                    className={`border rounded-lg px-2.5 py-1 flex items-center gap-1.5 font-mono text-[11px] font-bold cursor-pointer transition hover:brightness-115 ${
-                      state.gameMode === 'domination'
-                        ? 'bg-rose-950/55 border-rose-500/45 text-rose-200'
-                        : 'bg-amber-950/55 border-amber-500/45 text-amber-200'
-                    }`}
-                  >
-                    <Trophy className="w-3.5 h-3.5 shrink-0" />
-                    <span>{isAr ? goalStatus.labelAr : goalStatus.labelEn}</span>
                   </button>
                 )}
 

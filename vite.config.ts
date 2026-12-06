@@ -12,6 +12,7 @@ export default defineConfig({
             { name: 'vendor-react', test: /node_modules[\\/](react|react-dom)[\\/]/ },
             { name: 'vendor-socket', test: /node_modules[\\/](socket\.io-client|engine\.io-client)[\\/]/ },
             { name: 'vendor-icons', test: /node_modules[\\/]lucide-react[\\/]/ },
+            { name: 'ledger-advisor', test: /src[\\/]engine[\\/]ledgerAdvisor/ },
             { name: 'engine-core', test: /src[\\/]engine[\\/]/ },
           ],
         },
