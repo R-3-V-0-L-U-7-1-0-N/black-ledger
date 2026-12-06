@@ -181,7 +181,7 @@ const app = express();
 const statusHandler = (_req: express.Request, res: express.Response) => {
   res.json({
     ok: true,
-    version: '1.0.0-rc.1',
+    version: '2.0.0',
     sandboxSupported: true,
     persistence: roomStore.mode,
     corsLocked: ALLOWED_ORIGINS.length > 0,

@@ -1,6 +1,6 @@
 <div align="center">
 
-# ♠️ BLACK LEDGER (`1.0.0-rc.1`)
+# ♠️ BLACK LEDGER (`2.0.0`)
 
 **A deep black-market economy, syndicate logistics, and 3-pillar cartel strategy game — playable Solo or Online Multiplayer (Web & PWA).**
 
@@ -45,11 +45,11 @@ Built with a **bilingual Arabic (RTL) / English (LTR)** Luxury Noir interface, l
 
 ## Core Game Systems
 
-* **Living Market & Cartel Bulk Market:** 20 commodities, saturation, Stash House **Drought Thirst** (up to `2.6×`), Wholesale Board, and **Cartel Bulk Market** container contracts (`40u–350u`) pulling directly from local Assets, Stash, and Cargo with **Armed Convoy Escorts** (`-75%` ambush risk).
-* **Three-Physics Production Empire:** 6 facility blueprints, 4 purity tiers (up to `1.38×`), automatic **Standby 30% OpEx** when storage is full, and **Weighted Quality Garrisons** scaled by fighter rank and armed arsenal firepower.
-* **Hierarchical Gang & 7-Class Arsenal:** 4 Paramilitary Ranks (`Soldiers → SpecOps`) + 4 Distribution Ranks (`Mules → Capos`), independent Armory & Ammo Depot progression, and proportional Raids / Federal Trials.
-* **Shadow Treasury, Banking & Offshore Shield:** 6 Legal Front tiers, Checking, Term CDs (`30/90/180/365d`), Bonds, FBI-proof Offshore vaults, and balanced `Legendary` early-game debt rules (`4-day` half-interest grace & `3.5%/d` cap).
-* **Unified Mafia Hub & Godfather Council:** 7 AI Families with personal diplomacy (`Gift`, `Extort`, `Sabotage`, `Lobby`) and monthly 30-day Godfather Elections with AFK-safe Auto-Vote and 4 Decrees.
+* **Two Flagship Game Modes (`MODE_CONFIGS`):** Switch cleanly between **Syndicate Tycoon** (economic & political domination across timed/endless runs) and **Cartel War — Last Don Standing** (kinetic facility raids, rational blood feuds, and total syndicate elimination).
+* **Grand Economy 3.0, Asset-Backed Supply & Monopoly:** 20 commodities (all 20 covered in **Cartel Bulk Market**), **Dual-Layer Asset-Backed Physical Supply** (`25%` Artisanal Baseline + `75%` world facilities), per-city **Price Wars (`Undercut 1.75×`)**, **Local Monopolies (`75%+`)**, **Category Lock** (blocking substitution escape), **Source Bottlenecks (`+10%`)**, and explicit **Cargo Masking (`-12%..-20%`)**.
+* **Three-Physics Production Empire & Synergies:** 6 facility blueprints with flexible **Duplicate Scaling + Drag** (no rigid hard cap), non-stacking **Industrial Synergies** (`Pharma Diversion` launder/precursor boost & `Cannabis Estate` loyalty/mutiny protection), 4 purity tiers (`1.38×`), automatic **Standby 30% OpEx**, and **Weighted Quality Garrisons**.
+* **Actor-Agnostic Syndicate World & Cartel Warfare:** Real `SyndicateActor` Dons with owned sites & firepower, **Rising Street Crews** promoted only via 4 Minimum Don Requirements + **strict majority (`>50%`) Commission voting** (14d Blood Law grace), Patronage & logical betrayal, `Smash & Grab` / `Loot & Burn` (`RPG-7` bonus), `Casus Belli`, rational AI (`Vendetta` / `Asymmetric` / `Concede`), and **3 Elimination Paths**.
+* **Godfather Council 2.0 & Operational Alert Center:** 6 expanded strategic decrees (`Market Embargo`, `Cartel Price Floor`, `Precursor Quota`, `Customs Corridor`, `Pax Mafiosa`, `Commission Sanction`), **Council Legitimacy & Emergency Coups**, **Audit Suspicion 2.0**, and a free live **Operational Alert Center** in the Top Bar.
 * **Hardened Online Multiplayer & Sandbox Lab:** Server-authoritative Socket.IO backend with Neon PostgreSQL persistence, rotating SHA-256 `authToken` security, fail-closed CORS, sliding-window rate limiting, 3-Pillar Sandbox Lab (`Open Lab` / `Host GM`), and a searchable **16-Chapter Interactive Codex** with live engine tables.
 
 ---

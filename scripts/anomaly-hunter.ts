@@ -1,5 +1,5 @@
 /**
- * Black Ledger — Automated Playtest Anomaly, Bug & Exploit Hunter (v4)
+ * Black Ledger — Automated Playtest Anomaly, Bug & Exploit Hunter (v5 — Black Ledger 2.0)
  *
  * Runs deterministic 6-profile simulation bots across all 4 difficulties covering:
  *   - Core Trading, Banking, Stash Houses & Wholesale Board
@@ -96,12 +96,33 @@ import {
   getPlayerHeatFloor,
 } from '../src/engine/heatOps';
 import { getActiveFirepower, resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
-import { normalizeSyndicateWorldState } from '../src/engine/syndicates';
-import { castElectionVote, issueGodfatherDecree, lobbyRival } from '../src/engine/council';
+import {
+  normalizeSyndicateWorldState,
+  sponsorRisingCrew,
+  voteOnMembershipPetition,
+} from '../src/engine/syndicates';
+import { setCityCartelPolicy } from '../src/engine/monopoly';
+import {
+  canRaidFacilityLocally,
+  demandSyndicateCapitulation,
+  isAtWar,
+  negotiateWarTruce,
+  normalizeWarfareState,
+  raidRivalFacility,
+  respondToUltimatum,
+} from '../src/engine/warfare';
+import {
+  castElectionVote,
+  issueExpandedCouncilDecree,
+  issueGodfatherDecree,
+  lobbyRival,
+} from '../src/engine/council';
+import { COUNCIL_V2_CONFIG, getActiveCouncilDecrees } from '../src/engine/councilDecrees';
 import {
   assignAssetGarrison,
   buildAsset,
   collectAssetOutput,
+  getAssetBuildCapEx,
   getAssetMaxStorage,
   getAssetUpgradeCost,
   getAvailableEnforcers,
@@ -151,7 +172,8 @@ type BotProfile =
   | 'aggressive_fbi_stress'
   | 'bank_stash_tycoon'
   | 'three_pillar_shadow'
-  | 'industrial_assets_stress';
+  | 'industrial_assets_stress'
+  | 'cartel_war_domination';
 
 type AnomalySeverity = 'P0_BUG' | 'P1_BUG' | 'P2_DRIFT' | 'EXPLOIT_METRIC';
 
@@ -188,6 +210,11 @@ interface ExploitTelemetry {
   assetsBuilt: number;
   assetsCollected: number;
   assetsLiquidated: number;
+  warRaidsExecuted: number;
+  petitionsVoted: number;
+  crewsSponsored: number;
+  councilV2Decrees: number;
+  cityPoliciesSet: number;
 }
 
 interface RunContext {
@@ -217,6 +244,7 @@ const ALL_PROFILES: BotProfile[] = [
   'bank_stash_tycoon',
   'three_pillar_shadow',
   'industrial_assets_stress',
+  'cartel_war_domination',
 ];
 
 const ALL_DIFFICULTIES: DifficultyLevel[] = ['easy', 'medium', 'hard', 'legendary'];
@@ -1438,10 +1466,13 @@ function stepIndustrialAssetsStressProfile(
     }
   }
 
-  cur = sellInventorySmart(cur, cur.heat >= 62 ? 0.96 : 1.1);
-  cur = applySmartSurvivalInstincts(cur);
+  cur = sellInventorySmart(cur, cur.heat >= 62 ? 0.96 : 1.08);
+  // Defer SafeHouse/Lawyer cash drain until at least 1 Production Asset is built so industrial bot hits CapEx rapidly!
+  if (cur.assets.length > 0 || cur.heat >= 60) {
+    cur = applySmartSurvivalInstincts(cur);
+  }
 
-  if ((cur.heatOps?.layingLowDaysLeft ?? 0) > 0 || cur.heat >= 66) {
+  if ((cur.heatOps?.layingLowDaysLeft ?? 0) > 0 || cur.heat >= 68) {
     return advanceDays(cur, 1, undefined, false, 'player', true, false);
   }
 
@@ -1449,41 +1480,70 @@ function stepIndustrialAssetsStressProfile(
     cur = payDebt(cur, cur.debt);
   }
 
-  // Scale Front & Cargo rapidly to unlock Asset slots
+  // Scale Front Lv.1 first ($8K -> unlocks Cannabis Estate!), then Cargo Lv.2 & Front Lv.4
   const nextFront = FRONT_UPGRADES[cur.frontLevel + 1];
-  if (nextFront && cur.frontLevel < 4 && getSpendableWithChecking(cur) >= nextFront.cost + 20_000) {
+  const frontReserve = cur.frontLevel === 0 ? 4_000 : cur.assets.length > 0 ? 18_000 : 40_000;
+  if (nextFront && cur.frontLevel < 4 && getSpendableWithChecking(cur) >= nextFront.cost + frontReserve) {
     cur = upgradeFront(cur);
   }
   const nextCargo = CARGO_UPGRADES[cur.cargoLevel + 1];
-  if (nextCargo && cur.cargoLevel < 3 && getSpendableWithChecking(cur) >= nextCargo.cost + 15_000) {
+  const cargoReserve = cur.cargoLevel === 0 ? 4_000 : cur.assets.length > 0 ? 12_000 : 38_000;
+  if (nextCargo && cur.cargoLevel < 3 && getSpendableWithChecking(cur) >= nextCargo.cost + cargoReserve) {
     cur = upgradeCargo(cur);
   }
 
-  // Recruit combat crew to exercise Garrison assignment & withdrawal
+  // Recruit combat crew once 1st facility exists (or cash is plentiful) to test Garrison assignment
   const g = normalizeGangState(cur.gang);
-  if (g.enforcers < 4 && getSpendableWithChecking(cur) >= 20_000) {
+  if (g.enforcers < 4 && (cur.assets.length > 0 || getSpendableWithChecking(cur) >= 55_000) && getSpendableWithChecking(cur) >= 12_000) {
     cur = gangAction(cur, 'hire_combat:soldiers', 'player');
   }
 
   // Buy & sell Precursors in port hubs
   const precPrice = getPrecursorCityPrice(cur.cityId);
-  if (precPrice !== null) {
-    if ((cur.precursors ?? 0) < 15 && getSpendableWithChecking(cur) >= precPrice * 10 + 25_000) {
+  if (precPrice !== null && cur.assets.length > 0) {
+    if ((cur.precursors ?? 0) < 15 && getSpendableWithChecking(cur) >= precPrice * 10 + 18_000) {
       cur = buyPrecursors(cur, 10);
     } else if ((cur.precursors ?? 0) >= 25 && cur.day % 29 === 0) {
       cur = sellPrecursors(cur, 5);
     }
   }
 
-  // Build Assets aggressively up to 3 facilities
+  // Exercise Phase 2 Patronage & Commission Petition Voting
+  if (cur.syndicateWorld?.pendingPetition) {
+    cur = voteOnMembershipPetition(cur, cur.day % 2 === 0 ? 'approve' : 'reject', 'player');
+    telemetry.petitionsVoted += 1;
+  }
+  if (cur.assets.length >= 1 && getSpendableWithChecking(cur) >= 95_000 && cur.day % 25 === 0) {
+    const sw = normalizeSyndicateWorldState(cur.syndicateWorld, cur.rivals, cur.difficulty);
+    const unsponsored = Object.values(sw.risingCrews).find((c) => !c.sponsorId);
+    if (unsponsored) {
+      const beforeSp = unsponsored.sponsorId;
+      cur = sponsorRisingCrew(cur, unsponsored.id, 'player');
+      if (cur.syndicateWorld?.risingCrews[unsponsored.id]?.sponsorId !== beforeSp) {
+        telemetry.crewsSponsored += 1;
+      }
+    }
+  }
+
+  // Exercise Phase 3 Per-City Cartel Policy (Undercut Price War to build Market Share)
+  if (cur.day % 17 === 0) {
+    const pol = cur.day % 34 === 0 ? 'undercut' : 'balanced';
+    cur = setCityCartelPolicy(cur, cur.cityId, pol);
+    telemetry.cityPoliciesSet += 1;
+  }
+
+  // Build Assets aggressively up to 3 facilities (using Duplicate-aware build CapEx!)
+  const liveNw = calculateNetWorth(cur, 'player');
   if (cur.assets.length < getMaxAssets(cur.frontLevel) && cur.assets.length < 3) {
-    const bp = ASSET_BLUEPRINTS.find(
-      (b) =>
+    const bp = ASSET_BLUEPRINTS.find((b) => {
+      const buildCost = getAssetBuildCapEx(b.id, cur.assets).cost;
+      return (
         cur.frontLevel >= b.unlockFrontLevel &&
-        nw >= b.unlockNetWorth &&
+        liveNw >= b.unlockNetWorth &&
         (!b.agricultural || b.idealCities.includes(cur.cityId)) &&
-        getSpendableWithChecking(cur) >= b.baseCapEx + 25_000
-    );
+        getSpendableWithChecking(cur) >= buildCost + 4_500
+      );
+    });
     if (bp) {
       const beforeLen = cur.assets.length;
       cur = buildAsset(cur, bp.id, cur.cityId, 'player');
@@ -1528,17 +1588,164 @@ function stepIndustrialAssetsStressProfile(
     }
   }
 
-  // Trade & rotate between asset city & sell hubs (keep Heat under 50% so industrial empire compounds)
+  // Trade & rotate between asset city & sell hubs (prioritize visiting Bronx to establish 1st Cannabis Estate!)
   const allowIntl = nw >= 25_000 && getSpendableWithChecking(cur) >= 12_000;
-  if (cur.heat < 48) {
-    cur = buyInventorySmart(cur, 0.94, allowIntl ? 8_000 : 0, allowIntl);
+  const readyToBuildFirstEstate =
+    cur.assets.length === 0 &&
+    cur.frontLevel >= 1 &&
+    calculateNetWorth(cur, 'player') >= 30_000 &&
+    getSpendableWithChecking(cur) >= 36_500;
+  if (cur.heat < 56 && !readyToBuildFirstEstate) {
+    cur = buyInventorySmart(cur, 0.94, allowIntl ? 6_000 : 0, allowIntl);
   }
-  const fullAsset = cur.assets.find((a) => a.storedQty >= Math.round(getAssetMaxStorage(a) * 0.7) && a.cityId !== cur.cityId);
+  const fullAsset = cur.assets.find(
+    (a) => a.storedQty >= Math.round(getAssetMaxStorage(a) * 0.4) && a.cityId !== cur.cityId
+  );
   const hasCargo = getCargoUsed(cur.inventory) > 0;
-  const targetId = hasCargo
+  const targetId = readyToBuildFirstEstate
+    ? 'bronx'
+    : hasCargo
     ? pickBestSellCity(cur, allowIntl, false)
     : fullAsset
     ? fullAsset.cityId
+    : pickBestSourceCity(cur, allowIntl);
+  const wantBribe = Boolean(
+    targetId && doesCustomsBribeApply(cur, targetId) && calculateCustomsRisk(cur, targetId, false) >= 0.35
+  );
+  return safeTravelOrStay(cur, targetId, wantBribe).nextState;
+}
+
+function stepCartelWarDominationProfile(
+  state: GameState,
+  difficulty: DifficultyLevel,
+  telemetry: ExploitTelemetry
+): GameState {
+  let cur = state;
+  const diff = DIFFICULTY_CONFIGS[difficulty];
+  const nw = calculateNetWorth(cur, 'player');
+
+  if (getPocketCash(cur) < 600 && getCargoUsed(cur.inventory) === 0) {
+    if (diff.allowStreetHustle && !cur.hustledToday) cur = doStreetHustle(cur);
+    else if (getLoanSharkStatus(cur).eligible) cur = takeEmergencyLoan(cur);
+  }
+
+  cur = sellInventorySmart(cur, cur.heat >= 62 ? 0.96 : 1.08);
+  cur = applySmartSurvivalInstincts(cur);
+
+  if ((cur.heatOps?.layingLowDaysLeft ?? 0) > 0 || cur.heat >= 70) {
+    return advanceDays(cur, 1, undefined, false, 'player', true, false);
+  }
+
+  if (cur.debt > 0 && getPocketCash(cur) >= cur.debt + 4_000) {
+    cur = payDebt(cur, cur.debt);
+  }
+
+  // Answer pending War Ultimatums & Commission Petitions
+  if (cur.warfare?.pendingUltimatum) {
+    cur = respondToUltimatum(cur, cur.day % 2 === 0 ? 'defy' : 'pay', 'player');
+  }
+  if (cur.syndicateWorld?.pendingPetition) {
+    cur = voteOnMembershipPetition(cur, 'approve', 'player');
+    telemetry.petitionsVoted += 1;
+  }
+
+  // Build combat crew + weapons for Cartel Warfare raids
+  const g = normalizeGangState(cur.gang);
+  if (g.enforcers < 6 && getSpendableWithChecking(cur) >= 14_000) {
+    cur = gangAction(cur, 'hire_combat:soldiers', 'player');
+  }
+  if (g.enforcers >= 2 && g.arsenal.pistol_9mm.qty < 3 && getSpendableWithChecking(cur) >= 15_000) {
+    cur = gangAction(cur, 'buy_weapon:pistol_9mm', 'player');
+    cur = gangAction(cur, 'restock_ammo:pistol_9mm', 'player');
+  }
+
+  // Per-city Cartel Policy toggling
+  if (cur.day % 15 === 0) {
+    cur = setCityCartelPolicy(cur, cur.cityId, cur.day % 30 === 0 ? 'squeeze' : 'undercut');
+    telemetry.cityPoliciesSet += 1;
+  }
+
+  // Sponsor a Rising Crew if wealthy
+  if (getSpendableWithChecking(cur) >= 90_000 && cur.day % 21 === 0) {
+    const sw = normalizeSyndicateWorldState(cur.syndicateWorld, cur.rivals, cur.difficulty);
+    const openCrew = Object.values(sw.risingCrews).find((c) => !c.sponsorId);
+    if (openCrew) {
+      cur = sponsorRisingCrew(cur, openCrew.id, 'player');
+      if (cur.syndicateWorld?.risingCrews[openCrew.id]?.sponsorId === 'player') {
+        telemetry.crewsSponsored += 1;
+      }
+    }
+  }
+
+  // Lobby Dons to win Godfather Council, then issue Phase 5 Expanded Council 2.0 Decrees!
+  if (cur.council.godfatherId !== 'player' && cur.rivals.length > 0 && cur.day % 8 === 0) {
+    const unbribed = cur.rivals.find((r) => !r.bribedForElection);
+    if (unbribed && getPocketCash(cur) >= 22_000) {
+      cur = lobbyRival(cur, unbribed.id);
+    }
+  }
+  if (
+    cur.council.godfatherId === 'player' &&
+    cur.day >= cur.council.decreeCooldownUntil &&
+    getActiveCouncilDecrees(cur.council, cur.day).length < COUNCIL_V2_CONFIG.maxActiveDecrees &&
+    getPocketCash(cur) >= 20_000
+  ) {
+    const beforeCnt = getActiveCouncilDecrees(cur.council, cur.day).length;
+    const decKinds = ['market_embargo', 'price_floor', 'precursor_quota', 'customs_corridor', 'pax_mafiosa'] as const;
+    const pickKind = decKinds[cur.day % decKinds.length];
+    cur = issueExpandedCouncilDecree(
+      cur,
+      pickKind,
+      { cityId: cur.cityId, commodityId: 'cocaine', category: 'pharma' },
+      'player'
+    );
+    if (getActiveCouncilDecrees(cur.council, cur.day).length > beforeCnt) {
+      telemetry.councilV2Decrees += 1;
+    }
+  }
+
+  // Kinetic Cartel Warfare: Raid local rival facility (Smash & Grab or Loot & Burn), negotiate truce, or demand capitulation!
+  const wf = normalizeWarfareState(cur.warfare);
+  const sw = normalizeSyndicateWorldState(cur.syndicateWorld, cur.rivals, cur.difficulty);
+  if (cur.day >= wf.raidCooldownUntil && getAvailableEnforcers(cur) >= 2 && cur.heat < 52) {
+    let raided = false;
+    for (const don of Object.values(sw.dons)) {
+      const localSite = don.assets.find((a) => a.sealedDaysLeft <= 0 && canRaidFacilityLocally(cur, a.cityId));
+      if (localSite) {
+        const prevCd = wf.raidCooldownUntil;
+        const mode = cur.day % 2 === 0 ? 'smash_grab' : 'loot_burn';
+        cur = raidRivalFacility(cur, don.id, localSite.id, mode, 'player');
+        if ((cur.warfare?.raidCooldownUntil ?? 1) > prevCd) {
+          telemetry.warRaidsExecuted += 1;
+        }
+        raided = true;
+        break;
+      }
+    }
+    if (!raided) {
+      const crippled = Object.values(sw.dons).find((d) => d.assets.filter((a) => a.sealedDaysLeft <= 0).length === 0);
+      if (crippled) {
+        cur = demandSyndicateCapitulation(cur, crippled.id, 'player');
+      }
+    }
+  }
+  if (cur.day % 11 === 0 && getSpendableWithChecking(cur) >= 45_000) {
+    const warEnemy = cur.rivals.find((r) => isAtWar(cur.warfare, 'player', r.id, cur.day));
+    if (warEnemy) {
+      cur = negotiateWarTruce(cur, warEnemy.id, 'player');
+    }
+  }
+
+  // Standard arbitrage & travel (periodically visit a rival's local facility city to trigger kinetic warfare!)
+  const allowIntl = nw >= 25_000 && getSpendableWithChecking(cur) >= 12_000;
+  if (cur.heat < 50) {
+    cur = buyInventorySmart(cur, 0.94, allowIntl ? 6_000 : 0, allowIntl);
+  }
+  const hasCargo = getCargoUsed(cur.inventory) > 0;
+  const targetId = hasCargo
+    ? pickBestSellCity(cur, allowIntl, false)
+    : cur.day % 9 === 0
+    ? 'local_docks'
     : pickBestSourceCity(cur, allowIntl);
   const wantBribe = Boolean(
     targetId && doesCustomsBribeApply(cur, targetId) && calculateCustomsRisk(cur, targetId, false) >= 0.35
@@ -1563,6 +1770,9 @@ function stepProfileTurn(
   }
   if (profile === 'industrial_assets_stress') {
     return stepIndustrialAssetsStressProfile(state, difficulty, telemetry);
+  }
+  if (profile === 'cartel_war_domination') {
+    return stepCartelWarDominationProfile(state, difficulty, telemetry);
   }
 
   let cur = state;
@@ -1788,7 +1998,7 @@ function executeSingleRun(
   maxDays: number,
   collector: AnomalyCollector
 ): RunReport {
-  let state = createInitialState('endless', seed, difficulty);
+  let state = createInitialState('endless', seed, difficulty, profile === 'cartel_war_domination' ? 'domination' : 'tycoon');
   let peakNetWorth = calculateNetWorth(state, 'player');
   let peakHeat = state.heat;
   let stalledTicks = 0;
@@ -1819,6 +2029,11 @@ function executeSingleRun(
     assetsBuilt: 0,
     assetsCollected: 0,
     assetsLiquidated: 0,
+    warRaidsExecuted: 0,
+    petitionsVoted: 0,
+    crewsSponsored: 0,
+    councilV2Decrees: 0,
+    cityPoliciesSet: 0,
   };
 
   while (!state.gameOver && state.day <= maxDays) {
@@ -1977,7 +2192,7 @@ function main() {
 
   const totalRuns = profiles.length * difficulties.length * runsPerPair;
   console.log('======================================================================');
-  console.log('  BLACK LEDGER — AUTOMATED ANOMALY, BUG & EXPLOIT HUNTER (v4)');
+  console.log('  BLACK LEDGER — AUTOMATED ANOMALY, BUG & EXPLOIT HUNTER (v5)');
   console.log(
     `  Profiles: ${profiles.join(', ')} | Difficulties: ${difficulties.join(', ')}`
   );
@@ -2049,13 +2264,21 @@ function main() {
   const totABuilt = reports.reduce((a, r) => a + r.telemetry.assetsBuilt, 0);
   const totAColl = reports.reduce((a, r) => a + r.telemetry.assetsCollected, 0);
   const totALiq = reports.reduce((a, r) => a + r.telemetry.assetsLiquidated, 0);
-  if (totKomp + totBm + totThr + totMafia + totBulk + totABuilt > 0) {
-    console.log('\n[3-PILLAR & ASSETS COVERAGE TELEMETRY]');
+  const totWarRaids = reports.reduce((a, r) => a + r.telemetry.warRaidsExecuted, 0);
+  const totPetitions = reports.reduce((a, r) => a + r.telemetry.petitionsVoted, 0);
+  const totSponsored = reports.reduce((a, r) => a + r.telemetry.crewsSponsored, 0);
+  const totDecreesV2 = reports.reduce((a, r) => a + r.telemetry.councilV2Decrees, 0);
+  const totPolicies = reports.reduce((a, r) => a + r.telemetry.cityPoliciesSet, 0);
+  if (totKomp + totBm + totThr + totMafia + totBulk + totABuilt + totWarRaids > 0) {
+    console.log('\n[3-PILLAR, ASSETS & BLACK LEDGER 2.0 COVERAGE TELEMETRY]');
     console.log(
       `  Law & Mafia Ops  : Kompromat=${totKomp} | Blackmails=${totBm} | Threats=${totThr} | Mafia Diplomacy=${totMafia} | Bulk Tenders=${totBulk}`
     );
     console.log(
       `  Production Assets: Built=${totABuilt} | Batches Collected=${totAColl} | Liquidated=${totALiq}`
+    );
+    console.log(
+      `  Black Ledger 2.0 : War Raids=${totWarRaids} | Petitions Voted=${totPetitions} | Crews Sponsored=${totSponsored} | Council 2.0 Decrees=${totDecreesV2} | City Policies=${totPolicies}`
     );
   }
 

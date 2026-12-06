@@ -32,6 +32,9 @@ import {
 import { MODE_CONFIGS } from '../src/data/modes';
 import { DON_MEMBERSHIP_REQUIREMENTS, RESERVE_SYNDICATES } from '../src/data/syndicates';
 import { getRequiredMajorityVotes } from '../src/engine/syndicates';
+import { MONOPOLY_CONFIG } from '../src/engine/monopoly';
+import { WARFARE_CONFIG } from '../src/engine/warfare';
+import { COUNCIL_V2_CONFIG } from '../src/engine/councilDecrees';
 import { BULK_HUB_SPECS } from '../src/engine/bulkMarket';
 import { PRECURSOR_HUB_PRICES } from '../src/engine/economy';
 import { ProductionAsset } from '../src/engine/types';
@@ -315,8 +318,27 @@ function runThreePillarAndWorldAudit() {
   assertCheck(getRequiredMajorityVotes(8) === 5, 'Majority(8) must be 5');
   assertCheck(DON_MEMBERSHIP_REQUIREMENTS.gracePeriodDays >= 10, 'Grace period too short');
 
+  // 8. Black Ledger 2.0 System Contracts (Modes, Monopoly, Cartel Warfare, Council 2.0)
+  assertCheck(MODE_CONFIGS.tycoon.playableNow && MODE_CONFIGS.domination.playableNow, 'Both flagship modes must be playableNow');
+  assertCheck(
+    MONOPOLY_CONFIG.dominantThreshold === 50 && MONOPOLY_CONFIG.monopolyThreshold === 75,
+    'Monopoly thresholds drifted'
+  );
+  assertCheck(
+    MONOPOLY_CONFIG.artisanalBaselineFloor >= 0.2 && MONOPOLY_CONFIG.artisanalBaselineFloor <= 0.35,
+    'Artisanal supply baseline out of bounds'
+  );
+  assertCheck(
+    WARFARE_CONFIG.graceBreakInfamyPenalty <= -300 && WARFARE_CONFIG.justifiedRetaliationHonor > 0,
+    'Warfare Casus Belli / Grace penalties invalid'
+  );
+  assertCheck(
+    COUNCIL_V2_CONFIG.maxActiveDecrees === 2 && COUNCIL_V2_CONFIG.coupLegitimacyThreshold <= 25,
+    'Council 2.0 limits drifted'
+  );
+
   console.log(
-    `\n[3/4] 3-Pillar, Reputation, Bulk 20/20 Coverage & World Atlas Diversity (${distinctWinners} #1 Sell Hubs): VERIFIED.`
+    `\n[3/4] 3-Pillar, Reputation, Bulk 20/20, 2.0 Contracts & World Atlas Diversity (${distinctWinners} #1 Sell Hubs): VERIFIED.`
   );
 }
 
