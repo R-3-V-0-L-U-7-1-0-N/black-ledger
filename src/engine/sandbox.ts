@@ -1,37 +1,45 @@
 import { CITIES, CITY_MAP } from '../data/cities';
 import { COMMODITY_MAP } from '../data/commodities';
 import { ASSET_BLUEPRINT_MAP, ASSET_TIERS } from '../data/assets';
+import { COMMODITIES } from '../data/commodities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import {
   AMMO_DEPOT_UPGRADES,
   ARMORY_UPGRADES,
+  BANK_CONSTANTS,
   CARGO_UPGRADES,
   COMBAT_RANK_MAP,
   FRONT_UPGRADES,
   RUNNER_RANK_MAP,
+  WEAPON_CATALOG,
   createDefaultGangState,
   getActiveRaidDeterrence,
   getGangDailyWages,
   getMaxEnforcers,
   getMaxRunners,
+  getTotalArsenalAmmo,
+  getTotalArsenalWeapons,
   normalizeGangState,
 } from '../data/upgrades';
 import {
   AssetTypeId,
   CombatRankId,
+  DifficultyLevel,
   GameMode,
   GameState,
+  GlobalMapEvent,
   LawAgencyId,
   LegalCase,
   LeverageTier,
+  MapEventKind,
   MarketItemStatus,
   ProductionAsset,
   RunnerRankId,
   UnderworldAlignmentTier,
   WantedStars,
 } from './types';
-import { advanceDays, appendLog } from './turnProcessor';
-import { generateCityPrices, getNetWorth } from './market';
+import { advanceDays, appendLog, isBankrupt } from './turnProcessor';
+import { generateCityPrices, getCargoCapacity, getCargoUsed, getNetWorth } from './market';
 import { adjustCityThirst } from './economy';
 import {
   createRaidEncounter,
@@ -61,6 +69,7 @@ import { estimateConvoyEscortFp, normalizeBulkMarketState, refreshBulkTenders } 
 import { normalizeLedgerState } from './ledger';
 import { normalizeLoanSharkState } from './loanShark';
 import { normalizeMapEvents } from './worldEvents';
+import { computeOperationalAlerts } from './alerts';
 import {
   awardReputation,
   normalizeReputationState,
@@ -145,8 +154,63 @@ export type SandboxAction =
   | { kind: 'set_council_legitimacy'; legitimacy: number }
   | { kind: 'spawn_war_ultimatum' }
   | { kind: 'clear_warfare_cooldowns' }
+  | { kind: 'set_difficulty'; difficulty: DifficultyLevel }
+  | { kind: 'set_prng_seed'; seed: number }
+  | { kind: 'spawn_map_event'; eventKind: MapEventKind; cityId: string; durationDays?: number }
+  | { kind: 'clear_map_events' }
+  | { kind: 'trigger_debt_collector' }
+  | { kind: 'spawn_bank_investments' }
+  | { kind: 'set_weapons_state'; condition?: number; ammoMode?: 'empty' | 'full' }
+  | { kind: 'set_assets_storage_pct'; pct: number }
+  | { kind: 'adjust_all_rivals_relation'; relation: number }
+  | { kind: 'reset_all_cooldowns' }
+  | { kind: 'trigger_alert_stress_test' }
   | { kind: 'apply_preset'; presetId: SandboxPresetId }
   | { kind: 'load_snapshot'; snapshot: GameState };
+
+export interface SandboxDiagnosticCheck {
+  id: string;
+  ok: boolean;
+  severity: 'pass' | 'warn' | 'fail';
+  labelAr: string;
+  labelEn: string;
+  detailAr: string;
+  detailEn: string;
+}
+
+export interface SandboxDiagnosticsReport {
+  passedCount: number;
+  warnCount: number;
+  failedCount: number;
+  totalChecks: number;
+  activeAlertsCount: number;
+  dangerAlertsCount: number;
+  checks: SandboxDiagnosticCheck[];
+}
+
+export interface SandboxDryRunResult {
+  daysRequested: number;
+  daysSimulated: number;
+  startDay: number;
+  endDay: number;
+  startNetWorth: number;
+  endNetWorth: number;
+  netWorthDelta: number;
+  endCashAndBank: number;
+  endDebt: number;
+  endHeat: number;
+  endSuspicion: number;
+  raidsTriggered: number;
+  trialsTriggered: number;
+  auditsTriggered: number;
+  bankrupt: boolean;
+  victory: boolean;
+  gameOver: boolean;
+  endReasonAr: string;
+  endReasonEn: string;
+  alertsAtEnd: number;
+  failedInvariants: number;
+}
 
 export interface MathXRayData {
   netWorth: number;
@@ -1000,6 +1064,334 @@ export function applySandboxAction(
       );
     }
 
+    case 'set_difficulty': {
+      const nextDiff =
+        action.difficulty in DIFFICULTY_CONFIGS ? action.difficulty : null;
+      if (!nextDiff) return state;
+      return appendLog(
+        { ...state, difficulty: nextDiff },
+        'info',
+        `[Sandbox] تم تغيير مستوى الصعوبة حيًا إلى: ${DIFFICULTY_CONFIGS[nextDiff].nameAr}.`,
+        `[Sandbox] Live-switched Difficulty to: ${DIFFICULTY_CONFIGS[nextDiff].nameEn}.`
+      );
+    }
+
+    case 'set_prng_seed': {
+      if (typeof action.seed !== 'number' || !Number.isFinite(action.seed)) return state;
+      const cleanSeed = Math.max(1, Math.floor(Math.abs(action.seed)) % 2_147_483_647);
+      return appendLog(
+        { ...state, seed: cleanSeed, prngState: cleanSeed },
+        'info',
+        `[Sandbox] تم ضبط بذرة PRNG إلى ${cleanSeed} لإعادة إنتاج الاختبار بدقة.`,
+        `[Sandbox] Set PRNG seed & state to ${cleanSeed} for deterministic reproduction.`
+      );
+    }
+
+    case 'spawn_map_event': {
+      const city = CITY_MAP[action.cityId];
+      const validKinds: MapEventKind[] = [
+        'festival_boom',
+        'customs_strike',
+        'dea_crackdown',
+        'port_surplus',
+        'shadow_amnesty',
+      ];
+      if (!city || !validKinds.includes(action.eventKind)) return state;
+      const dur =
+        typeof action.durationDays === 'number' && Number.isFinite(action.durationDays)
+          ? Math.max(1, Math.min(14, Math.floor(action.durationDays)))
+          : 4;
+      const labels: Record<MapEventKind, { tAr: string; tEn: string; eAr: string; eEn: string }> = {
+        festival_boom: {
+          tAr: `موسم مهرجانات في ${city.nameAr}`,
+          tEn: `${city.nameEn} Festival Surge`,
+          eAr: '+45% سعر وطلب على سلع المدينة',
+          eEn: '+45% price & demand on signature goods',
+        },
+        customs_strike: {
+          tAr: `إضراب جمارك في ${city.nameAr}`,
+          tEn: `${city.nameEn} Customs Strike`,
+          eAr: '-45% خطر تفتيش و-30% رشوة',
+          eEn: '-45% customs risk & -30% bribe',
+        },
+        dea_crackdown: {
+          tAr: `حملة أمنية مشددة في ${city.nameAr}`,
+          tEn: `${city.nameEn} Joint DEA Sweep`,
+          eAr: '+25% خطر جمارك و+30% ضغط شرطة (+12% أرضية Heat)',
+          eEn: '+25% customs risk & +30% police pressure (12% Heat floor)',
+        },
+        port_surplus: {
+          tAr: `فائض شحنات في ${city.nameAr}`,
+          tEn: `${city.nameEn} Supply Glut`,
+          eAr: '-28% سعر شراء و+70% مخزون',
+          eEn: '-28% buy price & +70% stock',
+        },
+        shadow_amnesty: {
+          tAr: `نافذة تمويل ظل في ${city.nameAr}`,
+          tEn: `${city.nameEn} Shadow Finance Window`,
+          eAr: '-2% رسوم أوفشور و+30% سقف غسيل يومي',
+          eEn: '-2% Offshore wire fee & +30% safe launder cap',
+        },
+      };
+      const meta = labels[action.eventKind];
+      const newEv: GlobalMapEvent = {
+        id: `sb-ev-${state.day}-${action.cityId}-${action.eventKind}`,
+        cityId: action.cityId,
+        kind: action.eventKind,
+        titleAr: meta.tAr,
+        titleEn: meta.tEn,
+        effectAr: meta.eAr,
+        effectEn: meta.eEn,
+        expiresDay: state.day + dur,
+      };
+      const existing = normalizeMapEvents(state.mapEvents).filter((e) => e.cityId !== action.cityId);
+      return appendLog(
+        { ...state, mapEvents: [newEv, ...existing].slice(0, 6) },
+        'info',
+        `[Sandbox] تم حقن حدث عالمي (${dur} أيام): ${meta.tAr}.`,
+        `[Sandbox] Injected Global Event (${dur}d): ${meta.tEn}.`
+      );
+    }
+
+    case 'clear_map_events': {
+      return appendLog(
+        { ...state, mapEvents: [] },
+        'info',
+        '[Sandbox] تم مسح جميع الأحداث العالمية النشطة.',
+        '[Sandbox] Cleared all active Global Map Events.'
+      );
+    }
+
+    case 'trigger_debt_collector': {
+      const curLs = normalizeLoanSharkState(state.loanShark);
+      return appendLog(
+        {
+          ...state,
+          debt: Math.max(state.debt, 6_000),
+          loanShark: {
+            ...curLs,
+            loansTaken: Math.max(1, curLs.loansTaken),
+            lastLoanDay: Math.max(1, state.day - 10),
+            collectorDueDay: state.day,
+          },
+        },
+        'warn',
+        '[Sandbox] تم تجهيز دين مرابي متأخر (محصّلو الديون جاهزون للمداهمة عند إنهاء اليوم).',
+        '[Sandbox] Armed overdue Loan Shark debt (Debt Collectors will strike on End Day).'
+      );
+    }
+
+    case 'spawn_bank_investments': {
+      const seq = state.logSeq + 1;
+      const cd = {
+        id: `sb-cd-${state.day}-${seq}`,
+        principal: 25_000,
+        rate: 0.03,
+        termDays: 30,
+        startDay: Math.max(1, state.day - 29),
+        maturityDay: state.day + 1,
+      };
+      const bond = {
+        id: `sb-bond-${state.day}-${seq + 1}`,
+        kind: 'corp' as const,
+        principal: 25_000,
+        monthlyCouponRate: BANK_CONSTANTS.corpBondMonthlyCoupon,
+        startDay: Math.max(1, state.day - 178),
+        maturityDay: state.day + 2,
+        lastCouponDay: Math.max(1, state.day - 29),
+      };
+      return appendLog(
+        {
+          ...state,
+          logSeq: seq + 1,
+          bank: {
+            ...state.bank,
+            cds: [...(state.bank.cds || []), cd].slice(-12),
+            bonds: [...(state.bank.bonds || []), bond].slice(-12),
+          },
+        },
+        'success',
+        '[Sandbox] تم حقن شهادة CD تستحق غدًا وسند شركات يستحق خلال يومين للاختبار.',
+        '[Sandbox] Injected 1 maturing-tomorrow CD ($25K) & 1 Corporate Bond ($25K, 2d left).'
+      );
+    }
+
+    case 'set_weapons_state': {
+      const norm = normalizeGangState(state.gang);
+      const nextArsenal = { ...norm.arsenal };
+      const condOverride =
+        typeof action.condition === 'number' && Number.isFinite(action.condition)
+          ? Math.max(0, Math.min(100, Math.round(action.condition)))
+          : undefined;
+      for (const w of WEAPON_CATALOG) {
+        const st = norm.arsenal[w.id];
+        if (!st || st.qty <= 0) continue;
+        nextArsenal[w.id] = {
+          ...st,
+          ...(condOverride !== undefined ? { condition: condOverride } : {}),
+          ...(action.ammoMode === 'empty'
+            ? { ammo: 0 }
+            : action.ammoMode === 'full'
+            ? { ammo: Math.max(st.ammo, st.qty * w.ammoPerFight * 3) }
+            : {}),
+        };
+      }
+      return appendLog(
+        { ...state, gang: normalizeGangState({ ...norm, arsenal: nextArsenal }) },
+        'info',
+        '[Sandbox] تم تحديث حالة وذخيرة جميع الأسلحة المملوكة للاختبار.',
+        '[Sandbox] Updated condition/ammo state of all owned weapons for debugging.'
+      );
+    }
+
+    case 'set_assets_storage_pct': {
+      if (typeof action.pct !== 'number' || !Number.isFinite(action.pct)) return state;
+      const frac = Math.max(0, Math.min(1, action.pct / 100));
+      return {
+        ...state,
+        assets: (state.assets || []).map((a) => {
+          const maxSt = getAssetMaxStorage(a);
+          return { ...a, storedQty: Math.round(maxSt * frac) };
+        }),
+      };
+    }
+
+    case 'adjust_all_rivals_relation': {
+      if (typeof action.relation !== 'number' || !Number.isFinite(action.relation)) return state;
+      const clampedRel = Math.max(-100, Math.min(100, Math.round(action.relation)));
+      const nextRivals = state.rivals.map((r) => ({ ...r, relation: clampedRel }));
+      const nextWorld = state.syndicateWorld
+        ? {
+            ...state.syndicateWorld,
+            dons: Object.fromEntries(
+              Object.entries(state.syndicateWorld.dons).map(([id, d]) => [
+                id,
+                { ...d, relation: clampedRel },
+              ])
+            ),
+          }
+        : state.syndicateWorld;
+      return appendLog(
+        { ...state, rivals: nextRivals, syndicateWorld: nextWorld },
+        'info',
+        `[Sandbox] تم ضبط علاقات جميع الدونات إلى ${clampedRel}.`,
+        `[Sandbox] Set all Commission Don relations to ${clampedRel}.`
+      );
+    }
+
+    case 'reset_all_cooldowns': {
+      const hOps = normalizeHeatOpsState(state.heatOps);
+      const wNorm = normalizeWantedState(state.wanted);
+      const uwNorm = normalizeUnderworldRepState(state.underworldRep);
+      const wfNorm = normalizeWarfareState(state.warfare);
+      const bmNorm = normalizeBulkMarketState(state.bulkMarket);
+      return appendLog(
+        {
+          ...state,
+          heatOps: {
+            ...hOps,
+            goDarkCooldownUntil: 1,
+            dossierCooldownUntil: 1,
+            scapegoatCooldownUntil: 1,
+          },
+          wanted: {
+            ...wNorm,
+            intelCooldownUntil: 1,
+            blackmailCooldownUntil: 1,
+            threatCooldownUntil: 1,
+          },
+          underworldRep: {
+            ...uwNorm,
+            washCooldownUntil: 1,
+            familyActionCooldownUntil: 1,
+          },
+          warfare: {
+            ...wfNorm,
+            raidCooldownUntil: 1,
+            sanctionedUntilDay: 0,
+          },
+          bulkMarket: {
+            ...bmNorm,
+            manualRefreshCooldownUntil: 1,
+            dailyExecutedCount: 0,
+          },
+          council: {
+            ...state.council,
+            decreeCooldownUntil: 1,
+          },
+          assets: (state.assets || []).map((a) => ({
+            ...a,
+            methodCooldownUntil: 1,
+            retoolDaysLeft: 0,
+            sealedDaysLeft: 0,
+          })),
+        },
+        'success',
+        '[Sandbox] تم تصفير جميع فترات الانتظار (Cooldowns) عبر كل أنظمة اللعبة!',
+        '[Sandbox] Reset ALL cooldowns across HeatOps, Law, Mafia, Warfare, Bulk, Council & Assets!'
+      );
+    }
+
+    case 'trigger_alert_stress_test': {
+      let next = applySandboxAction(state, {
+        kind: 'set_stats',
+        heat: 84,
+        suspicion: 72,
+        loyalty: 24,
+        frontLevel: Math.max(2, state.frontLevel),
+      });
+      if ((next.assets || []).length === 0) {
+        next = applySandboxAction(next, {
+          kind: 'spawn_asset',
+          typeId: 'cannabis_estate',
+          tier: 1,
+          cityId: next.cityId,
+        });
+      }
+      const hasActiveChem = (next.assets || []).some((a) => a.typeId === 'synthetic_lab');
+      if (!hasActiveChem) {
+        next = applySandboxAction(next, {
+          kind: 'spawn_asset',
+          typeId: 'synthetic_lab',
+          tier: 2,
+          cityId: next.cityId,
+        });
+      }
+      next = {
+        ...next,
+        assets: (next.assets || []).map((a, idx) => {
+          const maxSt = getAssetMaxStorage(a);
+          // First site at 100% (Full Standby alert), second/chemical site at 50% active (triggers precursors_low + hot site alert!)
+          return {
+            ...a,
+            storedQty: idx === 0 ? maxSt : Math.round(maxSt * 0.5),
+            assetHeat: 62,
+          };
+        }),
+      };
+      next = { ...next, precursors: 0 };
+      const g = normalizeGangState(next.gang);
+      next = {
+        ...next,
+        gang: normalizeGangState({
+          ...g,
+          combatUnits: { ...g.combatUnits, soldiers: Math.max(2, g.combatUnits.soldiers) },
+          arsenal: {
+            ...g.arsenal,
+            pistol_9mm: { qty: Math.max(1, g.arsenal.pistol_9mm.qty), ammo: 0, condition: 8 },
+          },
+        }),
+      };
+      next = applySandboxAction(next, { kind: 'trigger_debt_collector' });
+      next = applySandboxAction(next, { kind: 'spawn_bank_investments' });
+      return appendLog(
+        next,
+        'warn',
+        '[Sandbox] تم إطلاق حزمة اختبار الإشعارات الشاملة (حرارة، شك، مصنع ممتلئ وساخن، سلاح معطّل، ولاء منخفض، مرابي)!',
+        '[Sandbox] Triggered Notification Stress Test (FBI Heat, Audit Suspicion, Full/Hot Lab, Jammed Gun, Low Loyalty & Collector)!'
+      );
+    }
+
     case 'clear_warfare_cooldowns': {
       const wf = normalizeWarfareState(state.warfare);
       return appendLog(
@@ -1173,4 +1565,302 @@ export function applySandboxAction(
 
 export function getAllCityIds(): string[] {
   return CITIES.map((c) => c.id);
+}
+
+function findNonFinitePaths(obj: unknown, prefix: string = 'state', out: string[] = []): string[] {
+  if (out.length >= 6) return out;
+  if (typeof obj === 'number') {
+    if (!Number.isFinite(obj)) out.push(`${prefix}=${String(obj)}`);
+    return out;
+  }
+  if (!obj || typeof obj !== 'object') return out;
+  if (Array.isArray(obj)) {
+    for (let i = 0; i < obj.length; i++) {
+      findNonFinitePaths(obj[i], `${prefix}[${i}]`, out);
+      if (out.length >= 6) break;
+    }
+    return out;
+  }
+  for (const [k, v] of Object.entries(obj)) {
+    findNonFinitePaths(v, `${prefix}.${k}`, out);
+    if (out.length >= 6) break;
+  }
+  return out;
+}
+
+/**
+ * Live 12-Point Engine Invariant & Integrity Debugger (in-browser QA inspector).
+ */
+export function runSandboxDiagnostics(
+  state: GameState,
+  actorId: string = 'player'
+): SandboxDiagnosticsReport {
+  const checks: SandboxDiagnosticCheck[] = [];
+
+  // 1. Deep NaN / Infinity scan
+  const badNums = findNonFinitePaths(state);
+  checks.push({
+    id: 'no_nan',
+    ok: badNums.length === 0,
+    severity: badNums.length === 0 ? 'pass' : 'fail',
+    labelAr: 'خلو الحالة من NaN / Infinity',
+    labelEn: 'Zero NaN / Infinity Scan',
+    detailAr: badNums.length === 0 ? 'جميع الأرقام في GameState صالحة 100%.' : `قيم تالفة: ${badNums.join(', ')}`,
+    detailEn: badNums.length === 0 ? 'All numeric fields in GameState are finite.' : `Corrupt fields: ${badNums.join(', ')}`,
+  });
+
+  // 2. Non-negative balances
+  const negFields: string[] = [];
+  if (state.dirtyCash < 0) negFields.push('dirtyCash');
+  if (state.cleanCash < 0) negFields.push('cleanCash');
+  if ((state.bank?.checking ?? 0) < 0) negFields.push('checking');
+  if ((state.bank?.offshore ?? 0) < 0) negFields.push('offshore');
+  if (state.debt < 0) negFields.push('debt');
+  if ((state.precursors ?? 0) < 0) negFields.push('precursors');
+  checks.push({
+    id: 'non_negative_balances',
+    ok: negFields.length === 0,
+    severity: negFields.length === 0 ? 'pass' : 'fail',
+    labelAr: 'عدم سالبية الأرصدة والديون',
+    labelEn: 'Non-Negative Wallets & Debt',
+    detailAr: negFields.length === 0 ? 'كل الأرصدة والبنوك >= 0.' : `أرصدة سالبة: ${negFields.join(', ')}`,
+    detailEn: negFields.length === 0 ? 'All wallet, bank & debt balances >= 0.' : `Negative fields: ${negFields.join(', ')}`,
+  });
+
+  // 3. Heat / Suspicion / Loyalty bounds
+  const g = normalizeGangState(state.gang);
+  const boundsOk =
+    state.heat >= 0 && state.heat <= 100 && state.suspicion >= 0 && state.suspicion <= 100 && g.loyalty >= 0 && g.loyalty <= 100;
+  checks.push({
+    id: 'meter_bounds',
+    ok: boundsOk,
+    severity: boundsOk ? 'pass' : 'fail',
+    labelAr: 'حدود الحرارة والشك والولاء (0–100%)',
+    labelEn: 'Heat / Suspicion / Loyalty Bounds',
+    detailAr: `Heat=${state.heat}% • Susp=${state.suspicion}% • Loy=${g.loyalty}%`,
+    detailEn: `Heat=${state.heat}% • Susp=${state.suspicion}% • Loy=${g.loyalty}%`,
+  });
+
+  // 4. Cargo weight capacity parity
+  const usedW = getCargoUsed(state.inventory);
+  const capW = getCargoCapacity(state);
+  const cargoOk = usedW <= capW + 0.01;
+  checks.push({
+    id: 'cargo_parity',
+    ok: cargoOk,
+    severity: cargoOk ? 'pass' : 'warn',
+    labelAr: 'تطابق سعة الشحن (Cargo Cap)',
+    labelEn: 'Pocket Cargo Capacity Parity',
+    detailAr: `المستخدم ${usedW}w من أصل ${capW}w.`,
+    detailEn: `Using ${usedW}w / ${capW}w capacity.`,
+  });
+
+  // 5. Garrison pool parity
+  const totalGar = (state.assets || []).reduce((s, a) => s + Math.max(0, a.garrison || 0), 0);
+  const garOk = totalGar <= g.enforcers;
+  checks.push({
+    id: 'garrison_parity',
+    ok: garOk,
+    severity: garOk ? 'pass' : 'fail',
+    labelAr: 'تطابق حاميات المصانع مع المقاتلين',
+    labelEn: 'Facility Garrison Pool Parity',
+    detailAr: `حاميات ${totalGar} من أصل ${g.enforcers} مقاتل.`,
+    detailEn: `${totalGar} garrisoned / ${g.enforcers} total fighters.`,
+  });
+
+  // 6. Armory & Ammo Depot parity
+  const usedGuns = getTotalArsenalWeapons(g.arsenal);
+  const usedAmmo = getTotalArsenalAmmo(g.arsenal);
+  const gunCap = ARMORY_UPGRADES[g.armoryLevel]?.weaponCapacity ?? 0;
+  const ammoCap = AMMO_DEPOT_UPGRADES[g.ammoDepotLevel]?.ammoCapacity ?? 0;
+  const arsOk = usedGuns <= gunCap && usedAmmo <= ammoCap;
+  checks.push({
+    id: 'arsenal_parity',
+    ok: arsOk,
+    severity: arsOk ? 'pass' : 'warn',
+    labelAr: 'سعة مخزن السلاح والذخيرة',
+    labelEn: 'Armory & Ammo Depot Caps',
+    detailAr: `سلاح ${usedGuns}/${gunCap} • ذخيرة ${usedAmmo}/${ammoCap}.`,
+    detailEn: `Guns ${usedGuns}/${gunCap} • Ammo ${usedAmmo}/${ammoCap}.`,
+  });
+
+  // 7. Ledger Daily Snapshot Reconciliation
+  const snaps = normalizeLedgerState(state.ledger).dailySnapshots || [];
+  let badSnaps = 0;
+  for (const sn of snaps) {
+    const fSum = (sn.cashFactors || [])
+      .filter((f) => f.code !== 'unpaid_shortfall')
+      .reduce((acc, f) => acc + f.val, 0);
+    if (sn.cashStart + sn.cashDelta !== sn.cashEnd || Math.abs(fSum - sn.cashDelta) > 2) {
+      badSnaps += 1;
+    }
+  }
+  checks.push({
+    id: 'ledger_reconciliation',
+    ok: badSnaps === 0,
+    severity: badSnaps === 0 ? 'pass' : 'fail',
+    labelAr: 'مطابقة جسر السجل اليومي (0 انحراف)',
+    labelEn: 'Daily Ledger Bridge Reconciliation',
+    detailAr: badSnaps === 0 ? `تم فحص ${snaps.length} لقطة يومية — تطابق 100%.` : `انحراف في ${badSnaps} من ${snaps.length} لقطات!`,
+    detailEn: badSnaps === 0 ? `Audited ${snaps.length} daily snapshot(s) — 100% reconciled.` : `${badSnaps}/${snaps.length} snapshots drifted!`,
+  });
+
+  // 8. 20 Commodities live prices complete
+  const missingPrices = COMMODITIES.filter((c) => {
+    const p = state.prices?.[c.id];
+    return !p || !Number.isFinite(p.price) || p.price <= 0;
+  }).length;
+  checks.push({
+    id: 'prices_complete',
+    ok: missingPrices === 0,
+    severity: missingPrices === 0 ? 'pass' : 'fail',
+    labelAr: 'اكتمال تسعير الـ 20 سلعة',
+    labelEn: 'All 20 Commodity Prices Valid',
+    detailAr: missingPrices === 0 ? 'جميع الـ 20 سلعة مسعّرة بقيم موجبة سليمة.' : `${missingPrices} سلعة مفقودة أو غير صالحة.`,
+    detailEn: missingPrices === 0 ? 'All 20 commodities have valid positive quotes.' : `${missingPrices} missing/invalid quotes.`,
+  });
+
+  // 9. Wanted Ghost Gate
+  const w = normalizeWantedState(state.wanted);
+  const ghostOk = w.identified || w.points <= UNIDENTIFIED_WP_CAP;
+  checks.push({
+    id: 'wanted_ghost_gate',
+    ok: ghostOk,
+    severity: ghostOk ? 'pass' : 'fail',
+    labelAr: 'بوابة هوية الشبح (Wanted Ghost Gate)',
+    labelEn: 'Wanted Identification Ghost Gate',
+    detailAr: w.identified ? `مُعرّف رسميًا (${w.points} WP).` : `شبح غير مُعرّف (${w.points}/${UNIDENTIFIED_WP_CAP} WP).`,
+    detailEn: w.identified ? `Identified (${w.points} WP).` : `Unidentified Ghost (${w.points}/${UNIDENTIFIED_WP_CAP} WP).`,
+  });
+
+  // 10. Market Control Share Sum <= 100%
+  let over100 = 0;
+  for (const items of Object.values(state.marketControl || {})) {
+    for (const entry of Object.values(items || {})) {
+      const tot = Object.values(entry?.shares || {}).reduce((a, b) => a + b, 0);
+      if (tot > 100.2) over100 += 1;
+    }
+  }
+  checks.push({
+    id: 'market_share_sum',
+    ok: over100 === 0,
+    severity: over100 === 0 ? 'pass' : 'fail',
+    labelAr: 'سقف الحصص السوقية (≤ 100%)',
+    labelEn: 'Market Control Shares ≤ 100%',
+    detailAr: over100 === 0 ? 'لا يوجد أي سوق تتجاوز حصصه 100%.' : `${over100} سوق تجاوزت 100%!`,
+    detailEn: over100 === 0 ? 'Zero city×commodity markets exceed 100% total share.' : `${over100} markets exceed 100%!`,
+  });
+
+  // 11. SyndicateWorld <-> Rivals 1:1 sync
+  const donIds = Object.keys(state.syndicateWorld?.dons || {}).sort().join(',');
+  const rivalIds = (state.rivals || []).map((r) => r.id).sort().join(',');
+  const synOk = !state.syndicateWorld || donIds === rivalIds;
+  checks.push({
+    id: 'syndicate_sync',
+    ok: synOk,
+    severity: synOk ? 'pass' : 'warn',
+    labelAr: 'مزامنة الدونات بين Rivals وSyndicateWorld',
+    labelEn: 'SyndicateWorld ↔ Rivals 1:1 Sync',
+    detailAr: synOk ? `${state.rivals.length} دون متطابق 1:1.` : 'عدم تطابق بين قائمتي الدونات!',
+    detailEn: synOk ? `${state.rivals.length} Commission Dons synced 1:1.` : 'Mismatch between rivals[] and syndicateWorld.dons!',
+  });
+
+  // 12. Bankruptcy detector sanity
+  const bankruptNow = isBankrupt(state, actorId);
+  checks.push({
+    id: 'bankruptcy_check',
+    ok: !bankruptNow,
+    severity: bankruptNow ? 'warn' : 'pass',
+    labelAr: 'فحص سلامة الإفلاس التلقائي',
+    labelEn: 'Bankruptcy Detector Status',
+    detailAr: bankruptNow ? 'الحالة تستوفي شروط الإفلاس التام الآن!' : 'اللاعب يملك سيولة أو أصولاً قابلة للاسترداد.',
+    detailEn: bankruptNow ? 'Current state meets Total Bankruptcy conditions!' : 'Player holds recoverable liquidity or assets.',
+  });
+
+  const liveAlerts = computeOperationalAlerts(state, actorId);
+  return {
+    passedCount: checks.filter((c) => c.severity === 'pass').length,
+    warnCount: checks.filter((c) => c.severity === 'warn').length,
+    failedCount: checks.filter((c) => c.severity === 'fail').length,
+    totalChecks: checks.length,
+    activeAlertsCount: liveAlerts.length,
+    dangerAlertsCount: liveAlerts.filter((a) => a.severity === 'danger').length,
+    checks,
+  };
+}
+
+/**
+ * Non-Destructive Multi-Day Dry-Run Simulator:
+ * Clones state and simulates N days forward (1..60) to forecast Cashflow, Raids, Audits & Invariants
+ * WITHOUT altering the live run!
+ */
+export function simulateSandboxDryRun(
+  state: GameState,
+  days: number,
+  actorId: string = 'player'
+): SandboxDryRunResult {
+  const safeDays = Math.max(1, Math.min(60, Math.floor(Number(days) || 7)));
+  const startDay = state.day;
+  const startNetWorth = getNetWorth(state, actorId);
+  let sim: GameState = JSON.parse(JSON.stringify(state));
+
+  let raidsTriggered = 0;
+  let trialsTriggered = 0;
+  let auditsTriggered = 0;
+  let daysSimulated = 0;
+
+  for (let i = 0; i < safeDays; i++) {
+    if (sim.gameOver) break;
+    // Clear blocking modals in dry-run clone so forecast can continue measuring multi-day survival
+    if (sim.activeRaid || sim.activeTrial || sim.council?.electionPending) {
+      sim = {
+        ...sim,
+        activeRaid: null,
+        activeTrial: null,
+        council: { ...sim.council, electionPending: false },
+      };
+    }
+    const prevAuditCount = (sim.ledger?.entries || []).filter((e) => e.kind === 'tax_audit').length;
+    sim = advanceDays(sim, 1, undefined, false, actorId);
+    daysSimulated += 1;
+    if (sim.activeRaid) raidsTriggered += 1;
+    if (sim.activeTrial) trialsTriggered += 1;
+    const nextAuditCount = (sim.ledger?.entries || []).filter((e) => e.kind === 'tax_audit').length;
+    if (nextAuditCount > prevAuditCount) auditsTriggered += nextAuditCount - prevAuditCount;
+  }
+
+  const endNetWorth = getNetWorth(sim, actorId);
+  const diag = runSandboxDiagnostics(sim, actorId);
+  const endCashAndBank = Math.round(
+    sim.dirtyCash +
+      sim.cleanCash +
+      (sim.bank?.checking || 0) +
+      (sim.bank?.offshore || 0) +
+      (sim.bank?.cds || []).reduce((s, c) => s + c.principal, 0) +
+      (sim.bank?.bonds || []).reduce((s, b) => s + b.principal, 0)
+  );
+
+  return {
+    daysRequested: safeDays,
+    daysSimulated,
+    startDay,
+    endDay: sim.day,
+    startNetWorth,
+    endNetWorth,
+    netWorthDelta: endNetWorth - startNetWorth,
+    endCashAndBank,
+    endDebt: Math.round(sim.debt),
+    endHeat: Math.round(sim.heat * 10) / 10,
+    endSuspicion: Math.round(sim.suspicion * 10) / 10,
+    raidsTriggered,
+    trialsTriggered,
+    auditsTriggered,
+    bankrupt: isBankrupt(sim, actorId) || (sim.gameOver && !sim.victory && sim.endReasonEn.includes('Bankruptcy')),
+    victory: Boolean(sim.victory),
+    gameOver: Boolean(sim.gameOver),
+    endReasonAr: sim.endReasonAr || '',
+    endReasonEn: sim.endReasonEn || '',
+    alertsAtEnd: diag.activeAlertsCount,
+    failedInvariants: diag.failedCount,
+  };
 }

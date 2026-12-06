@@ -1,13 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
+  Bell,
   Camera,
+  CheckCircle2,
   Clock,
+  Copy,
   Crown,
   Download,
   Factory,
   FlaskConical,
   Plane,
+  Play,
   RotateCcw,
   ShieldAlert,
   Sliders,
@@ -23,12 +28,17 @@ import { normalizeGangState } from '../data/upgrades';
 import { normalizeReputationState } from '../engine/reputation';
 import { getPlayerWantedStars } from '../engine/wanted';
 import { normalizeUnderworldRepState } from '../engine/underworld';
-import { AssetTypeId, GameState, Lang, MarketItemStatus } from '../engine/types';
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
+import { computeOperationalAlerts } from '../engine/alerts';
+import { AssetTypeId, DifficultyLevel, GameState, Lang, MapEventKind, MarketItemStatus } from '../engine/types';
 import {
   SandboxAction,
+  SandboxDryRunResult,
   SandboxPolicy,
   SandboxPresetId,
   computeMathXRay,
+  runSandboxDiagnostics,
+  simulateSandboxDryRun,
 } from '../engine/sandbox';
 
 interface Props {
@@ -47,7 +57,7 @@ interface Props {
   onForceNextTurn?: () => void;
 }
 
-type LabTab = 'player' | 'time' | 'market' | 'empire' | 'lab';
+type LabTab = 'player' | 'time' | 'market' | 'empire' | 'debug' | 'lab';
 
 const SNAPSHOT_KEY = 'black_ledger_sandbox_snapshots_v1';
 
@@ -110,6 +120,19 @@ export const SandboxPanel: React.FC<Props> = ({
   );
   const [jsonBox, setJsonBox] = useState('');
   const [jsonMsg, setJsonMsg] = useState<{ text: string; isError: boolean } | null>(null);
+  const [eventCity, setEventCity] = useState(state.cityId);
+  const [eventKind, setEventKind] = useState<MapEventKind>('festival_boom');
+  const [seedInput, setSeedInput] = useState<string>(String(state.prngState));
+  const [dryRunResult, setDryRunResult] = useState<SandboxDryRunResult | null>(null);
+  const [actionTrace, setActionTrace] = useState<{ ts: string; kind: string; summary: string }[]>([]);
+  const [copyMsg, setCopyMsg] = useState<string>('');
+
+  const dispatchAction = (action: SandboxAction) => {
+    const nowStr = new Date().toLocaleTimeString('en-US', { hour12: false });
+    const summary = JSON.stringify(action).slice(0, 95);
+    setActionTrace((prev) => [{ ts: nowStr, kind: action.kind, summary }, ...prev].slice(0, 20));
+    onAction(action);
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -127,7 +150,15 @@ export const SandboxPanel: React.FC<Props> = ({
   const underworldScoreLive = normalizeUnderworldRepState(state.underworldRep).score;
 
   const xray = useMemo(
-    () => (isOpen && tab === 'lab' ? computeMathXRay(state, myActorId || 'player') : null),
+    () => (isOpen && (tab === 'lab' || tab === 'debug') ? computeMathXRay(state, myActorId || 'player') : null),
+    [isOpen, tab, state, myActorId]
+  );
+  const diagnostics = useMemo(
+    () => (isOpen && tab === 'debug' ? runSandboxDiagnostics(state, myActorId || 'player') : null),
+    [isOpen, tab, state, myActorId]
+  );
+  const debugAlerts = useMemo(
+    () => (isOpen && tab === 'debug' ? computeOperationalAlerts(state, myActorId || 'player') : []),
     [isOpen, tab, state, myActorId]
   );
 
@@ -249,13 +280,14 @@ export const SandboxPanel: React.FC<Props> = ({
             </div>
 
             {/* Tabs */}
-            <div className="grid grid-cols-5 gap-1 p-2 border-b border-zinc-800 bg-zinc-900/60">
+            <div className="grid grid-cols-6 gap-1 p-2 border-b border-zinc-800 bg-zinc-900/60">
               {(
                 [
                   { id: 'player', icon: Sliders, ar: 'اللاعب', en: 'Player' },
                   { id: 'time', icon: Clock, ar: 'الزمن', en: 'Time' },
                   { id: 'market', icon: TrendingUp, ar: 'السوق', en: 'Market' },
                   { id: 'empire', icon: Factory, ar: 'الأصول', en: 'Empire' },
+                  { id: 'debug', icon: CheckCircle2, ar: 'فحص QA', en: 'Debug' },
                   { id: 'lab', icon: Activity, ar: 'X-Ray', en: 'X-Ray' },
                 ] as const
               ).map((t) => {
@@ -279,7 +311,7 @@ export const SandboxPanel: React.FC<Props> = ({
 
             {/* Body */}
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-4">
-              {!canControl && tab !== 'lab' && (
+              {!canControl && tab !== 'lab' && tab !== 'debug' && (
                 <div className="bg-amber-950/40 border border-amber-500/40 text-amber-200 rounded-xl p-3">
                   {isAr
                     ? 'هذه الغرفة في وضع Host GM — الهوست فقط يملك صلاحية التعديل. يمكنك استخدام تبويب X-Ray لمتابعة أرقام المحرك الحية.'
@@ -290,6 +322,50 @@ export const SandboxPanel: React.FC<Props> = ({
               {/* === TAB 1: PLAYER, WALLETS, SLIDERS & TELEPORT === */}
               {tab === 'player' && (
                 <div className="space-y-4">
+                  {/* Live Difficulty Switcher & Notification Stress Test */}
+                  {!isOnline && (
+                    <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-amber-300 text-xs">
+                          {isAr ? 'تبديل الصعوبة حيًا (بدون تصفير الحفظ)' : 'Live Difficulty Switch (Keep State)'}
+                        </span>
+                        <span className="text-[10px] font-mono text-zinc-400">
+                          {DIFFICULTY_CONFIGS[state.difficulty || 'medium'].nameEn}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {(Object.keys(DIFFICULTY_CONFIGS) as DifficultyLevel[]).map((d) => {
+                          const active = (state.difficulty || 'medium') === d;
+                          return (
+                            <button
+                              key={d}
+                              type="button"
+                              disabled={!canControl}
+                              onClick={() => dispatchAction({ kind: 'set_difficulty', difficulty: d })}
+                              className={`py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                                active
+                                  ? 'bg-amber-500/25 border-amber-400/60 text-amber-200'
+                                  : 'bg-zinc-950 hover:bg-zinc-800 border-zinc-800 text-zinc-400'
+                              }`}
+                            >
+                              {isAr ? DIFFICULTY_CONFIGS[d].nameAr.split(' ')[0] : DIFFICULTY_CONFIGS[d].nameEn}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => dispatchAction({ kind: 'trigger_alert_stress_test' })}
+                        className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg bg-rose-950/60 hover:bg-rose-900/60 disabled:opacity-30 text-rose-200 border border-rose-500/45 font-bold cursor-pointer"
+                      >
+                        <Bell className="w-3.5 h-3.5" />
+                        {isAr
+                          ? 'اختبار منظومة الإشعارات الشاملة (إطلاق 8 تنبيهات حية)'
+                          : 'Trigger Notification Stress Test (8 Live Alerts)'}
+                      </button>
+                    </div>
+                  )}
                   {/* Bidirectional Wallets, Debt, Precursors & RP (- / +) */}
                   <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-2">
                     <div className="flex items-center justify-between">
@@ -799,14 +875,96 @@ export const SandboxPanel: React.FC<Props> = ({
                       >
                         {isAr ? 'انتخابات الآن' : 'Election Now'}
                       </button>
+                      <button
+                        disabled={!canControl}
+                        onClick={() => dispatchAction({ kind: 'trigger_debt_collector' })}
+                        className="bg-amber-950/55 hover:bg-amber-900/55 disabled:opacity-30 text-amber-200 border border-amber-500/40 py-2 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'مداهمة محصّل الديون' : 'Arm Debt Collector'}
+                      </button>
+                      <button
+                        disabled={!canControl}
+                        onClick={() => dispatchAction({ kind: 'spawn_bank_investments' })}
+                        className="bg-teal-950/55 hover:bg-teal-900/55 disabled:opacity-30 text-teal-200 border border-teal-500/40 py-2 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'حقن CD + سند يستحق غدًا' : 'Spawn Maturing CD+Bond'}
+                      </button>
                     </div>
-                    <button
-                      disabled={!canControl}
-                      onClick={() => onAction({ kind: 'clear_crises' })}
-                      className="w-full bg-emerald-600/20 hover:bg-emerald-600/35 disabled:opacity-30 text-emerald-300 border border-emerald-500/30 py-1.5 rounded-lg font-bold cursor-pointer"
-                    >
-                      {isAr ? 'تصفير أي مداهمة/محاكمة/خسارة' : 'Clear Active Raid / Trial / Game Over'}
-                    </button>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        disabled={!canControl}
+                        onClick={() => dispatchAction({ kind: 'clear_crises' })}
+                        className="bg-emerald-600/20 hover:bg-emerald-600/35 disabled:opacity-30 text-emerald-300 border border-emerald-500/30 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'تصفير الأزمات/الخسارة' : 'Clear Crises / Game Over'}
+                      </button>
+                      <button
+                        disabled={!canControl}
+                        onClick={() => dispatchAction({ kind: 'reset_all_cooldowns' })}
+                        className="bg-sky-600/20 hover:bg-sky-600/35 disabled:opacity-30 text-sky-200 border border-sky-500/35 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'تصفير كل الـ Cooldowns' : 'Reset ALL Cooldowns'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Global Map Event Injector */}
+                  <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-2.5">
+                    <div className="font-bold text-amber-300 flex items-center justify-between gap-2">
+                      <span>{isAr ? 'حاقن الأحداث العالمية (Map Events)' : 'Global Map Event Injector'}</span>
+                      <span className="font-mono text-[10px] text-zinc-400">
+                        {(state.mapEvents || []).length} {isAr ? 'نشط' : 'active'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={eventCity}
+                        onChange={(e) => setEventCity(e.target.value)}
+                        className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-100 text-xs"
+                      >
+                        {CITIES.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {isAr ? c.nameAr : c.nameEn}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={eventKind}
+                        onChange={(e) => setEventKind(e.target.value as MapEventKind)}
+                        className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-100 text-xs"
+                      >
+                        <option value="festival_boom">{isAr ? 'مهرجان (+45% سعر)' : 'Festival Boom (+45%)'}</option>
+                        <option value="port_surplus">{isAr ? 'فائض شحنات (-28% شراء)' : 'Port Surplus (-28% buy)'}</option>
+                        <option value="customs_strike">{isAr ? 'إضراب جمارك (-45% خطر)' : 'Customs Strike (-45% risk)'}</option>
+                        <option value="dea_crackdown">{isAr ? 'حملة DEA (+12% أرضية)' : 'DEA Sweep (+12% floor)'}</option>
+                        <option value="shadow_amnesty">{isAr ? 'نافذة أوفشور (-2% رسوم)' : 'Shadow Amnesty (-2% wire)'}</option>
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() =>
+                          dispatchAction({
+                            kind: 'spawn_map_event',
+                            cityId: eventCity,
+                            eventKind,
+                            durationDays: 5,
+                          })
+                        }
+                        className="bg-amber-600/25 hover:bg-amber-600/40 disabled:opacity-30 text-amber-200 border border-amber-500/40 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'حقن الحدث الآن (5 أيام)' : 'Inject Event (5d)'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => dispatchAction({ kind: 'clear_map_events' })}
+                        className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-300 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'مسح الأحداث' : 'Clear Events'}
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -1256,6 +1414,91 @@ export const SandboxPanel: React.FC<Props> = ({
                     </div>
                   </div>
 
+                  {/* Arsenal, Facility Storage & Rival Relations Debuggers */}
+                  <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-2.5">
+                    <div className="font-bold text-amber-300">
+                      {isAr ? 'أدوات اختبار الترسانة والمخازن والدونات' : 'Arsenal, Facility Storage & Rival Debuggers'}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => dispatchAction({ kind: 'set_weapons_state', condition: 8 })}
+                        className="bg-rose-950/60 hover:bg-rose-900/60 disabled:opacity-30 text-rose-200 border border-rose-500/40 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'تعطيل السلاح (8%)' : 'Jam Guns (8%)'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => dispatchAction({ kind: 'set_weapons_state', ammoMode: 'empty' })}
+                        className="bg-amber-950/60 hover:bg-amber-900/60 disabled:opacity-30 text-amber-200 border border-amber-500/40 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'تفريغ الذخيرة' : 'Empty Ammo'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => dispatchAction({ kind: 'set_weapons_state', condition: 100, ammoMode: 'full' })}
+                        className="bg-emerald-950/60 hover:bg-emerald-900/60 disabled:opacity-30 text-emerald-200 border border-emerald-500/40 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'صيانة+ذخيرة 100%' : 'Fix+Full Ammo'}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => dispatchAction({ kind: 'set_assets_storage_pct', pct: 88 })}
+                        className="bg-sky-950/55 hover:bg-sky-900/55 disabled:opacity-30 text-sky-200 border border-sky-500/40 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'مخازن 88%' : 'Storage 88%'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => dispatchAction({ kind: 'set_assets_storage_pct', pct: 100 })}
+                        className="bg-amber-950/55 hover:bg-amber-900/55 disabled:opacity-30 text-amber-200 border border-amber-500/40 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'مخازن 100% ممتلئ' : 'Storage 100%'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => dispatchAction({ kind: 'set_assets_storage_pct', pct: 0 })}
+                        className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'تفريغ المصانع' : 'Empty Sites'}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => dispatchAction({ kind: 'adjust_all_rivals_relation', relation: -100 })}
+                        className="bg-rose-950/50 hover:bg-rose-900/60 disabled:opacity-30 text-rose-200 border border-rose-500/35 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'عداء الدونات -100' : 'Rivals -100'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => dispatchAction({ kind: 'adjust_all_rivals_relation', relation: 0 })}
+                        className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'حياد الدونات 0' : 'Rivals 0'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => dispatchAction({ kind: 'adjust_all_rivals_relation', relation: 100 })}
+                        className="bg-emerald-950/50 hover:bg-emerald-900/60 disabled:opacity-30 text-emerald-200 border border-emerald-500/35 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'حلف الدونات +100' : 'Rivals +100'}
+                      </button>
+                    </div>
+                  </div>
+
                   {/* Simulation Presets */}
                   <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-2">
                     <div className="font-bold text-fuchsia-300 flex items-center gap-1.5">
@@ -1285,7 +1528,222 @@ export const SandboxPanel: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* === TAB 5: LIVE MATH X-RAY & A/B SNAPSHOTS === */}
+              {/* === TAB 5: PRO TESTING & DEBUGGING WORKBENCH === */}
+              {tab === 'debug' && diagnostics && (
+                <div className="space-y-4">
+                  {/* 12-Point Live Invariant & NaN Auditor */}
+                  <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-bold text-emerald-400 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>
+                          {isAr ? 'مدقق السلامة الحي (12 فحصًا للمحرك)' : 'Live 12-Point State Invariant Auditor'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 font-mono text-[10px]">
+                        <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-1.5 py-0.5 rounded font-bold">
+                          {diagnostics.passedCount}/{diagnostics.totalChecks} OK
+                        </span>
+                        {diagnostics.failedCount > 0 && (
+                          <span className="bg-rose-500/20 text-rose-300 border border-rose-500/40 px-1.5 py-0.5 rounded font-bold">
+                            {diagnostics.failedCount} FAIL
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-1.5 max-h-56 overflow-y-auto">
+                      {diagnostics.checks.map((chk) => (
+                        <div
+                          key={chk.id}
+                          className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                            chk.severity === 'fail'
+                              ? 'bg-rose-950/45 border-rose-500/45 text-rose-100'
+                              : chk.severity === 'warn'
+                              ? 'bg-amber-950/35 border-amber-500/40 text-amber-100'
+                              : 'bg-zinc-950/90 border-zinc-800/90 text-zinc-200'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold">{isAr ? chk.labelAr : chk.labelEn}</div>
+                            <div className="text-[10px] opacity-80 font-mono truncate">
+                              {isAr ? chk.detailAr : chk.detailEn}
+                            </div>
+                          </div>
+                          <span
+                            className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded shrink-0 ${
+                              chk.severity === 'fail'
+                                ? 'bg-rose-500/25 text-rose-200'
+                                : chk.severity === 'warn'
+                                ? 'bg-amber-500/25 text-amber-200'
+                                : 'bg-emerald-500/20 text-emerald-300'
+                            }`}
+                          >
+                            {chk.severity.toUpperCase()}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Non-Destructive Multi-Day Dry-Run Simulator */}
+                  <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-2.5">
+                    <div className="font-bold text-sky-300 flex items-center gap-1.5">
+                      <Play className="w-4 h-4" />
+                      <span>
+                        {isAr ? 'محاكي التنبؤ غير المُتلف (Dry-Run Forecast)' : 'Non-Destructive Multi-Day Dry-Run'}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-zinc-400">
+                      {isAr
+                        ? 'يحاكي تقدم الأيام على نسخة معزولة للتنبؤ بالثروة والمداهمات والأخطاء دون المساس بحفظك الحي.'
+                        : 'Clones state and simulates forward to forecast Net Worth, Raids, Audits & Invariants without altering your live run.'}
+                    </p>
+                    <div className="grid grid-cols-3 gap-2 font-mono">
+                      {[7, 14, 30].map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => setDryRunResult(simulateSandboxDryRun(state, d, myActorId || 'player'))}
+                          className="bg-sky-600/20 hover:bg-sky-600/35 text-sky-200 border border-sky-500/40 py-1.5 rounded-lg font-bold cursor-pointer"
+                        >
+                          {isAr ? `محاكاة +${d}ي` : `Simulate +${d}d`}
+                        </button>
+                      ))}
+                    </div>
+                    {dryRunResult && (
+                      <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 space-y-1.5 font-mono text-[11px]">
+                        <div className="flex items-center justify-between">
+                          <span className="text-zinc-400">
+                            D{dryRunResult.startDay} → D{dryRunResult.endDay} ({dryRunResult.daysSimulated}d)
+                          </span>
+                          <span
+                            className={`font-black ${
+                              dryRunResult.failedInvariants === 0 ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                          >
+                            {dryRunResult.failedInvariants === 0 ? '0 BUGS' : `${dryRunResult.failedInvariants} BUGS`}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                          <div>
+                            NW: <strong className={dryRunResult.netWorthDelta >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                              ${dryRunResult.endNetWorth.toLocaleString('en-US')} ({dryRunResult.netWorthDelta >= 0 ? '+' : ''}${dryRunResult.netWorthDelta.toLocaleString('en-US')})
+                            </strong>
+                          </div>
+                          <div>
+                            Heat / Susp: <strong className="text-amber-300">{dryRunResult.endHeat}% / {dryRunResult.endSuspicion}%</strong>
+                          </div>
+                          <div>
+                            Raids / Audits: <strong className="text-rose-300">{dryRunResult.raidsTriggered} / {dryRunResult.auditsTriggered}</strong>
+                          </div>
+                          <div>
+                            Alerts / Bankrupt: <strong className="text-sky-300">{dryRunResult.alertsAtEnd} / {dryRunResult.bankrupt ? 'YES' : 'NO'}</strong>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Active Alerts Live Inspector */}
+                  <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between font-bold text-amber-300">
+                      <span className="flex items-center gap-1.5">
+                        <AlertTriangle className="w-4 h-4" />
+                        {isAr ? `مراقب الإشعارات الحية (${debugAlerts.length})` : `Live Alerts Inspector (${debugAlerts.length})`}
+                      </span>
+                    </div>
+                    {debugAlerts.length === 0 ? (
+                      <div className="text-[11px] text-zinc-500">
+                        {isAr ? 'لا توجد تنبيهات نشطة حاليًا.' : 'Zero active alerts right now.'}
+                      </div>
+                    ) : (
+                      <div className="space-y-1 max-h-36 overflow-y-auto font-mono text-[10px]">
+                        {debugAlerts.map((a) => (
+                          <div
+                            key={a.id}
+                            className="flex items-center justify-between gap-2 bg-zinc-950 border border-zinc-800 rounded px-2 py-1"
+                          >
+                            <span className="truncate text-zinc-200">{a.id}</span>
+                            <span className="text-zinc-400 shrink-0">
+                              [{a.severity}/{a.category}→{a.route}]
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* PRNG Seed Override + Copy Full Bug Report JSON */}
+                  <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-2.5">
+                    {!isOnline && (
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-bold text-zinc-300 shrink-0">PRNG:</span>
+                        <input
+                          type="number"
+                          value={seedInput}
+                          onChange={(e) => setSeedInput(e.target.value)}
+                          className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 font-mono text-xs text-zinc-100"
+                        />
+                        <button
+                          type="button"
+                          disabled={!canControl}
+                          onClick={() => dispatchAction({ kind: 'set_prng_seed', seed: Number(seedInput) || 1 })}
+                          className="px-2.5 py-1 rounded-lg bg-fuchsia-600/30 hover:bg-fuchsia-600/45 text-fuchsia-200 border border-fuchsia-500/40 font-bold text-[11px] cursor-pointer"
+                        >
+                          {isAr ? 'تثبيت البذرة' : 'Set Seed'}
+                        </button>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const bundle = JSON.stringify(
+                          {
+                            timestamp: new Date().toISOString(),
+                            day: state.day,
+                            difficulty: state.difficulty,
+                            prngState: state.prngState,
+                            diagnostics,
+                            xray,
+                            activeAlerts: debugAlerts.map((a) => ({ id: a.id, severity: a.severity, category: a.category, route: a.route })),
+                            actionTrace,
+                          },
+                          null,
+                          2
+                        );
+                        navigator.clipboard?.writeText(bundle).catch(() => {});
+                        setCopyMsg(isAr ? 'تم نسخ تقرير الفحص الكامل للحافظة!' : 'Copied full QA Bug Report JSON to clipboard!');
+                        setTimeout(() => setCopyMsg(''), 3000);
+                      }}
+                      className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg bg-indigo-600/25 hover:bg-indigo-600/40 text-indigo-200 border border-indigo-500/40 font-bold cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      {isAr ? 'نسخ تقرير التشخيص الكامل (Bug Report JSON)' : 'Copy Full QA Bug Report JSON'}
+                    </button>
+                    {copyMsg && <div className="text-[11px] text-emerald-400 font-semibold">{copyMsg}</div>}
+
+                    {actionTrace.length > 0 && (
+                      <div className="space-y-1 pt-1 border-t border-zinc-800">
+                        <div className="text-[10px] font-bold text-zinc-400">
+                          {isAr ? `سجل أوامر المختبر (${actionTrace.length})` : `Session Action Trace (${actionTrace.length})`}
+                        </div>
+                        <div className="max-h-28 overflow-y-auto space-y-1 font-mono text-[10px]">
+                          {actionTrace.map((tr, i) => (
+                            <div key={`${tr.ts}-${i}`} className="bg-zinc-950 border border-zinc-800 rounded px-2 py-1 text-zinc-300 truncate">
+                              <span className="text-zinc-500 me-1.5">{tr.ts}</span>
+                              <span className="text-fuchsia-300 font-bold me-1">{tr.kind}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* === TAB 6: LIVE MATH X-RAY & A/B SNAPSHOTS === */}
               {tab === 'lab' && xray && (
                 <div className="space-y-4">
                   {/* Live Math X-Ray */}

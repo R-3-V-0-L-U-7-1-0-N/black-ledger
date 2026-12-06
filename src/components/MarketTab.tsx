@@ -161,6 +161,11 @@ export const MarketTab: React.FC<Props> = ({
     }
   };
 
+  // Custom Stash <-> Cargo transfer state
+  const [depositQtyMap, setDepositQtyMap] = useState<Record<string, string>>({});
+  const [withdrawTargetId, setWithdrawTargetId] = useState<string | null>(null);
+  const [withdrawQtyInput, setWithdrawQtyInput] = useState<string>('1');
+
   // Wholesale post form state
   const [postItem, setPostItem] = useState<string>('weed');
   const [postQty, setPostQty] = useState<number>(10);
@@ -1430,26 +1435,104 @@ export const MarketTab: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Deposit from Cargo into Local Stash */}
+          {/* Deposit from Cargo into Local Stash (Custom Amount) */}
           {localStash && Object.keys(state.inventory).length > 0 && onDepositStash && (
-            <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3 space-y-2">
-              <div className="font-bold text-zinc-200">
-                {isAr ? 'إيداع من شنطتك إلى المخزن السري' : 'Deposit from Pocket Cargo to Stash'}
+            <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-zinc-200">
+                  {isAr ? 'إيداع من شنطتك إلى المخزن السري (كمية مخصصة)' : 'Deposit from Pocket Cargo to Stash (Custom Qty)'}
+                </div>
+                <span className="text-[11px] font-mono text-zinc-400">
+                  {isAr ? 'مساحة متاحة بالمخزن:' : 'Stash Free:'}{' '}
+                  <strong className="text-sky-300">{Math.round(stashFreeW * 10) / 10}w</strong>
+                </span>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="space-y-2">
                 {Object.entries(state.inventory).map(([cid, inv]) => {
                   const item = COMMODITY_MAP[cid];
                   if (!item || inv.qty <= 0) return null;
+                  const maxDeposit = Math.min(inv.qty, Math.floor(stashFreeW / item.weight + 1e-9));
+                  const rawInput = depositQtyMap[cid];
+                  const parsedInput =
+                    rawInput === undefined
+                      ? maxDeposit
+                      : Math.floor(Math.max(0, Math.min(maxDeposit, Number(rawInput) || 0)));
+                  const moveWeight = Math.round(parsedInput * item.weight * 10) / 10;
+
+                  const applyDeposit = () => {
+                    if (isCrisis || parsedInput <= 0 || maxDeposit <= 0) return;
+                    onDepositStash(cid, parsedInput);
+                    const remAfter = Math.max(0, maxDeposit - parsedInput);
+                    setDepositQtyMap((prev) => ({
+                      ...prev,
+                      [cid]: String(Math.min(remAfter, parsedInput)),
+                    }));
+                  };
+
                   return (
-                    <button
+                    <div
                       key={cid}
-                      type="button"
-                      disabled={isCrisis || stashFreeW < item.weight}
-                      onClick={() => onDepositStash(cid, inv.qty)}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl sm:rounded-lg bg-zinc-950 hover:bg-zinc-800 disabled:opacity-35 border border-zinc-700 text-zinc-200 cursor-pointer font-mono"
+                      className="flex flex-col md:flex-row md:items-center md:justify-between gap-2 bg-zinc-950 border border-zinc-800 rounded-xl p-2.5"
                     >
-                      + {inv.qty} {isAr ? item.nameAr : item.nameEn}
-                    </button>
+                      <div className="min-w-0">
+                        <div className="font-bold text-zinc-100 flex flex-wrap items-center gap-1.5">
+                          <span>{isAr ? item.nameAr : item.nameEn}</span>
+                          <span className="font-mono text-amber-300">{inv.qty}u</span>
+                          <span className="text-[10px] font-mono text-zinc-500">
+                            ({item.weight}w/u • {isAr ? 'أقصى إيداع' : 'max'} {maxDeposit}u)
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                        {[
+                          { label: '1', val: Math.min(maxDeposit, 1) },
+                          { label: '25%', val: Math.max(1, Math.floor(maxDeposit * 0.25)) },
+                          { label: '50%', val: Math.max(1, Math.floor(maxDeposit * 0.5)) },
+                          { label: isAr ? 'الكل' : 'Max', val: maxDeposit },
+                        ].map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            disabled={isCrisis || maxDeposit <= 0}
+                            onClick={() =>
+                              setDepositQtyMap((prev) => ({ ...prev, [cid]: String(preset.val) }))
+                            }
+                            className="min-h-[32px] px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-30 text-zinc-300 border border-zinc-700 text-[11px] font-bold cursor-pointer"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          max={Math.max(1, maxDeposit)}
+                          disabled={isCrisis || maxDeposit <= 0}
+                          aria-label={isAr ? `كمية إيداع ${item.nameAr}` : `Deposit qty for ${item.nameEn}`}
+                          value={rawInput !== undefined ? rawInput : String(maxDeposit)}
+                          onChange={(e) =>
+                            setDepositQtyMap((prev) => ({ ...prev, [cid]: e.target.value }))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') applyDeposit();
+                          }}
+                          className="w-16 min-h-[34px] bg-zinc-900 border border-zinc-700 focus:border-purple-500 focus:outline-none rounded-lg px-2 py-1 text-center font-bold text-zinc-100 text-xs disabled:opacity-35"
+                        />
+
+                        <button
+                          type="button"
+                          disabled={isCrisis || maxDeposit <= 0 || parsedInput <= 0}
+                          onClick={applyDeposit}
+                          className="min-h-[34px] px-3 py-1 rounded-lg bg-purple-600/25 hover:bg-purple-600/40 disabled:opacity-30 text-purple-200 border border-purple-500/45 font-sans font-bold text-xs cursor-pointer transition"
+                        >
+                          {isAr
+                            ? `إيداع ${parsedInput} (${moveWeight}w)`
+                            : `Deposit ${parsedInput}u (${moveWeight}w)`}
+                        </button>
+                      </div>
+                    </div>
                   );
                 })}
               </div>
@@ -1474,97 +1557,198 @@ export const MarketTab: React.FC<Props> = ({
                     const item = COMMODITY_MAP[cid];
                     const thirst = state.thirst?.[state.cityId]?.[cid] ?? 0;
                     if (!item) return null;
+                    const maxWithdraw = Math.min(
+                      st.qty,
+                      Math.floor(freeCargo / item.weight + 1e-9)
+                    );
+                    const withdrawOpen = withdrawTargetId === cid;
+                    const parsedWithdraw = Math.floor(
+                      Math.max(0, Math.min(maxWithdraw, Number(withdrawQtyInput) || 0))
+                    );
+                    const withdrawWeight = Math.round(parsedWithdraw * item.weight * 10) / 10;
+
+                    const toggleWithdrawPanel = () => {
+                      if (withdrawOpen) {
+                        setWithdrawTargetId(null);
+                        return;
+                      }
+                      setWithdrawTargetId(cid);
+                      setWithdrawQtyInput(String(Math.max(1, maxWithdraw)));
+                    };
+
+                    const executeWithdraw = () => {
+                      if (!onWithdrawStash || isCrisis || parsedWithdraw <= 0 || maxWithdraw <= 0) return;
+                      onWithdrawStash(cid, parsedWithdraw);
+                      const remAfter = Math.max(0, st.qty - parsedWithdraw);
+                      if (remAfter <= 0 || parsedWithdraw >= maxWithdraw) {
+                        setWithdrawTargetId(null);
+                      } else {
+                        setWithdrawQtyInput(
+                          String(Math.max(1, Math.min(remAfter, maxWithdraw - parsedWithdraw)))
+                        );
+                      }
+                    };
+
                     return (
                       <div
                         key={cid}
-                        className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 bg-zinc-950 border border-zinc-800 rounded-xl p-3"
+                        className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 space-y-2.5"
                       >
-                        <div>
-                          <div className="font-bold text-zinc-100 flex flex-wrap items-center gap-2">
-                            {isAr ? item.nameAr : item.nameEn}
-                            <span className="font-mono text-sky-300">{st.qty}u</span>
-                            <span className="font-mono text-[10px] text-emerald-400">
-                              ({st.purity.toFixed(2)}x)
-                            </span>
-                            {thirst >= 25 && (
-                              <span className="text-[10px] font-mono bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded">
-                                {isAr ? `عطش ${Math.round(thirst)}%` : `Thirst ${Math.round(thirst)}%`}
+                        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5">
+                          <div>
+                            <div className="font-bold text-zinc-100 flex flex-wrap items-center gap-2">
+                              {isAr ? item.nameAr : item.nameEn}
+                              <span className="font-mono text-sky-300">{st.qty}u</span>
+                              <span className="font-mono text-[10px] text-emerald-400">
+                                ({st.purity.toFixed(2)}x)
                               </span>
+                              <span className="font-mono text-[10px] text-zinc-500">
+                                {item.weight}w/u
+                              </span>
+                              {thirst >= 25 && (
+                                <span className="text-[10px] font-mono bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded">
+                                  {isAr ? `عطش ${Math.round(thirst)}%` : `Thirst ${Math.round(thirst)}%`}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-zinc-500 font-mono mt-0.5">
+                              {isAr ? 'متوسط التكلفة:' : 'Avg Cost:'} ${st.avgCost.toLocaleString('en-US')}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5">
+                            {onToggleDrip && (
+                              <button
+                                onClick={() => onToggleDrip(cid)}
+                                className={`min-h-[38px] sm:min-h-0 flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg font-bold cursor-pointer border text-[11px] sm:text-xs ${
+                                  st.dripEnabled
+                                    ? 'bg-sky-600 text-white border-sky-400'
+                                    : 'bg-zinc-900 text-zinc-300 border-zinc-700 hover:bg-zinc-800'
+                                }`}
+                              >
+                                <Droplets className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate">
+                                  {st.dripEnabled
+                                    ? isAr
+                                      ? 'تقطير: ON'
+                                      : 'Drip: ON'
+                                    : isAr
+                                    ? 'تقطير'
+                                    : 'Auto Drip'}
+                                </span>
+                              </button>
+                            )}
+
+                            {onPeakDump && (
+                              <button
+                                disabled={layingLow || (state.prices[cid]?.demand ?? 0) <= 0}
+                                onClick={() => onPeakDump(cid)}
+                                title={
+                                  layingLow
+                                    ? isAr
+                                      ? 'مغلق أثناء الاختفاء'
+                                      : 'Locked while Laying Low'
+                                    : (state.prices[cid]?.demand ?? 0) <= 0
+                                    ? isAr
+                                      ? 'نفد الطلب اليومي في السوق — انتظر لليوم التالي'
+                                      : 'Daily street demand exhausted — wait until tomorrow'
+                                    : undefined
+                                }
+                                className="min-h-[38px] sm:min-h-0 flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-35 disabled:cursor-not-allowed text-zinc-950 font-bold cursor-pointer text-[11px] sm:text-xs"
+                              >
+                                {layingLow ? (
+                                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                                ) : (
+                                  <Zap className="w-3.5 h-3.5 shrink-0" />
+                                )}
+                                <span className="truncate">
+                                  {layingLow
+                                    ? isAr
+                                      ? 'مغلق (اختفاء)'
+                                      : 'Locked'
+                                    : isAr
+                                    ? 'تفريغ الذروة'
+                                    : 'Peak Dump'}
+                                </span>
+                              </button>
+                            )}
+
+                            {onWithdrawStash && (
+                              <button
+                                type="button"
+                                disabled={isCrisis || maxWithdraw <= 0}
+                                onClick={toggleWithdrawPanel}
+                                className={`min-h-[38px] sm:min-h-0 px-2 sm:px-2.5 py-1.5 rounded-lg border font-semibold cursor-pointer text-[11px] sm:text-xs truncate disabled:opacity-35 transition ${
+                                  withdrawOpen
+                                    ? 'bg-sky-600 text-white border-sky-400'
+                                    : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-zinc-700'
+                                }`}
+                              >
+                                {isAr ? 'سحب للشنطة' : 'To Cargo'}
+                              </button>
                             )}
                           </div>
-                          <div className="text-[11px] text-zinc-500 font-mono mt-0.5">
-                            {isAr ? 'متوسط التكلفة:' : 'Avg Cost:'} ${st.avgCost.toLocaleString()}
+                        </div>
+
+                        {/* Expandable Custom Withdraw Panel */}
+                        {withdrawOpen && onWithdrawStash && (
+                          <div className="bg-sky-950/25 border border-sky-500/40 rounded-xl p-2.5 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-sky-200">
+                              <span className="font-bold">
+                                {isAr
+                                  ? `اختر كمية السحب إلى الشنطة (أقصى سحب: ${maxWithdraw} وحدة)`
+                                  : `Choose custom amount to move to Cargo (max: ${maxWithdraw}u)`}
+                              </span>
+                              <span className="font-mono text-[10px] text-zinc-400">
+                                {isAr ? 'المساحة الفارغة بالشنطة:' : 'Free Cargo:'}{' '}
+                                <strong className="text-sky-300">{Math.round(freeCargo * 10) / 10}w</strong>
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                              {[
+                                { label: '1', val: Math.min(maxWithdraw, 1) },
+                                { label: '25%', val: Math.max(1, Math.floor(maxWithdraw * 0.25)) },
+                                { label: '50%', val: Math.max(1, Math.floor(maxWithdraw * 0.5)) },
+                                { label: isAr ? 'الكل' : 'Max', val: maxWithdraw },
+                              ].map((preset) => (
+                                <button
+                                  key={preset.label}
+                                  type="button"
+                                  onClick={() => setWithdrawQtyInput(String(preset.val))}
+                                  className="min-h-[32px] px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-700 font-bold cursor-pointer"
+                                >
+                                  {preset.label}
+                                </button>
+                              ))}
+
+                              <input
+                                type="number"
+                                inputMode="numeric"
+                                min={1}
+                                max={Math.max(1, maxWithdraw)}
+                                aria-label={isAr ? `كمية سحب ${item.nameAr}` : `Withdraw qty for ${item.nameEn}`}
+                                value={withdrawQtyInput}
+                                onChange={(e) => setWithdrawQtyInput(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') executeWithdraw();
+                                }}
+                                className="w-20 min-h-[34px] bg-zinc-950 border border-zinc-700 focus:border-sky-500 focus:outline-none rounded-lg px-2 py-1 text-center font-bold text-zinc-100"
+                              />
+
+                              <button
+                                type="button"
+                                disabled={isCrisis || parsedWithdraw <= 0}
+                                onClick={executeWithdraw}
+                                className="flex-1 min-h-[34px] px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white font-sans font-black cursor-pointer"
+                              >
+                                {isAr
+                                  ? `سحب ${parsedWithdraw} وحدة (+${withdrawWeight}w)`
+                                  : `Withdraw ${parsedWithdraw}u (+${withdrawWeight}w)`}
+                              </button>
+                            </div>
                           </div>
-                        </div>
-
-                        <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5">
-                          {onToggleDrip && (
-                            <button
-                              onClick={() => onToggleDrip(cid)}
-                              className={`min-h-[38px] sm:min-h-0 flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg font-bold cursor-pointer border text-[11px] sm:text-xs ${
-                                st.dripEnabled
-                                  ? 'bg-sky-600 text-white border-sky-400'
-                                  : 'bg-zinc-900 text-zinc-300 border-zinc-700 hover:bg-zinc-800'
-                              }`}
-                            >
-                              <Droplets className="w-3.5 h-3.5 shrink-0" />
-                              <span className="truncate">
-                                {st.dripEnabled
-                                  ? isAr
-                                    ? 'تقطير: ON'
-                                    : 'Drip: ON'
-                                  : isAr
-                                  ? 'تقطير'
-                                  : 'Auto Drip'}
-                              </span>
-                            </button>
-                          )}
-
-                          {onPeakDump && (
-                            <button
-                              disabled={layingLow || (state.prices[cid]?.demand ?? 0) <= 0}
-                              onClick={() => onPeakDump(cid)}
-                              title={
-                                layingLow
-                                  ? isAr
-                                    ? 'مغلق أثناء الاختفاء'
-                                    : 'Locked while Laying Low'
-                                  : (state.prices[cid]?.demand ?? 0) <= 0
-                                  ? isAr
-                                    ? 'نفد الطلب اليومي في السوق — انتظر لليوم التالي'
-                                    : 'Daily street demand exhausted — wait until tomorrow'
-                                  : undefined
-                              }
-                              className="min-h-[38px] sm:min-h-0 flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-35 disabled:cursor-not-allowed text-zinc-950 font-bold cursor-pointer text-[11px] sm:text-xs"
-                            >
-                              {layingLow ? (
-                                <Lock className="w-3.5 h-3.5 shrink-0" />
-                              ) : (
-                                <Zap className="w-3.5 h-3.5 shrink-0" />
-                              )}
-                              <span className="truncate">
-                                {layingLow
-                                  ? isAr
-                                    ? 'مغلق (اختفاء)'
-                                    : 'Locked'
-                                  : isAr
-                                  ? 'تفريغ الذروة'
-                                  : 'Peak Dump'}
-                              </span>
-                            </button>
-                          )}
-
-                          {onWithdrawStash && (
-                            <button
-                              type="button"
-                              disabled={isCrisis || freeCargo < item.weight}
-                              onClick={() => onWithdrawStash(cid, st.qty)}
-                              className="min-h-[38px] sm:min-h-0 px-2 sm:px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 text-zinc-200 font-semibold cursor-pointer text-[11px] sm:text-xs truncate"
-                            >
-                              {isAr ? 'سحب للشنطة' : 'To Cargo'}
-                            </button>
-                          )}
-                        </div>
+                        )}
                       </div>
                     );
                   })}

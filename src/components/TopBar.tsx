@@ -35,7 +35,7 @@ import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { DURATION_CONFIGS } from '../data/upgrades';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from '../engine/market';
 import { isBankrupt } from '../engine/turnProcessor';
-import { AlertTargetRoute, computeOperationalAlerts } from '../engine/alerts';
+import { AlertCategory, AlertTargetRoute, computeOperationalAlerts } from '../engine/alerts';
 import { getReputationEffects } from '../engine/reputation';
 import { getPlayerWantedStars, normalizeWantedState } from '../engine/wanted';
 import {
@@ -73,6 +73,11 @@ interface Props {
   onOpenLaw?: () => void;
   onOpenMafia?: () => void;
   onNavigateAlert?: (route: AlertTargetRoute) => void;
+  alertsMuted?: boolean;
+  onToggleAlertsMuted?: () => void;
+  dismissedAlertIds?: string[];
+  onDismissAlert?: (id: string) => void;
+  onRestoreDismissedAlerts?: () => void;
   onNewGame: (mode: DurationMode) => void;
   onPayDebt: (amount: number) => void;
   onSurrender: () => void;
@@ -114,6 +119,11 @@ export const TopBar: React.FC<Props> = ({
   onOpenLaw,
   onOpenMafia,
   onNavigateAlert,
+  alertsMuted = false,
+  onToggleAlertsMuted,
+  dismissedAlertIds = [],
+  onDismissAlert,
+  onRestoreDismissedAlerts,
   onNewGame,
   onPayDebt,
   onSurrender,
@@ -146,7 +156,13 @@ export const TopBar: React.FC<Props> = ({
   const [desktopMenuOpen, setDesktopMenuOpen] = useState(false);
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
-  const alerts = computeOperationalAlerts(state, myActorId);
+  const [alertCatFilter, setAlertCatFilter] = useState<'all' | AlertCategory>('all');
+  const allAlerts = computeOperationalAlerts(state, myActorId);
+  const dismissedSet = new Set(dismissedAlertIds);
+  const alerts = allAlerts.filter((a) => !dismissedSet.has(a.id));
+  const hiddenAlertsCount = Math.max(0, allAlerts.length - alerts.length);
+  const filteredAlerts =
+    alertCatFilter === 'all' ? alerts : alerts.filter((a) => a.category === alertCatFilter);
   const goalStatus = evaluateVictoryGoalStatus(state, myActorId);
   const dangerAlertsCount = alerts.filter((a) => a.severity === 'danger').length;
 
@@ -335,6 +351,23 @@ export const TopBar: React.FC<Props> = ({
                   LAB
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => setAlertsOpen((v) => !v)}
+                aria-label={isAr ? `مركز الإشعارات (${alerts.length})` : `Alert Center (${alerts.length})`}
+                className={`relative h-8 px-2 flex items-center justify-center gap-1 rounded-lg border cursor-pointer transition ${
+                  dangerAlertsCount > 0
+                    ? 'bg-rose-950/80 border-rose-500/60 text-rose-200'
+                    : alerts.length > 0
+                    ? 'bg-amber-950/70 border-amber-500/50 text-amber-200'
+                    : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                }`}
+              >
+                <Bell className={`w-3.5 h-3.5 ${dangerAlertsCount > 0 ? 'animate-pulse' : ''}`} />
+                {alerts.length > 0 && (
+                  <span className="font-mono font-bold text-[10px]">{alerts.length}</span>
+                )}
+              </button>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
@@ -1170,71 +1203,178 @@ export const TopBar: React.FC<Props> = ({
                   </div>
                 )}
 
-                {alerts.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setAlertsOpen((v) => !v)}
-                    title={isAr ? `مركز التنبيهات (${alerts.length})` : `Operational Alerts (${alerts.length})`}
-                    className={`border rounded-lg px-2.5 py-1 flex items-center gap-1.5 cursor-pointer transition hover:brightness-115 ${
-                      dangerAlertsCount > 0
-                        ? 'bg-rose-950/75 border-rose-500/60 text-rose-200'
-                        : 'bg-amber-950/65 border-amber-500/50 text-amber-200'
-                    }`}
-                  >
-                    <Bell className="w-3.5 h-3.5 shrink-0" />
-                    <span className="font-mono font-bold text-[11px]">{alerts.length}</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAlertsOpen((v) => !v);
+                    setDesktopMenuOpen(false);
+                  }}
+                  title={
+                    isAr
+                      ? `مركز الإشعارات والتنبيهات (${alerts.length})`
+                      : `Operational Alert Center (${alerts.length})`
+                  }
+                  className={`border rounded-lg px-2.5 py-1 flex items-center gap-1.5 cursor-pointer transition hover:brightness-115 ${
+                    dangerAlertsCount > 0
+                      ? 'bg-rose-950/75 border-rose-500/60 text-rose-200'
+                      : alerts.length > 0
+                      ? 'bg-amber-950/65 border-amber-500/50 text-amber-200'
+                      : 'bg-zinc-900/90 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <Bell className={`w-3.5 h-3.5 shrink-0 ${dangerAlertsCount > 0 ? 'animate-pulse' : ''}`} />
+                  <span className="font-mono font-bold text-[11px]">{alerts.length}</span>
+                </button>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Free Operational Alert Center Popover */}
-        {alertsOpen && alerts.length > 0 && (
+        {/* Upgraded Operational Alert & Notification Center Popover */}
+        {alertsOpen && (
           <div className="max-w-7xl mx-auto px-3 sm:px-4 pb-2.5">
-            <div className="bg-zinc-950/98 border border-white/[0.12] rounded-2xl p-3 shadow-2xl space-y-2">
-              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/[0.08]">
+            <div className="bg-zinc-950/98 border border-white/[0.12] rounded-2xl p-3 shadow-2xl space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.08]">
                 <div className="flex items-center gap-2 text-xs font-bold text-zinc-100">
                   <Bell className="w-4 h-4 text-amber-400 shrink-0" />
                   <span>
                     {isAr
-                      ? `مركز التنبيهات التشغيلية (${alerts.length})`
-                      : `Operational Alert Center (${alerts.length})`}
+                      ? `مركز الإشعارات والتنبيهات (${alerts.length})`
+                      : `Operational Notification Center (${alerts.length})`}
                   </span>
+                  {dangerAlertsCount > 0 && (
+                    <span className="text-[10px] font-mono font-black bg-rose-500/20 text-rose-300 border border-rose-500/40 px-1.5 py-0.5 rounded">
+                      {dangerAlertsCount} {isAr ? 'حرج' : 'CRITICAL'}
+                    </span>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setAlertsOpen(false)}
-                  className="p-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-60 overflow-y-auto">
-                {alerts.map((al) => (
+
+                <div className="flex items-center gap-1.5">
+                  {onToggleAlertsMuted && (
+                    <button
+                      type="button"
+                      onClick={onToggleAlertsMuted}
+                      className={`text-[10px] font-bold px-2 py-1 rounded-lg border cursor-pointer transition ${
+                        alertsMuted
+                          ? 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                          : 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
+                      }`}
+                    >
+                      {alertsMuted
+                        ? isAr
+                          ? 'المنبثقات: صامتة'
+                          : 'Popups: Muted'
+                        : isAr
+                        ? 'المنبثقات: مفعّلة'
+                        : 'Popups: Live'}
+                    </button>
+                  )}
+                  {hiddenAlertsCount > 0 && onRestoreDismissedAlerts && (
+                    <button
+                      type="button"
+                      onClick={onRestoreDismissedAlerts}
+                      className="text-[10px] font-bold px-2 py-1 rounded-lg border bg-zinc-900 border-zinc-700 text-sky-300 hover:bg-zinc-800 cursor-pointer"
+                    >
+                      {isAr ? `إظهار المخفي (${hiddenAlertsCount})` : `Show Hidden (${hiddenAlertsCount})`}
+                    </button>
+                  )}
                   <button
-                    key={al.id}
                     type="button"
-                    onClick={() => {
-                      setAlertsOpen(false);
-                      onNavigateAlert?.(al.route);
-                    }}
-                    className={`text-start rounded-xl border px-3 py-2 text-xs transition cursor-pointer hover:brightness-110 ${
-                      al.severity === 'danger'
-                        ? 'bg-rose-950/45 border-rose-500/45 text-rose-100'
-                        : al.severity === 'warn'
-                        ? 'bg-amber-950/40 border-amber-500/40 text-amber-100'
-                        : 'bg-purple-950/40 border-purple-500/40 text-purple-100'
-                    }`}
+                    onClick={() => setAlertsOpen(false)}
+                    className="p-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 cursor-pointer"
                   >
-                    <div className="font-bold">{isAr ? al.titleAr : al.titleEn}</div>
-                    <div className="text-[11px] opacity-85 mt-0.5">
-                      {isAr ? al.detailAr : al.detailEn}
-                    </div>
+                    <X className="w-3.5 h-3.5" />
                   </button>
-                ))}
+                </div>
               </div>
+
+              {/* Category Filter Strip */}
+              <div className="flex flex-wrap gap-1">
+                {(
+                  [
+                    { id: 'all', ar: 'الكل', en: 'All' },
+                    { id: 'security', ar: 'أمن وHeat', en: 'Security' },
+                    { id: 'finance', ar: 'مالية وبنك', en: 'Finance' },
+                    { id: 'assets', ar: 'مصانع وشحن', en: 'Assets' },
+                    { id: 'gang', ar: 'عصابة وسلاح', en: 'Gang' },
+                    { id: 'mafia', ar: 'مافيا وحرب', en: 'Mafia' },
+                    { id: 'market', ar: 'سوق وفرص', en: 'Market' },
+                  ] as const
+                ).map((cat) => {
+                  const cnt =
+                    cat.id === 'all'
+                      ? alerts.length
+                      : alerts.filter((a) => a.category === cat.id).length;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setAlertCatFilter(cat.id)}
+                      className={`text-[10px] font-bold px-2 py-1 rounded-lg border transition cursor-pointer ${
+                        alertCatFilter === cat.id
+                          ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {isAr ? cat.ar : cat.en} ({cnt})
+                    </button>
+                  );
+                })}
+              </div>
+
+              {filteredAlerts.length === 0 ? (
+                <div className="text-center py-4 text-xs text-zinc-500 bg-zinc-900/50 rounded-xl border border-dashed border-zinc-800">
+                  {isAr
+                    ? 'الأوضاع هادئة تمامًا — لا توجد تنبيهات نشطة في هذا التصنيف.'
+                    : 'All clear — zero active operational alerts in this category.'}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-64 overflow-y-auto">
+                  {filteredAlerts.map((al) => (
+                    <div
+                      key={al.id}
+                      className={`rounded-xl border px-3 py-2 text-xs flex items-start justify-between gap-2 ${
+                        al.severity === 'danger'
+                          ? 'bg-rose-950/45 border-rose-500/45 text-rose-100'
+                          : al.severity === 'warn'
+                          ? 'bg-amber-950/40 border-amber-500/40 text-amber-100'
+                          : 'bg-sky-950/35 border-sky-500/35 text-sky-100'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAlertsOpen(false);
+                          onNavigateAlert?.(al.route);
+                        }}
+                        className="text-start flex-1 min-w-0 cursor-pointer hover:opacity-95"
+                      >
+                        <div className="font-bold leading-snug">
+                          {isAr ? al.titleAr : al.titleEn}
+                        </div>
+                        <div className="text-[11px] opacity-85 mt-0.5 leading-snug">
+                          {isAr ? al.detailAr : al.detailEn}
+                        </div>
+                        {(al.actionAr || al.actionEn) && (
+                          <span className="inline-block mt-1 text-[10px] font-bold underline decoration-white/35 underline-offset-2">
+                            {isAr ? al.actionAr : al.actionEn}
+                          </span>
+                        )}
+                      </button>
+                      {onDismissAlert && (
+                        <button
+                          type="button"
+                          aria-label={isAr ? 'إخفاء التنبيه' : 'Dismiss alert'}
+                          onClick={() => onDismissAlert(al.id)}
+                          className="p-1 rounded-md bg-black/25 hover:bg-black/45 opacity-70 hover:opacity-100 shrink-0 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}

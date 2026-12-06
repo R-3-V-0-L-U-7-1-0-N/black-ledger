@@ -1874,8 +1874,8 @@ io.on('connection', (socket) => {
         case 'sandbox_action': {
           if (!canUseSandbox(room, slot) || !p.action || typeof p.action !== 'object') break;
           const act = p.action as SandboxAction;
-          // S0.1 Security: Never allow arbitrary client GameState snapshot injection on multiplayer server!
-          if (act.kind === 'load_snapshot') break;
+          // S0.1 Security: Never allow snapshot injection, PRNG seed tampering, or difficulty hijacking on multiplayer server!
+          if (act.kind === 'load_snapshot' || act.kind === 'set_prng_seed' || act.kind === 'set_difficulty') break;
 
           if (act.kind === 'fast_forward') {
             if (!allowRate(clientIp, 'sandbox_ff', 6, 60_000)) break;
@@ -1921,6 +1921,9 @@ io.on('connection', (socket) => {
           } else if (act.kind === 'set_market_item') {
             room.sharedSaturation = slot.state.saturation;
             room.sharedThirst = slot.state.thirst || room.sharedThirst;
+            syncSharedEconomyToPlayers(room);
+          } else if (act.kind === 'spawn_map_event' || act.kind === 'clear_map_events') {
+            room.sharedMapEvents = slot.state.mapEvents || [];
             syncSharedEconomyToPlayers(room);
           }
           break;

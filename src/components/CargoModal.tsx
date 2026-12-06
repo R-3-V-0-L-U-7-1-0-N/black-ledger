@@ -31,6 +31,7 @@ interface Props {
   onClose: () => void;
   onSell: (commodityId: string, qty: number) => void;
   onDepositStash: (commodityId: string, qty: number) => void;
+  onWithdrawStash?: (commodityId: string, qty: number) => void;
   onDumpCargo: (commodityId: string, qty: number) => void;
 }
 
@@ -41,12 +42,17 @@ export const CargoModal: React.FC<Props> = ({
   onClose,
   onSell,
   onDepositStash,
+  onWithdrawStash,
   onDumpCargo,
 }) => {
   const [view, setView] = useState<'pocket' | 'global'>('pocket');
   const [dumpTargetId, setDumpTargetId] = useState<string | null>(null);
   const [dumpQtyInput, setDumpQtyInput] = useState<string>('1');
   const [dumpConfirm, setDumpConfirm] = useState<boolean>(false);
+  const [stashTargetId, setStashTargetId] = useState<string | null>(null);
+  const [stashQtyInput, setStashQtyInput] = useState<string>('1');
+  const [globalWithdrawId, setGlobalWithdrawId] = useState<string | null>(null);
+  const [globalWithdrawInput, setGlobalWithdrawInput] = useState<string>('1');
 
   useEffect(() => {
     if (!open) return;
@@ -105,7 +111,7 @@ export const CargoModal: React.FC<Props> = ({
         totalBookCost > 0 ? Math.round((unrealizedPnl / totalBookCost) * 100) : 0;
       const maxSellHere = Math.min(inv.qty, entry?.demand ?? 0);
       const maxDepositHere = localStash
-        ? Math.min(inv.qty, Math.floor(localStashFree / item.weight))
+        ? Math.min(inv.qty, Math.floor(localStashFree / item.weight + 1e-9))
         : 0;
 
       return {
@@ -153,9 +159,32 @@ export const CargoModal: React.FC<Props> = ({
       setDumpConfirm(false);
       return;
     }
+    setStashTargetId(null);
     setDumpTargetId(cid);
     setDumpQtyInput(String(Math.min(maxQty, Math.max(1, Math.ceil(maxQty / 2)))));
     setDumpConfirm(false);
+  };
+
+  const openStashDepositPanel = (cid: string, maxQty: number) => {
+    if (stashTargetId === cid) {
+      setStashTargetId(null);
+      return;
+    }
+    setDumpTargetId(null);
+    setDumpConfirm(false);
+    setStashTargetId(cid);
+    setStashQtyInput(String(Math.max(1, maxQty)));
+  };
+
+  const executeStashDeposit = (cid: string, maxQty: number) => {
+    const qty = Math.floor(Math.max(0, Math.min(maxQty, Number(stashQtyInput) || 0)));
+    if (qty <= 0) return;
+    onDepositStash(cid, qty);
+    if (qty >= maxQty) {
+      setStashTargetId(null);
+    } else {
+      setStashQtyInput(String(Math.max(1, Math.min(maxQty - qty, qty))));
+    }
   };
 
   const executeDump = (cid: string, maxQty: number) => {
@@ -176,6 +205,8 @@ export const CargoModal: React.FC<Props> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 bg-black/85 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -423,12 +454,16 @@ export const CargoModal: React.FC<Props> = ({
                               <button
                                 type="button"
                                 disabled={isBlocked || maxDepositHere <= 0}
-                                onClick={() => onDepositStash(cid, maxDepositHere)}
-                                className="min-h-[36px] flex-1 bg-purple-600/20 hover:bg-purple-600/35 disabled:opacity-30 text-purple-200 border border-purple-500/40 px-2.5 py-1 rounded-lg font-bold cursor-pointer"
+                                onClick={() => openStashDepositPanel(cid, maxDepositHere)}
+                                className={`min-h-[36px] flex-1 border px-2.5 py-1 rounded-lg font-bold cursor-pointer disabled:opacity-30 transition ${
+                                  stashTargetId === cid
+                                    ? 'bg-purple-600 text-white border-purple-400'
+                                    : 'bg-purple-600/20 hover:bg-purple-600/35 text-purple-200 border-purple-500/40'
+                                }`}
                               >
                                 {isAr
-                                  ? `إيداع بالمخزن (${maxDepositHere})`
-                                  : `To Stash (${maxDepositHere})`}
+                                  ? `إيداع بالمخزن (≤${maxDepositHere})`
+                                  : `To Stash (≤${maxDepositHere})`}
                               </button>
                             )}
 
@@ -446,6 +481,73 @@ export const CargoModal: React.FC<Props> = ({
                               {isAr ? 'تخلّص' : 'Dump'}
                             </button>
                           </div>
+
+                          {/* Expandable Custom Stash Deposit Panel */}
+                          {localStash && stashTargetId === cid && maxDepositHere > 0 && (() => {
+                            const parsedStash = Math.floor(
+                              Math.max(0, Math.min(maxDepositHere, Number(stashQtyInput) || 0))
+                            );
+                            const stashMoveW = Math.round(parsedStash * item.weight * 10) / 10;
+                            return (
+                              <div className="bg-purple-950/25 border border-purple-500/40 rounded-xl p-3 space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-purple-200">
+                                  <span className="font-bold">
+                                    {isAr
+                                      ? `إيداع كمية مخصصة إلى مخزن ${city?.nameAr} (الحد: ${maxDepositHere})`
+                                      : `Move custom amount to ${city?.nameEn} Stash (max: ${maxDepositHere})`}
+                                  </span>
+                                  <span className="font-mono text-[10px] text-zinc-400">
+                                    {isAr ? 'متاح بالمخزن:' : 'Stash free:'}{' '}
+                                    <strong className="text-purple-300">
+                                      {Math.round(localStashFree * 10) / 10}w
+                                    </strong>
+                                  </span>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                                  {[
+                                    { label: '1', val: Math.min(maxDepositHere, 1) },
+                                    { label: '25%', val: Math.max(1, Math.floor(maxDepositHere * 0.25)) },
+                                    { label: '50%', val: Math.max(1, Math.floor(maxDepositHere * 0.5)) },
+                                    { label: isAr ? 'الكل' : 'Max', val: maxDepositHere },
+                                  ].map((preset) => (
+                                    <button
+                                      key={preset.label}
+                                      type="button"
+                                      onClick={() => setStashQtyInput(String(preset.val))}
+                                      className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-700 font-bold cursor-pointer"
+                                    >
+                                      {preset.label}
+                                    </button>
+                                  ))}
+
+                                  <input
+                                    type="number"
+                                    inputMode="numeric"
+                                    min={1}
+                                    max={maxDepositHere}
+                                    value={stashQtyInput}
+                                    onChange={(e) => setStashQtyInput(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') executeStashDeposit(cid, maxDepositHere);
+                                    }}
+                                    className="w-20 min-h-[34px] bg-zinc-950 border border-zinc-700 focus:border-purple-500 focus:outline-none rounded-lg px-2 py-1 text-center font-bold text-zinc-100"
+                                  />
+
+                                  <button
+                                    type="button"
+                                    disabled={isBlocked || parsedStash <= 0}
+                                    onClick={() => executeStashDeposit(cid, maxDepositHere)}
+                                    className="flex-1 min-h-[34px] px-3 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-sans font-black cursor-pointer disabled:opacity-30"
+                                  >
+                                    {isAr
+                                      ? `إيداع ${parsedStash} وحدة (-${stashMoveW}w)`
+                                      : `Deposit ${parsedStash}u (-${stashMoveW}w)`}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })()}
 
                           {/* Expandable Custom Dump Panel */}
                           {dumpOpen && (
@@ -556,7 +658,43 @@ export const CargoModal: React.FC<Props> = ({
                             <div className="flex flex-wrap gap-1.5">
                               {items.map(([itemId, st]) => {
                                 const com = COMMODITY_MAP[itemId];
-                                return (
+                                const isHere = cityId === state.cityId;
+                                const maxHereW =
+                                  isHere && com
+                                    ? Math.min(st.qty, Math.floor(freeWeight / com.weight + 1e-9))
+                                    : 0;
+                                const canWithdrawHere =
+                                  Boolean(onWithdrawStash) && isHere && !isBlocked && maxHereW > 0;
+                                const isPicked = isHere && globalWithdrawId === itemId;
+
+                                return canWithdrawHere ? (
+                                  <button
+                                    key={itemId}
+                                    type="button"
+                                    onClick={() => {
+                                      if (isPicked) {
+                                        setGlobalWithdrawId(null);
+                                      } else {
+                                        setGlobalWithdrawId(itemId);
+                                        setGlobalWithdrawInput(String(Math.max(1, maxHereW)));
+                                      }
+                                    }}
+                                    className={`font-mono text-[11px] px-2.5 py-1 rounded-lg border cursor-pointer transition ${
+                                      isPicked
+                                        ? 'bg-sky-600/30 border-sky-400 text-white'
+                                        : 'bg-zinc-950 hover:bg-zinc-800 border-zinc-700 text-zinc-200'
+                                    }`}
+                                  >
+                                    {isAr ? com?.nameAr : com?.nameEn}{' '}
+                                    <strong className="text-sky-300">×{st.qty}</strong>{' '}
+                                    <span className="text-emerald-400">
+                                      ({st.purity.toFixed(2)}x)
+                                    </span>
+                                    <span className="ms-1.5 text-[10px] text-sky-300 underline">
+                                      {isAr ? 'سحب' : 'Move'}
+                                    </span>
+                                  </button>
+                                ) : (
                                   <span
                                     key={itemId}
                                     className="font-mono text-[11px] bg-zinc-950 border border-zinc-800 px-2 py-1 rounded-lg text-zinc-200"
@@ -573,6 +711,89 @@ export const CargoModal: React.FC<Props> = ({
                                 );
                               })}
                             </div>
+
+                            {cityId === state.cityId &&
+                              globalWithdrawId &&
+                              house.items[globalWithdrawId] &&
+                              onWithdrawStash &&
+                              (() => {
+                                const com = COMMODITY_MAP[globalWithdrawId];
+                                const stItem = house.items[globalWithdrawId];
+                                if (!com || !stItem) return null;
+                                const maxW = Math.min(
+                                  stItem.qty,
+                                  Math.floor(freeWeight / com.weight + 1e-9)
+                                );
+                                const parsedW = Math.floor(
+                                  Math.max(0, Math.min(maxW, Number(globalWithdrawInput) || 0))
+                                );
+                                const moveW = Math.round(parsedW * com.weight * 10) / 10;
+                                const runWithdraw = () => {
+                                  if (isBlocked || parsedW <= 0) return;
+                                  onWithdrawStash(globalWithdrawId, parsedW);
+                                  if (parsedW >= maxW || parsedW >= stItem.qty) {
+                                    setGlobalWithdrawId(null);
+                                  } else {
+                                    setGlobalWithdrawInput(
+                                      String(Math.max(1, Math.min(maxW - parsedW, parsedW)))
+                                    );
+                                  }
+                                };
+                                return (
+                                  <div className="bg-sky-950/30 border border-sky-500/40 rounded-xl p-2.5 space-y-2 mt-2">
+                                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-sky-200">
+                                      <span className="font-bold">
+                                        {isAr
+                                          ? `سحب ${com.nameAr} للشنطة (أقصى سحب: ${maxW})`
+                                          : `Withdraw ${com.nameEn} to Cargo (max: ${maxW})`}
+                                      </span>
+                                      <span className="font-mono text-[10px] text-zinc-400">
+                                        {isAr ? 'الشنطة الفارغة:' : 'Free Cargo:'}{' '}
+                                        <strong className="text-sky-300">{freeWeight}w</strong>
+                                      </span>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                                      {[
+                                        { label: '1', val: Math.min(maxW, 1) },
+                                        { label: '25%', val: Math.max(1, Math.floor(maxW * 0.25)) },
+                                        { label: '50%', val: Math.max(1, Math.floor(maxW * 0.5)) },
+                                        { label: isAr ? 'الكل' : 'Max', val: maxW },
+                                      ].map((p) => (
+                                        <button
+                                          key={p.label}
+                                          type="button"
+                                          onClick={() => setGlobalWithdrawInput(String(p.val))}
+                                          className="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-700 font-bold cursor-pointer"
+                                        >
+                                          {p.label}
+                                        </button>
+                                      ))}
+                                      <input
+                                        type="number"
+                                        inputMode="numeric"
+                                        min={1}
+                                        max={Math.max(1, maxW)}
+                                        value={globalWithdrawInput}
+                                        onChange={(e) => setGlobalWithdrawInput(e.target.value)}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter') runWithdraw();
+                                        }}
+                                        className="w-20 min-h-[32px] bg-zinc-950 border border-zinc-700 focus:border-sky-500 focus:outline-none rounded-lg px-2 py-1 text-center font-bold text-zinc-100"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={isBlocked || parsedW <= 0}
+                                        onClick={runWithdraw}
+                                        className="flex-1 min-h-[32px] px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white font-sans font-black cursor-pointer"
+                                      >
+                                        {isAr
+                                          ? `سحب ${parsedW} (+${moveW}w)`
+                                          : `Withdraw ${parsedW}u (+${moveW}w)`}
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })()}
                           </div>
                         );
                       })}

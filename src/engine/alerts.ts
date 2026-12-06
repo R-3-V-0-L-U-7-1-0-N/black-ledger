@@ -1,13 +1,34 @@
 import { ASSET_BLUEPRINT_MAP } from '../data/assets';
-import { SPONSORSHIP_CONFIG } from '../data/syndicates';
-import { getCouncilLegitimacy } from './councilDecrees';
 import { CITY_MAP } from '../data/cities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
-import { getAssetMaxStorage, isAssetStorageStandby } from './assets';
+import { SPONSORSHIP_CONFIG } from '../data/syndicates';
+import {
+  CARGO_UPGRADES,
+  FRONT_UPGRADES,
+  WEAPON_CATALOG,
+  getGangDailyWages,
+  normalizeGangState,
+} from '../data/upgrades';
+import { getAssetDailyOpEx, getAssetMaxStorage, isAssetStorageStandby } from './assets';
+import { getCouncilLegitimacy } from './councilDecrees';
 import { getAssetPhysicsKind, getPrecursorsPerBatch } from './economy';
+import { HEAT_OPS_CONFIG, isLayingLow } from './heatOps';
+import { normalizeLoanSharkState } from './loanShark';
+import { getCargoCapacity, getCargoUsed } from './market';
 import { GameState } from './types';
+import { evaluateVictoryGoalStatus } from './victory';
+import { isWantedNoFlyActive, normalizeWantedState } from './wanted';
+import { getActiveCityEvent } from './worldEvents';
 
 export type AlertSeverity = 'danger' | 'warn' | 'info';
+
+export type AlertCategory =
+  | 'security'
+  | 'finance'
+  | 'assets'
+  | 'gang'
+  | 'mafia'
+  | 'market';
 
 export type AlertTargetRoute =
   | 'assets'
@@ -15,26 +36,40 @@ export type AlertTargetRoute =
   | 'heat_modal'
   | 'gang'
   | 'council'
-  | 'market';
+  | 'market'
+  | 'law'
+  | 'travel'
+  | 'ledger'
+  | 'cargo';
 
 export interface OperationalAlert {
   id: string;
   severity: AlertSeverity;
+  category: AlertCategory;
   route: AlertTargetRoute;
   titleAr: string;
   titleEn: string;
   detailAr: string;
   detailEn: string;
+  actionAr?: string;
+  actionEn?: string;
+  /** True when this alert merits an immediate live popup toast on first appearance */
+  notifyToast?: boolean;
 }
 
+const LAW_AGENCY_NAMES: Record<string, { ar: string; en: string }> = {
+  local_pd: { ar: 'الشرطة المحلية', en: 'Local PD' },
+  customs_dea: { ar: 'الجمارك والـ DEA', en: 'Customs & DEA' },
+  fbi: { ar: 'الـ FBI', en: 'FBI' },
+  interpol: { ar: 'الإنتربول', en: 'Interpol' },
+};
+
 /**
- * Computes live, free operational alerts for critical empire states:
- * - Election pending
- * - FBI / Police Raid Heat thresholds
- * - Severe / High Audit Suspicion (65%+ / 85%+)
- * - Full-storage Standby facilities & Site Raid danger (Asset Heat >= 58)
- * - Low Precursors for active chemical labs
- * - Low Gang Loyalty (< 35%) mutiny risk
+ * Computes comprehensive, zero-noise live operational alerts across ALL empire pillars:
+ * Security (Heat, No-Fly, Moles, Go Dark), Finance (Audits, Runway, Debt Collectors, CD/Bond Maturities),
+ * Assets (Full/Almost Full Storage, Site Heat, Unseal, Precursors, Cargo), Gang (Loyalty, Jammed/Unloaded Guns),
+ * Mafia Council & Warfare (Elections, Coup, Ultimatums, Wars, Petitions, Vassal Betrayal),
+ * and Market Opportunities (Expiring Wholesale Lots, Active City Events, Near Victory).
  */
 export function computeOperationalAlerts(
   state: GameState,
@@ -43,143 +78,251 @@ export function computeOperationalAlerts(
   if (state.gameOver) return [];
   const alerts: OperationalAlert[] = [];
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+  const normGang = normalizeGangState(state.gang);
+  const wanted = normalizeWantedState(state.wanted);
 
-  if (state.council?.electionPending) {
-    alerts.push({
-      id: 'election_pending',
-      severity: 'info',
-      route: 'council',
-      titleAr: 'انتخابات العرّاب مفتوحة الآن',
-      titleEn: 'Godfather Election Open',
-      detailAr: 'أدلِ بصوتك في مجلس المافيا لحسم قيادة النقابة.',
-      detailEn: 'Cast your ballot in the Mafia Council to decide the next Godfather.',
-    });
-  }
-
-  if (state.council?.godfatherId === actorId && !state.council.electionPending) {
-    const leg = getCouncilLegitimacy(state.council);
-    if (leg <= 35) {
-      alerts.push({
-        id: 'council_coup_risk',
-        severity: 'danger',
-        route: 'council',
-        titleAr: `تحذير انقلاب في المجلس! (شرعية ${leg}%)`,
-        titleEn: `Council Coup Warning! (${leg}% Legitimacy)`,
-        detailAr: 'انخفاض الشرعية إلى 20% مع عداء 4 دونات يعزلك فورًا بانتخابات طارئة — أصدر مراسيم بنّاءة أو حسّن العلاقات.',
-        detailEn: 'Dropping to 20% Legitimacy with 4 hostile Dons triggers a snap Coup — issue constructive decrees or mend relations.',
-      });
-    }
-  }
-
-  const ult = state.warfare?.pendingUltimatum;
-  if (ult) {
-    alerts.push({
-      id: `ultimatum_${ult.id}`,
-      severity: 'danger',
-      route: 'council',
-      titleAr: `إنذار حرب من ${ult.fromNameAr}!`,
-      titleEn: `War Ultimatum from ${ult.fromNameEn}!`,
-      detailAr: `يطالب بـ $${ult.demandCash.toLocaleString()} قبل اليوم ${ult.deadlineDay} — ادفع أو تحدّاه في قسم المافيا.`,
-      detailEn: `Demands $${ult.demandCash.toLocaleString()} by Day ${ult.deadlineDay} — Pay or Defy in the Mafia Hub.`,
-    });
-  }
-
-  const activePlayerWars = (state.warfare?.activeWars || []).filter(
-    (w) => w.expiresDay >= state.day && (w.actorA === actorId || w.actorB === actorId)
-  );
-  if (activePlayerWars.length > 0) {
-    alerts.push({
-      id: 'active_blood_feud',
-      severity: 'danger',
-      route: 'council',
-      titleAr: `حرب كارتيلات نشطة (${activePlayerWars.length})`,
-      titleEn: `Active Blood Feud (${activePlayerWars.length})`,
-      detailAr: 'عائلات معادية تستهدف منشآتك — عزّز حامياتك أو فاوض على هدنة في قسم المافيا.',
-      detailEn: 'Hostile Dons may strike vulnerable sites — reinforce garrisons or negotiate a Truce.',
-    });
-  }
-
-  const pet = state.syndicateWorld?.pendingPetition;
-  if (pet) {
-    alerts.push({
-      id: `petition_${pet.id}`,
-      severity: 'info',
-      route: 'council',
-      titleAr: `تصويت انضمام للمجلس: ${pet.crewNameAr}`,
-      titleEn: `Commission Admission Vote: ${pet.crewNameEn}`,
-      detailAr: `مطلوب أغلبية صارمة (${pet.requiredVotes}/${pet.totalVoters}) — صوّت بالموافقة أو الرفض في قسم المافيا.`,
-      detailEn: `Strict majority (${pet.requiredVotes}/${pet.totalVoters}) required — cast Approve or Reject in the Mafia Hub.`,
-    });
-  }
-
-  const allVassals = [
-    ...Object.values(state.syndicateWorld?.dons || {}),
-    ...Object.values(state.syndicateWorld?.risingCrews || {}),
-  ].filter((a) => a.sponsorId === actorId);
-  for (const v of allVassals) {
-    if (
-      (v.ambition ?? 0) >= SPONSORSHIP_CONFIG.betrayalWarningAmbition &&
-      (v.sponsorLoyalty ?? 100) <= SPONSORSHIP_CONFIG.betrayalWarningLoyalty
-    ) {
-      alerts.push({
-        id: `vassal_rebel_${v.id}`,
-        severity: 'danger',
-        route: 'council',
-        titleAr: `تحذير انقلاب وشيك: ${v.nameAr}`,
-        titleEn: `Imminent Vassal Betrayal: ${v.nameEn}`,
-        detailAr: `الطموح (${v.ambition}%) مرتفع والولاء (${v.sponsorLoyalty}%) منخفض — خفّض الإتاوة فورًا لتفادي الانشقاق!`,
-        detailEn: `Ambition (${v.ambition}%) is surging while Loyalty (${v.sponsorLoyalty}%) is failing — lower tribute to prevent betrayal!`,
-      });
-    }
-  }
-
+  // ================= 1. SECURITY, HEAT & LAW ENFORCEMENT =================
   if (state.heat >= 76) {
+    const isCritical = state.heat >= 90;
     alerts.push({
       id: 'heat_fbi',
       severity: 'danger',
+      category: 'security',
       route: 'heat_modal',
-      titleAr: `مطاردة FBI نشطة (${Math.round(state.heat)}% Heat)`,
-      titleEn: `FBI Manhunt Zone (${Math.round(state.heat)}% Heat)`,
-      detailAr: 'خطر مداهمة فيدرالية مرتفع — استخدم غرفة التمويه أو برّد الحرارة فورًا.',
-      detailEn: 'High federal raid risk — open Counter-Surveillance or cool down immediately.',
+      titleAr: isCritical
+        ? `إنذار حرج! مطاردة FBI قصوى (${Math.round(state.heat)}% Heat)`
+        : `مطاردة FBI نشطة (${Math.round(state.heat)}% Heat)`,
+      titleEn: isCritical
+        ? `CRITICAL! Extreme FBI Manhunt (${Math.round(state.heat)}% Heat)`
+        : `FBI Manhunt Zone (${Math.round(state.heat)}% Heat)`,
+      detailAr: isCritical
+        ? 'خطر مداهمة فيدرالية وشيك جدًا الليلة — ادخل المخبأ السري (Go Dark) أو اطمس الملفات فورًا!'
+        : 'خطر مداهمة فيدرالية مرتفع — استخدم غرفة التمويه أو برّد الحرارة فورًا.',
+      detailEn: isCritical
+        ? 'Imminent federal raid risk tonight — Go Dark or Burn Dossier immediately!'
+        : 'High federal raid risk — open Counter-Surveillance or cool down immediately.',
+      actionAr: 'فتح غرفة التمويه',
+      actionEn: 'Open Heat Ops',
+      notifyToast: true,
     });
   } else if (state.heat >= diff.raidHeatThreshold) {
     alerts.push({
       id: 'heat_police',
       severity: 'warn',
+      category: 'security',
       route: 'heat_modal',
       titleAr: `منطقة مداهمات الشرطة (${Math.round(state.heat)}% / عتبة ${diff.raidHeatThreshold}%)`,
       titleEn: `Police Raid Zone (${Math.round(state.heat)}% / ≥${diff.raidHeatThreshold}%)`,
-      detailAr: 'الشرطة تراقب تحركاتك الليلية؛ تجنّب إغراق السوق.',
+      detailAr: 'الشرطة تراقب تحركاتك الليلية؛ تجنّب إغراق السوق أو برّد الحرارة.',
       detailEn: 'Local police raid checks are active tonight; avoid loud bulk dumps.',
+      actionAr: 'إدارة الحرارة',
+      actionEn: 'Manage Heat',
+      notifyToast: true,
     });
   }
 
+  if (isWantedNoFlyActive(state)) {
+    alerts.push({
+      id: 'wanted_nofly',
+      severity: 'danger',
+      category: 'security',
+      route: 'law',
+      titleAr: 'حظر سفر دولي نشط (No-Fly 3★+)',
+      titleEn: 'International No-Fly Watchlist (3★+)',
+      detailAr: 'لا يمكنك السفر دوليًا بدون جواز مزوّر أو رشوة جمارك — اخترق الجهات أو اشترِ جوازًا.',
+      detailEn: 'International flights blocked without Fake Passport or border bribe — leverage Law Enforcement or buy a Passport.',
+      actionAr: 'قسم القانون',
+      actionEn: 'Open Law Tab',
+      notifyToast: true,
+    });
+  }
+
+  for (const mole of wanted.compromisedOfficials) {
+    const daysLeft = mole.untilDay - state.day;
+    if (daysLeft > 0 && daysLeft <= 2) {
+      const ag = LAW_AGENCY_NAMES[mole.agency] || { ar: mole.agency, en: mole.agency };
+      alerts.push({
+        id: `mole_expiring_${mole.agency}`,
+        severity: 'warn',
+        category: 'security',
+        route: 'law',
+        titleAr: `ينتهي غطاء جاسوس ${ag.ar} خلال ${daysLeft} يوم`,
+        titleEn: `${ag.en} Compromised Mole expires in ${daysLeft}d`,
+        detailAr: `ستفقد حماية -${Math.round(mole.strength * 100)}% ضد ${ag.ar} قريبًا — جهّز ملف ابتزاز جديد.`,
+        detailEn: `Your -${Math.round(mole.strength * 100)}% suppression inside ${ag.en} ends soon — prep fresh Kompromat.`,
+        actionAr: 'تجديد الاختراق',
+        actionEn: 'Renew Mole',
+        notifyToast: true,
+      });
+    }
+  }
+
+  if ((state.heatOps?.layingLowDaysLeft ?? 0) === 1) {
+    alerts.push({
+      id: 'godark_ending',
+      severity: 'info',
+      category: 'security',
+      route: 'heat_modal',
+      titleAr: 'آخر ليلة في المخبأ السري (Go Dark)',
+      titleEn: 'Final Night of Safe House Lay-Low',
+      detailAr: 'ستعود للشارع والمصانع والسوق تلقائيًا بعد إنهاء هذا اليوم.',
+      detailEn: 'You will return to active streets, Market & Assets automatically tomorrow.',
+      actionAr: 'مراجعة التمويه',
+      actionEn: 'Check Heat Ops',
+    });
+  }
+
+  // ================= 2. FINANCE, AUDITS, RUNWAY, DEBT & BANK =================
   const auditMin = diff.auditThreshold;
   const severeAudit = Math.min(95, auditMin + 20);
   if (state.suspicion >= severeAudit) {
     alerts.push({
       id: 'suspicion_severe',
       severity: 'danger',
+      category: 'finance',
       route: 'bank',
       titleAr: `تفتيش فيدرالي وشيك (${Math.round(state.suspicion)}% شك — عتبة ${severeAudit}%)`,
       titleEn: `Severe Tax Audit Risk (${Math.round(state.suspicion)}% / ≥${severeAudit}%)`,
       detailAr: 'احتمال 45% يوميًا لمصادرة جزء من الكاش النظيف والحساب الجاري (+100 WP).',
       detailEn: '45% daily audit risk seizing Clean Cash & Domestic Checking (+100 WP).',
+      actionAr: 'حماية البنك',
+      actionEn: 'Open Bank',
+      notifyToast: true,
     });
   } else if (state.suspicion >= auditMin) {
     alerts.push({
       id: 'suspicion_warn',
       severity: 'warn',
+      category: 'finance',
       route: 'bank',
       titleAr: `خطر تفتيش ضريبي (${Math.round(state.suspicion)}% شك — عتبة ${auditMin}%)`,
       titleEn: `Tax Audit Risk (${Math.round(state.suspicion)}% / ≥${auditMin}%)`,
       detailAr: 'احتمال 25% يوميًا لغرامة من الكاش النظيف والجاري — التزم بالسقف الآمن أو سافر لزيورخ.',
       detailEn: '25% daily audit risk on Clean/Checking — cool down or travel to Zurich (2× cool).',
+      actionAr: 'مراجعة البنك',
+      actionEn: 'Inspect Bank',
+      notifyToast: true,
     });
   }
 
+  // Pocket Cash Runway Check (after Day 1 to avoid noisy starter alert)
+  const front = FRONT_UPGRADES[state.frontLevel] || FRONT_UPGRADES[0];
+  const cargo = CARGO_UPGRADES[state.cargoLevel] || CARGO_UPGRADES[0];
+  const layingLow = isLayingLow(state);
   const assets = state.assets || [];
+  const assetOpEx = layingLow
+    ? 0
+    : assets.reduce(
+        (sum, a) => sum + (a.sealedDaysLeft > 0 ? 0 : getAssetDailyOpEx(a, assets)),
+        0
+      );
+  const stashUpkeep = Object.values(state.stashHouses || {}).reduce(
+    (sum, sh) => sum + (sh?.dailyUpkeep || 0),
+    0
+  );
+  const dailyFixedUpkeep =
+    Math.round(front.dailyUpkeep * diff.upkeepMult) +
+    Math.round(cargo.dailyUpkeep * diff.upkeepMult) +
+    Math.round(getGangDailyWages(state.gang) * diff.upkeepMult) +
+    stashUpkeep +
+    assetOpEx +
+    (layingLow ? HEAT_OPS_CONFIG.goDarkDailyUpkeep : 0);
+  const netDailyBurn = Math.max(0, dailyFixedUpkeep - front.passiveIncome);
+  const pocketLiquidity = Math.round((state.dirtyCash || 0) + (state.cleanCash || 0));
+  if (state.day >= 2 && netDailyBurn > 0) {
+    const runwayDays = Math.floor(pocketLiquidity / netDailyBurn);
+    if (runwayDays <= 3) {
+      alerts.push({
+        id: 'cash_runway_critical',
+        severity: 'danger',
+        category: 'finance',
+        route: 'ledger',
+        titleAr:
+          runwayDays === 0
+            ? 'تحذير سيولة حرج! الكاش لا يغطي مصاريف اليوم'
+            : `نزيف سيولة حرج — الجيب يكفي ${runwayDays} أيام فقط`,
+        titleEn:
+          runwayDays === 0
+            ? 'Critical Cash Alert! Cannot cover today’s upkeep'
+            : `Critical Pocket Runway — Only ${runwayDays}d left`,
+        detailAr: `صافي المصاريف اليومية -$${netDailyBurn.toLocaleString('en-US')}/يوم مقابل $${pocketLiquidity.toLocaleString('en-US')} في الجيب — بِع بضاعة أو اسحب من البنك لتفادي هبوط الولاء.`,
+        detailEn: `Net burn is -$${netDailyBurn.toLocaleString('en-US')}/d vs $${pocketLiquidity.toLocaleString('en-US')} pocket cash — sell stock or withdraw from Bank to avoid Loyalty hits.`,
+        actionAr: 'فحص السجل',
+        actionEn: 'Audit Ledger',
+        notifyToast: true,
+      });
+    }
+  }
+
+  // Loan Shark Debt Collector imminent strike
+  const ls = normalizeLoanSharkState(state.loanShark);
+  if (state.debt > 0 && ls.collectorDueDay > 0) {
+    const dueIn = ls.collectorDueDay - state.day;
+    if (dueIn <= 2) {
+      alerts.push({
+        id: 'collector_due_soon',
+        severity: 'danger',
+        category: 'finance',
+        route: 'bank',
+        titleAr:
+          dueIn <= 0
+            ? 'محصّلو المرابي يداهمونك اليوم!'
+            : `مهلة المرابي تنتهي خلال ${dueIn} يوم`,
+        titleEn:
+          dueIn <= 0
+            ? 'Loan Shark Collectors Strike Today!'
+            : `Loan Shark Grace Expires in ${dueIn}d`,
+        detailAr: `سدد $1,000+ على الأقل من الدين ($${state.debt.toLocaleString('en-US')}) لتمديد المهلة وتفادي مصادرة أموالك.`,
+        detailEn: `Pay at least $1,000 toward your $${state.debt.toLocaleString('en-US')} debt to reset grace and prevent forced seizure.`,
+        actionAr: 'سداد الدين',
+        actionEn: 'Repay Debt',
+        notifyToast: true,
+      });
+    }
+  }
+
+  // Maturing Bank CDs & Bonds (within 2 days)
+  const maturingCds = (state.bank?.cds || []).filter(
+    (cd) => cd.maturityDay >= state.day && cd.maturityDay - state.day <= 2
+  );
+  if (maturingCds.length > 0) {
+    const totalCdVal = maturingCds.reduce((s, c) => s + Math.round(c.principal * (1 + c.rate)), 0);
+    const soonest = Math.min(...maturingCds.map((c) => c.maturityDay - state.day));
+    alerts.push({
+      id: 'cd_maturing_soon',
+      severity: 'info',
+      category: 'finance',
+      route: 'bank',
+      titleAr: `استحقاق ${maturingCds.length} وديعة بنكية خلال ${soonest <= 0 ? 'اليوم' : `${soonest} يوم`}`,
+      titleEn: `${maturingCds.length} Term CD(s) Maturing ${soonest <= 0 ? 'Today' : `in ${soonest}d`}`,
+      detailAr: `سيُضاف ~$${totalCdVal.toLocaleString('en-US')} تلقائيًا إلى حسابك الجاري بالبنك عند الاستحقاق.`,
+      detailEn: `~$${totalCdVal.toLocaleString('en-US')} settles automatically into your Checking account on maturity.`,
+      actionAr: 'عرض البنك',
+      actionEn: 'View Bank',
+      notifyToast: true,
+    });
+  }
+
+  const maturingBonds = (state.bank?.bonds || []).filter(
+    (b) => b.maturityDay >= state.day && b.maturityDay - state.day <= 2
+  );
+  if (maturingBonds.length > 0) {
+    const totalBondVal = maturingBonds.reduce((s, b) => s + b.principal, 0);
+    alerts.push({
+      id: 'bond_maturing_soon',
+      severity: 'info',
+      category: 'finance',
+      route: 'bank',
+      titleAr: `استحقاق أصل سندات ($${totalBondVal.toLocaleString('en-US')}) قريبًا`,
+      titleEn: `Bond Principal ($${totalBondVal.toLocaleString('en-US')}) Maturing Soon`,
+      detailAr: 'سيعود كامل أصل السند إلى حسابك الجاري خلال يومين.',
+      detailEn: 'Full bond principal will return to your Checking account within 2 days.',
+      actionAr: 'عرض السندات',
+      actionEn: 'View Bonds',
+    });
+  }
+
+  // ================= 3. PRODUCTION ASSETS, PRECURSORS & CARGO =================
   let totalChemicalPrecursorsNeeded = 0;
 
   for (const a of assets) {
@@ -188,29 +331,71 @@ export function computeOperationalAlerts(
     if (!bp) continue;
     const siteLabelAr = `${bp.nameAr} (${city?.nameAr || a.cityId})`;
     const siteLabelEn = `${bp.nameEn} (${city?.nameEn || a.cityId})`;
+    const maxSt = getAssetMaxStorage(a);
 
     if (a.assetHeat >= 58 && a.sealedDaysLeft <= 0 && !a.mothballed) {
       alerts.push({
         id: `asset_hot_${a.id}`,
         severity: 'danger',
+        category: 'assets',
         route: 'assets',
         titleAr: `خطر مداهمة موقع: ${siteLabelAr}`,
         titleEn: `Site Raid Danger: ${siteLabelEn}`,
         detailAr: `حرارة الموقع وصلت ${Math.round(a.assetHeat)}/100 (عتبة المداهمة 65) — جمّده أو عزّز الحامية.`,
         detailEn: `Site Heat at ${Math.round(a.assetHeat)}/100 (raid threshold 65) — Mothball or reinforce garrison.`,
+        actionAr: 'إدارة المصنع',
+        actionEn: 'Manage Site',
+        notifyToast: true,
       });
     }
 
     if (isAssetStorageStandby(a)) {
-      const maxSt = getAssetMaxStorage(a);
       alerts.push({
         id: `asset_full_${a.id}`,
         severity: 'warn',
+        category: 'assets',
         route: 'assets',
         titleAr: `مخزن المصنع ممتلئ: ${siteLabelAr}`,
         titleEn: `Facility Storage Full: ${siteLabelEn}`,
-        detailAr: `المخزون ${a.storedQty}/${maxSt} (وضع استعداد 30% مصاريف) — استلمه أو صدّره بحاوية Bulk.`,
-        detailEn: `Storage ${a.storedQty}/${maxSt} (30% Standby OpEx) — collect output or ship via Bulk Tender.`,
+        detailAr: `المخزون ${a.storedQty}/${maxSt} (توقف الإنتاج بوضع استعداد 30% مصاريف) — استلمه أو صدّره بحاوية Bulk.`,
+        detailEn: `Storage ${a.storedQty}/${maxSt} (halted in 30% Standby OpEx) — collect output or ship via Bulk Tender.`,
+        actionAr: 'استلام الإنتاج',
+        actionEn: 'Collect Output',
+        notifyToast: true,
+      });
+    } else if (
+      !a.mothballed &&
+      a.sealedDaysLeft <= 0 &&
+      maxSt > 0 &&
+      a.storedQty / maxSt >= 0.85
+    ) {
+      const fillPct = Math.round((a.storedQty / maxSt) * 100);
+      alerts.push({
+        id: `asset_nearly_full_${a.id}`,
+        severity: 'info',
+        category: 'assets',
+        route: 'assets',
+        titleAr: `مصنع يوشك على الامتلاء (${fillPct}%): ${siteLabelAr}`,
+        titleEn: `Facility Almost Full (${fillPct}%): ${siteLabelEn}`,
+        detailAr: `المخزون وصل ${a.storedQty}/${maxSt} — فرّغه قريبًا قبل توقف خط الإنتاج.`,
+        detailEn: `Storage at ${a.storedQty}/${maxSt} — collect soon before production pauses.`,
+        actionAr: 'عرض المصانع',
+        actionEn: 'Open Assets',
+      });
+    }
+
+    if (a.sealedDaysLeft === 1) {
+      alerts.push({
+        id: `asset_unseal_soon_${a.id}`,
+        severity: 'info',
+        category: 'assets',
+        route: 'assets',
+        titleAr: `فك تشميع المصنع غدًا: ${siteLabelAr}`,
+        titleEn: `Facility Unseals Tomorrow: ${siteLabelEn}`,
+        detailAr: 'سينتهي التشميع الأمني غدًا ويمكنك استئناف التشغيل فورًا.',
+        detailEn: 'Police seal lifts tomorrow and production can resume immediately.',
+        actionAr: 'عرض المصانع',
+        actionEn: 'View Assets',
       });
     }
 
@@ -228,30 +413,305 @@ export function computeOperationalAlerts(
     alerts.push({
       id: 'precursors_low',
       severity: 'warn',
+      category: 'assets',
       route: 'assets',
       titleAr: `نقص السلائف الكيميائية (${state.precursors ?? 0}/${totalChemicalPrecursorsNeeded})`,
       titleEn: `Low Chemical Precursors (${state.precursors ?? 0}/${totalChemicalPrecursorsNeeded})`,
       detailAr: 'اشترِ براميل سلائف من الموانئ لتجنّب عقوبة +35% تكلفة و+6 حرارة موقع.',
       detailEn: 'Buy Precursor drums at port hubs to avoid +35% batch penalty & +6 Site Heat.',
+      actionAr: 'توريد سلائف',
+      actionEn: 'Buy Precursors',
+      notifyToast: true,
     });
   }
 
+  const cargoCap = getCargoCapacity(state);
+  const cargoUsed = getCargoUsed(state.inventory);
+  if (cargoCap > 0 && cargoUsed / cargoCap >= 0.92) {
+    alerts.push({
+      id: 'cargo_near_full',
+      severity: 'info',
+      category: 'assets',
+      route: 'cargo',
+      titleAr: `شنطة الشحن ممتلئة تقريبًا (${cargoUsed}/${cargoCap}w)`,
+      titleEn: `Pocket Cargo Nearly Full (${cargoUsed}/${cargoCap}w)`,
+      detailAr: 'أفرغ جزءًا في المخزن السري أو بع الشحنة أو رقِّ أسطول الشحن لتوسيع السعة.',
+      detailEn: 'Unload into a Stash House, sell cargo, or upgrade Cargo Fleet for more room.',
+      actionAr: 'بيان الشحنة',
+      actionEn: 'Cargo Manifest',
+    });
+  }
+
+  // ================= 4. GANG, LOYALTY & ARSENAL READINESS =================
   if (
-    state.gang.loyalty < 35 &&
-    (assets.some((a) => a.storedQty > 0) || state.gang.enforcers > 0)
+    normGang.loyalty < 35 &&
+    (assets.some((a) => a.storedQty > 0) || normGang.enforcers > 0)
   ) {
     alerts.push({
       id: 'loyalty_low',
       severity: 'danger',
+      category: 'gang',
       route: 'gang',
-      titleAr: `ولاء العصابة منخفض (${Math.round(state.gang.loyalty)}%)`,
-      titleEn: `Low Gang Loyalty (${Math.round(state.gang.loyalty)}%)`,
-      detailAr: 'خطر تمرد وسرقة 30% من مخزون المصانع — ارفع الولاء أو شغّل مزرعة قنب.',
-      detailEn: 'Risk of crew mutiny stealing 30% of site stock — boost loyalty or run a Cannabis Estate.',
+      titleAr: `ولاء العصابة منخفض (${Math.round(normGang.loyalty)}%)`,
+      titleEn: `Low Gang Loyalty (${Math.round(normGang.loyalty)}%)`,
+      detailAr: 'خطر تمرد وسرقة 30% من مخزون المصانع — وزّع مكافآت ولاء أو شغّل مزرعة قنب.',
+      detailEn: 'Risk of crew mutiny stealing 30% of site stock — pay loyalty bonus or run a Cannabis Estate.',
+      actionAr: 'رفع الولاء',
+      actionEn: 'Boost Loyalty',
+      notifyToast: true,
+    });
+  }
+
+  let jammedCount = 0;
+  let unloadedCount = 0;
+  for (const w of WEAPON_CATALOG) {
+    const st = normGang.arsenal?.[w.id];
+    if (!st || st.qty <= 0) continue;
+    if ((st.condition ?? 100) <= 10) {
+      jammedCount += st.qty;
+    } else if (st.ammo < w.ammoPerFight) {
+      unloadedCount += st.qty;
+    }
+  }
+  if (jammedCount > 0) {
+    alerts.push({
+      id: 'weapons_jammed',
+      severity: 'danger',
+      category: 'gang',
+      route: 'gang',
+      titleAr: `أسلحة معطّلة خارج الخدمة (${jammedCount} قطعة)`,
+      titleEn: `Jammed Weapons Out of Action (${jammedCount} guns)`,
+      detailAr: 'الأسلحة بحالة ≤10% لا تدخل القوة النارية أو الغارات — أجرِ صيانة للترسانة فورًا!',
+      detailEn: 'Weapons at ≤10% condition contribute 0 Firepower in raids & wars — maintain your Armory!',
+      actionAr: 'صيانة الترسانة',
+      actionEn: 'Maintain Armory',
+      notifyToast: true,
+    });
+  }
+  if (unloadedCount > 0) {
+    alerts.push({
+      id: 'weapons_unloaded',
+      severity: 'warn',
+      category: 'gang',
+      route: 'gang',
+      titleAr: `أسلحة بدون ذخيرة جاهزة (${unloadedCount} قطعة)`,
+      titleEn: `Unloaded Weapons Missing Ammo (${unloadedCount} guns)`,
+      detailAr: 'الأسلحة الفارغة لا تُحتسب في الاشتباكات المسلحة — قم بتعبئة الذخيرة من قسم العصابة.',
+      detailEn: 'Unloaded weapons are excluded from firefight deployment — restock ammo in Gang tab.',
+      actionAr: 'تعبئة الذخيرة',
+      actionEn: 'Restock Ammo',
+      notifyToast: true,
+    });
+  }
+
+  // ================= 5. MAFIA COUNCIL, WARFARE & MARKET WINDOWS =================
+  if (state.council?.electionPending) {
+    alerts.push({
+      id: 'election_pending',
+      severity: 'info',
+      category: 'mafia',
+      route: 'council',
+      titleAr: 'انتخابات العرّاب مفتوحة الآن',
+      titleEn: 'Godfather Election Open Now',
+      detailAr: 'أدلِ بصوتك في مجلس المافيا لحسم قيادة النقابة.',
+      detailEn: 'Cast your ballot in the Mafia Council to decide the next Godfather.',
+      actionAr: 'التصويت الآن',
+      actionEn: 'Vote Now',
+      notifyToast: true,
+    });
+  } else if (
+    state.council &&
+    (state.rivals?.length ?? 0) > 0 &&
+    state.council.nextElectionDay - state.day === 1
+  ) {
+    alerts.push({
+      id: 'election_tomorrow',
+      severity: 'info',
+      category: 'mafia',
+      route: 'council',
+      titleAr: 'انتخابات مجلس العرّاب غدًا!',
+      titleEn: 'Godfather Council Election Tomorrow!',
+      detailAr: 'آخر فرصة لشراء أصوات الدونات (Lobby) قبل فتح صناديق الاقتراع غدًا.',
+      detailEn: 'Final chance to lobby Commission Dons before polls open tomorrow.',
+      actionAr: 'حشد الأصوات',
+      actionEn: 'Open Council',
+    });
+  }
+
+  if (state.council?.godfatherId === actorId && !state.council.electionPending) {
+    const leg = getCouncilLegitimacy(state.council);
+    if (leg <= 35) {
+      alerts.push({
+        id: 'council_coup_risk',
+        severity: 'danger',
+        category: 'mafia',
+        route: 'council',
+        titleAr: `تحذير انقلاب في المجلس! (شرعية ${leg}%)`,
+        titleEn: `Council Coup Warning! (${leg}% Legitimacy)`,
+        detailAr: 'انخفاض الشرعية إلى 20% مع عداء 4 دونات يعزلك فورًا بانتخابات طارئة — أصدر مراسيم بنّاءة أو حسّن العلاقات.',
+        detailEn: 'Dropping to 20% Legitimacy with 4 hostile Dons triggers a snap Coup — issue constructive decrees or mend relations.',
+        actionAr: 'إنقاذ الشرعية',
+        actionEn: 'Stabilize Council',
+        notifyToast: true,
+      });
+    }
+  }
+
+  const ult = state.warfare?.pendingUltimatum;
+  if (ult) {
+    alerts.push({
+      id: `ultimatum_${ult.id}`,
+      severity: 'danger',
+      category: 'mafia',
+      route: 'council',
+      titleAr: `إنذار حرب من ${ult.fromNameAr}!`,
+      titleEn: `War Ultimatum from ${ult.fromNameEn}!`,
+      detailAr: `يطالب بـ $${ult.demandCash.toLocaleString('en-US')} قبل اليوم ${ult.deadlineDay} — ادفع أو تحدّاه في قسم المافيا.`,
+      detailEn: `Demands $${ult.demandCash.toLocaleString('en-US')} by Day ${ult.deadlineDay} — Pay or Defy in the Mafia Hub.`,
+      actionAr: 'الرد على الإنذار',
+      actionEn: 'Respond Now',
+      notifyToast: true,
+    });
+  }
+
+  const activePlayerWars = (state.warfare?.activeWars || []).filter(
+    (w) => w.expiresDay >= state.day && (w.actorA === actorId || w.actorB === actorId)
+  );
+  if (activePlayerWars.length > 0) {
+    alerts.push({
+      id: 'active_blood_feud',
+      severity: 'danger',
+      category: 'mafia',
+      route: 'council',
+      titleAr: `حرب كارتيلات نشطة (${activePlayerWars.length})`,
+      titleEn: `Active Blood Feud (${activePlayerWars.length})`,
+      detailAr: 'عائلات معادية تستهدف منشآتك — عزّز حامياتك أو فاوض على هدنة في قسم المافيا.',
+      detailEn: 'Hostile Dons may strike vulnerable sites — reinforce garrisons or negotiate a Truce.',
+      actionAr: 'غرفة الحرب',
+      actionEn: 'War Room',
+      notifyToast: true,
+    });
+  }
+
+  const pet = state.syndicateWorld?.pendingPetition;
+  if (pet) {
+    alerts.push({
+      id: `petition_${pet.id}`,
+      severity: 'info',
+      category: 'mafia',
+      route: 'council',
+      titleAr: `تصويت انضمام للمجلس: ${pet.crewNameAr}`,
+      titleEn: `Commission Admission Vote: ${pet.crewNameEn}`,
+      detailAr: `مطلوب أغلبية صارمة (${pet.requiredVotes}/${pet.totalVoters}) — صوّت بالموافقة أو الرفض في قسم المافيا.`,
+      detailEn: `Strict majority (${pet.requiredVotes}/${pet.totalVoters}) required — cast Approve or Reject in the Mafia Hub.`,
+      actionAr: 'التصويت',
+      actionEn: 'Cast Vote',
+      notifyToast: true,
+    });
+  }
+
+  const allVassals = [
+    ...Object.values(state.syndicateWorld?.dons || {}),
+    ...Object.values(state.syndicateWorld?.risingCrews || {}),
+  ].filter((a) => a.sponsorId === actorId);
+  for (const v of allVassals) {
+    if (
+      (v.ambition ?? 0) >= SPONSORSHIP_CONFIG.betrayalWarningAmbition &&
+      (v.sponsorLoyalty ?? 100) <= SPONSORSHIP_CONFIG.betrayalWarningLoyalty
+    ) {
+      alerts.push({
+        id: `vassal_rebel_${v.id}`,
+        severity: 'danger',
+        category: 'mafia',
+        route: 'council',
+        titleAr: `تحذير انقلاب وشيك: ${v.nameAr}`,
+        titleEn: `Imminent Vassal Betrayal: ${v.nameEn}`,
+        detailAr: `الطموح (${v.ambition}%) مرتفع والولاء (${v.sponsorLoyalty}%) منخفض — خفّض الإتاوة فورًا لتفادي الانشقاق!`,
+        detailEn: `Ambition (${v.ambition}%) is surging while Loyalty (${v.sponsorLoyalty}%) is failing — lower tribute to prevent betrayal!`,
+        actionAr: 'تعديل الإتاوة',
+        actionEn: 'Adjust Tribute',
+        notifyToast: true,
+      });
+    }
+  }
+
+  // Expiring player wholesale listings
+  const expiringLots = (state.wholesaleListings || []).filter(
+    (l) =>
+      l.isHuman &&
+      (l.sellerId === actorId || (actorId === 'player' && l.sellerId === 'self')) &&
+      l.qty > 0 &&
+      l.expiresDay - state.day <= 1
+  );
+  if (expiringLots.length > 0) {
+    alerts.push({
+      id: 'wholesale_expiring',
+      severity: 'warn',
+      category: 'market',
+      route: 'market',
+      titleAr: `${expiringLots.length} عرض جملة ينتهي قريبًا`,
+      titleEn: `${expiringLots.length} Wholesale Lot(s) Expiring Soon`,
+      detailAr: 'العروض المنتهية تُعاد للمخزن أو تُصفّى بنسبة 65% فقط — راجع عروضك في السوق.',
+      detailEn: 'Expired listings return to Stash or liquidate at 65% — review your Wholesale Board.',
+      actionAr: 'بورصة الجملة',
+      actionEn: 'Open Market',
+      notifyToast: true,
+    });
+  }
+
+  // Active favorable market event in current city
+  const localEv = getActiveCityEvent(state.mapEvents, state.cityId);
+  if (
+    localEv &&
+    localEv.expiresDay > state.day &&
+    (localEv.kind === 'festival_boom' ||
+      localEv.kind === 'port_surplus' ||
+      localEv.kind === 'shadow_amnesty')
+  ) {
+    alerts.push({
+      id: `city_event_${localEv.id}`,
+      severity: 'info',
+      category: 'market',
+      route: localEv.kind === 'shadow_amnesty' ? 'bank' : 'market',
+      titleAr: `فرصة محلية: ${localEv.titleAr}`,
+      titleEn: `Local Opportunity: ${localEv.titleEn}`,
+      detailAr: `${localEv.effectAr} (متبقي ${localEv.expiresDay - state.day} يوم).`,
+      detailEn: `${localEv.effectEn} (${localEv.expiresDay - state.day}d remaining).`,
+      actionAr: localEv.kind === 'shadow_amnesty' ? 'فتح البنك' : 'فتح السوق',
+      actionEn: localEv.kind === 'shadow_amnesty' ? 'Open Bank' : 'Open Market',
+    });
+  }
+
+  // Victory Goal >= 85% milestone
+  const goalStatus = evaluateVictoryGoalStatus(state, actorId);
+  if (goalStatus.active && !goalStatus.won && goalStatus.progressPct >= 85) {
+    alerts.push({
+      id: 'victory_goal_close',
+      severity: 'info',
+      category: 'market',
+      route: 'ledger',
+      titleAr: `اقتربت من هدف الفوز (${goalStatus.progressPct}%)!`,
+      titleEn: `Victory Goal Almost Complete (${goalStatus.progressPct}%)!`,
+      detailAr: `${goalStatus.labelAr} — ${goalStatus.detailAr}`,
+      detailEn: `${goalStatus.labelEn} — ${goalStatus.detailEn}`,
+      actionAr: 'عرض التقدم',
+      actionEn: 'Inspect Progress',
+      notifyToast: true,
     });
   }
 
   const order: Record<AlertSeverity, number> = { danger: 0, warn: 1, info: 2 };
   alerts.sort((a, b) => order[a.severity] - order[b.severity]);
   return alerts;
+}
+
+/**
+ * Pure diff helper: returns newly appeared toast-worthy alerts that were NOT present in prevIds.
+ * Prevents duplicate spam while guaranteeing instant popups for every new crisis or warning.
+ */
+export function diffNewToastAlerts(
+  prevIds: Set<string>,
+  currentAlerts: OperationalAlert[]
+): OperationalAlert[] {
+  return currentAlerts.filter((al) => al.notifyToast && !prevIds.has(al.id));
 }

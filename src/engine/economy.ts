@@ -575,7 +575,7 @@ export function depositCargoToStash(
   if (!house || !item || !owned || owned.qty <= 0) return state;
 
   const freeW = Math.max(0, house.capacity - getStashUsedWeight(house));
-  const maxFit = Math.floor(freeW / item.weight);
+  const maxFit = Math.floor(freeW / item.weight + 1e-9);
   const moveQty = Math.min(safeQty, owned.qty, maxFit);
   if (moveQty <= 0) return state;
 
@@ -629,7 +629,7 @@ export function withdrawStashToCargo(
   if (!house || !item || !stashed || stashed.qty <= 0) return state;
 
   const freeCargo = Math.max(0, getCargoCapacity(state) - getCargoUsed(state.inventory));
-  const maxFit = Math.floor(freeCargo / item.weight);
+  const maxFit = Math.floor(freeCargo / item.weight + 1e-9);
   const moveQty = Math.min(safeQty, stashed.qty, maxFit);
   if (moveQty <= 0) return state;
 

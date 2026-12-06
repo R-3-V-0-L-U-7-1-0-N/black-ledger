@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp,
   Crown,
@@ -156,6 +156,8 @@ import {
   registerNativeBackHandler,
 } from './utils/nativeBridge';
 import { TopBar } from './components/TopBar';
+import { ActiveAlertToast, AlertToastStack } from './components/AlertToastStack';
+import { AlertTargetRoute, computeOperationalAlerts, diffNewToastAlerts } from './engine/alerts';
 import { MarketTab } from './components/MarketTab';
 import { PagerPanel } from './components/PagerPanel';
 import { RankEmblem } from './components/RankEmblem';
@@ -281,6 +283,17 @@ export default function App() {
     return auto?.meta?.integrity === 'sandbox';
   });
   const [sandboxPanelOpen, setSandboxPanelOpen] = useState(false);
+  const [alertsMuted, setAlertsMuted] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('black_ledger_alerts_muted_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [dismissedAlertIds, setDismissedAlertIds] = useState<string[]>([]);
+  const [alertToasts, setAlertToasts] = useState<ActiveAlertToast[]>([]);
+  const prevAlertBaselineRef = useRef<{ seed: number; ids: Set<string> } | null>(null);
+  const alertToastTimersRef = useRef<Map<string, number>>(new Map());
 
   // Interactive Tutorial Mode (100% isolated from real Autosave & Online Multiplayer)
   const [tutorialHubOpen, setTutorialHubOpen] = useState(false);
@@ -848,6 +861,109 @@ export default function App() {
   const liveRepRank = state.reputation?.rank ?? 1;
   const liveBulkDone = state.bulkMarket?.completedCount ?? 0;
 
+  // Live Operational Alert Detector (pops crisp clickable notifications ONLY when new warnings/dangers emerge!)
+  const liveOperationalAlerts = useMemo(
+    () => computeOperationalAlerts(state, myActorId),
+    [state, myActorId]
+  );
+
+  const dismissAlertToast = useCallback((toastKey: string) => {
+    const timer = alertToastTimersRef.current.get(toastKey);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      alertToastTimersRef.current.delete(toastKey);
+    }
+    setAlertToasts((prev) => prev.filter((t) => t.toastKey !== toastKey));
+  }, []);
+
+  const toggleAlertsMuted = useCallback(() => {
+    setAlertsMuted((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('black_ledger_alerts_muted_v1', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      if (next) {
+        for (const tm of alertToastTimersRef.current.values()) window.clearTimeout(tm);
+        alertToastTimersRef.current.clear();
+        setAlertToasts([]);
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const timersMap = alertToastTimersRef.current;
+    return () => {
+      for (const tm of timersMap.values()) window.clearTimeout(tm);
+      timersMap.clear();
+    };
+  }, []);
+
+  const activeDismissedAlertIds = useMemo(() => {
+    if (dismissedAlertIds.length === 0) return dismissedAlertIds;
+    const curIds = new Set(liveOperationalAlerts.map((a) => a.id));
+    return dismissedAlertIds.filter((id) => curIds.has(id));
+  }, [dismissedAlertIds, liveOperationalAlerts]);
+
+  useEffect(() => {
+    const curIds = new Set(liveOperationalAlerts.map((a) => a.id));
+    const base = prevAlertBaselineRef.current;
+    if (!base || base.seed !== state.seed) {
+      prevAlertBaselineRef.current = { seed: state.seed, ids: curIds };
+      return;
+    }
+
+    const newlyTriggered = diffNewToastAlerts(base.ids, liveOperationalAlerts);
+    prevAlertBaselineRef.current = { seed: state.seed, ids: curIds };
+
+    if (alertsMuted || state.gameOver || newlyTriggered.length === 0) return;
+
+    const batch = newlyTriggered.slice(0, 3);
+    if (batch.some((a) => a.severity === 'danger')) SFX.danger();
+    else SFX.pager();
+
+    const nowTs = Date.now();
+    const created: ActiveAlertToast[] = batch.map((al, idx) => ({
+      toastKey: `${al.id}-${nowTs}-${idx}`,
+      alert: al,
+    }));
+
+    const showTimer = window.setTimeout(() => {
+      alertToastTimersRef.current.delete(`show-${nowTs}`);
+      setAlertToasts((prev) => [...created, ...prev].slice(0, 3));
+    }, 0);
+    alertToastTimersRef.current.set(`show-${nowTs}`, showTimer);
+
+    for (const item of created) {
+      const tm = window.setTimeout(() => {
+        alertToastTimersRef.current.delete(item.toastKey);
+        setAlertToasts((prev) => prev.filter((t) => t.toastKey !== item.toastKey));
+      }, 6500);
+      alertToastTimersRef.current.set(item.toastKey, tm);
+    }
+  }, [liveOperationalAlerts, state.seed, state.gameOver, alertsMuted]);
+
+  const handleNavigateAlert = useCallback(
+    (route: AlertTargetRoute) => {
+      if (route === 'heat_modal') {
+        setHeatModalOpen(true);
+        return;
+      }
+      if (route === 'ledger') {
+        setLedgerModalOpen(true);
+        return;
+      }
+      if (route === 'cargo') {
+        setCargoModalOpen(true);
+        return;
+      }
+      handleSelectTab(route, true);
+    },
+    [handleSelectTab]
+  );
+
   const pushTacticalToast = useCallback(
     (payload: {
       tone: 'rose' | 'emerald' | 'amber' | 'fuchsia';
@@ -1304,13 +1420,14 @@ export default function App() {
         onOpenHeat={() => setHeatModalOpen(true)}
         onOpenLaw={() => handleSelectTab('law', true)}
         onOpenMafia={() => handleSelectTab('council', true)}
-        onNavigateAlert={(route) => {
-          if (route === 'heat_modal') {
-            setHeatModalOpen(true);
-            return;
-          }
-          handleSelectTab(route, true);
-        }}
+        onNavigateAlert={handleNavigateAlert}
+        alertsMuted={alertsMuted}
+        onToggleAlertsMuted={toggleAlertsMuted}
+        dismissedAlertIds={activeDismissedAlertIds}
+        onDismissAlert={(id) =>
+          setDismissedAlertIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
+        }
+        onRestoreDismissedAlerts={() => setDismissedAlertIds([])}
         onNewGame={(mode) => handleNewGame(mode)}
         onPayDebt={(amt) => {
           SFX.cash();
@@ -2239,6 +2356,11 @@ export default function App() {
               if (mpRoom) emitMp('stash_deposit', { id, qty });
               else setLocalState((s) => depositCargoToStash(s, id, qty));
             }}
+            onWithdrawStash={(id, qty) => {
+              SFX.pager();
+              if (mpRoom) emitMp('stash_withdraw', { id, qty });
+              else setLocalState((s) => withdrawStashToCargo(s, id, qty));
+            }}
             onDumpCargo={(id, qty) => {
               SFX.danger();
               if (mpRoom) emitMp('dump_cargo', { id, qty });
@@ -2402,6 +2524,16 @@ export default function App() {
             onJoinRoom={handleJoinRoom}
           />
         </Suspense>
+      )}
+
+      {!state.gameOver && !tacticalToast && (
+        <AlertToastStack
+          toasts={alertToasts}
+          lang={lang}
+          onNavigate={handleNavigateAlert}
+          onDismiss={dismissAlertToast}
+          onMuteAll={toggleAlertsMuted}
+        />
       )}
 
       {tacticalToast && !state.gameOver && (
