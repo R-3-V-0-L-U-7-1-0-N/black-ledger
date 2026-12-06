@@ -172,7 +172,7 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         chapterId: 'beginner',
         mode: 'action',
         target: 'topbar-ledger',
-        titleAr: '8. افتح السجل الأسود (Black Ledger v2)',
+        titleAr: '8. افتح السجل الأسود (Audit Ledger v3)',
         titleEn: '8. Audit Your Day in the Black Ledger',
         bodyAr:
           'آخر خطوة للمبتدئ: اضغط «السجل (Ledger)» في الشريط العلوي. هنا ترى «التقرير اليومي» وجسر الرصيد (البداية ← النهاية) وأسباب تغيّر كل دولار وكل درجة Heat!',
@@ -663,7 +663,7 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         mode: 'action',
         target: 'topbar-ledger',
         titleAr: '7. افتح السجل الأسود وراجع تحليلات الإمبراطورية',
-        titleEn: '7. Inspect Empire Analytics in Black Ledger v2',
+        titleEn: '7. Inspect Empire Analytics in Audit Ledger v3',
         bodyAr:
           'اللاعب المحترف يراقب أرقامه قبل أن يتوسع: افتح «السجل (Ledger)» وانتقل لتبويب «تحليلات الإمبراطورية (Analytics)» لترى رادار النزيف اليومي (Burn Rate)، كفاية السيولة (Runway)، وأربح السلع والمدن.',
         bodyEn:

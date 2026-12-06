@@ -1642,7 +1642,15 @@ export const MarketTab: React.FC<Props> = ({
                             {onPeakDump && (
                               <button
                                 disabled={layingLow || (state.prices[cid]?.demand ?? 0) <= 0}
-                                onClick={() => onPeakDump(cid)}
+                                onClick={() => {
+                                  const pk = `peak_dump_${cid}`;
+                                  if (confirmKey === pk) {
+                                    setConfirmKey(null);
+                                    onPeakDump(cid);
+                                  } else {
+                                    setConfirmKey(pk);
+                                  }
+                                }}
                                 title={
                                   layingLow
                                     ? isAr
@@ -1654,7 +1662,11 @@ export const MarketTab: React.FC<Props> = ({
                                       : 'Daily street demand exhausted — wait until tomorrow'
                                     : undefined
                                 }
-                                className="min-h-[38px] sm:min-h-0 flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-35 disabled:cursor-not-allowed text-zinc-950 font-bold cursor-pointer text-[11px] sm:text-xs"
+                                className={`min-h-[38px] sm:min-h-0 flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg disabled:opacity-35 disabled:cursor-not-allowed font-bold cursor-pointer text-[11px] sm:text-xs transition ${
+                                  confirmKey === `peak_dump_${cid}`
+                                    ? 'bg-rose-500 text-white ring-2 ring-rose-300'
+                                    : 'bg-amber-600 hover:bg-amber-500 text-zinc-950'
+                                }`}
                               >
                                 {layingLow ? (
                                   <Lock className="w-3.5 h-3.5 shrink-0" />
@@ -1666,6 +1678,10 @@ export const MarketTab: React.FC<Props> = ({
                                     ? isAr
                                       ? 'مغلق (اختفاء)'
                                       : 'Locked'
+                                    : confirmKey === `peak_dump_${cid}`
+                                    ? isAr
+                                      ? 'تأكيد التفريغ؟'
+                                      : 'Confirm Dump?'
                                     : isAr
                                     ? 'تفريغ الذروة'
                                     : 'Peak Dump'}

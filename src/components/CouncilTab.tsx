@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -123,6 +123,13 @@ export const CouncilTab: React.FC<Props> = ({
   const [decreeCityId, setDecreeCityId] = useState(state.cityId || 'miami');
   const [decreeCommId, setDecreeCommId] = useState('cocaine');
   const [decreeCategory, setDecreeCategory] = useState<CommodityCategory>('stimulants');
+  const [confirmWarKey, setConfirmWarKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!confirmWarKey) return;
+    const t = setTimeout(() => setConfirmWarKey(null), 4000);
+    return () => clearTimeout(t);
+  }, [confirmWarKey]);
 
   const isGodfather = state.council.godfatherId === myActorId;
   const daysToElection = Math.max(0, state.council.nextElectionDay - state.day);
@@ -359,8 +366,8 @@ export const CouncilTab: React.FC<Props> = ({
 
           {/* Precision Center-Outward Bipolar Standing Gauge */}
           <div className="bg-black/45 border border-white/[0.06] rounded-xl p-3.5 space-y-3">
-            {/* Axis Labels */}
-            <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider">
+            {/* Axis Labels — U4-01 RTL Fix: dir="ltr" locks Infamy (-1,500) on left & Honor (+1,500) on right to match track below */}
+            <div dir="ltr" className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider">
               <span className="text-rose-400 font-black flex items-center gap-1">
                 <Skull className="w-3 h-3" />
                 {isAr ? 'مسار الرهبة والدموية (-1,500)' : 'PATH OF INFAMY (-1,500)'}
@@ -1358,10 +1365,28 @@ export const CouncilTab: React.FC<Props> = ({
                                                   : `Travel to ${siteCity?.nameEn} or open a local Stash House`
                                                 : ''
                                             }
-                                            onClick={() => onRaidFacility(r.id, site.id, 'smash_grab')}
-                                            className="min-h-[30px] px-2 py-1 rounded bg-amber-600/20 hover:bg-amber-600/35 disabled:opacity-30 text-amber-200 border border-amber-500/40 font-bold text-[10px] cursor-pointer"
+                                            onClick={() => {
+                                              const k = `smash_${site.id}`;
+                                              if (confirmWarKey === k) {
+                                                setConfirmWarKey(null);
+                                                onRaidFacility(r.id, site.id, 'smash_grab');
+                                              } else {
+                                                setConfirmWarKey(k);
+                                              }
+                                            }}
+                                            className={`min-h-[30px] px-2 py-1 rounded disabled:opacity-30 border font-bold text-[10px] cursor-pointer transition ${
+                                              confirmWarKey === `smash_${site.id}`
+                                                ? 'bg-amber-500 text-zinc-950 border-amber-300'
+                                                : 'bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border-amber-500/40'
+                                            }`}
                                           >
-                                            {isAr ? 'نهب سريع (Smash)' : 'Smash & Grab'}
+                                            {confirmWarKey === `smash_${site.id}`
+                                              ? isAr
+                                                ? 'تأكيد النهب؟'
+                                                : 'Confirm Raid?'
+                                              : isAr
+                                              ? 'نهب سريع (Smash)'
+                                              : 'Smash & Grab'}
                                           </button>
                                           <button
                                             type="button"
@@ -1373,10 +1398,28 @@ export const CouncilTab: React.FC<Props> = ({
                                                   : `Travel to ${siteCity?.nameEn} or open a local Stash House`
                                                 : ''
                                             }
-                                            onClick={() => onRaidFacility(r.id, site.id, 'loot_burn')}
-                                            className="min-h-[30px] px-2 py-1 rounded bg-rose-600/25 hover:bg-rose-600/40 disabled:opacity-30 text-rose-200 border border-rose-500/45 font-bold text-[10px] cursor-pointer"
+                                            onClick={() => {
+                                              const k = `burn_${site.id}`;
+                                              if (confirmWarKey === k) {
+                                                setConfirmWarKey(null);
+                                                onRaidFacility(r.id, site.id, 'loot_burn');
+                                              } else {
+                                                setConfirmWarKey(k);
+                                              }
+                                            }}
+                                            className={`min-h-[30px] px-2 py-1 rounded disabled:opacity-30 border font-bold text-[10px] cursor-pointer transition ${
+                                              confirmWarKey === `burn_${site.id}`
+                                                ? 'bg-rose-600 text-white border-rose-300'
+                                                : 'bg-rose-600/25 hover:bg-rose-600/40 text-rose-200 border-rose-500/45'
+                                            }`}
                                           >
-                                            {isAr ? 'نهب وحرق (Burn)' : 'Loot & Burn'}
+                                            {confirmWarKey === `burn_${site.id}`
+                                              ? isAr
+                                                ? 'تأكيد الحرق؟'
+                                                : 'Confirm Burn?'
+                                              : isAr
+                                              ? 'نهب وحرق (Burn)'
+                                              : 'Loot & Burn'}
                                           </button>
                                         </div>
                                       </div>
@@ -1399,11 +1442,29 @@ export const CouncilTab: React.FC<Props> = ({
                                 {activeSites.length === 0 && onDemandCapitulation && (
                                   <button
                                     type="button"
-                                    disabled={isBlocked}
-                                    onClick={() => onDemandCapitulation(r.id)}
-                                    className="flex-1 min-h-[30px] px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white font-bold text-[10px] cursor-pointer"
+                                    disabled={isBlocked || raidCdLeft > 0}
+                                    onClick={() => {
+                                      const k = `cap_${r.id}`;
+                                      if (confirmWarKey === k) {
+                                        setConfirmWarKey(null);
+                                        onDemandCapitulation(r.id);
+                                      } else {
+                                        setConfirmWarKey(k);
+                                      }
+                                    }}
+                                    className={`flex-1 min-h-[30px] px-2 py-1 rounded disabled:opacity-30 text-white font-bold text-[10px] cursor-pointer transition ${
+                                      confirmWarKey === `cap_${r.id}`
+                                        ? 'bg-emerald-500 ring-2 ring-emerald-300'
+                                        : 'bg-emerald-600 hover:bg-emerald-500'
+                                    }`}
                                   >
-                                    {isAr ? 'طلب استسلام وتصفية' : 'Demand Capitulation'}
+                                    {confirmWarKey === `cap_${r.id}`
+                                      ? isAr
+                                        ? 'تأكيد فرض الاستسلام؟'
+                                        : 'Confirm Capitulation?'
+                                      : isAr
+                                      ? 'طلب استسلام وتصفية'
+                                      : 'Demand Capitulation'}
                                   </button>
                                 )}
                                 {activeSites.length === 0 && onStrongholdEliminate && (
@@ -1422,10 +1483,28 @@ export const CouncilTab: React.FC<Props> = ({
                                           : `Travel to ${CITY_MAP[donActor.homeCityId]?.nameEn || donActor.homeCityId} or own a local Stash House`
                                         : ''
                                     }
-                                    onClick={() => onStrongholdEliminate(r.id)}
-                                    className="flex-1 min-h-[30px] px-2 py-1 rounded bg-rose-700 hover:bg-rose-600 disabled:opacity-30 text-white font-bold text-[10px] cursor-pointer"
+                                    onClick={() => {
+                                      const k = `strong_${r.id}`;
+                                      if (confirmWarKey === k) {
+                                        setConfirmWarKey(null);
+                                        onStrongholdEliminate(r.id);
+                                      } else {
+                                        setConfirmWarKey(k);
+                                      }
+                                    }}
+                                    className={`flex-1 min-h-[30px] px-2 py-1 rounded disabled:opacity-30 text-white font-bold text-[10px] cursor-pointer transition ${
+                                      confirmWarKey === `strong_${r.id}`
+                                        ? 'bg-rose-500 ring-2 ring-rose-300'
+                                        : 'bg-rose-700 hover:bg-rose-600'
+                                    }`}
                                   >
-                                    {isAr ? 'الضربة القاضية للمقر' : 'Final Stronghold Hit'}
+                                    {confirmWarKey === `strong_${r.id}`
+                                      ? isAr
+                                        ? 'تأكيد تصفية المقر؟'
+                                        : 'Confirm Final Hit?'
+                                      : isAr
+                                      ? 'الضربة القاضية للمقر'
+                                      : 'Final Stronghold Hit'}
                                   </button>
                                 )}
                               </div>

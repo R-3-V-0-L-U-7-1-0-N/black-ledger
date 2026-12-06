@@ -4,6 +4,7 @@ import { GameState } from './types';
 import { nextRand } from './prng';
 import { LedgerEntryInput, recordLedger } from './ledger';
 import { reconcileReputationRank } from './reputation';
+import { isLayingLow } from './heatOps';
 import {
   getEffectiveCityOffshoreFeeRate,
   getEffectiveOffshoreRepatriationRate,
@@ -47,7 +48,7 @@ function spendCleanOrChecking(
 }
 
 export function depositChecking(state: GameState, amount: number): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || isLayingLow(state)) return state;
   if (!Number.isFinite(amount) || amount <= 0) return state;
   const amt = Math.floor(Math.min(amount, state.cleanCash));
   if (amt <= 0) return state;
@@ -88,7 +89,7 @@ export function depositChecking(state: GameState, amount: number): GameState {
 }
 
 export function withdrawChecking(state: GameState, amount: number): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || isLayingLow(state)) return state;
   if (!Number.isFinite(amount) || amount <= 0) return state;
   const amt = Math.floor(Math.min(amount, state.bank.checking));
   if (amt <= 0) return state;
@@ -338,13 +339,15 @@ export function depositOffshore(
         ...state.bank,
         checking: state.bank.checking - amt,
         offshore: state.bank.offshore + net,
-        // P1-07 Anti-Exploit: Depositing in the final 5 days of a 30d cycle starts a fresh cycle (blocks 24h Day 29->30 interest sniping!)
-        lastOffshoreInterestDay:
-          state.bank.offshore <= 0
-            ? state.day % 30 >= 25
-              ? state.day
-              : Math.floor(state.day / 30) * 30
-            : state.bank.lastOffshoreInterestDay ?? Math.floor(state.day / 30) * 30,
+        // E1-03 [P1] Anti-Exploit: Weighted-average interest clock blocks $1K seed-deposit Day 29->30 sniping AND Day 20-29 fresh snipes!
+        lastOffshoreInterestDay: (() => {
+          const prevBal = Math.max(0, state.bank.offshore);
+          if (prevBal <= 0) {
+            return state.day % 30 >= 20 ? state.day : Math.floor(state.day / 30) * 30;
+          }
+          const prevClock = state.bank.lastOffshoreInterestDay ?? Math.floor(state.day / 30) * 30;
+          return Math.round((prevBal * prevClock + net * state.day) / Math.max(1, prevBal + net));
+        })(),
       },
     },
     {
@@ -482,7 +485,7 @@ export function processDailyBankTick(
         rng = r.nextState;
         if (r.value < BANK_CONSTANTS.corpBondDefaultChance) {
           defaulted = true;
-          const recovery = Math.round(updated.principal * 0.35);
+          const recovery = Math.round(updated.principal * 0.55);
           const loss = Math.max(0, updated.principal - recovery);
           checkingAdded += recovery;
           bondDefaultLoss += loss;
@@ -498,8 +501,8 @@ export function processDailyBankTick(
             profit: -loss,
             titleAr: `تعثر سند شركات (-$${loss.toLocaleString()})`,
             titleEn: `Corporate Bond Default (-$${loss.toLocaleString()})`,
-            detailAr: `تم استرداد $${recovery.toLocaleString()} (35%) إلى الجاري من أصل $${updated.principal.toLocaleString()}`,
-            detailEn: `Recovered $${recovery.toLocaleString()} (35%) to Checking of $${updated.principal.toLocaleString()} principal`,
+            detailAr: `تم استرداد $${recovery.toLocaleString()} (55%) إلى الجاري من أصل $${updated.principal.toLocaleString()}`,
+            detailEn: `Recovered $${recovery.toLocaleString()} (55%) to Checking of $${updated.principal.toLocaleString()} principal`,
             severity: 'danger',
           });
         }

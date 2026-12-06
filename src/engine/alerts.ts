@@ -217,7 +217,7 @@ export function computeOperationalAlerts(
         0
       );
   const stashUpkeep = Object.values(state.stashHouses || {}).reduce(
-    (sum, sh) => sum + (sh?.dailyUpkeep || 0),
+    (sum, sh) => sum + Math.round((sh?.dailyUpkeep || 0) * diff.upkeepMult),
     0
   );
   const dailyFixedUpkeep =

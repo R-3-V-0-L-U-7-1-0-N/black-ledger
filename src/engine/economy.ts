@@ -43,6 +43,7 @@ import {
   applySabotageMarketShareHit,
   getEffectiveCartelPolicy,
   getMonopolyPolicySellMultiplier,
+  isCategoryLockedInCity,
 } from './monopoly';
 import { shiftUnderworldRep } from './underworld';
 
@@ -854,7 +855,7 @@ export function buyPrecursors(
   actorId: string = 'player'
 ): GameState {
   const safeDrums = safePosInt(drums);
-  if (safeDrums <= 0 || state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
+  if (safeDrums <= 0 || state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || isLayingLow(state)) return state;
   const baseUnitPrice = getPrecursorCityPrice(state.cityId);
   if (!baseUnitPrice) return state;
   const quotaMod = getCouncilPrecursorModifiers(state.council, actorId, state.day);
@@ -898,7 +899,7 @@ export function buyPrecursors(
 
 export function sellPrecursors(state: GameState, drums: number): GameState {
   const safeDrums = safePosInt(drums);
-  if (safeDrums <= 0 || state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
+  if (safeDrums <= 0 || state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || isLayingLow(state)) return state;
   const unitBuy = getPrecursorCityPrice(state.cityId);
   if (!unitBuy) return state;
 
@@ -1033,16 +1034,19 @@ export function buyWholesaleListing(
   const item = COMMODITY_MAP[listing.commodityId];
   if (!item) return state;
 
+  // E1-02 [P0] Anti-Exploit: Apply half street BrokerTax on AI wholesale lots (keeps P2P human pricing exact) & track streetBoughtToday + Heat!
   const freeCargo = Math.max(0, getCargoCapacity(state) - getCargoUsed(state.inventory));
-  const maxFit = Math.floor(freeCargo / item.weight);
+  const maxFit = Math.floor(freeCargo / item.weight + 1e-9);
+  const wlBuyTax = listing.isHuman ? 0 : getEffectiveBrokerTax(state) * 0.5;
+  const effectiveUnitCost = Math.max(1, Math.round(listing.unitPrice * (1 + wlBuyTax)));
   const availCash = state.dirtyCash + state.cleanCash;
-  const maxAfford = Math.floor(availCash / Math.max(1, listing.unitPrice));
+  const maxAfford = Math.floor(availCash / effectiveUnitCost);
   const requested = qty !== undefined ? safePosInt(qty) : listing.qty;
   if (requested <= 0) return state;
   const buyQty = Math.min(requested, listing.qty, maxFit, maxAfford);
   if (buyQty <= 0) return state;
 
-  const cost = buyQty * listing.unitPrice;
+  const cost = buyQty * effectiveUnitCost;
   const paid = spendAnyCash(state, cost, false);
   if (!paid) return state;
 
@@ -1071,22 +1075,44 @@ export function buyWholesaleListing(
     thirstGain
   );
 
+  const wlDiff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+  const wlBuyHeat = Math.min(
+    10,
+    Math.max(
+      0.5,
+      Math.round(
+        (Math.log10(1 + cost / 22_000) * 1.6 + buyQty * item.weight * 0.025) *
+          item.heatFactor *
+          (city?.policeMult ?? 1.0) *
+          wlDiff.heatGainMult *
+          10
+      ) / 10
+    )
+  );
+  const nextHeatAfterWlBuy = Math.min(100, Math.round((state.heat + wlBuyHeat) * 10) / 10);
+  const actualWlHeatDelta = Math.round((nextHeatAfterWlBuy - state.heat) * 10) / 10;
+
   const nextState = pushEcoLog(
     {
       ...state,
       dirtyCash: paid.dirtyCash,
       cleanCash: paid.cleanCash,
+      heat: nextHeatAfterWlBuy,
       rivals: nextRivals,
       thirst: nextThirst,
       wholesaleListings: nextListings,
+      streetBoughtToday: {
+        ...(state.streetBoughtToday || {}),
+        [listing.commodityId]: (state.streetBoughtToday?.[listing.commodityId] ?? 0) + buyQty,
+      },
       inventory: {
         ...state.inventory,
         [listing.commodityId]: { qty: nextQty, avgCost: nextAvg, purity: nextPurity },
       },
     },
     'success',
-    `اشتريت ${buyQty} ${item.nameAr} (${listing.purity.toFixed(2)}x) من عرض ${listing.sellerNameAr} مقابل $${cost.toLocaleString()}.`,
-    `Bought ${buyQty}x ${item.nameEn} (${listing.purity.toFixed(2)}x) from ${listing.sellerNameEn} for $${cost.toLocaleString()}.`
+    `اشتريت ${buyQty} ${item.nameAr} (${listing.purity.toFixed(2)}x) من عرض ${listing.sellerNameAr} مقابل $${cost.toLocaleString()}${actualWlHeatDelta > 0 ? ` (+${actualWlHeatDelta}% Heat)` : ''}.`,
+    `Bought ${buyQty}x ${item.nameEn} (${listing.purity.toFixed(2)}x) from ${listing.sellerNameEn} for $${cost.toLocaleString()}${actualWlHeatDelta > 0 ? ` (+${actualWlHeatDelta}% Heat)` : ''}.`
   );
   return recordLedger(
     nextState,
@@ -1096,12 +1122,13 @@ export function buyWholesaleListing(
       cityId: state.cityId,
       itemId: listing.commodityId,
       qty: buyQty,
-      unitPrice: listing.unitPrice,
+      unitPrice: effectiveUnitCost,
       cashDelta: -cost,
+      ...(actualWlHeatDelta > 0 ? { heatDelta: actualWlHeatDelta } : {}),
       titleAr: `شراء جملة: ${buyQty} ${item.nameAr}`,
       titleEn: `Wholesale Buy: ${buyQty}x ${item.nameEn}`,
-      detailAr: `من ${listing.sellerNameAr} • $${listing.unitPrice.toLocaleString()}/وحدة (نقاء ${listing.purity.toFixed(2)}x)`,
-      detailEn: `From ${listing.sellerNameEn} • $${listing.unitPrice.toLocaleString()}/u (${listing.purity.toFixed(2)}x)`,
+      detailAr: `من ${listing.sellerNameAr} • $${effectiveUnitCost.toLocaleString()}/وحدة (نقاء ${listing.purity.toFixed(2)}x)`,
+      detailEn: `From ${listing.sellerNameEn} • $${effectiveUnitCost.toLocaleString()}/u (${listing.purity.toFixed(2)}x)`,
       severity: 'neutral',
     },
     { totalTradeCost: cost }
@@ -1210,17 +1237,49 @@ export function cancelWholesaleListing(
     );
   }
 
-  // Remote or over-capacity cancellation -> broker quick-liquidation at 65% (prevents teleport & overflow exploits)
-  const proceeds = Math.round(listing.qty * listing.unitPrice * 0.65);
+  // E1-01 [P0] Anti-Exploit: Remote/over-capacity liquidation is a punitive salvage (45% of base reference, AFTER brokerTax, WITH Heat & Saturation!)
+  const liqCity = CITY_MAP[listing.cityId] || CITY_MAP[state.cityId];
+  const baseCityRef = Math.round(
+    item.basePrice * getCommodityCityPriceMult(liqCity, listing.commodityId) * (listing.purity || 1)
+  );
+  const capUnit = Math.min(listing.unitPrice, Math.max(5, baseCityRef));
+  const cancelBrokerTax = getEffectiveBrokerTax(state);
+  const liqUnit = Math.max(1, Math.round(capUnit * 0.45 * (1 - cancelBrokerTax)));
+  const proceeds = listing.qty * liqUnit;
+  const cancelDiff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+  const cancelHeatGain = Math.min(
+    14,
+    Math.max(
+      1,
+      Math.round(
+        (Math.log10(1 + proceeds / 18_000) * 1.8 + listing.qty * item.weight * 0.03) *
+          item.heatFactor *
+          (liqCity?.policeMult ?? 1.0) *
+          cancelDiff.heatGainMult *
+          10
+      ) / 10
+    )
+  );
+  const nextCancelHeat = Math.min(100, Math.round((state.heat + cancelHeatGain) * 10) / 10);
+  const actualCancelHeatDelta = Math.round((nextCancelHeat - state.heat) * 10) / 10;
+  const nextCancelSat = applyTradeSaturation(
+    state.saturation,
+    listing.cityId,
+    listing.commodityId,
+    listing.qty * 0.85
+  );
+
   const nextState = pushEcoLog(
     {
       ...state,
       dirtyCash: state.dirtyCash + proceeds,
+      heat: nextCancelHeat,
+      saturation: nextCancelSat,
       wholesaleListings: list.filter((l) => l.id !== listingId),
     },
     'warn',
-    `تصفية عرض جملة عن بُعد/لضيق السعة (${listing.qty} ${item.nameAr}): استرددت +$${proceeds.toLocaleString()} (65%).`,
-    `Liquidated wholesale lot (${listing.qty}x ${item.nameEn}) remotely / over capacity for +$${proceeds.toLocaleString()} (65%).`
+    `تصفية طارئة عن بُعد/لضيق السعة (${listing.qty} ${item.nameAr}): استرددت +$${proceeds.toLocaleString()} (45% بعد العمولة • +${actualCancelHeatDelta}% Heat).`,
+    `Emergency remote/over-cap liquidation (${listing.qty}x ${item.nameEn}): salvaged +$${proceeds.toLocaleString()} (45% net after tax • +${actualCancelHeatDelta}% Heat).`
   );
   return recordLedger(
     nextState,
@@ -1230,12 +1289,13 @@ export function cancelWholesaleListing(
       cityId: listing.cityId,
       itemId: listing.commodityId,
       qty: listing.qty,
-      unitPrice: Math.round(listing.unitPrice * 0.65),
+      unitPrice: liqUnit,
       cashDelta: proceeds,
+      ...(actualCancelHeatDelta > 0 ? { heatDelta: actualCancelHeatDelta } : {}),
       titleAr: `تصفية عرض جملة ملغى: ${listing.qty} ${item.nameAr}`,
       titleEn: `Liquidated Cancelled Lot: ${listing.qty}x ${item.nameEn}`,
-      detailAr: `تصفية فورية عبر سمسار محلي (65%): +$${proceeds.toLocaleString()}`,
-      detailEn: `Local broker quick-liquidation (65%): +$${proceeds.toLocaleString()}`,
+      detailAr: `تصفية طارئة عبر سمسار (45% صافي): +$${proceeds.toLocaleString()} • +${actualCancelHeatDelta}% Heat`,
+      detailEn: `Emergency broker salvage (45% net): +$${proceeds.toLocaleString()} • +${actualCancelHeatDelta}% Heat`,
       severity: 'warn',
     },
     { totalTradeRevenue: proceeds }
@@ -1444,9 +1504,11 @@ export function processLivingEconomyTick(
     const city = CITY_MAP[cid];
     if (!city) continue;
 
-    // Daily guard upkeep
-    dirtyCashDelta -= house.dailyUpkeep;
-    stashUpkeepTotal += house.dailyUpkeep;
+    // E1-05 [P1] Difficulty 2.0 Parity: Scale Stash guard upkeep by diff.upkeepMult
+    const ecoDiff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+    const scaledStashUpkeep = Math.round(house.dailyUpkeep * ecoDiff.upkeepMult);
+    dirtyCashDelta -= scaledStashUpkeep;
+    stashUpkeepTotal += scaledStashUpkeep;
 
     for (const [itemId, rawStashed] of Object.entries(house.items)) {
       const item = COMMODITY_MAP[itemId];
@@ -1508,11 +1570,11 @@ export function processLivingEconomyTick(
           (cityPolicy === 'undercut' ? MONOPOLY_CONFIG.undercutShareMult : 1.0);
         nextMarketControl = applyMarketShareGain(nextMarketControl, cid, itemId, actorId, dripShareGain);
 
-        // Realistic value, item heatFactor & city police scaled Drip Heat (capped at 8%/item/day)
+        // E1-05 [P1] Difficulty 2.0 Parity: Scale Auto-Drip Heat by diff.heatGainMult (prevents Legendary Heat bypass!)
         const baseDripNoise =
-          Math.log10(1 + rev / 20_000) * 1.45 * item.heatFactor * Math.max(0.75, city.policeMult * 0.65);
-        const droughtSpotlight = tVal >= 55 ? (cityPolicy === 'squeeze' ? 3.0 : 1.5) : 0;
-        heatDelta += Math.min(8, Math.max(0.4, Math.round((baseDripNoise + droughtSpotlight) * 10) / 10));
+          Math.log10(1 + rev / 20_000) * 1.45 * item.heatFactor * Math.max(0.75, city.policeMult * 0.65) * ecoDiff.heatGainMult;
+        const droughtSpotlight = (tVal >= 55 ? (cityPolicy === 'squeeze' ? 3.0 : 1.5) : 0) * ecoDiff.heatGainMult;
+        heatDelta += Math.min(10, Math.max(0.4, Math.round((baseDripNoise + droughtSpotlight) * 10) / 10));
 
         if (cid === state.cityId || rev >= 5000) {
           logs.push({
@@ -1769,11 +1831,11 @@ export function processLivingEconomyTick(
       const nextVal = Math.max(0, Math.round((val - 4) * 10) / 10);
       if (nextVal > 0) nextCityMap[itemId] = nextVal;
     }
-    // Pass 2: Substitution Bleed (+6 onto cheaper substitute) without being overwritten by Pass 1
+    // Pass 2: Substitution Bleed (+6 onto cheaper substitute) — suppressed when Syndicate holds Category Lock!
     for (const [itemId, val] of Object.entries(items)) {
       if (val >= 68) {
         const cur = COMMODITY_MAP[itemId];
-        if (cur) {
+        if (cur && !isCategoryLockedInCity(state, cityId, cur.category, actorId)) {
           const alt = COMMODITIES.find(
             (x) => x.category === cur.category && x.id !== cur.id && x.basePrice < cur.basePrice
           );

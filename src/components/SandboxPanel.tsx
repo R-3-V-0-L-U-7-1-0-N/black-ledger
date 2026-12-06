@@ -185,7 +185,7 @@ export const SandboxPanel: React.FC<Props> = ({
   const restoreSnap = (slot: string) => {
     const snap = snapshots[slot];
     if (!snap) return;
-    onAction({ kind: 'load_snapshot', snapshot: snap.state });
+    dispatchAction({ kind: 'load_snapshot', snapshot: snap.state });
   };
 
   const handleExportJson = () => {
@@ -219,7 +219,7 @@ export const SandboxPanel: React.FC<Props> = ({
         });
         return;
       }
-      onAction({ kind: 'load_snapshot', snapshot: parsed });
+      dispatchAction({ kind: 'load_snapshot', snapshot: parsed });
       setJsonMsg({
         text: isAr ? 'تم استيراد الحالة بنجاح!' : 'Snapshot imported!',
         isError: false,
@@ -375,7 +375,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'clear_snitch' })}
+                        onClick={() => dispatchAction({ kind: 'clear_snitch' })}
                         className="px-2 py-0.5 rounded bg-rose-600/20 hover:bg-rose-600/35 disabled:opacity-30 text-rose-300 border border-rose-500/30 text-[10px] font-bold cursor-pointer"
                       >
                         {isAr ? 'إزالة الوشّاي' : 'Clear Snitch'}
@@ -389,63 +389,63 @@ export const SandboxPanel: React.FC<Props> = ({
                           val: `$${state.dirtyCash.toLocaleString()}`,
                           color: 'text-amber-300',
                           step: '$50K',
-                          onMinus: () => onAction({ kind: 'add_cash', dirty: -50000 }),
-                          onPlus: () => onAction({ kind: 'add_cash', dirty: 50000 }),
-                          onZero: () => onAction({ kind: 'set_wallets', dirtyCash: 0 }),
+                          onMinus: () => dispatchAction({ kind: 'add_cash', dirty: -50000 }),
+                          onPlus: () => dispatchAction({ kind: 'add_cash', dirty: 50000 }),
+                          onZero: () => dispatchAction({ kind: 'set_wallets', dirtyCash: 0 }),
                         },
                         {
                           label: isAr ? 'نظيف (Clean)' : 'Clean Cash',
                           val: `$${state.cleanCash.toLocaleString()}`,
                           color: 'text-emerald-300',
                           step: '$100K',
-                          onMinus: () => onAction({ kind: 'add_cash', clean: -100000 }),
-                          onPlus: () => onAction({ kind: 'add_cash', clean: 100000 }),
-                          onZero: () => onAction({ kind: 'set_wallets', cleanCash: 0 }),
+                          onMinus: () => dispatchAction({ kind: 'add_cash', clean: -100000 }),
+                          onPlus: () => dispatchAction({ kind: 'add_cash', clean: 100000 }),
+                          onZero: () => dispatchAction({ kind: 'set_wallets', cleanCash: 0 }),
                         },
                         {
                           label: isAr ? 'جاري (Bank)' : 'Checking',
                           val: `$${state.bank.checking.toLocaleString()}`,
                           color: 'text-sky-300',
                           step: '$250K',
-                          onMinus: () => onAction({ kind: 'add_cash', checking: -250000 }),
-                          onPlus: () => onAction({ kind: 'add_cash', checking: 250000 }),
-                          onZero: () => onAction({ kind: 'set_wallets', checking: 0 }),
+                          onMinus: () => dispatchAction({ kind: 'add_cash', checking: -250000 }),
+                          onPlus: () => dispatchAction({ kind: 'add_cash', checking: 250000 }),
+                          onZero: () => dispatchAction({ kind: 'set_wallets', checking: 0 }),
                         },
                         {
                           label: isAr ? 'أوفشور' : 'Offshore',
                           val: `$${state.bank.offshore.toLocaleString()}`,
                           color: 'text-teal-300',
                           step: '$100K',
-                          onMinus: () => onAction({ kind: 'add_cash', offshore: -100000 }),
-                          onPlus: () => onAction({ kind: 'add_cash', offshore: 100000 }),
-                          onZero: () => onAction({ kind: 'set_wallets', offshore: 0 }),
+                          onMinus: () => dispatchAction({ kind: 'add_cash', offshore: -100000 }),
+                          onPlus: () => dispatchAction({ kind: 'add_cash', offshore: 100000 }),
+                          onZero: () => dispatchAction({ kind: 'set_wallets', offshore: 0 }),
                         },
                         {
                           label: isAr ? 'الدين (Debt)' : 'Debt',
                           val: `$${state.debt.toLocaleString()}`,
                           color: 'text-rose-300',
                           step: '$10K',
-                          onMinus: () => onAction({ kind: 'add_cash', debt: -10000 }),
-                          onPlus: () => onAction({ kind: 'add_cash', debt: 10000 }),
-                          onZero: () => onAction({ kind: 'set_wallets', debt: 0 }),
+                          onMinus: () => dispatchAction({ kind: 'add_cash', debt: -10000 }),
+                          onPlus: () => dispatchAction({ kind: 'add_cash', debt: 10000 }),
+                          onZero: () => dispatchAction({ kind: 'set_wallets', debt: 0 }),
                         },
                         {
                           label: isAr ? 'سلائف' : 'Precursors',
                           val: `${state.precursors ?? 0}`,
                           color: 'text-purple-300',
                           step: '50',
-                          onMinus: () => onAction({ kind: 'add_cash', precursors: -50 }),
-                          onPlus: () => onAction({ kind: 'add_cash', precursors: 50 }),
-                          onZero: () => onAction({ kind: 'set_wallets', precursors: 0 }),
+                          onMinus: () => dispatchAction({ kind: 'add_cash', precursors: -50 }),
+                          onPlus: () => dispatchAction({ kind: 'add_cash', precursors: 50 }),
+                          onZero: () => dispatchAction({ kind: 'set_wallets', precursors: 0 }),
                         },
                         {
                           label: isAr ? 'سمعة (RP)' : 'Rep (RP)',
                           val: `${normalizeReputationState(state.reputation).rp.toLocaleString()}`,
                           color: 'text-indigo-300',
                           step: '500',
-                          onMinus: () => onAction({ kind: 'add_rp', amount: -500 }),
-                          onPlus: () => onAction({ kind: 'add_rp', amount: 500 }),
-                          onZero: () => onAction({ kind: 'add_rp', amount: -999999 }),
+                          onMinus: () => dispatchAction({ kind: 'add_rp', amount: -500 }),
+                          onPlus: () => dispatchAction({ kind: 'add_rp', amount: 500 }),
+                          onZero: () => dispatchAction({ kind: 'add_rp', amount: -999999 }),
                         },
                       ].map((row) => (
                         <div
@@ -503,7 +503,7 @@ export const SandboxPanel: React.FC<Props> = ({
                           <button
                             type="button"
                             disabled={!canControl}
-                            onClick={() => onAction({ kind: 'set_stats', heat: Math.max(0, Math.round(state.heat) - 10) })}
+                            onClick={() => dispatchAction({ kind: 'set_stats', heat: Math.max(0, Math.round(state.heat) - 10) })}
                             className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-rose-300 font-bold cursor-pointer"
                           >
                             -10
@@ -512,7 +512,7 @@ export const SandboxPanel: React.FC<Props> = ({
                           <button
                             type="button"
                             disabled={!canControl}
-                            onClick={() => onAction({ kind: 'set_stats', heat: Math.min(100, Math.round(state.heat) + 10) })}
+                            onClick={() => dispatchAction({ kind: 'set_stats', heat: Math.min(100, Math.round(state.heat) + 10) })}
                             className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-emerald-300 font-bold cursor-pointer"
                           >
                             +10
@@ -526,7 +526,7 @@ export const SandboxPanel: React.FC<Props> = ({
                         max={100}
                         value={Math.round(state.heat)}
                         onChange={(e) =>
-                          onAction({ kind: 'set_stats', heat: Number(e.target.value) })
+                          dispatchAction({ kind: 'set_stats', heat: Number(e.target.value) })
                         }
                         className="w-full accent-rose-500"
                       />
@@ -539,7 +539,7 @@ export const SandboxPanel: React.FC<Props> = ({
                           <button
                             type="button"
                             disabled={!canControl}
-                            onClick={() => onAction({ kind: 'set_stats', suspicion: Math.max(0, Math.round(state.suspicion) - 10) })}
+                            onClick={() => dispatchAction({ kind: 'set_stats', suspicion: Math.max(0, Math.round(state.suspicion) - 10) })}
                             className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-rose-300 font-bold cursor-pointer"
                           >
                             -10
@@ -548,7 +548,7 @@ export const SandboxPanel: React.FC<Props> = ({
                           <button
                             type="button"
                             disabled={!canControl}
-                            onClick={() => onAction({ kind: 'set_stats', suspicion: Math.min(100, Math.round(state.suspicion) + 10) })}
+                            onClick={() => dispatchAction({ kind: 'set_stats', suspicion: Math.min(100, Math.round(state.suspicion) + 10) })}
                             className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-emerald-300 font-bold cursor-pointer"
                           >
                             +10
@@ -562,7 +562,7 @@ export const SandboxPanel: React.FC<Props> = ({
                         max={100}
                         value={Math.round(state.suspicion)}
                         onChange={(e) =>
-                          onAction({ kind: 'set_stats', suspicion: Number(e.target.value) })
+                          dispatchAction({ kind: 'set_stats', suspicion: Number(e.target.value) })
                         }
                         className="w-full accent-purple-500"
                       />
@@ -575,7 +575,7 @@ export const SandboxPanel: React.FC<Props> = ({
                           <button
                             type="button"
                             disabled={!canControl}
-                            onClick={() => onAction({ kind: 'set_stats', loyalty: Math.max(0, state.gang.loyalty - 10) })}
+                            onClick={() => dispatchAction({ kind: 'set_stats', loyalty: Math.max(0, state.gang.loyalty - 10) })}
                             className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-rose-300 font-bold cursor-pointer"
                           >
                             -10
@@ -584,7 +584,7 @@ export const SandboxPanel: React.FC<Props> = ({
                           <button
                             type="button"
                             disabled={!canControl}
-                            onClick={() => onAction({ kind: 'set_stats', loyalty: Math.min(100, state.gang.loyalty + 10) })}
+                            onClick={() => dispatchAction({ kind: 'set_stats', loyalty: Math.min(100, state.gang.loyalty + 10) })}
                             className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-emerald-300 font-bold cursor-pointer"
                           >
                             +10
@@ -598,7 +598,7 @@ export const SandboxPanel: React.FC<Props> = ({
                         max={100}
                         value={state.gang.loyalty}
                         onChange={(e) =>
-                          onAction({ kind: 'set_stats', loyalty: Number(e.target.value) })
+                          dispatchAction({ kind: 'set_stats', loyalty: Number(e.target.value) })
                         }
                         className="w-full accent-sky-500"
                       />
@@ -612,7 +612,7 @@ export const SandboxPanel: React.FC<Props> = ({
                             <button
                               type="button"
                               disabled={!canControl || state.frontLevel <= 0}
-                              onClick={() => onAction({ kind: 'set_stats', frontLevel: state.frontLevel - 1 })}
+                              onClick={() => dispatchAction({ kind: 'set_stats', frontLevel: state.frontLevel - 1 })}
                               className="w-5 h-5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-rose-300 font-bold cursor-pointer"
                             >
                               -
@@ -621,7 +621,7 @@ export const SandboxPanel: React.FC<Props> = ({
                             <button
                               type="button"
                               disabled={!canControl || state.frontLevel >= 5}
-                              onClick={() => onAction({ kind: 'set_stats', frontLevel: state.frontLevel + 1 })}
+                              onClick={() => dispatchAction({ kind: 'set_stats', frontLevel: state.frontLevel + 1 })}
                               className="w-5 h-5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-emerald-300 font-bold cursor-pointer"
                             >
                               +
@@ -635,7 +635,7 @@ export const SandboxPanel: React.FC<Props> = ({
                           max={5}
                           value={state.frontLevel}
                           onChange={(e) =>
-                            onAction({ kind: 'set_stats', frontLevel: Number(e.target.value) })
+                            dispatchAction({ kind: 'set_stats', frontLevel: Number(e.target.value) })
                           }
                           className="w-full accent-emerald-500"
                         />
@@ -648,7 +648,7 @@ export const SandboxPanel: React.FC<Props> = ({
                             <button
                               type="button"
                               disabled={!canControl || state.cargoLevel <= 0}
-                              onClick={() => onAction({ kind: 'set_stats', cargoLevel: state.cargoLevel - 1 })}
+                              onClick={() => dispatchAction({ kind: 'set_stats', cargoLevel: state.cargoLevel - 1 })}
                               className="w-5 h-5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-rose-300 font-bold cursor-pointer"
                             >
                               -
@@ -657,7 +657,7 @@ export const SandboxPanel: React.FC<Props> = ({
                             <button
                               type="button"
                               disabled={!canControl || state.cargoLevel >= 5}
-                              onClick={() => onAction({ kind: 'set_stats', cargoLevel: state.cargoLevel + 1 })}
+                              onClick={() => dispatchAction({ kind: 'set_stats', cargoLevel: state.cargoLevel + 1 })}
                               className="w-5 h-5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-emerald-300 font-bold cursor-pointer"
                             >
                               +
@@ -671,7 +671,7 @@ export const SandboxPanel: React.FC<Props> = ({
                           max={5}
                           value={state.cargoLevel}
                           onChange={(e) =>
-                            onAction({ kind: 'set_stats', cargoLevel: Number(e.target.value) })
+                            dispatchAction({ kind: 'set_stats', cargoLevel: Number(e.target.value) })
                           }
                           className="w-full accent-amber-500"
                         />
@@ -699,7 +699,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       </select>
                       <button
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'teleport', cityId: teleportCity })}
+                        onClick={() => dispatchAction({ kind: 'teleport', cityId: teleportCity })}
                         className="bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
                         {isAr ? 'انتقال' : 'Go'}
@@ -749,7 +749,7 @@ export const SandboxPanel: React.FC<Props> = ({
                         type="button"
                         disabled={!canControl}
                         onClick={() =>
-                          onAction({
+                          dispatchAction({
                             kind: 'spawn_cargo',
                             commodityId: spawnItem,
                             qty: spawnQty,
@@ -764,7 +764,7 @@ export const SandboxPanel: React.FC<Props> = ({
                         type="button"
                         disabled={!canControl || !(state.inventory[spawnItem]?.qty > 0)}
                         onClick={() =>
-                          onAction({
+                          dispatchAction({
                             kind: 'remove_cargo',
                             commodityId: spawnItem,
                             qty: spawnQty,
@@ -777,7 +777,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'clear_cargo' })}
+                        onClick={() => dispatchAction({ kind: 'clear_cargo' })}
                         className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-rose-300 px-3 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
                         {isAr ? 'تفريغ' : 'Clear'}
@@ -799,7 +799,7 @@ export const SandboxPanel: React.FC<Props> = ({
                         <button
                           key={d}
                           disabled={!canControl}
-                          onClick={() => onAction({ kind: 'fast_forward', days: d })}
+                          onClick={() => dispatchAction({ kind: 'fast_forward', days: d })}
                           className="bg-sky-600/20 hover:bg-sky-600/35 disabled:opacity-30 text-sky-300 border border-sky-500/30 py-2 rounded-lg font-bold cursor-pointer"
                         >
                           +{d}d
@@ -807,7 +807,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       ))}
                       <button
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'jump_election_eve' })}
+                        onClick={() => dispatchAction({ kind: 'jump_election_eve' })}
                         className="bg-amber-600/20 hover:bg-amber-600/35 disabled:opacity-30 text-amber-300 border border-amber-500/30 py-2 rounded-lg font-bold cursor-pointer"
                       >
                         {isAr ? 'قبل الانتخابات' : 'Election Eve'}
@@ -835,42 +835,42 @@ export const SandboxPanel: React.FC<Props> = ({
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'trigger_raid', agency: 'police' })}
+                        onClick={() => dispatchAction({ kind: 'trigger_raid', agency: 'police' })}
                         className="bg-amber-950/60 hover:bg-amber-900/60 disabled:opacity-30 text-amber-300 border border-amber-500/40 py-2 rounded-lg font-bold cursor-pointer"
                       >
                         {isAr ? 'مداهمة شرطة' : 'Police Raid'}
                       </button>
                       <button
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'trigger_raid', agency: 'fbi' })}
+                        onClick={() => dispatchAction({ kind: 'trigger_raid', agency: 'fbi' })}
                         className="bg-rose-950/60 hover:bg-rose-900/60 disabled:opacity-30 text-rose-300 border border-rose-500/40 py-2 rounded-lg font-bold cursor-pointer"
                       >
                         {isAr ? 'مداهمة FBI' : 'FBI Raid'}
                       </button>
                       <button
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'trigger_trial', agency: 'police' })}
+                        onClick={() => dispatchAction({ kind: 'trigger_trial', agency: 'police' })}
                         className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-amber-200 py-2 rounded-lg font-bold cursor-pointer"
                       >
                         {isAr ? 'حجز قسم الشرطة' : 'Police Custody'}
                       </button>
                       <button
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'trigger_trial', agency: 'fbi' })}
+                        onClick={() => dispatchAction({ kind: 'trigger_trial', agency: 'fbi' })}
                         className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-rose-200 py-2 rounded-lg font-bold cursor-pointer"
                       >
                         {isAr ? 'محاكمة FBI' : 'FBI Federal Trial'}
                       </button>
                       <button
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'trigger_audit' })}
+                        onClick={() => dispatchAction({ kind: 'trigger_audit' })}
                         className="bg-purple-950/60 hover:bg-purple-900/60 disabled:opacity-30 text-purple-300 border border-purple-500/40 py-2 rounded-lg font-bold cursor-pointer"
                       >
                         {isAr ? 'تفتيش ضريبي' : 'Financial Audit'}
                       </button>
                       <button
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'trigger_election_now' })}
+                        onClick={() => dispatchAction({ kind: 'trigger_election_now' })}
                         className="bg-sky-950/60 hover:bg-sky-900/60 disabled:opacity-30 text-sky-300 border border-sky-500/40 py-2 rounded-lg font-bold cursor-pointer"
                       >
                         {isAr ? 'انتخابات الآن' : 'Election Now'}
@@ -1038,7 +1038,7 @@ export const SandboxPanel: React.FC<Props> = ({
                     <button
                       disabled={!canControl}
                       onClick={() =>
-                        onAction({
+                        dispatchAction({
                           kind: 'set_market_item',
                           commodityId: marketItem,
                           status: marketStatus,
@@ -1053,7 +1053,7 @@ export const SandboxPanel: React.FC<Props> = ({
 
                     <button
                       disabled={!canControl}
-                      onClick={() => onAction({ kind: 'clear_route_heat' })}
+                      onClick={() => dispatchAction({ kind: 'clear_route_heat' })}
                       className="w-full bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 py-1.5 rounded-lg font-semibold cursor-pointer"
                     >
                       {isAr ? 'تصفير حرارة كل المسارات (Route Heat)' : 'Reset All Route Heat'}
@@ -1099,7 +1099,7 @@ export const SandboxPanel: React.FC<Props> = ({
                         type="button"
                         disabled={!canControl}
                         onClick={() =>
-                          onAction({ kind: 'spawn_asset', typeId: assetType, tier: assetTier })
+                          dispatchAction({ kind: 'spawn_asset', typeId: assetType, tier: assetTier })
                         }
                         className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white py-1.5 rounded-lg font-bold cursor-pointer"
                       >
@@ -1108,7 +1108,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl || (state.assets?.length ?? 0) === 0}
-                        onClick={() => onAction({ kind: 'remove_last_asset' })}
+                        onClick={() => dispatchAction({ kind: 'remove_last_asset' })}
                         className="bg-rose-600/25 hover:bg-rose-600/40 disabled:opacity-30 text-rose-200 border border-rose-500/40 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
                         {isAr ? '- حذف آخر مصنع' : '- Remove Last'}
@@ -1116,7 +1116,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl || (state.assets?.length ?? 0) === 0}
-                        onClick={() => onAction({ kind: 'fill_assets_storage' })}
+                        onClick={() => dispatchAction({ kind: 'fill_assets_storage' })}
                         className="bg-sky-600/25 hover:bg-sky-600/40 disabled:opacity-30 text-sky-200 border border-sky-500/40 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
                         {isAr ? 'ملء المخازن' : 'Fill Storage'}
@@ -1124,7 +1124,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl || (state.assets?.length ?? 0) === 0}
-                        onClick={() => onAction({ kind: 'adjust_assets_heat', delta: -25 })}
+                        onClick={() => dispatchAction({ kind: 'adjust_assets_heat', delta: -25 })}
                         className="bg-emerald-600/20 hover:bg-emerald-600/35 disabled:opacity-30 text-emerald-300 border border-emerald-500/35 py-1.5 rounded-lg font-bold cursor-pointer font-mono"
                       >
                         {isAr ? '-25% حرارة' : '-25% Heat'}
@@ -1132,7 +1132,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl || (state.assets?.length ?? 0) === 0}
-                        onClick={() => onAction({ kind: 'adjust_assets_heat', delta: 25 })}
+                        onClick={() => dispatchAction({ kind: 'adjust_assets_heat', delta: 25 })}
                         className="bg-rose-600/25 hover:bg-rose-600/40 disabled:opacity-30 text-rose-200 border border-rose-500/40 py-1.5 rounded-lg font-bold cursor-pointer font-mono"
                       >
                         {isAr ? '+25% حرارة' : '+25% Heat'}
@@ -1140,7 +1140,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl || (state.assets?.length ?? 0) === 0}
-                        onClick={() => onAction({ kind: 'clear_assets' })}
+                        onClick={() => dispatchAction({ kind: 'clear_assets' })}
                         className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-rose-300 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
                         {isAr ? 'حذف الكل' : 'Clear Assets'}
@@ -1161,50 +1161,50 @@ export const SandboxPanel: React.FC<Props> = ({
                             {
                               label: isAr ? 'مخزن سلاح' : 'Armory',
                               val: `Lv.${ng.armoryLevel + 1}`,
-                              onMinus: () => onAction({ kind: 'adjust_gang', armoryDelta: -1 }),
-                              onPlus: () => onAction({ kind: 'adjust_gang', armoryDelta: 1 }),
+                              onMinus: () => dispatchAction({ kind: 'adjust_gang', armoryDelta: -1 }),
+                              onPlus: () => dispatchAction({ kind: 'adjust_gang', armoryDelta: 1 }),
                             },
                             {
                               label: isAr ? 'مخزن ذخيرة' : 'Ammo Depot',
                               val: `Lv.${ng.ammoDepotLevel + 1}`,
-                              onMinus: () => onAction({ kind: 'adjust_gang', ammoDepotDelta: -1 }),
-                              onPlus: () => onAction({ kind: 'adjust_gang', ammoDepotDelta: 1 }),
+                              onMinus: () => dispatchAction({ kind: 'adjust_gang', ammoDepotDelta: -1 }),
+                              onPlus: () => dispatchAction({ kind: 'adjust_gang', ammoDepotDelta: 1 }),
                             },
                             {
                               label: isAr ? 'عقيدة قتال' : 'Combat Doc',
                               val: `T${ng.enforcerTier}/4`,
-                              onMinus: () => onAction({ kind: 'adjust_gang', enforcerTierDelta: -1 }),
-                              onPlus: () => onAction({ kind: 'adjust_gang', enforcerTierDelta: 1 }),
+                              onMinus: () => dispatchAction({ kind: 'adjust_gang', enforcerTierDelta: -1 }),
+                              onPlus: () => dispatchAction({ kind: 'adjust_gang', enforcerTierDelta: 1 }),
                             },
                             {
                               label: isAr ? 'عقيدة توزيع' : 'Runner Doc',
                               val: `T${ng.runnerTier}/4`,
-                              onMinus: () => onAction({ kind: 'adjust_gang', runnerTierDelta: -1 }),
-                              onPlus: () => onAction({ kind: 'adjust_gang', runnerTierDelta: 1 }),
+                              onMinus: () => dispatchAction({ kind: 'adjust_gang', runnerTierDelta: -1 }),
+                              onPlus: () => dispatchAction({ kind: 'adjust_gang', runnerTierDelta: 1 }),
                             },
                             {
                               label: isAr ? 'مقاتلون R1' : 'Soldiers',
                               val: `×${ng.combatUnits.soldiers}`,
-                              onMinus: () => onAction({ kind: 'adjust_gang', combatRank: { id: 'soldiers', delta: -2 } }),
-                              onPlus: () => onAction({ kind: 'adjust_gang', combatRank: { id: 'soldiers', delta: 2 } }),
+                              onMinus: () => dispatchAction({ kind: 'adjust_gang', combatRank: { id: 'soldiers', delta: -2 } }),
+                              onPlus: () => dispatchAction({ kind: 'adjust_gang', combatRank: { id: 'soldiers', delta: 2 } }),
                             },
                             {
                               label: isAr ? 'قوات خاصة R4' : 'SpecOps',
                               val: `×${ng.combatUnits.specops}`,
-                              onMinus: () => onAction({ kind: 'adjust_gang', combatRank: { id: 'specops', delta: -1 } }),
-                              onPlus: () => onAction({ kind: 'adjust_gang', combatRank: { id: 'specops', delta: 1 } }),
+                              onMinus: () => dispatchAction({ kind: 'adjust_gang', combatRank: { id: 'specops', delta: -1 } }),
+                              onPlus: () => dispatchAction({ kind: 'adjust_gang', combatRank: { id: 'specops', delta: 1 } }),
                             },
                             {
                               label: isAr ? 'موزّعون R1' : 'Mules',
                               val: `×${ng.runnerUnits.mules}`,
-                              onMinus: () => onAction({ kind: 'adjust_gang', runnerRank: { id: 'mules', delta: -2 } }),
-                              onPlus: () => onAction({ kind: 'adjust_gang', runnerRank: { id: 'mules', delta: 2 } }),
+                              onMinus: () => dispatchAction({ kind: 'adjust_gang', runnerRank: { id: 'mules', delta: -2 } }),
+                              onPlus: () => dispatchAction({ kind: 'adjust_gang', runnerRank: { id: 'mules', delta: 2 } }),
                             },
                             {
                               label: isAr ? 'كابو R4' : 'Capos',
                               val: `×${ng.runnerUnits.capos}`,
-                              onMinus: () => onAction({ kind: 'adjust_gang', runnerRank: { id: 'capos', delta: -1 } }),
-                              onPlus: () => onAction({ kind: 'adjust_gang', runnerRank: { id: 'capos', delta: 1 } }),
+                              onMinus: () => dispatchAction({ kind: 'adjust_gang', runnerRank: { id: 'capos', delta: -1 } }),
+                              onPlus: () => dispatchAction({ kind: 'adjust_gang', runnerRank: { id: 'capos', delta: 1 } }),
                             },
                           ].map((g) => (
                             <div
@@ -1241,7 +1241,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'max_gang_gear' })}
+                        onClick={() => dispatchAction({ kind: 'max_gang_gear' })}
                         className="bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 font-bold py-2 rounded-lg cursor-pointer"
                       >
                         {isAr ? '+ أقصى عصابة وسلاح' : '+ Max Gang & Gear'}
@@ -1249,7 +1249,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'reset_gang_gear' })}
+                        onClick={() => dispatchAction({ kind: 'reset_gang_gear' })}
                         className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-rose-300 font-bold py-2 rounded-lg cursor-pointer"
                       >
                         {isAr ? '- تصفير العصابة' : '- Reset Gang'}
@@ -1257,7 +1257,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         disabled={!canControl}
                         onClick={() =>
-                          onAction({
+                          dispatchAction({
                             kind: 'become_godfather',
                             actorId: myActorId,
                             actorName: myActorName,
@@ -1269,7 +1269,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       </button>
                       <button
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'reset_decree_cooldown' })}
+                        onClick={() => dispatchAction({ kind: 'reset_decree_cooldown' })}
                         className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 font-bold py-2 rounded-lg cursor-pointer"
                       >
                         {isAr ? 'تصفير Cooldown' : 'Reset Decree CD'}
@@ -1290,7 +1290,7 @@ export const SandboxPanel: React.FC<Props> = ({
                         type="button"
                         disabled={!canControl}
                         onClick={() =>
-                          onAction({
+                          dispatchAction({
                             kind: 'set_game_mode',
                             gameMode: state.gameMode === 'domination' ? 'tycoon' : 'domination',
                           })
@@ -1304,7 +1304,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'boost_local_monopoly', commodityId: 'cocaine', delta: 40 })}
+                        onClick={() => dispatchAction({ kind: 'boost_local_monopoly', commodityId: 'cocaine', delta: 40 })}
                         className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-amber-500/40 text-amber-200 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
                         {isAr ? '+40% احتكار محلي' : '+40% Local Share'}
@@ -1312,7 +1312,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'set_council_legitimacy', legitimacy: 15 })}
+                        onClick={() => dispatchAction({ kind: 'set_council_legitimacy', legitimacy: 15 })}
                         className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-fuchsia-500/40 text-fuchsia-200 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
                         {isAr ? 'شرعية 15% (انقلاب)' : 'Legit 15% (Coup)'}
@@ -1320,7 +1320,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl || state.rivals.length === 0}
-                        onClick={() => onAction({ kind: 'spawn_war_ultimatum' })}
+                        onClick={() => dispatchAction({ kind: 'spawn_war_ultimatum' })}
                         className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-rose-500/40 text-rose-300 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
                         {isAr ? 'توليد إنذار حرب' : 'Spawn Ultimatum'}
@@ -1328,7 +1328,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'clear_warfare_cooldowns' })}
+                        onClick={() => dispatchAction({ kind: 'clear_warfare_cooldowns' })}
                         className="col-span-2 sm:col-span-2 bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-emerald-500/40 text-emerald-300 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
                         {isAr ? 'تصفير انتظار الغارات والعقوبات' : 'Clear Raid CD & Sanctions'}
@@ -1348,7 +1348,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'set_wanted', points: 0, identified: false, clearCooldowns: true })}
+                        onClick={() => dispatchAction({ kind: 'set_wanted', points: 0, identified: false, clearCooldowns: true })}
                         className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-emerald-500/40 text-emerald-300 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
                       >
                         0★ Ghost
@@ -1356,7 +1356,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'set_wanted', points: 700, identified: true, clearCooldowns: true })}
+                        onClick={() => dispatchAction({ kind: 'set_wanted', points: 700, identified: true, clearCooldowns: true })}
                         className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-amber-500/40 text-amber-300 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
                       >
                         3★ FBI (700)
@@ -1364,7 +1364,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'set_wanted', points: 2150, identified: true, clearCooldowns: true })}
+                        onClick={() => dispatchAction({ kind: 'set_wanted', points: 2150, identified: true, clearCooldowns: true })}
                         className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-rose-500/40 text-rose-300 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
                       >
                         5★ Interpol (2150)
@@ -1372,7 +1372,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'set_underworld_rep', score: -1350, clearCooldowns: true })}
+                        onClick={() => dispatchAction({ kind: 'set_underworld_rep', score: -1350, clearCooldowns: true })}
                         className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-rose-500/40 text-rose-300 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
                         Infamous (-1350)
@@ -1380,7 +1380,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'set_underworld_rep', score: 0, clearCooldowns: true })}
+                        onClick={() => dispatchAction({ kind: 'set_underworld_rep', score: 0, clearCooldowns: true })}
                         className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-zinc-700 text-zinc-200 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
                         Unmarked (0)
@@ -1388,7 +1388,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'set_underworld_rep', score: 1350, clearCooldowns: true })}
+                        onClick={() => dispatchAction({ kind: 'set_underworld_rep', score: 1350, clearCooldowns: true })}
                         className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-emerald-500/40 text-emerald-300 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
                         Untouchable (+1350)
@@ -1398,7 +1398,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'spawn_kompromat', agency: 'fbi', tier: 3 })}
+                        onClick={() => dispatchAction({ kind: 'spawn_kompromat', agency: 'fbi', tier: 3 })}
                         className="bg-amber-600/20 hover:bg-amber-600/35 disabled:opacity-30 border border-amber-500/45 text-amber-200 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
                         {isAr ? '+ ملف ابتزاز FBI T3' : '+ Spawn FBI T3 File'}
@@ -1406,7 +1406,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <button
                         type="button"
                         disabled={!canControl}
-                        onClick={() => onAction({ kind: 'refresh_bulk_tenders' })}
+                        onClick={() => dispatchAction({ kind: 'refresh_bulk_tenders' })}
                         className="bg-fuchsia-600/20 hover:bg-fuchsia-600/35 disabled:opacity-30 border border-fuchsia-500/45 text-fuchsia-200 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
                         {isAr ? 'توليد حاويات كارتيل' : 'Spawn Bulk Tenders'}
@@ -1517,7 +1517,7 @@ export const SandboxPanel: React.FC<Props> = ({
                         <button
                           key={pr.id}
                           disabled={!canControl}
-                          onClick={() => onAction({ kind: 'apply_preset', presetId: pr.id })}
+                          onClick={() => dispatchAction({ kind: 'apply_preset', presetId: pr.id })}
                           className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-zinc-700 text-zinc-100 py-2 px-2.5 rounded-lg font-semibold cursor-pointer text-start"
                         >
                           {isAr ? pr.ar : pr.en}

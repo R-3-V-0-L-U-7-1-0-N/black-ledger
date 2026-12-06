@@ -377,10 +377,10 @@ export function raidRivalFacility(
   const g = normalizeGangState(state.gang);
   const deployment = computeCombatDeployment(state);
   const basePlayerFp = deployment.totalFirepower;
-  // P2-02 Fix: Match combat.ts jammed threshold (condition <= 10 is JAMMED!) & bound RPG demolition bonus to ready launchers
+  // C2-06 Fix: Enforce ammoPerFight (2 rockets/launcher) & condition > 10 so 1 lone rocket cannot grant +35% demolition bonus!
   const rpgReadyCount =
     deployment.canUseHeavy && (g.arsenal.rpg_7?.condition ?? 0) > 10
-      ? Math.min(g.arsenal.rpg_7?.qty ?? 0, g.arsenal.rpg_7?.ammo ?? 0)
+      ? Math.min(g.arsenal.rpg_7?.qty ?? 0, Math.floor((g.arsenal.rpg_7?.ammo ?? 0) / 2))
       : 0;
   const hasRpg = rpgReadyCount > 0;
 
@@ -820,16 +820,14 @@ export function demandSyndicateCapitulation(
   const don = world.dons[targetRivalId];
   if (!don) return state;
 
+  const wf = normalizeWarfareState(state.warfare);
+  // C2-01 [P0] Anti-Exploit: Block Day-1 remote 7-Don wipe! Must dismantle ALL active rival facilities first (activeSites === 0) AND respect raidCooldownUntil!
+  if (state.day < wf.raidCooldownUntil) return state;
   const playerFp = getActiveFirepower(state);
   const activeSites = don.assets.filter((a) => a.sealedDaysLeft <= 0).length;
   const eligible =
-    (activeSites === 0 && playerFp >= Math.max(120, Math.round(don.firepower * 1.5))) ||
-    (activeSites <= 1 &&
-      playerFp >= Math.max(150, Math.round(don.firepower * WARFARE_CONFIG.capitulationPowerRatio)) &&
-      don.netWorth <= WARFARE_CONFIG.capitulationMaxRivalNw);
+    activeSites === 0 && playerFp >= Math.max(120, Math.round(don.firepower * 1.5));
   if (!eligible) return state;
-
-  const wf = normalizeWarfareState(state.warfare);
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const sanctionedTarget = isActorCouncilSanctioned(state.council, targetRivalId, state.day);
   const hasJustCause =
@@ -855,9 +853,17 @@ export function demandSyndicateCapitulation(
     ),
     warfare: {
       ...wf,
+      raidCooldownUntil: state.day + WARFARE_CONFIG.raidCooldownDays,
       sanctionedUntilDay: nextSanctionedUntil,
     },
   };
+  withSpoils = addWantedPoints(withSpoils, Math.round(45 * diff.wantedGainMult), {
+    identifyOnAdd: true,
+    frontCoverApplies: false,
+    godfatherApplies: true,
+    actorId,
+    agency: 'fbi',
+  });
   if (brokePax) {
     withSpoils = shiftUnderworldRep(
       withSpoils,

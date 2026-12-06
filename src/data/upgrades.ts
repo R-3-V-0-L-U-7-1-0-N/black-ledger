@@ -227,10 +227,10 @@ export const DURATION_CONFIGS: Record<
 };
 
 export const CD_OPTIONS = [
-  { termDays: 30, rate: 0.03, labelAr: 'وديعة 30 يوم (3%)', labelEn: '30-Day CD (3%)' },
+  { termDays: 30, rate: 0.015, labelAr: 'وديعة 30 يوم (1.5%)', labelEn: '30-Day CD (1.5%)' },
   { termDays: 90, rate: 0.06, labelAr: 'وديعة 90 يوم (6%)', labelEn: '90-Day CD (6%)' },
   { termDays: 180, rate: 0.1, labelAr: 'وديعة 180 يوم (10%)', labelEn: '180-Day CD (10%)' },
-  { termDays: 365, rate: 0.18, labelAr: 'وديعة سنة (18%)', labelEn: '1-Year CD (18%)' },
+  { termDays: 365, rate: 0.28, labelAr: 'وديعة سنة (28%)', labelEn: '1-Year CD (28%)' },
 ];
 
 export const BANK_CONSTANTS = {
@@ -238,7 +238,7 @@ export const BANK_CONSTANTS = {
   bondEarlyPenalty: 0.12,
   govBondMonthlyCoupon: 0.012,
   corpBondMonthlyCoupon: 0.028,
-  corpBondDefaultChance: 0.04,
+  corpBondDefaultChance: 0.015,
   offshoreUnlockCost: 50000,
   offshoreDepositFee: 0.08, // Base 8% (Front Lv.1-2); drops to 6% (Lv.3-4) & 4% (Lv.5-6)
   offshoreWithdrawFee: 0.02, // 2% repatriation fee back into Checking

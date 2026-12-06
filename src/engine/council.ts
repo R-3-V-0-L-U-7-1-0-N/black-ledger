@@ -428,7 +428,8 @@ export function processRivalsAndCouncilTurn(
     const coup = evaluateCouncilCoup(nextCouncil, nextRivals);
     if (coup.triggered) {
       nextCouncil.electionPending = true;
-      nextCouncil.electionDeadlineTs = Date.now() + ELECTION_WINDOW_SECONDS * 1000;
+      // C2-03 Determinism Fix: Keep pure engine deterministic (null deadline; ElectionModal & MP Server stamp wall-clock deadlines!)
+      nextCouncil.electionDeadlineTs = null;
       nextCouncil.legitimacy = 45;
       logs.push({
         type: 'danger',
@@ -446,7 +447,7 @@ export function processRivalsAndCouncilTurn(
       nextCouncil.godfatherNameEn = 'You (Boss)';
     } else {
       nextCouncil.electionPending = true;
-      nextCouncil.electionDeadlineTs = Date.now() + ELECTION_WINDOW_SECONDS * 1000;
+      nextCouncil.electionDeadlineTs = null;
       logs.push({
         type: 'info',
         ar: `حان موعد انتخابات مجلس العرّاب الشهرية (${ELECTION_WINDOW_SECONDS} ثوانٍ للتصويت)!`,

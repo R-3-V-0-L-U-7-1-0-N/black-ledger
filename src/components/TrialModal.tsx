@@ -297,6 +297,13 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
                 </div>
               </div>
 
+              {state.rivals.length === 0 ? (
+                <div className="text-[11px] text-zinc-400 bg-zinc-900/80 border border-zinc-800 rounded-lg px-2.5 py-2">
+                  {isAr
+                    ? 'لا يوجد منافسون أحياء في المجلس للوشاية بهم.'
+                    : 'No active Council rivals remaining to flip on.'}
+                </div>
+              ) : (
               <div className="flex flex-col sm:flex-row gap-2 pt-1">
                 <select
                   value={effectiveFlipTarget}
@@ -334,6 +341,7 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
                     : 'Flip Rival'}
                 </button>
               </div>
+              )}
             </div>
           </div>
         )}

@@ -1836,7 +1836,7 @@ export function resolveTrialChoice(
       90,
       'براءة فيدرالية أمام محكمة الـ FBI',
       'Federal Trial Acquittal against FBI',
-      { actorId }
+      { actorId, milestoneKey: `fed_acq_w${Math.floor(state.day / 7)}` }
     );
     const feeDescAr =
       paidFee > 0 && unpaidDebt > 0

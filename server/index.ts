@@ -216,11 +216,15 @@ const MAX_SOCKETS_PER_IP = 16;
 const AUTH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const TOKEN_ROTATION_GRACE_MS = 15_000;
 const TRUST_PROXY = process.env.TRUST_PROXY === 'true' || Boolean(process.env.RENDER);
+const TRUST_PROXY_HOPS = Math.max(
+  1,
+  Math.min(5, Math.floor(Number(process.env.TRUST_PROXY_HOPS) || 1))
+);
 
 function getClientIp(socket: {
   handshake: { headers: Record<string, unknown>; address?: string };
 }): string {
-  // P3-03 Security: Only trust X-Forwarded-For when explicitly behind a trusted reverse proxy (e.g. Render)
+  // S3-07 + P3-03 Security: Respect configured TRUST_PROXY_HOPS when behind Render/CDN reverse proxies
   if (TRUST_PROXY) {
     const xff = socket.handshake.headers['x-forwarded-for'];
     if (typeof xff === 'string' && xff.trim()) {
@@ -229,7 +233,8 @@ function getClientIp(socket: {
         .map((s) => s.trim())
         .filter(Boolean);
       if (parts.length > 0) {
-        return parts[parts.length - 1].slice(0, 64);
+        const idx = Math.max(0, parts.length - TRUST_PROXY_HOPS);
+        return parts[idx].slice(0, 64);
       }
     }
   }
@@ -361,6 +366,7 @@ interface PlayerSlot {
   authTokenExpiresAt: number;
   prevAuthTokenHash?: string;
   prevAuthTokenGraceUntil?: number;
+  lastActionSeq?: number;
   lastIpHash?: string;
   socketId: string;
   connected: boolean;
@@ -657,6 +663,37 @@ function syncSharedEconomyToPlayers(room: Room) {
   }
 }
 
+/**
+ * S3-02 [P0] Fix: Propagate same-city stock & demand consumption across co-located human players
+ * so N players in the same city cannot buy N× the city's daily street supply!
+ */
+function syncCityMarketDeltaToOthers(
+  room: Room,
+  actorId: string,
+  cityId: string,
+  commodityId: string,
+  stockConsumed: number,
+  demandConsumed: number
+) {
+  if (stockConsumed <= 0 && demandConsumed <= 0) return;
+  for (const other of Object.values(room.players)) {
+    if (other.playerId === actorId || other.state.cityId !== cityId) continue;
+    const entry = other.state.prices?.[commodityId];
+    if (!entry) continue;
+    other.state = {
+      ...other.state,
+      prices: {
+        ...other.state.prices,
+        [commodityId]: {
+          ...entry,
+          stock: Math.max(0, (entry.stock ?? 0) - stockConsumed),
+          demand: Math.max(0, (entry.demand ?? 0) - demandConsumed),
+        },
+      },
+    };
+  }
+}
+
 function syncRoomCouncilToPlayers(room: Room) {
   const daysToElection = Math.max(0, room.council.nextElectionDay - room.day);
   const cooldownRemaining = Math.max(0, room.council.decreeCooldownUntil - room.day);
@@ -667,6 +704,7 @@ function syncRoomCouncilToPlayers(room: Room) {
       ...p.state,
       saturation: room.sharedSaturation,
       thirst: room.sharedThirst,
+      ...(room.sharedMarketControl ? { marketControl: room.sharedMarketControl } : {}),
       wholesaleListings: room.sharedWholesaleListings,
       mapEvents: room.sharedMapEvents || [],
       council: {
@@ -749,8 +787,15 @@ function broadcastRoom(room: Room) {
       myName: p.name,
       leaderboard: playerLeaderboard,
       chatMessages: room.chatMessages,
-      // P3-07 Security: Redact raw prngState & seed on non-sandbox rooms so clients cannot run a 100% RNG Oracle!
-      myState: room.sandbox ? p.state : { ...p.state, prngState: 0, seed: 0 },
+      // P3-07 + S3-03 Security: Redact prngState/seed on non-sandbox rooms AND strip rival human origAvgCost from wholesaleListings!
+      myState: (() => {
+        const redactedLots = (p.state.wholesaleListings || []).map((l) =>
+          l.isHuman && l.sellerId !== p.playerId ? { ...l, origAvgCost: undefined } : l
+        );
+        return room.sandbox
+          ? { ...p.state, wholesaleListings: redactedLots }
+          : { ...p.state, prngState: 0, seed: 0, wholesaleListings: redactedLots };
+      })(),
       myReady: p.ready,
       myInTransitOrCustody:
         Boolean(p.inTransit) || (p.inCustodyDaysLeft ?? 0) > 0,
@@ -968,6 +1013,9 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
 
     p.state.saturation = room.sharedSaturation;
     p.state.thirst = room.sharedThirst;
+    if (room.sharedMarketControl) {
+      p.state.marketControl = room.sharedMarketControl;
+    }
     p.state.wholesaleListings = room.sharedWholesaleListings;
     p.state.mapEvents = room.sharedMapEvents || [];
     p.state.council = {
@@ -991,6 +1039,9 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
 
     room.sharedSaturation = p.state.saturation;
     room.sharedThirst = p.state.thirst || room.sharedThirst;
+    if (p.state.marketControl) {
+      room.sharedMarketControl = p.state.marketControl;
+    }
     room.sharedWholesaleListings = p.state.wholesaleListings || [];
     if (idx === 0) {
       room.sharedMapEvents = p.state.mapEvents || [];
@@ -1001,6 +1052,7 @@ function tryAdvanceRoomTurn(room: Room, force: boolean = false): boolean {
       p.inCustodyDaysLeft = 0;
       p.ready = false;
       purgePlayerListings(room, p.playerId);
+      clearGhostGodfather(room, p.playerId);
     } else if (p.state.activeRaid || p.state.activeTrial) {
       p.ready = false;
     } else {
@@ -1126,6 +1178,11 @@ setInterval(() => {
 
 io.on('connection', (socket) => {
   const clientIp = getClientIp(socket);
+  if (!allowRate(clientIp, 'connect', 45, 60_000)) {
+    socket.emit('room_error', 'محاولات اتصال كثيرة جدًا / Too many connection attempts');
+    socket.disconnect(true);
+    return;
+  }
   const ipCount = (activeSocketsByIp.get(clientIp) ?? 0) + 1;
   if (ipCount > MAX_SOCKETS_PER_IP) {
     socket.emit('room_error', 'اتصالات كثيرة جدًا من نفس العنوان / Too many concurrent connections');
@@ -1136,225 +1193,287 @@ io.on('connection', (socket) => {
   console.log(`[+] Connected: ${socket.id}`);
 
   socket.on('create_room', async (raw: unknown) => {
-      const {
-        playerName,
-        durationMode,
-        difficulty,
-        sandbox,
-        sandboxPolicy,
-        playerId,
-        password,
-      } = asRecord(raw);
-      if (!allowRate(clientIp, 'create_room', 5, 60_000)) {
-        socket.emit('room_error', 'طلبات كثيرة جدًا، حاول بعد لحظة / Too many requests');
-        return;
-      }
-      if (Object.keys(rooms).length >= MAX_ROOMS) {
-        socket.emit('room_error', 'السيرفر ممتلئ حاليًا / Server room limit reached');
-        return;
-      }
+      try {
+        const {
+          playerName,
+          durationMode,
+          difficulty,
+          sandbox,
+          sandboxPolicy,
+          playerId,
+          password,
+        } = asRecord(raw);
+        if (!allowRate(clientIp, 'create_room', 5, 60_000)) {
+          socket.emit('room_error', 'طلبات كثيرة جدًا، حاول بعد لحظة / Too many requests');
+          return;
+        }
+        if (Object.keys(rooms).length >= MAX_ROOMS) {
+          socket.emit('room_error', 'السيرفر ممتلئ حاليًا / Server room limit reached');
+          return;
+        }
 
-      const cleanName = cleanStr(playerName, 24);
-      if (!cleanName) {
-        socket.emit('room_error', 'يجب إدخال اسم مستعار / Nickname is required');
-        return;
-      }
+        const cleanName = cleanStr(playerName, 24);
+        if (!cleanName) {
+          socket.emit('room_error', 'يجب إدخال اسم مستعار / Nickname is required');
+          return;
+        }
 
-      const code = generateRoomCode();
-      const pid = cleanStr(playerId, 48) || generateFallbackPlayerId();
-      const authToken = generateAuthToken();
-      const seed = Math.floor(Date.now() % 1000000);
-      const roomDiff = sanitizeDifficulty(difficulty);
-      const roomDur = sanitizeDuration(durationMode);
-      const initial = createInitialState(roomDur, seed, roomDiff);
+        const pid = cleanStr(playerId, 48) || generateFallbackPlayerId();
+        const authToken = generateAuthToken();
+        // S3-04 Fix: Cryptographically random 31-bit room seed instead of predictable Date.now() % 1e6
+        const seed = crypto.randomInt(1, 2_147_483_647);
+        const roomDiff = sanitizeDifficulty(difficulty);
+        const roomDur = sanitizeDuration(durationMode);
+        const initial = createInitialState(roomDur, seed, roomDiff);
 
-      const cleanPassword = cleanStr(password, 32);
-      const passwordSalt = cleanPassword ? crypto.randomBytes(16).toString('hex') : null;
-      const passwordHash =
-        cleanPassword && passwordSalt ? await hashRoomPasswordAsync(cleanPassword, passwordSalt) : null;
-      const ipBanSalt = crypto.randomBytes(12).toString('hex');
+        const cleanPassword = cleanStr(password, 32);
+        const passwordSalt = cleanPassword ? crypto.randomBytes(16).toString('hex') : null;
+        const passwordHash =
+          cleanPassword && passwordSalt ? await hashRoomPasswordAsync(cleanPassword, passwordSalt) : null;
 
-      const room: Room = {
-        code,
-        hostPlayerId: pid,
-        adminPlayerIds: [],
-        isLocked: false,
-        passwordSalt,
-        passwordHash,
-        kickedPlayerIds: [],
-        ipBanSalt,
-        kickedIpHashes: [],
-        durationMode: roomDur,
-        difficulty: roomDiff,
-        sandbox: Boolean(sandbox),
-        sandboxPolicy: sandboxPolicy === 'host_gm' ? 'host_gm' : 'open',
-        seed,
-        prngState: initial.prngState,
-        day: 1,
-        sharedSaturation: initial.saturation,
-        sharedThirst: initial.thirst || {},
-        sharedMarketControl: initial.marketControl,
-        sharedWholesaleListings: initial.wholesaleListings || [],
-        sharedMapEvents: initial.mapEvents || [],
-        rivals: initial.rivals,
-        council: createInitialCouncil(),
-        electionVotes: {},
-        electionTimer: null,
-        chatMessages: [],
-        players: {
-          [pid]: {
-            playerId: pid,
-            authTokenHash: hashAuthToken(authToken),
-            authTokenExpiresAt: Date.now() + AUTH_TOKEN_TTL_MS,
-            lastIpHash: hashClientIp(clientIp, ipBanSalt),
-            socketId: socket.id,
-            connected: true,
-            disconnectedAt: null,
-            name: cleanName,
-            ready: false,
-            autoVoteMode: 'manual',
-            pendingTravel: null,
-            bribedRivals: [],
-            rivalRelations: Object.fromEntries(initial.rivals.map((r) => [r.id, r.relation])),
-            state: initial,
+        // S3-01 [P0] Re-verify room limit & socket liveness AFTER async scrypt to close TOCTOU race!
+        if (!socket.connected) return;
+        if (Object.keys(rooms).length >= MAX_ROOMS) {
+          socket.emit('room_error', 'السيرفر ممتلئ حاليًا / Server room limit reached');
+          return;
+        }
+        const code = generateRoomCode();
+        const ipBanSalt = crypto.randomBytes(12).toString('hex');
+
+        const room: Room = {
+          code,
+          hostPlayerId: pid,
+          adminPlayerIds: [],
+          isLocked: false,
+          passwordSalt,
+          passwordHash,
+          kickedPlayerIds: [],
+          ipBanSalt,
+          kickedIpHashes: [],
+          durationMode: roomDur,
+          difficulty: roomDiff,
+          sandbox: Boolean(sandbox),
+          sandboxPolicy: sandboxPolicy === 'host_gm' ? 'host_gm' : 'open',
+          seed,
+          prngState: initial.prngState,
+          day: 1,
+          sharedSaturation: initial.saturation,
+          sharedThirst: initial.thirst || {},
+          sharedMarketControl: initial.marketControl,
+          sharedWholesaleListings: initial.wholesaleListings || [],
+          sharedMapEvents: initial.mapEvents || [],
+          rivals: initial.rivals,
+          council: createInitialCouncil(),
+          electionVotes: {},
+          electionTimer: null,
+          chatMessages: [],
+          players: {
+            [pid]: {
+              playerId: pid,
+              authTokenHash: hashAuthToken(authToken),
+              authTokenExpiresAt: Date.now() + AUTH_TOKEN_TTL_MS,
+              lastActionSeq: 0,
+              lastIpHash: hashClientIp(clientIp, ipBanSalt),
+              socketId: socket.id,
+              connected: true,
+              disconnectedAt: null,
+              name: cleanName,
+              ready: false,
+              autoVoteMode: 'manual',
+              pendingTravel: null,
+              bribedRivals: [],
+              rivalRelations: Object.fromEntries(initial.rivals.map((r) => [r.id, r.relation])),
+              state: initial,
+            },
           },
-        },
-      };
+        };
 
-      syncRoomCouncilToPlayers(room);
-      rooms[code] = room;
-      persistRoom(room);
-      socket.join(code);
-      socket.emit('session_auth', { code, playerId: pid, authToken });
-      broadcastRoom(room);
+        syncRoomCouncilToPlayers(room);
+        rooms[code] = room;
+        persistRoom(room);
+        socket.join(code);
+        socket.emit('session_auth', { code, playerId: pid, authToken });
+        broadcastRoom(room);
+      } catch (err) {
+        console.error('[Server] create_room error:', err);
+        socket.emit('room_error', 'تعذّر إنشاء الغرفة / Failed to create room');
+      }
     }
   );
 
   socket.on('join_room', async (raw: unknown) => {
-      const { code, playerName, playerId, authToken, password } = asRecord(raw);
-      if (!allowRate(clientIp, 'join_room', 10, 60_000)) {
-        socket.emit('room_error', 'طلبات كثيرة جدًا / Too many join attempts');
-        return;
-      }
-
-      const cleanName = cleanStr(playerName, 24);
-      if (!cleanName) {
-        socket.emit('room_error', 'يجب إدخال اسم مستعار / Nickname is required');
-        return;
-      }
-
-      const cleanCode = cleanStr(code, 12).toUpperCase();
-      const room = rooms[cleanCode];
-      if (!room) {
-        socket.emit('room_error', 'الغرفة غير موجودة / Room not found');
-        return;
-      }
-
-      let pid = cleanStr(playerId, 48) || generateFallbackPlayerId();
-
-      if (room.players[pid]) {
-        const existing = room.players[pid];
-        if (verifySlotToken(existing, typeof authToken === 'string' ? authToken : undefined)) {
-          const rotatedToken = generateAuthToken();
-          existing.prevAuthTokenHash = existing.authTokenHash;
-          existing.prevAuthTokenGraceUntil = Date.now() + TOKEN_ROTATION_GRACE_MS;
-          existing.authTokenHash = hashAuthToken(rotatedToken);
-          existing.authTokenExpiresAt = Date.now() + AUTH_TOKEN_TTL_MS;
-          if (existing.socketId && existing.socketId !== socket.id) {
-            io.sockets.sockets.get(existing.socketId)?.leave(cleanCode);
-          }
-          existing.socketId = socket.id;
-          existing.connected = true;
-          existing.disconnectedAt = null;
-          existing.name = cleanName;
-          socket.join(cleanCode);
-          socket.emit('session_auth', { code: cleanCode, playerId: pid, authToken: rotatedToken });
-          syncRoomCouncilToPlayers(room);
-          persistRoom(room);
-          broadcastRoom(room);
+      try {
+        const { code, playerName, playerId, authToken, password } = asRecord(raw);
+        if (!allowRate(clientIp, 'join_room', 20, 60_000)) {
+          socket.emit('room_error', 'طلبات كثيرة جدًا / Too many join attempts');
           return;
         }
-        // Prevent taking over an existing playerId without valid token
-        pid = generateFallbackPlayerId();
-      }
 
-      const ipSalt = room.ipBanSalt || room.code;
-      const joinerIpHash = hashClientIp(clientIp, ipSalt);
-      if (
-        (room.kickedPlayerIds || []).includes(pid) ||
-        (room.kickedIpHashes || []).includes(joinerIpHash)
-      ) {
-        socket.emit('room_error', 'تم طردك من هذه الغرفة / You were kicked from this room');
-        return;
-      }
-      if (room.isLocked) {
-        socket.emit('room_error', 'الغرفة مغلقة ولا تقبل لاعبين جدد / Room is locked');
-        return;
-      }
-      if (!(await verifyRoomPasswordAsync(room, typeof password === 'string' ? password : undefined))) {
-        socket.emit('room_error', 'كلمة سر الغرفة غير صحيحة / Incorrect room password');
-        return;
-      }
-      if (Object.keys(room.players).length >= MAX_PLAYERS_PER_ROOM) {
-        socket.emit('room_error', 'الغرفة ممتلئة / Room is full');
-        return;
-      }
+        const cleanName = cleanStr(playerName, 24);
+        if (!cleanName) {
+          socket.emit('room_error', 'يجب إدخال اسم مستعار / Nickname is required');
+          return;
+        }
 
-      const initial = createInitialState(
-        room.durationMode,
-        room.seed + Object.keys(room.players).length * 17,
-        room.difficulty
-      );
-      initial.day = room.day;
-      initial.saturation = room.sharedSaturation;
-      initial.thirst = room.sharedThirst;
-      initial.wholesaleListings = room.sharedWholesaleListings;
-      initial.mapEvents = room.sharedMapEvents || [];
-      if (room.day > 1) {
-        const liveGen = generateCityPrices(
-          initial.cityId,
-          room.sharedSaturation,
-          null,
-          initial.prngState,
-          room.difficulty,
-          false,
-          room.sharedThirst,
-          room.sharedMapEvents || [],
-          initial.gang,
-          initial.reputation?.rank ?? 1
+        const cleanCode = cleanStr(code, 12).toUpperCase();
+        const room = rooms[cleanCode];
+        if (!room) {
+          socket.emit('room_error', 'الغرفة غير موجودة / Room not found');
+          return;
+        }
+
+        let pid = cleanStr(playerId, 48) || generateFallbackPlayerId();
+
+        if (room.players[pid]) {
+          const existing = room.players[pid];
+          if (verifySlotToken(existing, typeof authToken === 'string' ? authToken : undefined)) {
+            const nameTakenByOther = Object.values(room.players).some(
+              (pl) => pl.playerId !== pid && pl.name.toLowerCase() === cleanName.toLowerCase()
+            );
+            const rotatedToken = generateAuthToken();
+            existing.prevAuthTokenHash = existing.authTokenHash;
+            existing.prevAuthTokenGraceUntil = Date.now() + TOKEN_ROTATION_GRACE_MS;
+            existing.authTokenHash = hashAuthToken(rotatedToken);
+            existing.authTokenExpiresAt = Date.now() + AUTH_TOKEN_TTL_MS;
+            if (existing.socketId && existing.socketId !== socket.id) {
+              io.sockets.sockets.get(existing.socketId)?.leave(cleanCode);
+            }
+            existing.socketId = socket.id;
+            existing.connected = true;
+            existing.disconnectedAt = null;
+            if (!nameTakenByOther) existing.name = cleanName;
+            socket.join(cleanCode);
+            socket.emit('session_auth', { code: cleanCode, playerId: pid, authToken: rotatedToken });
+            syncRoomCouncilToPlayers(room);
+            persistRoom(room);
+            broadcastRoom(room);
+            return;
+          }
+          // Prevent taking over an existing playerId without valid token
+          pid = generateFallbackPlayerId();
+        }
+
+        const ipSalt = room.ipBanSalt || room.code;
+        const joinerIpHash = hashClientIp(clientIp, ipSalt);
+        if (
+          (room.kickedPlayerIds || []).includes(pid) ||
+          (room.kickedIpHashes || []).includes(joinerIpHash)
+        ) {
+          socket.emit('room_error', 'تم طردك من هذه الغرفة / You were kicked from this room');
+          return;
+        }
+        if (room.isLocked) {
+          socket.emit('room_error', 'الغرفة مغلقة ولا تقبل لاعبين جدد / Room is locked');
+          return;
+        }
+        if (
+          Object.values(room.players).some(
+            (pl) => pl.name.toLowerCase() === cleanName.toLowerCase()
+          )
+        ) {
+          socket.emit('room_error', 'هذا الاسم مستخدم بالفعل في الغرفة / Nickname is already taken in this room');
+          return;
+        }
+        if (!(await verifyRoomPasswordAsync(room, typeof password === 'string' ? password : undefined))) {
+          socket.emit('room_error', 'كلمة سر الغرفة غير صحيحة / Incorrect room password');
+          return;
+        }
+
+        // S3-01 [P0] Re-verify room existence, lock, ban, nickname uniqueness & player cap AFTER async scrypt!
+        if (!socket.connected || rooms[cleanCode] !== room) {
+          socket.emit('room_error', 'الغرفة غير موجودة / Room not found');
+          return;
+        }
+        if (
+          (room.kickedPlayerIds || []).includes(pid) ||
+          (room.kickedIpHashes || []).includes(joinerIpHash)
+        ) {
+          socket.emit('room_error', 'تم طردك من هذه الغرفة / You were kicked from this room');
+          return;
+        }
+        if (room.isLocked) {
+          socket.emit('room_error', 'الغرفة مغلقة ولا تقبل لاعبين جدد / Room is locked');
+          return;
+        }
+        if (
+          Object.values(room.players).some(
+            (pl) => pl.name.toLowerCase() === cleanName.toLowerCase()
+          )
+        ) {
+          socket.emit('room_error', 'هذا الاسم مستخدم بالفعل في الغرفة / Nickname is already taken in this room');
+          return;
+        }
+        if (room.players[pid]) {
+          pid = generateFallbackPlayerId();
+        }
+        if (Object.keys(room.players).length >= MAX_PLAYERS_PER_ROOM) {
+          socket.emit('room_error', 'الغرفة ممتلئة / Room is full');
+          return;
+        }
+
+        const initial = createInitialState(
+          room.durationMode,
+          room.seed + Object.keys(room.players).length * 17,
+          room.difficulty
         );
-        initial.prices = liveGen.prices;
-        initial.prngState = liveGen.nextPrng;
+        initial.day = room.day;
+        initial.saturation = room.sharedSaturation;
+        initial.thirst = room.sharedThirst;
+        if (room.sharedMarketControl) {
+          initial.marketControl = room.sharedMarketControl;
+        }
+        initial.wholesaleListings = room.sharedWholesaleListings;
+        initial.mapEvents = room.sharedMapEvents || [];
+        if (room.day > 1) {
+          const liveGen = generateCityPrices(
+            initial.cityId,
+            room.sharedSaturation,
+            null,
+            initial.prngState,
+            room.difficulty,
+            false,
+            room.sharedThirst,
+            room.sharedMapEvents || [],
+            initial.gang,
+            initial.reputation?.rank ?? 1
+          );
+          initial.prices = liveGen.prices;
+          initial.prngState = liveGen.nextPrng;
+        }
+
+        const newAuthToken = generateAuthToken();
+        room.players[pid] = {
+          playerId: pid,
+          authTokenHash: hashAuthToken(newAuthToken),
+          authTokenExpiresAt: Date.now() + AUTH_TOKEN_TTL_MS,
+          lastActionSeq: 0,
+          lastIpHash: joinerIpHash,
+          socketId: socket.id,
+          connected: true,
+          disconnectedAt: null,
+          name: cleanName,
+          ready: false,
+          autoVoteMode: 'manual',
+          pendingTravel: null,
+          inTransit: null,
+          bribedRivals: [],
+          rivalRelations: Object.fromEntries(room.rivals.map((r) => [r.id, r.relation])),
+          state: initial,
+        };
+
+        if (room.council.electionPending) {
+          room.council.candidates = buildElectionCandidates(room);
+        }
+        syncRoomCouncilToPlayers(room);
+        persistRoom(room);
+
+        socket.join(cleanCode);
+        socket.emit('session_auth', { code: cleanCode, playerId: pid, authToken: newAuthToken });
+        broadcastRoom(room);
+      } catch (err) {
+        console.error('[Server] join_room error:', err);
+        socket.emit('room_error', 'تعذّر الانضمام للغرفة / Failed to join room');
       }
-
-      const newAuthToken = generateAuthToken();
-      room.players[pid] = {
-        playerId: pid,
-        authTokenHash: hashAuthToken(newAuthToken),
-        authTokenExpiresAt: Date.now() + AUTH_TOKEN_TTL_MS,
-        lastIpHash: joinerIpHash,
-        socketId: socket.id,
-        connected: true,
-        disconnectedAt: null,
-        name: cleanName,
-        ready: false,
-        autoVoteMode: 'manual',
-        pendingTravel: null,
-        inTransit: null,
-        bribedRivals: [],
-        rivalRelations: Object.fromEntries(room.rivals.map((r) => [r.id, r.relation])),
-        state: initial,
-      };
-
-      if (room.council.electionPending) {
-        room.council.candidates = buildElectionCandidates(room);
-      }
-      syncRoomCouncilToPlayers(room);
-      persistRoom(room);
-
-      socket.join(cleanCode);
-      socket.emit('session_auth', { code: cleanCode, playerId: pid, authToken: newAuthToken });
-      broadcastRoom(room);
     }
   );
 
@@ -1466,7 +1585,8 @@ io.on('connection', (socket) => {
   );
 
   socket.on('player_action', async (raw: unknown) => {
-      const { code, type, payload, playerId, authToken } = asRecord(raw);
+      try {
+      const { code, type, payload, playerId, authToken, actionSeq } = asRecord(raw);
       if (!allowRate(clientIp, 'player_action', 45, 10_000)) return;
       if (typeof type !== 'string' || !type) return;
       const room = rooms[cleanStr(code, 12).toUpperCase()];
@@ -1475,6 +1595,14 @@ io.on('connection', (socket) => {
       if (!slot) {
         socket.emit('room_error', 'جلسة غير صالحة / Invalid session token');
         return;
+      }
+      // S3-04 Fix: Monotonic per-session actionSeq replay guard (drops replayed/stale packets cleanly)
+      if (actionSeq !== undefined) {
+        const seqNum = typeof actionSeq === 'number' && Number.isFinite(actionSeq) ? Math.floor(actionSeq) : -1;
+        if (seqNum <= (slot.lastActionSeq ?? 0)) {
+          return;
+        }
+        slot.lastActionSeq = seqNum;
       }
 
       const p = payload && typeof payload === 'object' ? payload : {};
@@ -1519,21 +1647,27 @@ io.on('connection', (socket) => {
           const qty = posInt(p.qty, 100_000);
           const id = cleanStr(p.id, 32);
           if (!qty || !id) break;
+          const prevStock = slot.state.prices?.[id]?.stock ?? 0;
           slot.state = buyCommodity(slot.state, id, qty, slot.playerId);
+          const consumedStock = Math.max(0, prevStock - (slot.state.prices?.[id]?.stock ?? 0));
           room.sharedSaturation = slot.state.saturation;
           room.sharedThirst = slot.state.thirst || room.sharedThirst;
           syncSharedEconomyToPlayers(room);
+          syncCityMarketDeltaToOthers(room, slot.playerId, slot.state.cityId, id, consumedStock, 0);
           break;
         }
         case 'sell': {
           const qty = posInt(p.qty, 100_000);
           const id = cleanStr(p.id, 32);
           if (!qty || !id) break;
+          const prevDemand = slot.state.prices?.[id]?.demand ?? 0;
           slot.state = sellCommodity(slot.state, id, qty, slot.playerId);
+          const consumedDemand = Math.max(0, prevDemand - (slot.state.prices?.[id]?.demand ?? 0));
           room.sharedSaturation = slot.state.saturation;
           room.sharedThirst = slot.state.thirst || room.sharedThirst;
           room.sharedMarketControl = slot.state.marketControl;
           syncSharedEconomyToPlayers(room);
+          syncCityMarketDeltaToOthers(room, slot.playerId, slot.state.cityId, id, 0, consumedDemand);
           break;
         }
         case 'dump_cargo': {
@@ -1649,10 +1783,13 @@ io.on('connection', (socket) => {
           const qty = posInt(p.qty, 100_000);
           const id = cleanStr(p.id, 32);
           if (!qty || !id) break;
+          const prevStock = slot.state.prices?.[id]?.stock ?? 0;
           slot.state = hoardMarketToStash(slot.state, id, qty, slot.playerId);
+          const consumedStock = Math.max(0, prevStock - (slot.state.prices?.[id]?.stock ?? 0));
           room.sharedSaturation = slot.state.saturation;
           room.sharedThirst = slot.state.thirst || room.sharedThirst;
           syncSharedEconomyToPlayers(room);
+          syncCityMarketDeltaToOthers(room, slot.playerId, slot.state.cityId, id, consumedStock, 0);
           break;
         }
         case 'stash_deposit': {
@@ -1678,10 +1815,23 @@ io.on('connection', (socket) => {
         case 'stash_peak_dump': {
           const id = cleanStr(p.id, 32);
           if (!id) break;
+          const prevStock = slot.state.prices?.[id]?.stock ?? 0;
+          const prevDemand = slot.state.prices?.[id]?.demand ?? 0;
           slot.state = peakDumpStash(slot.state, id, slot.playerId);
+          const consumedStock = Math.max(0, prevStock - (slot.state.prices?.[id]?.stock ?? 0));
+          const consumedDemand = Math.max(0, prevDemand - (slot.state.prices?.[id]?.demand ?? 0));
           room.sharedSaturation = slot.state.saturation;
           room.sharedThirst = slot.state.thirst || room.sharedThirst;
+          room.sharedMarketControl = slot.state.marketControl;
           syncSharedEconomyToPlayers(room);
+          syncCityMarketDeltaToOthers(
+            room,
+            slot.playerId,
+            slot.state.cityId,
+            id,
+            consumedStock,
+            consumedDemand
+          );
           break;
         }
         case 'cartel_set_policy':
@@ -1715,6 +1865,9 @@ io.on('connection', (socket) => {
           const tenderId = cleanStr(p.tenderId, 80);
           if (!tenderId) break;
           slot.state = executeBulkTender(slot.state, tenderId, Boolean(p.useEscort), slot.playerId);
+          room.sharedSaturation = slot.state.saturation;
+          room.sharedMarketControl = slot.state.marketControl;
+          syncSharedEconomyToPlayers(room);
           break;
         }
         case 'wholesale_post': {
@@ -1840,6 +1993,7 @@ io.on('connection', (socket) => {
             bribedForElection: false,
           }));
           room.sharedThirst = slot.state.thirst || room.sharedThirst;
+          room.sharedMarketControl = slot.state.marketControl;
           room.sharedWholesaleListings = slot.state.wholesaleListings || [];
           syncRoomCouncilToPlayers(room);
           break;
@@ -1878,8 +2032,8 @@ io.on('connection', (socket) => {
           if (act.kind === 'load_snapshot' || act.kind === 'set_prng_seed' || act.kind === 'set_difficulty') break;
 
           if (act.kind === 'fast_forward') {
-            if (!allowRate(clientIp, 'sandbox_ff', 6, 60_000)) break;
-            const steps = boundedInt(act.days, 1, 30) ?? 1;
+            if (!allowRate(clientIp, 'sandbox_ff', 3, 60_000)) break;
+            const steps = boundedInt(act.days, 1, 10) ?? 1;
             for (let s = 0; s < steps; s++) {
               if (room.council.electionPending) break;
               if (!tryAdvanceRoomTurn(room, true)) break;
@@ -1888,9 +2042,9 @@ io.on('connection', (socket) => {
           }
 
           if (act.kind === 'jump_election_eve') {
-            if (!allowRate(clientIp, 'sandbox_ff', 6, 60_000)) break;
+            if (!allowRate(clientIp, 'sandbox_ff', 3, 60_000)) break;
             const rawSteps = room.council.nextElectionDay - room.day - 1;
-            const steps = Math.max(0, Math.min(30, rawSteps));
+            const steps = Math.max(0, Math.min(10, rawSteps));
             for (let s = 0; s < steps; s++) {
               if (room.council.electionPending) break;
               if (!tryAdvanceRoomTurn(room, true)) break;
@@ -1946,7 +2100,8 @@ io.on('connection', (socket) => {
           slot.inTransit = null;
           slot.inCustodyDaysLeft = 0;
           purgePlayerListings(room, slot.playerId);
-          syncSharedEconomyToPlayers(room);
+          clearGhostGodfather(room, slot.playerId);
+          syncRoomCouncilToPlayers(room);
           delete room.electionVotes[slot.playerId];
           if (room.council.electionPending) {
             room.council.candidates = buildElectionCandidates(room);
@@ -2373,8 +2528,17 @@ io.on('connection', (socket) => {
           const nextPass = cleanStr(p.password, 32);
           if (nextPass) {
             const salt = crypto.randomBytes(16).toString('hex');
+            const computedHash = await hashRoomPasswordAsync(nextPass, salt);
+            // S3-01 [P0] Re-verify room & manager role AFTER async scrypt so a kicked/demoted admin cannot mutate password!
+            if (
+              rooms[room.code] !== room ||
+              !room.players[slot.playerId] ||
+              !canSetRoomPassword(getRoomGov(room), slot.playerId)
+            ) {
+              break;
+            }
             room.passwordSalt = salt;
-            room.passwordHash = await hashRoomPasswordAsync(nextPass, salt);
+            room.passwordHash = computedHash;
           } else {
             room.passwordSalt = null;
             room.passwordHash = null;
@@ -2479,7 +2643,8 @@ io.on('connection', (socket) => {
           slot.inTransit = null;
           slot.inCustodyDaysLeft = 0;
           purgePlayerListings(room, slot.playerId);
-          syncSharedEconomyToPlayers(room);
+          clearGhostGodfather(room, slot.playerId);
+          syncRoomCouncilToPlayers(room);
           delete room.electionVotes[slot.playerId];
           if (room.council.electionPending) {
             room.council.candidates = buildElectionCandidates(room);
@@ -2491,6 +2656,10 @@ io.on('connection', (socket) => {
       tryAdvanceRoomTurn(room);
       persistRoom(room);
       broadcastRoom(room);
+      } catch (err) {
+        console.error('[Server] player_action error:', err);
+        socket.emit('room_error', 'تعذّر تنفيذ الإجراء / Action failed');
+      }
     }
   );
 

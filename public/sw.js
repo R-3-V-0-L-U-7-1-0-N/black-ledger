@@ -1,4 +1,4 @@
-const CACHE_NAME = 'black-ledger-pwa-v4';
+const CACHE_NAME = 'black-ledger-pwa-v5';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -102,7 +102,9 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(req)
       .then((res) => {
-        if (res.ok) {
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        // P0-B Fix: Never cache SPA text/html fallback for non-navigation static requests!
+        if (res.ok && !contentType.includes('text/html')) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
         }

@@ -390,7 +390,7 @@ export function isBankrupt(
   const front = FRONT_UPGRADES[state.frontLevel];
   const cargo = CARGO_UPGRADES[state.cargoLevel];
   const stashUpkeep = Object.values(state.stashHouses || {}).reduce(
-    (sum, sh) => sum + (sh?.dailyUpkeep || 0),
+    (sum, sh) => sum + Math.round((sh?.dailyUpkeep || 0) * diff.upkeepMult),
     0
   );
   const scaledFrontCargoGang =
@@ -424,21 +424,15 @@ export function isBankrupt(
     if (eff < cheapestBuyPrice) cheapestBuyPrice = eff;
   }
 
-  // P1-09 Fix: Also detect Legendary Financial Zombie when totalLiquid (incl. tiny Checking) cannot buy a single unit OR a travel ticket!
+  // E1-06 + P1-09 Fix: Detect Legendary Financial Zombie whenever totalLiquid cannot buy even 1 cheapest unit & has no Offshore yield while pocket drains!
   const netDailyDrain = Math.max(0, totalUpkeep - front.passiveIncome);
-  let cheapestTravel = Infinity;
-  for (const c of Object.values(CITY_MAP)) {
-    if (c.id === state.cityId) continue;
-    if (c.unlockMinNetWorth > 0 && totalLiquid < c.unlockMinNetWorth) continue;
-    if (c.travelCost < cheapestTravel) cheapestTravel = c.travelCost;
-  }
   const hasOffshoreYield = (state.bank.offshore || 0) > 0;
   if (
     cheapestBuyPrice !== Infinity &&
     totalLiquid < cheapestBuyPrice &&
     (totalLiquid < 5 ||
       (bankReserve === 0 && netDailyDrain >= pocketCash) ||
-      (!hasOffshoreYield && netDailyDrain >= pocketCash && (totalLiquid < cheapestTravel || totalLiquid < 15)))
+      (!hasOffshoreYield && netDailyDrain >= pocketCash))
   ) {
     return true;
   }
@@ -3394,8 +3388,9 @@ export function advanceDays(
         const auditHeatBump = isSevereAudit ? 18 : 15;
         current.heat = Math.min(100, current.heat + auditHeatBump);
         taxAuditHeatGain = Math.round((current.heat - prevHeatAud) * 10) / 10;
+        // C2-04 [P1] Fix: A Severe Federal Tax Audit seizing registered bank accounts identifies the player (breaks Eternal 1★ Ghost!)
         current = addWantedPoints(current, Math.round((isSevereAudit ? 100 : 75) * diff.wantedGainMult), {
-          identifyOnAdd: false,
+          identifyOnAdd: isSevereAudit,
           frontCoverApplies: true,
           godfatherApplies: true,
           actorId,

@@ -407,7 +407,7 @@ export function computeEmpireAnalytics(
   const scaledCargoUpkeep = Math.round(cargo.dailyUpkeep * diff.upkeepMult);
   const scaledGangWages = Math.round(gangWages * diff.upkeepMult);
   const stashUpkeep = Object.values(state.stashHouses || {}).reduce(
-    (sum, sh) => sum + (sh?.dailyUpkeep || 0),
+    (sum, sh) => sum + Math.round((sh?.dailyUpkeep || 0) * diff.upkeepMult),
     0
   );
   const layingLow = isLayingLow(state);

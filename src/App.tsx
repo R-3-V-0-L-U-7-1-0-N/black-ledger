@@ -2526,10 +2526,11 @@ export default function App() {
         </Suspense>
       )}
 
-      {!state.gameOver && !tacticalToast && (
+      {!state.gameOver && (
         <AlertToastStack
           toasts={alertToasts}
           lang={lang}
+          offsetForMilestone={Boolean(tacticalToast)}
           onNavigate={handleNavigateAlert}
           onDismiss={dismissAlertToast}
           onMuteAll={toggleAlertsMuted}

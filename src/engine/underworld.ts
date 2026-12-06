@@ -1,4 +1,5 @@
-import { COMBAT_RANKS, ENFORCER_TIERS, WEAPON_CATALOG, normalizeGangState } from '../data/upgrades';
+import { CITY_MAP } from '../data/cities';
+import { CARGO_UPGRADES, COMBAT_RANKS, ENFORCER_TIERS, WEAPON_CATALOG, normalizeGangState } from '../data/upgrades';
 import { COUNCIL_V2_CONFIG, isActorCouncilSanctioned, isPaxMafiosaActive } from './councilDecrees';
 import {
   GameState,
@@ -687,13 +688,21 @@ function estimateFreeIntimidationFp(state: GameState): number {
     baseFp += cnt * rank.baseFirepower;
     slots -= cnt;
   }
+  // C2-02 [P1] Fix: Enforce combat.ts jammed threshold (condition <= 10), ammoPerFight & international heavy-gun transit lock!
+  const city = CITY_MAP[state.cityId];
+  const canUseHeavy =
+    !city?.isInternational ||
+    (CARGO_UPGRADES[state.cargoLevel]?.allowsHeavyWeaponTransit ?? false);
   let weaponFp = 0;
   let wSlots = freeFighters;
   for (const w of [...WEAPON_CATALOG].reverse()) {
     if (wSlots <= 0) break;
+    if (!w.portable && !canUseHeavy) continue;
     const st = g.arsenal[w.id];
-    if (!st || st.qty <= 0 || st.ammo <= 0 || st.condition <= 0) continue;
-    const used = Math.min(wSlots, st.qty);
+    if (!st || st.qty <= 0 || st.condition <= 10) continue;
+    const ammoSupported = Math.floor(st.ammo / Math.max(1, w.ammoPerFight));
+    const used = Math.min(wSlots, st.qty, ammoSupported);
+    if (used <= 0) continue;
     weaponFp += used * w.firepower * (st.condition / 100);
     wSlots -= used;
   }
@@ -728,7 +737,7 @@ export function executeFamilyExtort(state: GameState, rivalId: string): GameStat
   const donActor = state.syndicateWorld?.dons?.[rivalId];
   const donFp = donActor?.firepower ?? 120;
   const playerFp = estimateFreeIntimidationFp(state);
-  const leverageMult = Math.min(1.0, Math.max(0.25, playerFp / Math.max(40, donFp * 0.6)));
+  const leverageMult = Math.min(1.0, Math.max(0.15, playerFp / Math.max(40, donFp * 0.6)));
   const payout = Math.max(500, Math.round((basePayout * leverageMult) / 100) * 100);
 
   const nextHeat = Math.min(100, Math.round((state.heat + 6) * 10) / 10);

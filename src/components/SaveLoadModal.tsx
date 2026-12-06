@@ -293,6 +293,8 @@ export const SaveLoadModal: React.FC<Props> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 bg-black/85 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -455,6 +457,21 @@ export const SaveLoadModal: React.FC<Props> = ({
                         >
                           {integrityBadge(autoSave.meta.integrity, isAr).text}
                         </span>
+                        <span
+                          className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border ${
+                            (autoSave.meta.gameMode ?? autoSave.state.gameMode) === 'domination'
+                              ? 'bg-rose-950/60 text-rose-300 border-rose-500/40'
+                              : 'bg-zinc-950 text-emerald-300 border-emerald-500/35'
+                          }`}
+                        >
+                          {(autoSave.meta.gameMode ?? autoSave.state.gameMode) === 'domination'
+                            ? isAr
+                              ? 'حروب الكارتيلات'
+                              : 'CARTEL WAR'
+                            : isAr
+                            ? 'اقتصادي'
+                            : 'TYCOON'}
+                        </span>
                       </div>
                       <div className="text-[11px] font-mono text-zinc-400 truncate">
                         D{autoSave.meta.day}
@@ -539,6 +556,21 @@ export const SaveLoadModal: React.FC<Props> = ({
                                 className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border ${badge.cls}`}
                               >
                                 {badge.text}
+                              </span>
+                              <span
+                                className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border ${
+                                  (m.gameMode ?? slot.state.gameMode) === 'domination'
+                                    ? 'bg-rose-950/60 text-rose-300 border-rose-500/40'
+                                    : 'bg-zinc-950 text-emerald-300 border-emerald-500/35'
+                                }`}
+                              >
+                                {(m.gameMode ?? slot.state.gameMode) === 'domination'
+                                  ? isAr
+                                    ? 'حروب الكارتيلات'
+                                    : 'CARTEL WAR'
+                                  : isAr
+                                  ? 'اقتصادي'
+                                  : 'TYCOON'}
                               </span>
                             </div>
                             <div className="text-[11px] font-mono text-zinc-400 flex flex-wrap gap-x-2">

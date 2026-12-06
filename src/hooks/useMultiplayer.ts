@@ -81,9 +81,16 @@ function getOrCreatePlayerId(): string {
 
 function readStoredTokens(): Record<string, string> {
   try {
-    const raw =
-      localStorage.getItem(AUTH_TOKENS_KEY) || sessionStorage.getItem(AUTH_TOKENS_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    // S3-04 Security: Prefer sessionStorage for ephemeral authTokens & clear legacy localStorage tokens
+    const sessRaw = sessionStorage.getItem(AUTH_TOKENS_KEY);
+    if (sessRaw) return JSON.parse(sessRaw) as Record<string, string>;
+    const legacyRaw = localStorage.getItem(AUTH_TOKENS_KEY);
+    if (legacyRaw) {
+      sessionStorage.setItem(AUTH_TOKENS_KEY, legacyRaw);
+      localStorage.removeItem(AUTH_TOKENS_KEY);
+      return JSON.parse(legacyRaw) as Record<string, string>;
+    }
+    return {};
   } catch {
     return {};
   }
@@ -94,7 +101,8 @@ function writeStoredToken(code: string, token: string): void {
   try {
     const map = readStoredTokens();
     map[code.toUpperCase()] = token;
-    localStorage.setItem(AUTH_TOKENS_KEY, JSON.stringify(map));
+    sessionStorage.setItem(AUTH_TOKENS_KEY, JSON.stringify(map));
+    localStorage.removeItem(AUTH_TOKENS_KEY);
   } catch {
     // ignore storage quota
   }
@@ -109,7 +117,8 @@ function removeStoredToken(code: string | null | undefined): void {
   try {
     const map = readStoredTokens();
     delete map[code.toUpperCase()];
-    localStorage.setItem(AUTH_TOKENS_KEY, JSON.stringify(map));
+    sessionStorage.setItem(AUTH_TOKENS_KEY, JSON.stringify(map));
+    localStorage.removeItem(AUTH_TOKENS_KEY);
   } catch {
     // ignore storage errors
   }
@@ -141,6 +150,7 @@ export function useMultiplayer({
   const playerIdRef = useRef<string>(getOrCreatePlayerId());
   const activeRoomCodeRef = useRef<string | null>(null);
   const activeAuthTokenRef = useRef<string>('');
+  const actionSeqRef = useRef<number>(0);
   const pendingSandboxCreateRef = useRef<boolean>(false);
 
   const lastMpDayRef = useRef<number | null>(null);
@@ -395,6 +405,7 @@ export function useMultiplayer({
           code: mpCode,
           playerId: mpPlayerId,
           authToken: mpAuthToken,
+          actionSeq: ++actionSeqRef.current,
           type: 'toggle_ready',
         });
       }
@@ -419,6 +430,7 @@ export function useMultiplayer({
       code: mpRoom.code,
       playerId: mpRoom.myPlayerId,
       authToken: latestToken,
+      actionSeq: ++actionSeqRef.current,
       type,
       payload,
     });
@@ -490,6 +502,7 @@ export function useMultiplayer({
     socketRef.current = null;
     activeRoomCodeRef.current = null;
     activeAuthTokenRef.current = '';
+    actionSeqRef.current = 0;
     setStoredActiveRoom(null);
     chatInitRoomRef.current = null;
     lastSeenChatIdRef.current = null;

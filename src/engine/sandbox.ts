@@ -47,7 +47,7 @@ import {
   getEscapeChance,
 } from './combat';
 import { getAssetDailyOpEx, getAssetMaxStorage, normalizeProductionAssets } from './assets';
-import { ELECTION_WINDOW_SECONDS } from './council';
+
 import { clampLegitimacy } from './councilDecrees';
 import { applyMarketShareGain } from './monopoly';
 import { normalizeWarfareState } from './warfare';
@@ -581,7 +581,7 @@ export function applySandboxAction(
           ...state.council,
           nextElectionDay: state.day,
           electionPending: true,
-          electionDeadlineTs: Date.now() + ELECTION_WINDOW_SECONDS * 1000,
+          electionDeadlineTs: null,
         },
       };
     }

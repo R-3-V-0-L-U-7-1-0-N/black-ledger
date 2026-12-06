@@ -3,7 +3,7 @@
  *
  * Spawns the real `server/index.ts` on an ephemeral localhost port with an isolated
  * temporary room store (never touching server/.rooms-store.json or Neon PostgreSQL)
- * and runs 12 live Socket.IO end-to-end security, governance, sync & election checks.
+ * and runs 16 live Socket.IO end-to-end security, governance, sync & election checks.
  *
  * Usage:
  *   npx tsx scripts/mp-e2e-audit.ts
@@ -537,7 +537,231 @@ async function runSuite() {
       );
     });
 
-    // 11. Room Chat Broadcast
+    // 11. S3-03 State Leak Guard: Verify rival human wholesale origAvgCost is redacted from room_update!
+    await step('S3-03 State Leak: Rival wholesale origAvgCost is stripped from room_update', async () => {
+      const hostInv = hostUpdate.myState.inventory || {};
+      const sellCid = Object.keys(hostInv).find((k) => (hostInv[k]?.qty ?? 0) > 0);
+      if (!sellCid) {
+        // Buy a quick unit on Host first
+        const buyId = Object.keys(hostUpdate.myState.prices || {}).find(
+          (k) => (hostUpdate.myState.prices[k]?.stock ?? 0) >= 2 && hostUpdate.myState.prices[k].price <= 500
+        ) || 'weed';
+        const boughtP = waitForEvent<RoomUpdatePayload>(
+          hostSock,
+          'room_update',
+          (d) => (d.myState.inventory?.[buyId]?.qty ?? 0) > 0
+        );
+        hostSock.emit('player_action', {
+          code: hostAuth.code,
+          playerId: hostAuth.playerId,
+          authToken: hostAuth.authToken,
+          type: 'buy',
+          payload: { id: buyId, qty: 2 },
+        });
+        hostUpdate = await boughtP;
+      }
+      const lotCid = Object.keys(hostUpdate.myState.inventory || {}).find(
+        (k) => (hostUpdate.myState.inventory[k]?.qty ?? 0) > 0
+      )!;
+      const guestSeesLot = waitForEvent<RoomUpdatePayload>(
+        guestSock,
+        'room_update',
+        (d) =>
+          (d.myState.wholesaleListings || []).some(
+            (l) => l.sellerId === hostAuth.playerId && l.commodityId === lotCid
+          )
+      );
+      hostSock.emit('player_action', {
+        code: hostAuth.code,
+        playerId: hostAuth.playerId,
+        authToken: hostAuth.authToken,
+        type: 'wholesale_post',
+        payload: { id: lotCid, qty: 1, tier: 'market', fromStash: false },
+      });
+      guestUpdate = await guestSeesLot;
+      const rivalLot = (guestUpdate.myState.wholesaleListings || []).find(
+        (l) => l.sellerId === hostAuth.playerId && l.commodityId === lotCid
+      ) as Record<string, unknown> | undefined;
+      assert(rivalLot, 'Guest should see Host wholesale lot');
+      assert(
+        rivalLot.origAvgCost === undefined,
+        `Expected origAvgCost to be redacted for rival, got ${String(rivalLot.origAvgCost)}`
+      );
+    });
+
+    // 12. S3-04 ActionSeq Replay Protection + S3-02 Shared City Stock Deduction!
+    await step('S3-04 Replay Guard + S3-02 Shared City Stock sync across co-located players', async () => {
+      const commonItem = Object.keys(hostUpdate.myState.prices || {}).find(
+        (k) =>
+          (hostUpdate.myState.prices[k]?.stock ?? 0) >= 4 &&
+          (guestUpdate.myState.prices?.[k]?.stock ?? 0) >= 4 &&
+          hostUpdate.myState.prices[k].price <= 300
+      ) || 'weed';
+      const guestStockBefore = guestUpdate.myState.prices[commonItem]?.stock ?? 0;
+
+      // Host buys 2 units with actionSeq=10 -> Guest in same city must see stock drop by 2!
+      const guestStockDropped = waitForEvent<RoomUpdatePayload>(
+        guestSock,
+        'room_update',
+        (d) => (d.myState.prices?.[commonItem]?.stock ?? 9999) <= guestStockBefore - 2
+      );
+      const hostAfterSeq10 = waitForEvent<RoomUpdatePayload>(
+        hostSock,
+        'room_update',
+        (d) => (d.myState.prices?.[commonItem]?.stock ?? 9999) < (hostUpdate.myState.prices?.[commonItem]?.stock ?? 9999)
+      );
+      hostSock.emit('player_action', {
+        code: hostAuth.code,
+        playerId: hostAuth.playerId,
+        authToken: hostAuth.authToken,
+        actionSeq: 10,
+        type: 'buy',
+        payload: { id: commonItem, qty: 2 },
+      });
+      hostUpdate = await hostAfterSeq10;
+      guestUpdate = await guestStockDropped;
+      const cashAfterSeq10 = hostUpdate.myState.dirtyCash;
+
+      // Replaying stale actionSeq=10 MUST be silently dropped (cash unchanged!)
+      hostSock.emit('player_action', {
+        code: hostAuth.code,
+        playerId: hostAuth.playerId,
+        authToken: hostAuth.authToken,
+        actionSeq: 10,
+        type: 'buy',
+        payload: { id: commonItem, qty: 2 },
+      });
+      await sleep(250);
+      // Verify via a new seq=11 harmless toggle_ready that cash did not drop from replayed seq=10
+      const verifyP = waitForEvent<RoomUpdatePayload>(
+        hostSock,
+        'room_update',
+        (d) => d.myReady !== hostUpdate.myReady
+      );
+      hostSock.emit('player_action', {
+        code: hostAuth.code,
+        playerId: hostAuth.playerId,
+        authToken: hostAuth.authToken,
+        actionSeq: 11,
+        type: 'toggle_ready',
+      });
+      hostUpdate = await verifyP;
+      assert(
+        hostUpdate.myState.dirtyCash === cashAfterSeq10,
+        `Replayed actionSeq=10 executed! Cash went ${cashAfterSeq10} -> ${hostUpdate.myState.dirtyCash}`
+      );
+    });
+
+    // 13. S3-06 Duplicate Nickname Reject + S3-01 Concurrent Lock/Join TOCTOU Safety (isolated clean room)!
+    await step('S3-06 Duplicate Nickname rejected + S3-01 Concurrent Lock/Join TOCTOU blocked', async () => {
+      const h2Sock = await openSocket();
+      const h2AuthP = waitForEvent<AuthInfo>(h2Sock, 'session_auth');
+      const h2UpdP = waitForEvent<RoomUpdatePayload>(h2Sock, 'room_update');
+      h2Sock.emit('create_room', {
+        playerName: 'UniqueBoss',
+        durationMode: '90d',
+        difficulty: 'medium',
+        sandbox: false,
+        sandboxPolicy: 'host_gm',
+        password: 'secret-pass',
+        playerId: 'pl-toctou-host',
+      });
+      const h2Auth = await h2AuthP;
+      await h2UpdP;
+
+      // 13a. Case-insensitive duplicate nickname must be rejected cleanly
+      const dupSock = await openSocket();
+      const dupErr = waitForEvent<string>(dupSock, 'room_error');
+      dupSock.emit('join_room', {
+        code: h2Auth.code,
+        playerName: 'uniqueboss',
+        password: 'secret-pass',
+        playerId: 'pl-dup-name-test',
+      });
+      const errMsg = await dupErr;
+      assert(
+        errMsg.includes('already taken') || errMsg.includes('مستخدم'),
+        `Expected duplicate nickname error, got: ${errMsg}`
+      );
+
+      // 13b. Concurrent join_room + immediate toggle_room_lock during async scrypt must NOT bypass lock!
+      const raceSock = await openSocket();
+      const raceErrP = waitForEvent<string>(raceSock, 'room_error');
+      const lockDoneP = waitForEvent<RoomUpdatePayload>(
+        h2Sock,
+        'room_update',
+        (d) => d.isLocked === true
+      );
+      raceSock.emit('join_room', {
+        code: h2Auth.code,
+        playerName: 'RaceJoiner',
+        password: 'secret-pass',
+        playerId: 'pl-race-joiner',
+      });
+      h2Sock.emit('player_action', {
+        code: h2Auth.code,
+        playerId: h2Auth.playerId,
+        authToken: h2Auth.authToken,
+        actionSeq: 1,
+        type: 'toggle_room_lock',
+      });
+      await lockDoneP;
+      const raceErr = await raceErrP;
+      assert(
+        raceErr.includes('locked') || raceErr.includes('مغلقة'),
+        `Expected TOCTOU lock rejection, got: ${raceErr}`
+      );
+
+      // Clean up temporary room so activeRooms check in final step stays exact!
+      h2Sock.emit('leave_room', {
+        code: h2Auth.code,
+        playerId: h2Auth.playerId,
+        authToken: h2Auth.authToken,
+      });
+      dupSock.disconnect();
+      raceSock.disconnect();
+      await sleep(200);
+      h2Sock.disconnect();
+    });
+
+    // 14. S3-06 Surrender clears Ghost Godfather seat cleanly!
+    await step('S3-06 Ghost Godfather cleared when seated Godfather surrenders', async () => {
+      // Make Host the Godfather via Sandbox, then have Host surrender and verify Guest sees Godfather cleared!
+      const hostBecameGf = waitForEvent<RoomUpdatePayload>(
+        hostSock,
+        'room_update',
+        (d) => d.myState.council?.godfatherId === hostAuth.playerId
+      );
+      hostSock.emit('player_action', {
+        code: hostAuth.code,
+        playerId: hostAuth.playerId,
+        authToken: hostAuth.authToken,
+        actionSeq: 12,
+        type: 'sandbox_action',
+        payload: { action: { kind: 'become_godfather' } },
+      });
+      await hostBecameGf;
+
+      const guestSeesCleared = waitForEvent<RoomUpdatePayload>(
+        guestSock,
+        'room_update',
+        (d) => d.myState.council?.godfatherId !== hostAuth.playerId
+      );
+      hostSock.emit('player_action', {
+        code: hostAuth.code,
+        playerId: hostAuth.playerId,
+        authToken: hostAuth.authToken,
+        actionSeq: 13,
+        type: 'surrender',
+      });
+      guestUpdate = await guestSeesCleared;
+      assert(
+        guestUpdate.myState.council?.godfatherId !== hostAuth.playerId,
+        'Surrendered player remained Ghost Godfather!'
+      );
+    });
+
+    // 15. Room Chat Broadcast
     await step('Room Chat broadcasts cleanly with sender rank & text', async () => {
       const chatUpd = waitForEvent<RoomUpdatePayload & { chatMessages: Array<{ text: string }> }>(
         guestSock,
@@ -553,7 +777,7 @@ async function runSuite() {
       await chatUpd;
     });
 
-    // 12. Clean Leave & Room Disposal
+    // 16. Clean Leave & Room Disposal
     await step('Both players leave cleanly and empty room is disposed (activeRooms=0)', async () => {
       const oneLeft = waitForEvent<RoomUpdatePayload>(
         guestSock,
@@ -579,7 +803,7 @@ async function runSuite() {
       assert(statusJson.activeRooms === 0, `Expected 0 activeRooms, got ${statusJson.activeRooms}`);
     });
 
-    console.log(`\n  [CLEAN] ALL ${passed}/12 Multiplayer E2E Security & Sync tests PASSED!`);
+    console.log(`\n  [CLEAN] ALL ${passed}/16 Multiplayer E2E Security & Sync tests PASSED!`);
   } finally {
     for (const s of sockets) {
       try {

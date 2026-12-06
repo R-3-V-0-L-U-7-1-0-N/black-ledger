@@ -1579,8 +1579,8 @@ function stepIndustrialAssetsStressProfile(
     if ((a0.assetHeat >= 58 && !a0.mothballed) || (a0.assetHeat <= 18 && a0.mothballed)) {
       cur = toggleMothballAsset(cur, a0.id);
     }
-    // Periodically liquidate 3rd asset (even if stocked, testing 50% stock salvage!)
-    if (cur.assets.length >= 3 && cur.day % 53 === 0) {
+    // T5-02 Fix: Exercise real facility liquidation once 2+ sites exist (or after Day 120 on excess site)
+    if (cur.assets.length >= 2 && cur.day % 47 === 0) {
       const last = cur.assets[cur.assets.length - 1];
       const beforeLen = cur.assets.length;
       cur = liquidateAsset(cur, last.id);

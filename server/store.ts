@@ -137,7 +137,7 @@ export function createRoomStore(): RoomStore {
             console.warn('[Store] Failed to prune stale rooms:', err);
           });
         const res = await pool.query<{ code: string; payload: T }>(
-          `SELECT code, payload FROM black_ledger_rooms`
+          `SELECT code, payload FROM black_ledger_rooms ORDER BY updated_at DESC LIMIT 200`
         );
         const out: Record<string, T> = {};
         for (const row of res.rows) {

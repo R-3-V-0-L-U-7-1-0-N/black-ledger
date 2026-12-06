@@ -32,7 +32,7 @@ import { getCouncilLegitimacy, sanitizeActiveDecrees } from '../engine/councilDe
 import { normalizeWarfareState } from '../engine/warfare';
 import { normalizeProductionAssets } from '../engine/assets';
 import { normalizeMapEvents } from '../engine/worldEvents';
-import { CartelPricingPolicy, DifficultyLevel, DurationMode, GameState, LegalCase, RaidEncounter } from '../engine/types';
+import { CartelPricingPolicy, DifficultyLevel, DurationMode, GameMode, GameState, LegalCase, RaidEncounter } from '../engine/types';
 
 export const SAVE_SCHEMA_VERSION = 1;
 export const SAVE_MAGIC = 'BLACK_LEDGER_SAVE' as const;
@@ -51,6 +51,7 @@ export interface SaveMetadata {
   maxDays: number | null;
   durationMode: DurationMode;
   difficulty: DifficultyLevel;
+  gameMode?: GameMode;
   cityId: string;
   netWorth: number;
   rank: number;
@@ -458,6 +459,7 @@ export function buildSaveEnvelope(
       maxDays: state.maxDays,
       durationMode: state.durationMode,
       difficulty: state.difficulty || 'medium',
+      gameMode: state.gameMode === 'domination' ? 'domination' : 'tycoon',
       cityId: state.cityId,
       netWorth: getNetWorth(state, 'player'),
       rank: repFx.rank,
@@ -707,7 +709,10 @@ export function parseAndValidateSaveFile(rawText: string): SaveOpResult {
   }
 
   try {
-    const parsed = JSON.parse(rawText);
+    // Security: Strip prototype-pollution keys (__proto__, constructor, prototype) during JSON parse
+    const parsed = JSON.parse(rawText, (key, value) =>
+      key === '__proto__' || key === 'constructor' || key === 'prototype' ? undefined : value
+    );
     if (!parsed || typeof parsed !== 'object') {
       return {
         ok: false,

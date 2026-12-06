@@ -38,4 +38,29 @@ describe('Server Persistence Store Seal (server/store.ts) — Atomic File Flush 
     expect(loaded['BL-DEL1']).toBeUndefined();
     await store2.flushAll();
   });
+
+  it('coalesces rapid sequential writes to latest snapshot and stays resilient on repeated deleteRoom', async () => {
+    const tmpPath = path.join(os.tmpdir(), `bl-store-coal-${Date.now()}-${Math.random().toString(16).slice(2)}.json`);
+    tempFiles.push(tmpPath);
+    delete process.env.DATABASE_URL;
+    process.env.ROOM_STORE_PATH = tmpPath;
+
+    const store = createRoomStore();
+    await store.init();
+    for (let d = 1; d <= 20; d++) {
+      store.scheduleSave('BL-COAL', { code: 'BL-COAL', day: d });
+    }
+    await store.flushAll();
+
+    const storeReload = createRoomStore();
+    await storeReload.init();
+    const loaded = await storeReload.loadAll<{ code: string; day: number }>();
+    expect(loaded['BL-COAL']?.day).toBe(20);
+
+    await storeReload.deleteRoom('BL-COAL');
+    await storeReload.deleteRoom('BL-COAL');
+    await storeReload.flushAll();
+    const afterDel = await storeReload.loadAll<{ code: string; day: number }>();
+    expect(afterDel['BL-COAL']).toBeUndefined();
+  });
 });

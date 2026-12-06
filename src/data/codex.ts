@@ -133,20 +133,20 @@ export const CODEX_PAGES: CodexPage[] = [
         },
       },
       {
-        headingAr: '4. أكاديمية التدريب التفاعلي، السجل الأسود v2، والاختصارات',
-        headingEn: '4. Interactive Command Academy, Black Ledger v2 & Controls',
+        headingAr: '4. أكاديمية التدريب التفاعلي، السجل الأسود v3، والاختصارات',
+        headingEn: '4. Interactive Command Academy, Audit Ledger v3 & Controls',
         bodyAr:
           'تضم اللعبة ثلاث أدوات مساعدة احترافية تجعل التعلم وإدارة الإمبراطورية سلسين من اليوم الأول حتى مستوى Master:',
         bodyEn:
           'Three built-in command tools make learning and auditing your empire effortless from Day 1 to Endgame Mastery:',
         bulletsAr: [
           'أكاديمية التدريب التفاعلي (Academy / تدريب): منهج عملي من 4 مستويات (Beginner ← Operator ← Syndicate ← Master) بـ 32 خطوة تفاعلية مضيئة (Spotlight + Coachmarks) ومهام حيّة. تعمل في وضع فردي معزول 100% لا يمس جولتك أو حفظك التلقائي، وتُستعاد جولتك الحقيقية فور الضغط على «خروج».',
-          'السجل الأسود (Black Ledger v2): ملف استخباراتي ومحاسبي من 3 تبويبات — التقرير اليومي (Daily Dossier بجسر البداية ← النهاية للكاش والثروة والـ Heat لآخر 90 يومًا)، سجل العمليات (400 قيد قابل للبحث + زر «الأزمات فقط» + تفكيك رقمي للأسباب)، وتحليلات الإمبراطورية (رادار النزيف Burn Rate وكفاية السيولة Runway، رسم بياني لمسار الثروة والـ Heat، وجداول أربح السلع والمدن).',
+          'السجل الأسود v3 (Audit Ledger v3): مستشار مالي واستخباراتي من 4 تبويبات — التشخيص والاستراتيجية (تقييم S–F + 5 ركائز + رادار الخلل والقوة + توزيع رأس المال)، اليوميات السردية (جسر البداية ← النهاية مع مطابقة 100% وقصة كل يوم)، سجل التاريخ المالي (بحث وفلاتر تدفق وزمن + تفسير قصصي لكل عملية)، وتحليل البيانات (Burn Rate & Runway + شلال التدفقات النقدية + تصدير CSV/JSON).',
           'اختصارات الديسكتوب والشريط العائم: اضغط مفاتيح الأرقام 1–7 للتنقل الفوري بين التبويبات السبعة (السوق، السفر، الأصول، البنك، العصابة، المافيا، القانون)، وعند التمرير للأسفل يظهر الشريط العائم الذكي (Floating Smart Dock) للتنقل والعودة للأعلى بضغطة.',
         ],
         bulletsEn: [
           'Interactive Command Academy (Academy / Tutorial Mode): A 4-level hands-on curriculum (Beginner → Operator → Syndicate → Master) with 32 live spotlight & popup missions. Runs in a 100% isolated Solo sandbox that never overwrites your real Auto-Save, restoring your campaign immediately on Exit.',
-          'Black Ledger v2 Intelligence Dossier: 3-tab financial & risk audit suite — Daily Dossier (90-day Opening → Closing bridges for Cash, Net Worth & Heat with exact cause factors), Operations (400-entry searchable feed + Crises Only filter + Level-3 numeric breakdowns), and Empire Analytics (Burn Rate & Runway Radar, SVG trajectory chart, and Commodity/City P&L tables).',
+          'Audit Ledger v3 Forensic CFO Dossier: 4-tab financial intelligence suite — CFO & Strategy (S–F grade, 5 quantitative pillars, automated leak radar & capital allocation), Daily Journal (100% reconciled Opening → Closing narrative bridges), Full History (searchable, flow/time filtered entries with full plain-language narratives), and Data Analytics (Burn Rate/Runway, Cash Flow Waterfall, Commodity/City P&L & CSV/JSON export).',
           'Desktop Shortcuts & Smart Dock: Press keys 1–7 to jump instantly across all 7 tabs (Market, Map, Assets, Bank, Gang, Mafia, Law), and use the Floating Smart Dock that appears on scroll for quick tab switches and scroll-to-top.',
         ],
       },
@@ -1106,8 +1106,8 @@ export const CODEX_PAGES: CodexPage[] = [
         ],
         callout: {
           kind: 'tip',
-          titleAr: 'رادار النزيف (Burn Rate) وإدارة الحفظ في Ledger v2',
-          titleEn: 'Ledger v2 Burn Rate Radar & Save Hygiene',
+          titleAr: 'رادار النزيف (Burn Rate) والمستشار المالي في Ledger v3',
+          titleEn: 'Audit Ledger v3 CFO Radar & Save Hygiene',
           textAr:
             'افتح «السجل / Ledger ← تحليلات الإمبراطورية (Analytics)» أسبوعيًا لفحص رادار النزيف اليومي وكفاية السيولة (Pocket & Total Runway)، ورسم مسار الثروة والـ Heat، وجدول أربح وأخسر السلع والمدن — واستخدم التقرير اليومي (Daily Dossier) لمطابقة رصيد بداية ونهاية كل يوم، وزر «الأزمات فقط» لمراجعة الغرامات والمداهمات. ولا تنسَ 5 خانات الحفظ اليدوية وتصدير .blsave!',
           textEn:
@@ -1135,7 +1135,7 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsAr: [
           'س: لماذا يُخصم مني $100 كل يوم منذ اليوم الأول حتى بدون شراء أي شيء؟ — ج: لأنك تبدأ اللعبة بواجهة غسيل الأموال الابتدائية «الكافيه الليلي (Night Cafe)» ومصروف تشغيلها اليومي $100. افتح «السجل / Ledger → التقرير اليومي (Daily Dossier)» أو «تحليلات الإمبراطورية (Analytics)» لرؤية تفصيل كل دولار ومؤشر النزيف اليومي.',
           'س: كيف أتعلّم كل أنظمة اللعبة خطوة بخطوة بدون ما أخرب حفظي الحقيقي؟ — ج: اضغط زر «تدريب / Academy» في الشريط العلوي (أو قائمة ☰ على الهاتف) لفتح أكاديمية Black Ledger (4 مستويات من مبتدئ حتى Master بـ 32 مهمة تفاعلية). تعمل في وضع فردي معزول 100% وتحفظ جولتك الحقيقية وتعيدها فور الضغط على «خروج».',
-          'س: كيف أستفيد من ترقية السجل الأسود (Black Ledger v2)؟ — ج: يضم 3 تبويبات: (1) التقرير اليومي يعرض جسر الرصيد والـ Heat لآخر 90 يومًا ولماذا تغيّر كل منهما، (2) سجل العمليات يتيح البحث وفلتر «الأزمات فقط» وفتح التفكيك الرقمي لكل صفقة أو مداهمة، (3) تحليلات الإمبراطورية تعرض رادار النزيف (Burn Rate & Runway) والرسم البياني وأربح السلع والمدن.',
+          'س: كيف أستفيد من السجل الأسود v3 (Audit Ledger v3)؟ — ج: يضم 4 تبويبات احترافية: (1) التشخيص والاستراتيجية بتقييم S–F ورادار الخلل المالي، (2) اليوميات السردية بمطابقة 100% وقصة كل يوم، (3) سجل التاريخ المالي بفلاتر الداخل/الخارج والزمن وتفسير كامل لكل عملية، (4) تحليل البيانات بشلال التدفقات النقدية وتصدير CSV/JSON.',
           'س: كيف أخفّض الـ Heat إذا وصل 90%–100% قبل مداهمة الـ FBI؟ — ج: اضغط على شارة الـ Heat في الشريط العلوي لفتح «غرفة التمويه (Heat Ops)» واختر بين: الاختفاء في المخبأ السري يومًا بيوم (Go Dark: −14% فوري و−10%/يوم و−65% خطر مداهمة مع إمكانية الخروج المبكر)، أو طمس الملفات (Burn Dossier: −20% بالكاش النظيف)، أو كبش الفداء الاستباقي (−32%).',
           'س: هل رمي البضاعة (Dump) من نافذة Cargo يخفض الـ Heat؟ — ج: لا، رمي البضاعة لا يخفض الـ Heat العام (لمنع الاستغلال)، لكنه يخفض فورًا وزن الشحنة وخطر التفتيش الجمركي وتكلفة الرشوة وحجم المضبوطات لو قُبض عليك.',
           'س: لماذا انتهت جولتي فجأة بإعلان «إفلاس تام» في Legendary؟ — ج: لأن مستوى Legendary لا يحتوي على Loan Shark ولا Street Hustle؛ فعندما تصل سيولتك إلى $0 (أو مبلغ أقل من أرخص سلعة ومصاريف اليوم) بدون أي بضاعة أو مخزن سري أو عروض جملة أو ودائع/سندات أو مصانع، تنهي اللعبة الجولة تلقائيًا بدل حبسك في Softlock.',
@@ -1146,7 +1146,7 @@ export const CODEX_PAGES: CodexPage[] = [
         bulletsEn: [
           'Q: Why is $100 deducted every turn starting on Day 1 even if I buy nothing? — A: You start with the Lv.1 Legal Front (Night Cafe), which carries $100/day operating upkeep. Open Black Ledger v2 (Ledger → Daily Dossier or Analytics) anytime to inspect every daily deduction, Heat driver, and your Burn Rate.',
           'Q: How can I learn all game systems interactively without risking my real save? — A: Click Academy / تدريب in the Top Bar (or ☰ Menu on phones) to launch the 4-level Interactive Command Academy (Beginner → Master, 32 live guided steps). It runs in a 100% isolated Solo sandbox and restores your real campaign the instant you click Exit.',
-          'Q: What is inside the upgraded Black Ledger v2? — A: Three views: (1) Daily Dossier with 90-day Opening → Closing bridges explaining why Cash & Heat moved, (2) Operations with search, Crises Only filtering, and Level-3 numeric cause breakdowns, and (3) Empire Analytics with Burn Rate & Runway Radar, trajectory chart, and Commodity/City P&L leaderboards.',
+          'Q: What is inside Audit Ledger v3? — A: Four views: (1) CFO & Strategy Advisor with an S–F grade and live diagnostic radar, (2) Daily Journal with 100% reconciled Opening → Closing narrative bridges, (3) Full History with flow/time filters and plain-language explanations, and (4) Data Analytics with Cash Flow Waterfall, Burn Rate/Runway, P&L tables, and CSV/JSON export.',
           'Q: How do I survive 90%–100% Heat before repeated FBI raids wipe me out? — A: Click the Heat pill in the Top Bar to open Counter-Surveillance (Heat Ops): Go Dark in your Safe House day-by-day (−14% instant, −10%/day, −65% raid chance, with Break Cover Early), Burn the Federal Dossier (−20% using Clean Cash/Checking), or execute a Preemptive Scapegoat (−32%).',
           'Q: Does dumping cargo from the Cargo Manifest reduce global Heat? — A: No — dumping does not reduce global Heat (anti-exploit), but it immediately lowers carried weight, cross-border customs risk, border bribe cost, and arrest seizure value.',
           'Q: Why did my Legendary run end with Automatic Bankruptcy? — A: Legendary disables Loan Shark and Street Hustle. If your liquid cash hits $0 (or hopeless dust cash below the cheapest commodity & upkeep) with zero recoverable cargo, stash, wholesale lots, CDs, bonds, or facilities, the engine ends the run cleanly instead of softlocking you.',

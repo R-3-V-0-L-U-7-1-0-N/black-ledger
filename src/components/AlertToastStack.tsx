@@ -21,6 +21,7 @@ export interface ActiveAlertToast {
 interface Props {
   toasts: ActiveAlertToast[];
   lang: Lang;
+  offsetForMilestone?: boolean;
   onNavigate: (route: AlertTargetRoute) => void;
   onDismiss: (toastKey: string) => void;
   onMuteAll: () => void;
@@ -38,6 +39,7 @@ function categoryIcon(cat: OperationalAlert['category']) {
 export const AlertToastStack: React.FC<Props> = ({
   toasts,
   lang,
+  offsetForMilestone = false,
   onNavigate,
   onDismiss,
   onMuteAll,
@@ -49,7 +51,7 @@ export const AlertToastStack: React.FC<Props> = ({
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-20 lg:bottom-auto lg:top-28 inset-x-3 lg:inset-x-auto lg:end-4 z-[70] flex flex-col gap-2 items-center lg:items-end pointer-events-none"
+      className={`fixed ${offsetForMilestone ? "bottom-48 lg:top-44" : "bottom-20 lg:top-28"} lg:bottom-auto inset-x-3 lg:inset-x-auto lg:end-4 z-[70] flex flex-col gap-2 items-center lg:items-end pointer-events-none transition-all`}
     >
       {toasts.map(({ toastKey, alert }) => {
         const isDanger = alert.severity === 'danger';
