@@ -1,6 +1,7 @@
 import { ASSET_BLUEPRINT_MAP } from '../data/assets';
 import { CITY_MAP } from '../data/cities';
 import { COMMODITIES, COMMODITY_MAP } from '../data/commodities';
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { getModeConfig } from '../data/modes';
 import {
   CartelPricingPolicy,
@@ -457,6 +458,30 @@ export function applyMarketShareGain(
   };
 }
 
+/** Removes an eliminated syndicate's dead shares across all 24 cities so zero ghost monopolies remain! */
+export function purgeActorFromMarketControl(
+  marketControl: GameState['marketControl'],
+  deadActorId: string
+): Record<string, Record<string, MarketControlEntry>> {
+  if (!marketControl) return {};
+  const nextMap: Record<string, Record<string, MarketControlEntry>> = {};
+  for (const [cityId, items] of Object.entries(marketControl)) {
+    const nextCity: Record<string, MarketControlEntry> = {};
+    for (const [cid, entry] of Object.entries(items || {})) {
+      const shares = { ...(entry.shares || {}) };
+      delete shares[deadActorId];
+      const cleaned = finalizeControlEntry(shares);
+      if (Object.keys(cleaned.shares).length > 0) {
+        nextCity[cid] = cleaned;
+      }
+    }
+    if (Object.keys(nextCity).length > 0) {
+      nextMap[cityId] = nextCity;
+    }
+  }
+  return nextMap;
+}
+
 export function applySabotageMarketShareHit(
   marketControl: GameState['marketControl'],
   cityId: string,
@@ -497,6 +522,7 @@ export function processDailyMonopolyTick(
   logs: { type: PagerMessage['type']; ar: string; en: string }[];
 } {
   const mc = normalizeMarketControl(state.marketControl, state.rivals);
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const nextMap: Record<string, Record<string, MarketControlEntry>> = {};
   const logs: { type: PagerMessage['type']; ar: string; en: string }[] = [];
 
@@ -556,8 +582,10 @@ export function processDailyMonopolyTick(
           cityPolicy === 'squeeze' &&
           shares[actorId] >= MONOPOLY_CONFIG.dominantThreshold
         ) {
-          shares[actorId] = Math.max(0, shares[actorId] - 5);
-          shares[turfDon.id] = Math.min(100, (shares[turfDon.id] ?? 0) + 4);
+          const pushDrop = Math.max(3, Math.round(5 * diff.warAggressionMult));
+          const pushGain = Math.max(2, Math.round(4 * diff.warAggressionMult));
+          shares[actorId] = Math.max(0, shares[actorId] - pushDrop);
+          shares[turfDon.id] = Math.min(100, (shares[turfDon.id] ?? 0) + pushGain);
           if (!counterDumpLogged) {
             counterDumpLogged = true;
             logs.push({
@@ -589,12 +617,12 @@ export function processDailyMonopolyTick(
 
         if (cityPolicy === 'squeeze') {
           scrutinyHeatDelta = Math.min(
-            MONOPOLY_CONFIG.squeezeScrutinyHeatCap,
-            Math.round((scrutinyHeatDelta + MONOPOLY_CONFIG.squeezeScrutinyHeatPerSite) * 10) / 10
+            Math.round(MONOPOLY_CONFIG.squeezeScrutinyHeatCap * diff.heatGainMult * 10) / 10,
+            Math.round((scrutinyHeatDelta + MONOPOLY_CONFIG.squeezeScrutinyHeatPerSite * diff.heatGainMult) * 10) / 10
           );
           scrutinyWpDelta = Math.min(
-            MONOPOLY_CONFIG.squeezeScrutinyWpCap,
-            scrutinyWpDelta + MONOPOLY_CONFIG.squeezeScrutinyWpPerSite
+            Math.round(MONOPOLY_CONFIG.squeezeScrutinyWpCap * diff.wantedGainMult),
+            scrutinyWpDelta + Math.round(MONOPOLY_CONFIG.squeezeScrutinyWpPerSite * diff.wantedGainMult)
           );
         }
       }

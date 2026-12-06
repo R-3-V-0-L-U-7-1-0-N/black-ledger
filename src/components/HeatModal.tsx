@@ -10,7 +10,8 @@ import {
   X,
 } from 'lucide-react';
 import { getHeatEffects } from '../engine/market';
-import { HEAT_OPS_CONFIG, getHeatOpsStatus } from '../engine/heatOps';
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
+import { HEAT_OPS_CONFIG, getEffectiveGoDarkDailyCool, getHeatOpsStatus } from '../engine/heatOps';
 import { WANTED_CONFIG, getPlayerWantedStars, normalizeWantedState } from '../engine/wanted';
 import { GameState, Lang } from '../engine/types';
 
@@ -180,11 +181,21 @@ export const HeatModal: React.FC<Props> = ({
                       ? `وضع الاختفاء نشط (Go Dark) — متبقي ${ops.layingLowDaysLeft} يوم`
                       : `Laying Low Active (Go Dark) — ${ops.layingLowDaysLeft}d remaining`}
                   </div>
-                  <p className="text-[11px] text-zinc-300 mt-0.5 leading-relaxed">
-                    {isAr
-                      ? 'أنت مختبئ يومًا بيوم: السوق والسفر والمصانع مجمدة، بينما تستفيد من -10%/يوم تبريد إضافي و-65% خطر مداهمة حتى 0% بالكامل.'
-                      : 'Running day-by-day: Market, Travel & Assets are paused while earning -10%/d extra cooling & -65% raid risk down to 0%.'}
-                  </p>
+                  {(() => {
+                    const effGoDarkCool = Number(
+                      (
+                        getEffectiveGoDarkDailyCool(state) *
+                        (DIFFICULTY_CONFIGS[state.difficulty || 'medium']?.heatCoolMult ?? 1)
+                      ).toFixed(1)
+                    );
+                    return (
+                      <p className="text-[11px] text-zinc-300 mt-0.5 leading-relaxed">
+                        {isAr
+                          ? `أنت مختبئ يومًا بيوم: السوق والسفر والمصانع مجمدة، بينما تستفيد من -${effGoDarkCool}%/يوم تبريد إضافي (إجمالي -${ops.dailyCoolRate}%/يوم) و-65% خطر مداهمة.`
+                          : `Running day-by-day: Market, Travel & Assets are paused while earning -${effGoDarkCool}%/d extra cooling (total -${ops.dailyCoolRate}%/d) & -65% raid risk.`}
+                      </p>
+                    );
+                  })()}
                 </div>
               </div>
               <button
@@ -221,15 +232,25 @@ export const HeatModal: React.FC<Props> = ({
                       ? `1. الاختفاء في المخبأ السري (Go Dark • ${HEAT_OPS_CONFIG.goDarkDays} أيام)`
                       : `1. Go Dark in Safe House (${HEAT_OPS_CONFIG.goDarkDays}-Day Lay-Low)`}
                   </div>
-                  <p className="text-[11px] text-zinc-400 leading-relaxed mt-0.5">
-                    {isAr
-                      ? `تبريد فوري -${HEAT_OPS_CONFIG.goDarkImmediateCool}% + -${HEAT_OPS_CONFIG.goDarkDailyCool}%/يوم حتى 0% + تلاشي أسرع بمرتين لأرضية الاشتباك.`
-                      : `Instant -${HEAT_OPS_CONFIG.goDarkImmediateCool}% + -${HEAT_OPS_CONFIG.goDarkDailyCool}%/d down to 0%, and 2× faster Post-Firefight Aftermath decay.`}
-                  </p>
+                  {(() => {
+                    const scaledGoDarkCool = Number(
+                      (
+                        getEffectiveGoDarkDailyCool(state) *
+                        (DIFFICULTY_CONFIGS[state.difficulty || 'medium']?.heatCoolMult ?? 1)
+                      ).toFixed(1)
+                    );
+                    return (
+                      <p className="text-[11px] text-zinc-400 leading-relaxed mt-0.5">
+                        {isAr
+                          ? `تبريد فوري -${HEAT_OPS_CONFIG.goDarkImmediateCool}% + -${scaledGoDarkCool}%/يوم حتى 0% + تلاشي أسرع بمرتين لأرضية الاشتباك.`
+                          : `Instant -${HEAT_OPS_CONFIG.goDarkImmediateCool}% + -${scaledGoDarkCool}%/d down to 0%, and 2× faster Post-Firefight Aftermath decay.`}
+                      </p>
+                    );
+                  })()}
                 </div>
               </div>
               <span className="font-mono font-bold text-emerald-400 shrink-0">
-                -{HEAT_OPS_CONFIG.goDarkImmediateCool}% / -{HEAT_OPS_CONFIG.goDarkDailyCool}%d
+                -{HEAT_OPS_CONFIG.goDarkImmediateCool}% / -{Number((getEffectiveGoDarkDailyCool(state) * (DIFFICULTY_CONFIGS[state.difficulty || 'medium']?.heatCoolMult ?? 1)).toFixed(1))}%d
               </span>
             </div>
 

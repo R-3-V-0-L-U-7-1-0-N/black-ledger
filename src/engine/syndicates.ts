@@ -340,7 +340,7 @@ export function normalizeSyndicateWorldState(
       dons[r.id] = {
         ...dons[r.id],
         cityId: r.cityId,
-        netWorth: Math.max(dons[r.id].netWorth, r.netWorth),
+        netWorth: r.netWorth,
         relation: r.relation,
         bribedForElection: r.bribedForElection,
         disruptedDaysLeft: r.disruptedDaysLeft ?? dons[r.id].disruptedDaysLeft,
@@ -507,6 +507,13 @@ export function sponsorRisingCrew(
   const world = normalizeSyndicateWorldState(state.syndicateWorld, state.rivals, state.difficulty);
   const crew = world.risingCrews[crewId];
   if (!crew || crew.sponsorId) return state;
+
+  // Anti-Exploit (Round 1 P1 #6): Cap max concurrent sponsored Vassals (2)
+  const currentVassals = [
+    ...Object.values(world.dons),
+    ...Object.values(world.risingCrews),
+  ].filter((a) => a.sponsorId === actorId).length;
+  if (currentVassals >= SPONSORSHIP_CONFIG.maxActiveVassals) return state;
 
   const patronNw = getNetWorth(state, actorId);
   if (patronNw < SPONSORSHIP_CONFIG.minPatronNetWorth) return state;
@@ -801,7 +808,11 @@ export function processDailySyndicateWorldTick(
       ...rawDon,
       cityId: rSync.cityId,
       netWorth: rSync.netWorth,
-      cash: Math.max(2_000, Math.round(rSync.netWorth * 0.65)),
+      // P2-10 Fix: Preserve depleted Don cash when 0 assets so Bankruptcy elimination path genuinely triggers!
+      cash:
+        rawDon.assets.length === 0 && rawDon.cash < 12_000
+          ? Math.max(0, Math.min(rawDon.cash, Math.round(rSync.netWorth * 0.65)))
+          : Math.max(2_000, Math.round(rSync.netWorth * 0.65)),
       relation: rSync.relation,
       bribedForElection: rSync.bribedForElection,
       disruptedDaysLeft: rSync.disruptedDaysLeft ?? 0,
@@ -809,7 +820,11 @@ export function processDailySyndicateWorldTick(
       lastActionEn: rSync.lastActionEn,
       assets: rawDon.assets.map((a) => {
         const bp = ASSET_BLUEPRINT_MAP[a.typeId];
-        if (!bp || a.mothballed || a.sealedDaysLeft > 0) return a;
+        if (!bp || a.mothballed) return a;
+        // P2-03 Fix: Decrement sealedDaysLeft daily so burned AI facilities unseal after 12d instead of staying frozen forever!
+        if (a.sealedDaysLeft > 0) {
+          return { ...a, sealedDaysLeft: Math.max(0, a.sealedDaysLeft - 1) };
+        }
         const nextProg = a.cycleProgress + 1;
         if (nextProg >= bp.cycleDays) {
           const produced = Math.min(bp.baseStorage, a.storedQty + Math.round(bp.baseBatchOutput * 0.5));

@@ -49,6 +49,7 @@ import {
 } from '../engine/assets';
 import { getAssetPhysicsKind, getPrecursorsPerBatch } from '../engine/economy';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from '../engine/market';
+import { getCouncilPrecursorModifiers } from '../engine/councilDecrees';
 import { isLayingLow } from '../engine/heatOps';
 
 interface Props {
@@ -93,6 +94,7 @@ export const AssetsTab: React.FC<Props> = ({
     0
   );
   const synergies = getIndustrialSynergies(assets);
+  const quotaMod = getCouncilPrecursorModifiers(state.council, myActorId, state.day);
   const totalEquity = getTotalAssetEquity(state);
   const precursors = state.precursors ?? 0;
   const layingLow = isLayingLow(state);
@@ -243,7 +245,7 @@ export const AssetsTab: React.FC<Props> = ({
             </div>
           </div>
 
-          {(synergies.pharmaTier > 0 || synergies.cannabisTier > 0) && (
+          {(synergies.pharmaTier > 0 || synergies.cannabisTier > 0 || quotaMod.active) && (
             <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/[0.06] text-[11px]">
               {synergies.pharmaTier > 0 && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/35 text-sky-200 font-semibold">
@@ -259,6 +261,18 @@ export const AssetsTab: React.FC<Props> = ({
                   {isAr
                     ? `تآزر القنب T${synergies.cannabisTier}: +${synergies.dailyLoyaltyBonus} ولاء/يوم • خطر التمرد -50%`
                     : `Cannabis Synergy T${synergies.cannabisTier}: +${synergies.dailyLoyaltyBonus} Loyalty/d • -50% Mutiny Risk`}
+                </span>
+              )}
+              {quotaMod.active && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-500/15 border border-purple-500/40 text-purple-200 font-semibold">
+                  <FlaskConical className="w-3.5 h-3.5 text-purple-300 shrink-0" />
+                  {quotaMod.chemInputMult < 1
+                    ? isAr
+                      ? 'حصص السلائف (مرسوم العرّاب): براميل −25% • خامات كيمياء −15%'
+                      : 'Precursor Quota Decree: −25% Drums • −15% Chem Inputs'
+                    : isAr
+                    ? 'حصار سلائف من العرّاب المعادي: براميل +25% • خامات كيمياء +15%'
+                    : 'Hostile Precursor Quota: +25% Drums • +15% Chem Inputs'}
                 </span>
               )}
             </div>

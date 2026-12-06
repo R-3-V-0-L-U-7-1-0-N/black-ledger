@@ -41,6 +41,8 @@ import {
   reduceWantedPoints,
 } from './wanted';
 import { shiftUnderworldRep } from './underworld';
+import { evaluateVictoryGoalStatus } from './victory';
+import { buildWorldMarketContext } from './monopoly';
 
 export interface WeaponAssignment {
   rankId: CombatRankId;
@@ -413,7 +415,8 @@ function applyRelocationAndTime(
   rng: number,
   targetCityId: string,
   daysElapsed: number,
-  isConviction: boolean = false
+  isConviction: boolean = false,
+  actorId: string = 'player'
 ): Pick<
   GameState,
   | 'day'
@@ -426,6 +429,9 @@ function applyRelocationAndTime(
   | 'prngState'
   | 'launderedToday'
   | 'bankDepositedToday'
+  | 'bankWithdrawnToday'
+  | 'offshoreWithdrawnToday'
+  | 'streetBoughtToday'
   | 'hustledToday'
   | 'gameOver'
   | 'victory'
@@ -466,8 +472,34 @@ function applyRelocationAndTime(
     state.thirst,
     nextMapEvents,
     state.gang,
-    state.reputation?.rank ?? 1
+    state.reputation?.rank ?? 1,
+    buildWorldMarketContext({ ...state, day: nextDay }, targetCityId)
   );
+
+  // P2-04 Fix: Respect both isConviction AND optional Tycoon Victory Goals if run expires during jail/escape!
+  let endVictory = state.victory;
+  let endReasonAr = state.endReasonAr;
+  let endReasonEn = state.endReasonEn;
+  if (reachedMax) {
+    if (isConviction) {
+      endVictory = false;
+      endReasonAr = `انتهت مدة الجولة (${state.maxDays} يوم) أثناء قضائك عقوبة السجن أو الاحتجاز القانوني.`;
+      endReasonEn = `The ${state.maxDays}-day run expired while you were serving a prison or custody sentence.`;
+    } else if (state.victoryGoal && state.victoryGoal !== 'open' && state.gameMode !== 'domination') {
+      const evalGoal = evaluateVictoryGoalStatus({ ...state, day: nextDay, cityId: targetCityId }, actorId);
+      endVictory = evalGoal.won;
+      endReasonAr = evalGoal.won
+        ? evalGoal.reasonAr
+        : `انتهت مدة الجولة (${state.maxDays} يوم) قبل إتمام هدف الفوز المختار (${evalGoal.labelAr}).`;
+      endReasonEn = evalGoal.won
+        ? evalGoal.reasonEn
+        : `Time expired (${state.maxDays}d) before completing your chosen Victory Goal (${evalGoal.labelEn}).`;
+    } else {
+      endVictory = true;
+      endReasonAr = `أنهيت مدة الجولة (${state.maxDays} يوم) بنجاح!`;
+      endReasonEn = `You completed the ${state.maxDays}-day run!`;
+    }
+  }
 
   return {
     day: nextDay,
@@ -480,19 +512,14 @@ function applyRelocationAndTime(
     prngState: pRes.nextPrng,
     launderedToday: daysElapsed > 0 ? 0 : state.launderedToday,
     bankDepositedToday: daysElapsed > 0 ? 0 : state.bankDepositedToday ?? 0,
+    bankWithdrawnToday: daysElapsed > 0 ? 0 : state.bankWithdrawnToday ?? 0,
+    offshoreWithdrawnToday: daysElapsed > 0 ? 0 : state.offshoreWithdrawnToday ?? 0,
+    streetBoughtToday: daysElapsed > 0 ? {} : state.streetBoughtToday ?? {},
     hustledToday: daysElapsed > 0 ? false : state.hustledToday,
     gameOver: reachedMax ? true : state.gameOver,
-    victory: reachedMax ? !isConviction : state.victory,
-    endReasonAr: reachedMax
-      ? isConviction
-        ? `انتهت مدة الجولة (${state.maxDays} يوم) أثناء قضائك عقوبة السجن الفيدرالي.`
-        : `أنهيت مدة الجولة (${state.maxDays} يوم) بنجاح!`
-      : state.endReasonAr,
-    endReasonEn: reachedMax
-      ? isConviction
-        ? `The ${state.maxDays}-day run expired while you were serving a federal prison sentence.`
-        : `You completed the ${state.maxDays}-day run!`
-      : state.endReasonEn,
+    victory: endVictory,
+    endReasonAr,
+    endReasonEn,
   };
 }
 
@@ -505,6 +532,7 @@ export function spendCashOrChecking(
   checking: number;
   usedFromChecking: number;
 } | null {
+  if (!Number.isFinite(cost) || cost < 0) return null;
   const available = state.dirtyCash + state.cleanCash + state.bank.checking;
   if (available < cost) return null;
 
@@ -590,13 +618,16 @@ export function createRaidEncounter(
       ? 45000 + severity * 16000 + Math.min(350000, netWorth * 0.03)
       : 8000 + severity * 3500 + Math.min(60000, netWorth * 0.01)) *
       lawyerDiscount *
-      fbiProfileMult
+      fbiProfileMult *
+      diff.bribeCostMult
   );
   const rawBail = isFBI
     ? 28000 + severity * 9000 + Math.min(280000, netWorth * 0.025)
     : 5000 + severity * 2000 + Math.min(45000, netWorth * 0.008);
-  const bailCost = Math.round(rawBail * lawyerDiscount);
-  const bribeChance = isFBI ? 60 : 88;
+  const bailCost = Math.round(rawBail * lawyerDiscount * diff.bribeCostMult);
+  const diffBribeBonus =
+    diff.id === 'easy' ? 6 : diff.id === 'hard' ? -6 : diff.id === 'legendary' ? -12 : 0;
+  const bribeChance = Math.max(25, Math.min(95, (isFBI ? 60 : 88) + diffBribeBonus));
 
   const fallGuyCost = Math.round(
     (isFBI
@@ -859,7 +890,7 @@ export function resolveRaidChoice(
       const destCity = !isIntl || normGang.hasFakePassport ? 'bronx' : state.cityId;
       const escapeDays = isIntl && normGang.hasFakePassport ? 1 : 0;
       const actualDays = deferTimeAdvance ? 0 : escapeDays;
-      const relocated = applyRelocationAndTime(state, rng, destCity, actualDays);
+      const relocated = applyRelocationAndTime(state, rng, destCity, actualDays, false, actorId);
       const heatFloor = getPlayerHeatFloor(state, actorId);
       const nextHeat = Math.max(
         heatFloor,
@@ -963,13 +994,19 @@ export function resolveRaidChoice(
         activeRaid: null,
       };
       winState = applyPostFirefightAftermath(winState, raid.agency);
-      winState = addWantedPoints(winState, raid.agency === 'fbi' ? 130 : 60, {
-        identifyOnAdd: false,
-        frontCoverApplies: true,
-        godfatherApplies: true,
-        actorId,
-        agency: raid.agency === 'fbi' ? 'fbi' : 'local_pd',
-      });
+      const winDiff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+      // P2-06 Fix: Winning a bloody firefight against Federal FBI identifies you (breaks Eternal 1★ Ghost!), while local street cops keep Ghost intact; RP throttled to 1x per 5d window!
+      winState = addWantedPoints(
+        winState,
+        Math.round((raid.agency === 'fbi' ? 130 : 60) * winDiff.wantedGainMult),
+        {
+          identifyOnAdd: raid.agency === 'fbi',
+          frontCoverApplies: true,
+          godfatherApplies: true,
+          actorId,
+          agency: raid.agency === 'fbi' ? 'fbi' : 'local_pd',
+        }
+      );
       winState = shiftUnderworldRep(
         winState,
         raid.agency === 'fbi' ? -120 : -70,
@@ -981,7 +1018,7 @@ export function resolveRaidChoice(
         raid.agency === 'fbi' ? 140 : 60,
         raid.agency === 'fbi' ? 'انتصار في اشتباك مسلح مع الـ FBI!' : 'انتصار في اشتباك مع الشرطة',
         raid.agency === 'fbi' ? 'Won armed firefight against FBI!' : 'Won armed firefight vs Police',
-        { actorId }
+        { actorId, milestoneKey: `ff_win_${raid.agency}_w${Math.floor(state.day / 5)}` }
       );
       winState = awardReputation(
         winState,
@@ -1145,6 +1182,7 @@ export function resolveRaidChoice(
         inventory: nextInvFg,
         bank: { ...state.bank, checking: paid.checking },
         heat: Math.max(heatFloorFg, Math.max(15, state.heat - 35)),
+        heatOps: clearLayingLowState(state),
         gang: syncedGang,
         assets: clampAssetGarrisons(state.assets, syncedGang.enforcers),
         activeRaid: null,
@@ -1207,6 +1245,8 @@ export function resolveRaidChoice(
 
   if (roll <= raid.bribeChance) {
     const heatFloorBribe = getPlayerHeatFloor(state, actorId);
+    const nextBribeHeat = Math.max(heatFloorBribe, Math.max(10, state.heat - 40));
+    const actualBribeHeatDelta = Math.round((nextBribeHeat - state.heat) * 10) / 10;
     const bribedState = recordLedger(
       {
         ...state,
@@ -1214,7 +1254,8 @@ export function resolveRaidChoice(
         dirtyCash: paid.dirtyCash,
         cleanCash: paid.cleanCash,
         bank: { ...state.bank, checking: paid.checking },
-        heat: Math.max(heatFloorBribe, Math.max(10, state.heat - 40)),
+        heat: nextBribeHeat,
+        heatOps: clearLayingLowState(state),
         activeRaid: null,
       },
       {
@@ -1224,14 +1265,14 @@ export function resolveRaidChoice(
         cashDelta: -raid.bribeCost,
         titleAr: `رشوة طارئة (${raid.agency === 'fbi' ? 'FBI' : 'شرطة'})`,
         titleEn: `Emergency Raid Bribe (${raid.agency === 'fbi' ? 'FBI' : 'Police'})`,
-        detailAr: `تم إغلاق الملف مؤقتًا وتبريد -40% Heat`,
-        detailEn: `File closed & -40% Heat relief`,
+        detailAr: `تم إغلاق الملف مؤقتًا وتبريد ${actualBribeHeatDelta}% Heat`,
+        detailEn: `File closed & ${actualBribeHeatDelta}% Heat relief`,
         severity: 'warn',
-        heatDelta: Math.round((Math.max(heatFloorBribe, Math.max(10, state.heat - 40)) - state.heat) * 10) / 10,
+        heatDelta: actualBribeHeatDelta,
         factors: [
           { code: 'bribe_odds', val: Math.round(raid.bribeChance), unit: '%', tone: 'info' },
           { code: 'bribe_paid', val: -raid.bribeCost, unit: '$', tone: 'neg' },
-          { code: 'heat_change', val: -40, unit: '%', tone: 'pos' },
+          { code: 'heat_change', val: actualBribeHeatDelta, unit: '%', tone: 'pos' },
         ],
       },
       { totalFinesAndBribes: raid.bribeCost }
@@ -1502,7 +1543,7 @@ export function resolveTrialChoice(
       }
       const fine = Math.min(state.dirtyCash + state.cleanCash + state.bank.checking, 2500);
       const paid = spendCashOrChecking(state, fine);
-      const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 3);
+      const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 3, true, actorId);
       const spanAr = deferTimeAdvance ? '3 أيام احتجاز' : `3 أيام احتجاز (يوم ${state.day} ← ${relocated.day})`;
       const spanEn = deferTimeAdvance ? '3d detention' : `3d detention (Day ${state.day} → ${relocated.day})`;
       const deniedPol = recordLedger(
@@ -1537,7 +1578,7 @@ export function resolveTrialChoice(
       };
     }
 
-    const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 3);
+    const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 3, true, actorId);
     const detSpanAr = deferTimeAdvance ? '3 أيام احتجاز' : `3 أيام احتجاز (يوم ${state.day} ← ${relocated.day})`;
     const detSpanEn = deferTimeAdvance ? '3d custody' : `3d custody (Day ${state.day} → ${relocated.day})`;
     const detPol = recordLedger(
@@ -1582,7 +1623,7 @@ export function resolveTrialChoice(
       };
     }
 
-    const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 5, true);
+    const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 5, true, actorId);
     const spanAr = deferTimeAdvance ? '5 أيام سجن' : `5 أيام سجن (يوم ${state.day} ← ${relocated.day})`;
     const spanEn = deferTimeAdvance ? '5d prison' : `5d prison (Day ${state.day} → ${relocated.day})`;
 
@@ -1635,7 +1676,7 @@ export function resolveTrialChoice(
     const paidCash = Math.min(available, reducedFine);
     const unpaidDebt = Math.max(0, reducedFine - paidCash);
     const paid = paidCash > 0 ? spendCashOrChecking(state, paidCash) : null;
-    const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 2);
+    const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 2, true, actorId);
 
     const nextRivals = state.rivals.map((rv) => {
       if (rv.id === targetRivalId) {
@@ -1665,6 +1706,46 @@ export function resolveTrialChoice(
       `وشاية فيدرالية ضد ${target.nameAr}`,
       `Turned informant against ${target.nameEn}`
     );
+    // Sector D Fix #4: Sync SyndicateWorld Don wealth/disruption & grant betrayed Don valid Casus Belli!
+    const flipDon = state.syndicateWorld?.dons?.[targetRivalId!];
+    const nextSynWorldFlip = state.syndicateWorld
+      ? {
+          ...state.syndicateWorld,
+          dons: flipDon
+            ? {
+                ...state.syndicateWorld.dons,
+                [targetRivalId!]: {
+                  ...flipDon,
+                  netWorth: Math.max(5000, Math.round(flipDon.netWorth * 0.72)),
+                  cash: Math.max(2000, Math.round(flipDon.cash * 0.72)),
+                  relation: -100,
+                  bribedForElection: false,
+                  disruptedDaysLeft: Math.max(flipDon.disruptedDaysLeft ?? 0, 5),
+                },
+              }
+            : state.syndicateWorld.dons,
+        }
+      : state.syndicateWorld;
+
+    const nextWarfareFlip = state.warfare
+      ? {
+          ...state.warfare,
+          grievances: [
+            ...state.warfare.grievances,
+            {
+              id: `cb-flip-${targetRivalId}-${actorId}-${state.day}`,
+              victimId: targetRivalId!,
+              againstId: actorId,
+              reasonAr: 'وشاية فيدرالية غادرة في المحكمة',
+              reasonEn: 'Turned federal informant in court',
+              createdDay: state.day,
+              expiresDay: state.day + 15,
+              consumed: false,
+            },
+          ].slice(-40),
+        }
+      : state.warfare;
+
     const flippedState = penalizeReputation(
       {
         ...flippedBase,
@@ -1676,6 +1757,8 @@ export function resolveTrialChoice(
         heat: Math.max(heatFloor, 15),
         suspicion: 10,
         rivals: nextRivals,
+        syndicateWorld: nextSynWorldFlip,
+        warfare: nextWarfareFlip,
         wholesaleListings: nextListings,
         gang: normalizeGangState({
           ...normGang,
@@ -1799,7 +1882,7 @@ export function resolveTrialChoice(
       state.bank.checking +
       state.bank.cds.reduce((s, c) => s + c.principal, 0) +
       state.bank.bonds.reduce((s, b) => s + b.principal, 0);
-    const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 10, true);
+    const relocated = applyRelocationAndTime(state, rng, 'bronx', deferTimeAdvance ? 0 : 10, true, actorId);
     const spanAr = deferTimeAdvance ? '10 أيام سجن' : `10 أيام سجن (يوم ${state.day} ← ${relocated.day})`;
     const spanEn = deferTimeAdvance ? '10d prison' : `10d prison (Day ${state.day} → ${relocated.day})`;
 

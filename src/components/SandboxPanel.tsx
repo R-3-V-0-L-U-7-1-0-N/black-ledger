@@ -1119,6 +1119,65 @@ export const SandboxPanel: React.FC<Props> = ({
                     </div>
                   </div>
 
+                  {/* Black Ledger 2.0 Quick Lab Controls */}
+                  <div className="bg-zinc-900 border border-rose-500/35 rounded-xl p-3 space-y-2.5">
+                    <div className="font-bold text-rose-300 flex items-center justify-between">
+                      <span>{isAr ? 'أدوات اختبار Black Ledger 2.0' : 'Black Ledger 2.0 Lab Controls'}</span>
+                      <span className="font-mono text-[10px] text-zinc-400">
+                        {state.gameMode === 'domination' ? 'CARTEL WAR' : 'TYCOON'} • Legit {state.council.legitimacy ?? 75}%
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() =>
+                          onAction({
+                            kind: 'set_game_mode',
+                            gameMode: state.gameMode === 'domination' ? 'tycoon' : 'domination',
+                          })
+                        }
+                        className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-rose-500/40 text-rose-200 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {state.gameMode === 'domination'
+                          ? isAr ? 'تحويل ← Tycoon' : 'Switch → Tycoon'
+                          : isAr ? 'تحويل ← Cartel War' : 'Switch → Cartel War'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => onAction({ kind: 'boost_local_monopoly', commodityId: 'cocaine', delta: 40 })}
+                        className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-amber-500/40 text-amber-200 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? '+40% احتكار محلي' : '+40% Local Share'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => onAction({ kind: 'set_council_legitimacy', legitimacy: 15 })}
+                        className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-fuchsia-500/40 text-fuchsia-200 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'شرعية 15% (انقلاب)' : 'Legit 15% (Coup)'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl || state.rivals.length === 0}
+                        onClick={() => onAction({ kind: 'spawn_war_ultimatum' })}
+                        className="bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-rose-500/40 text-rose-300 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'توليد إنذار حرب' : 'Spawn Ultimatum'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => onAction({ kind: 'clear_warfare_cooldowns' })}
+                        className="col-span-2 sm:col-span-2 bg-zinc-950 hover:bg-zinc-800 disabled:opacity-30 border border-emerald-500/40 text-emerald-300 py-1.5 rounded-lg font-bold cursor-pointer"
+                      >
+                        {isAr ? 'تصفير انتظار الغارات والعقوبات' : 'Clear Raid CD & Sanctions'}
+                      </button>
+                    </div>
+                  </div>
+
                   {/* 3-Pillar Quick Lab Controls */}
                   <div className="bg-zinc-900 border border-amber-500/35 rounded-xl p-3 space-y-2.5">
                     <div className="font-bold text-amber-300 flex items-center justify-between">

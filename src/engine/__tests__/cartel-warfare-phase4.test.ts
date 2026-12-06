@@ -214,6 +214,7 @@ describe('Phase 4 — Cartel Warfare (Smash & Grab, Loot & Burn, Rational AI, Ca
     // Path C: Eliminating the FINAL remaining Don via Stronghold Hit triggers Supreme Don Victory!
     const lastOnly: GameState = {
       ...dom,
+      cityId: dom.syndicateWorld!.dons.marco.homeCityId,
       rivals: [dom.rivals[0]],
       syndicateWorld: {
         ...dom.syndicateWorld!,

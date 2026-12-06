@@ -18,7 +18,8 @@ import {
   getCargoUsed,
   getEffectiveBrokerTax,
 } from '../engine/market';
-import { CARTEL_POLICY_CONFIG, getStashUsedWeight } from '../engine/economy';
+import { getStashUsedWeight } from '../engine/economy';
+import { getMonopolyPolicySellMultiplier } from '../engine/monopoly';
 import { isLayingLow } from '../engine/heatOps';
 import { GameState, Lang } from '../engine/types';
 import { formatSignedMoney } from '../utils/format';
@@ -72,7 +73,6 @@ export const CargoModal: React.FC<Props> = ({
   const baseCargo = CARGO_UPGRADES[state.cargoLevel]?.capacity ?? 100;
   const runnerCargo = Math.max(0, cargoCap - baseCargo);
   const brokerTax = getEffectiveBrokerTax(state);
-  const policy = state.cartelPolicy || 'balanced';
   const localStash = state.stashHouses?.[state.cityId];
   const localStashFree = localStash
     ? Math.max(0, localStash.capacity - getStashUsedWeight(localStash))
@@ -86,8 +86,12 @@ export const CargoModal: React.FC<Props> = ({
       const entry = state.prices[cid];
       const purity = inv.purity ?? 1;
       const thirst = entry?.thirst ?? state.thirst?.[state.cityId]?.[cid] ?? 0;
-      const policyMult =
-        thirst >= 40 ? CARTEL_POLICY_CONFIG[policy].priceMult : 1.0;
+      const policyMult = getMonopolyPolicySellMultiplier(
+        state,
+        state.cityId,
+        cid,
+        thirst
+      ).mult;
       const livePrice = entry?.price ?? item.basePrice;
       const sellUnit = Math.max(
         1,

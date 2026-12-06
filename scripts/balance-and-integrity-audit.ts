@@ -15,6 +15,7 @@ import fs from 'fs';
 import path from 'path';
 import { ASSET_BLUEPRINTS, ASSET_TIERS } from '../src/data/assets';
 import { CITIES, CITY_MAP } from '../src/data/cities';
+import { DIFFICULTY_CONFIGS } from '../src/data/difficulty';
 import { CODEX_PAGES } from '../src/data/codex';
 import { COMMODITIES, COMMODITY_MAP, getCommodityCityPriceMult } from '../src/data/commodities';
 import { REPUTATION_RANKS } from '../src/data/reputation';
@@ -102,14 +103,15 @@ function runZeroArbitrageAudit() {
     }
   }
 
-  // 3. Precursors cross-city zero arbitrage
+  // 3. Precursors cross-city zero arbitrage (INCLUDING active precursor_quota 0.75x decree!)
   const precPrices = Object.values(PRECURSOR_HUB_PRICES);
   const minPrecBuy = Math.min(...precPrices);
-  const maxPrecSell = Math.round(Math.max(...precPrices) * 0.55);
+  const minDiscountedPrecBuy = Math.round(minPrecBuy * COUNCIL_V2_CONFIG.precursorBuyMult);
+  const maxPrecSell = Math.min(210, Math.round(Math.max(...precPrices) * 0.55));
   checks += 1;
   assertCheck(
-    maxPrecSell < minPrecBuy,
-    `PRECURSOR_ARBITRAGE: maxSell($${maxPrecSell}) >= minBuy($${minPrecBuy})`
+    maxPrecSell < minDiscountedPrecBuy,
+    `PRECURSOR_ARBITRAGE: maxSell($${maxPrecSell}) >= minQuotaBuy($${minDiscountedPrecBuy})`
   );
 
   console.log(`[1/4] Zero-Arbitrage Audit: ${checks.toLocaleString()} combinations verified.`);
@@ -337,8 +339,48 @@ function runThreePillarAndWorldAudit() {
     'Council 2.0 limits drifted'
   );
 
+  // 9. Difficulty 2.0 Strict Monotonicity Contract (Easy -> Medium -> Hard -> Legendary)
+  const dE = DIFFICULTY_CONFIGS.easy;
+  const dM = DIFFICULTY_CONFIGS.medium;
+  const dH = DIFFICULTY_CONFIGS.hard;
+  const dL = DIFFICULTY_CONFIGS.legendary;
+  assertCheck(
+    dE.demandMult > dM.demandMult && dM.demandMult > dH.demandMult && dH.demandMult > dL.demandMult,
+    'Difficulty 2.0 demandMult must decrease monotonically Easy -> Legendary'
+  );
+  assertCheck(
+    dE.raidHeatThreshold > dM.raidHeatThreshold &&
+      dM.raidHeatThreshold > dH.raidHeatThreshold &&
+      dH.raidHeatThreshold > dL.raidHeatThreshold,
+    'Difficulty 2.0 raidHeatThreshold must tighten monotonically Easy -> Legendary'
+  );
+  assertCheck(
+    dE.auditThreshold > dM.auditThreshold &&
+      dM.auditThreshold > dH.auditThreshold &&
+      dH.auditThreshold > dL.auditThreshold,
+    'Difficulty 2.0 auditThreshold must tighten monotonically Easy -> Legendary'
+  );
+  assertCheck(
+    dE.heatCoolMult > dM.heatCoolMult && dM.heatCoolMult > dH.heatCoolMult && dH.heatCoolMult > dL.heatCoolMult,
+    'Difficulty 2.0 heatCoolMult must tighten monotonically Easy -> Legendary'
+  );
+  assertCheck(
+    dE.bribeCostMult < dM.bribeCostMult && dM.bribeCostMult < dH.bribeCostMult && dH.bribeCostMult < dL.bribeCostMult,
+    'Difficulty 2.0 bribeCostMult must escalate monotonically Easy -> Legendary'
+  );
+  assertCheck(
+    dE.warAggressionMult < dM.warAggressionMult &&
+      dM.warAggressionMult < dH.warAggressionMult &&
+      dH.warAggressionMult < dL.warAggressionMult,
+    'Difficulty 2.0 warAggressionMult must escalate monotonically Easy -> Legendary'
+  );
+  assertCheck(
+    dE.upkeepMult < dM.upkeepMult && dM.upkeepMult < dH.upkeepMult && dH.upkeepMult < dL.upkeepMult,
+    'Difficulty 2.0 upkeepMult must escalate monotonically Easy -> Legendary'
+  );
+
   console.log(
-    `\n[3/4] 3-Pillar, Reputation, Bulk 20/20, 2.0 Contracts & World Atlas Diversity (${distinctWinners} #1 Sell Hubs): VERIFIED.`
+    `\n[3/4] 3-Pillar, Reputation, Bulk 20/20, Difficulty 2.0 & World Atlas Diversity (${distinctWinners} #1 Sell Hubs): VERIFIED.`
   );
 }
 

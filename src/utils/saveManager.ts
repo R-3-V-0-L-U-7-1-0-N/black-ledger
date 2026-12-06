@@ -1,7 +1,7 @@
 import { CITY_MAP } from '../data/cities';
 import { COMMODITIES, COMMODITY_MAP } from '../data/commodities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
-import { normalizeVictoryGoal } from '../data/modes';
+import { normalizeCustomVictory, normalizeVictoryGoal } from '../data/modes';
 import { getRankConfig } from '../data/reputation';
 import {
   CARGO_UPGRADES,
@@ -32,7 +32,7 @@ import { getCouncilLegitimacy, sanitizeActiveDecrees } from '../engine/councilDe
 import { normalizeWarfareState } from '../engine/warfare';
 import { normalizeProductionAssets } from '../engine/assets';
 import { normalizeMapEvents } from '../engine/worldEvents';
-import { CartelPricingPolicy, DifficultyLevel, DurationMode, GameState } from '../engine/types';
+import { CartelPricingPolicy, DifficultyLevel, DurationMode, GameState, LegalCase, RaidEncounter } from '../engine/types';
 
 export const SAVE_SCHEMA_VERSION = 1;
 export const SAVE_MAGIC = 'BLACK_LEDGER_SAVE' as const;
@@ -71,6 +71,54 @@ export interface SaveEnvelope {
 
 function isPlainRecord(val: unknown): val is Record<string, any> {
   return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+}
+
+/** P3-06 Security: Strictly sanitize activeRaid from imported saves so negative bribeCost can never mint cash! */
+function sanitizeRaidEncounter(raw: unknown): RaidEncounter | null {
+  if (!isPlainRecord(raw)) return null;
+  const agency = raw.agency === 'fbi' ? 'fbi' : raw.agency === 'police' ? 'police' : null;
+  if (!agency) return null;
+  const clampInt = (v: unknown, min: number, max: number, fb: number) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : fb;
+  return {
+    agency,
+    severity: clampInt(raw.severity, 1, 10, agency === 'fbi' ? 6 : 3),
+    requiredFirepower: clampInt(raw.requiredFirepower, 10, 50_000, 100),
+    bribeCost: clampInt(raw.bribeCost, 1_000, 50_000_000, 15_000),
+    bribeChance: clampInt(raw.bribeChance, 0, 100, 60),
+    bailCost: clampInt(raw.bailCost, 1_000, 50_000_000, 10_000),
+    escapeChance: clampInt(raw.escapeChance, 0, 100, 35),
+    firefightChance: clampInt(raw.firefightChance, 0, 100, 0),
+    reasonAr: typeof raw.reasonAr === 'string' ? raw.reasonAr.slice(0, 200) : 'مداهمة أمنية',
+    reasonEn: typeof raw.reasonEn === 'string' ? raw.reasonEn.slice(0, 200) : 'Active raid',
+    ...(raw.fallGuyCost !== undefined ? { fallGuyCost: clampInt(raw.fallGuyCost, 0, 50_000_000, 5_000) } : {}),
+    ...(raw.fallGuyCount !== undefined ? { fallGuyCount: clampInt(raw.fallGuyCount, 1, 10, 1) } : {}),
+    ...(raw.fallGuyMinRank !== undefined ? { fallGuyMinRank: clampInt(raw.fallGuyMinRank, 1, 4, 1) } : {}),
+    ...(raw.fallGuyAltCount !== undefined ? { fallGuyAltCount: clampInt(raw.fallGuyAltCount, 1, 12, 2) } : {}),
+    ...(raw.fallGuyLoyaltyHit !== undefined ? { fallGuyLoyaltyHit: clampInt(raw.fallGuyLoyaltyHit, 0, 100, 25) } : {}),
+  };
+}
+
+/** P3-06 Security: Strictly sanitize activeTrial from imported saves */
+function sanitizeLegalCase(raw: unknown): LegalCase | null {
+  if (!isPlainRecord(raw)) return null;
+  const agency = raw.agency === 'fbi' ? 'fbi' : raw.agency === 'police' ? 'police' : null;
+  if (!agency) return null;
+  const clampInt = (v: unknown, min: number, max: number, fb: number) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : fb;
+  return {
+    agency,
+    caseStrength: clampInt(raw.caseStrength, 0, 100, 50),
+    bailCost: clampInt(raw.bailCost, 0, 50_000_000, 10_000),
+    pleaFine: clampInt(raw.pleaFine, 0, 50_000_000, 20_000),
+    defenseLegalFee: clampInt(raw.defenseLegalFee, 0, 50_000_000, 10_000),
+    acquittalChance: clampInt(raw.acquittalChance, 0, 100, 40),
+    defenseWinChance: clampInt(raw.defenseWinChance, 0, 100, 40),
+    seizedCargoValue: clampInt(raw.seizedCargoValue, 0, 500_000_000, 0),
+    seizedDirtyCash: clampInt(raw.seizedDirtyCash, 0, 500_000_000, 0),
+    reasonAr: typeof raw.reasonAr === 'string' ? raw.reasonAr.slice(0, 200) : 'قضية قانونية',
+    reasonEn: typeof raw.reasonEn === 'string' ? raw.reasonEn.slice(0, 200) : 'Legal case',
+  };
 }
 
 /**
@@ -281,12 +329,22 @@ export function hydrateSavedState(parsed: GameState): GameState {
       }
     }
   }
-  const cleanRivals =
+  // Audit Bug #4 Fix: Allow empty rivals[] in Domination mode after eliminating all Dons (Continue Endless)
+  // so dead Dons NEVER resurrect from the grave on page reload!
+  const hasEliminatedDons = Boolean(
+    (isPlainRecord(parsed.warfare) && Number(parsed.warfare.eliminatedCount) > 0) ||
+      (isPlainRecord(parsed.syndicateWorld) &&
+        Array.isArray(parsed.syndicateWorld.fallenSyndicates) &&
+        parsed.syndicateWorld.fallenSyndicates.length > 0)
+  );
+  const validRivalsArray =
     Array.isArray(parsed.rivals) &&
-    parsed.rivals.length > 0 &&
-    parsed.rivals.every((r) => isPlainRecord(r) && typeof r.id === 'string' && Number.isFinite(r.netWorth))
+    parsed.rivals.every((r) => isPlainRecord(r) && typeof r.id === 'string' && Number.isFinite(r.netWorth));
+  const cleanRivals =
+    validRivalsArray && (parsed.rivals.length > 0 || hasEliminatedDons)
       ? parsed.rivals
       : createInitialRivals(diff);
+  const hydratedVictoryGoal = normalizeVictoryGoal(parsed.victoryGoal);
 
   return {
     ...parsed,
@@ -298,7 +356,8 @@ export function hydrateSavedState(parsed: GameState): GameState {
     prices,
     difficulty: diff,
     gameMode: parsed.gameMode === 'domination' ? 'domination' : 'tycoon',
-    victoryGoal: normalizeVictoryGoal(parsed.victoryGoal),
+    victoryGoal: hydratedVictoryGoal,
+    customVictory: normalizeCustomVictory(parsed.customVictory, hydratedVictoryGoal, durationMode),
     dirtyCash: Math.max(0, Math.round(safeNum(parsed.dirtyCash, 0))),
     cleanCash: Math.max(0, Math.round(safeNum(parsed.cleanCash, 0))),
     debt: Math.max(0, Math.round(safeNum(parsed.debt, 0))),
@@ -307,6 +366,9 @@ export function hydrateSavedState(parsed: GameState): GameState {
     suspicion: Math.max(0, Math.min(100, safeNum(parsed.suspicion, 0))),
     launderedToday: Math.max(0, Math.round(safeNum(parsed.launderedToday, 0))),
     bankDepositedToday: Math.max(0, Math.round(safeNum(parsed.bankDepositedToday, 0))),
+    bankWithdrawnToday: Math.max(0, Math.round(safeNum(parsed.bankWithdrawnToday, 0))),
+    offshoreWithdrawnToday: Math.max(0, Math.round(safeNum(parsed.offshoreWithdrawnToday, 0))),
+    streetBoughtToday: isPlainRecord(parsed.streetBoughtToday) ? parsed.streetBoughtToday : {},
     frontLevel: Math.max(0, Math.min(FRONT_UPGRADES.length - 1, Math.floor(safeNum(parsed.frontLevel, 0)))),
     cargoLevel: Math.max(0, Math.min(CARGO_UPGRADES.length - 1, Math.floor(safeNum(parsed.cargoLevel, 0)))),
     hustledToday: Boolean(parsed.hustledToday),
@@ -334,8 +396,8 @@ export function hydrateSavedState(parsed: GameState): GameState {
       bonds: cleanBonds,
     },
     assets: cleanAssets,
-    activeTrial: parsed.activeTrial ?? null,
-    activeRaid: parsed.activeRaid ?? null,
+    activeTrial: sanitizeLegalCase(parsed.activeTrial),
+    activeRaid: sanitizeRaidEncounter(parsed.activeRaid),
     pagerLog: Array.isArray(parsed.pagerLog) ? parsed.pagerLog : [],
     gang: normalizeGangState(isPlainRecord(parsed.gang) ? parsed.gang : ({} as GameState['gang'])),
     rivals: cleanRivals,
@@ -693,6 +755,9 @@ export function parseAndValidateSaveFile(rawText: string): SaveOpResult {
       } else if (claimedIntegrity === 'ironman') {
         sandboxUsed = true;
       }
+    } else if (!sandboxUsed && hydrated.difficulty === 'legendary') {
+      // P3-06 Security: Stripping SAVE_MAGIC/meta/integritySeal from a Legendary save can NEVER forge a clean Ironman seal!
+      sandboxUsed = true;
     }
     const label =
       typeof parsed?.meta?.label === 'string' && parsed.meta.label.trim()

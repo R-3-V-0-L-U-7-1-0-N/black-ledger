@@ -1,4 +1,5 @@
 import { CITY_MAP } from '../data/cities';
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { COMMODITY_MAP, getCommodityCityPriceMult } from '../data/commodities';
 import {
   COMBAT_RANKS,
@@ -14,11 +15,12 @@ import {
   PagerMessage,
 } from './types';
 import { nextRand } from './prng';
-import { getCargoCapacity, getCargoUsed } from './market';
+import { applyTradeSaturation, getCargoCapacity, getCargoUsed } from './market';
 import { getAvailableEnforcers } from './assets';
 import { getCityMarketEventModifiers } from './worldEvents';
 import { getStashUsedWeight } from './economy';
 import { isLayingLow } from './heatOps';
+import { applyMarketShareGain } from './monopoly';
 import { recordLedger } from './ledger';
 import { awardReputation, normalizeReputationState } from './reputation';
 import { getPlayerUnderworldAlignment, shiftUnderworldRep } from './underworld';
@@ -224,10 +226,13 @@ export function estimateConvoyEscortFp(state: GameState): number {
 export function getLocalBulkAvailableQty(state: GameState, commodityId: string): number {
   const pocket = state.inventory[commodityId]?.qty ?? 0;
   const stash = state.stashHouses?.[state.cityId]?.items?.[commodityId]?.qty ?? 0;
+  // P1-05 Anti-Exploit: Exclude units bought off the street in this city today from immediate export flip
+  const boughtToday = Math.max(0, state.streetBoughtToday?.[commodityId] ?? 0);
+  const eligibleStreetStock = Math.max(0, pocket + stash - boughtToday);
   const assetsQty = (state.assets || [])
     .filter((a) => a.cityId === state.cityId && a.commodityId === commodityId && a.sealedDaysLeft <= 0)
     .reduce((sum, a) => sum + (a.storedQty || 0), 0);
-  return pocket + stash + assetsQty;
+  return eligibleStreetStock + assetsQty;
 }
 
 export function refreshBulkTenders(state: GameState, force: boolean = false): GameState {
@@ -457,9 +462,11 @@ export function getBulkTenderPreview(
       isLayingLow(state)
   );
 
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const escortFee = useEscort
     ? Math.round(
         BULK_MARKET_CONFIG.baseEscortFee *
+          diff.bribeCostMult *
           (uw.isApexInfamy ? 1 - BULK_MARKET_CONFIG.infamousEscortDiscount : 1)
       )
     : 0;
@@ -482,10 +489,11 @@ export function getBulkTenderPreview(
 
   const rawRisk =
     tender.baseRiskPct *
+    diff.warAggressionMult *
     (1 - escortMitigation) *
     (1 - infamousMitigation) *
     (1 - deaMoleSupp);
-  const effectiveRiskPct = Math.max(2, Math.min(55, Math.round(rawRisk)));
+  const effectiveRiskPct = Math.max(2, Math.min(65, Math.round(rawRisk)));
 
   const localAvailableQty = getLocalBulkAvailableQty(state, tender.commodityId);
   const localStash = state.stashHouses?.[state.cityId];
@@ -517,6 +525,9 @@ export function getBulkTenderPreview(
     const c = CITY_MAP[tender.cityId];
     lockReasonAr = `سافر إلى ${c?.nameAr || tender.cityId} لتنفيذ العقد.`;
     lockReasonEn = `Travel to ${c?.nameEn || tender.cityId} to execute.`;
+  } else if (tender.vipOnly && state.day < (state.warfare?.sanctionedUntilDay ?? 0)) {
+    lockReasonAr = `محظور من عقود VIP بسبب عقوبة المجلس حتى اليوم ${state.warfare?.sanctionedUntilDay}.`;
+    lockReasonEn = `Blocked from VIP contracts under Commission Sanction until Day ${state.warfare?.sanctionedUntilDay}.`;
   } else if (tender.vipOnly && !vipEligible) {
     lockReasonAr = 'حصري لرتبة الراعي الكبير (+875) فما فوق أو Rank 8+.';
     lockReasonEn = 'Exclusive to The Patron (+875 UP) or Rank 8+.';
@@ -688,20 +699,47 @@ export function executeBulkTender(
     }
 
 
+    const bulkDiff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
     const cleanBuyHeat = Math.min(
-      11,
-      Math.max(3, Math.round((2.2 + Math.log10(1 + totalOutlay / 25_000) * 3.0) * Math.max(0.7, item.heatFactor) * 10) / 10)
+      14,
+      Math.max(
+        3,
+        Math.round(
+          (2.2 + Math.log10(1 + totalOutlay / 25_000) * 3.0) *
+            Math.max(0.7, item.heatFactor) *
+            bulkDiff.heatGainMult *
+            10
+        ) / 10
+      )
     );
-    const heatGain = intercepted ? Math.min(22, Math.round((cleanBuyHeat * 1.9 + 6) * 10) / 10) : cleanBuyHeat;
+    const heatGain = intercepted ? Math.min(26, Math.round((cleanBuyHeat * 1.9 + 6) * 10) / 10) : cleanBuyHeat;
+    // P1-05 Anti-Exploit: Container import floods local street buyers (demand -> 0 + saturation) so you cannot immediately flip -18% containers on local street!
+    const nextBuyPrices = next.prices[tender.commodityId]
+      ? {
+          ...next.prices,
+          [tender.commodityId]: {
+            ...next.prices[tender.commodityId],
+            demand: 0,
+          },
+        }
+      : next.prices;
+    const nextBuySat = applyTradeSaturation(
+      next.saturation,
+      state.cityId,
+      tender.commodityId,
+      Math.round(deliveredQty * 0.6)
+    );
     next = {
       ...next,
       stashHouses: nextStashHouses,
       inventory: nextInv,
+      prices: nextBuyPrices,
+      saturation: nextBuySat,
       heat: Math.min(100, Math.round((next.heat + heatGain) * 10) / 10),
     };
     const prevWpBuy = next.wanted?.points ?? 0;
     if (intercepted) {
-      next = addWantedPoints(next, 75, {
+      next = addWantedPoints(next, Math.round(75 * bulkDiff.wantedGainMult), {
         frontCoverApplies: true,
         godfatherApplies: true,
         actorId,
@@ -817,24 +855,35 @@ export function executeBulkTender(
   const grossPayout = Math.round(preview.totalValue * Math.min(1.4, avgPurity));
   const finalPayout = intercepted ? Math.round(grossPayout * 0.72) : grossPayout;
   const realizedProfit = finalPayout - Math.round(weightedCostSum) - preview.escortFee;
+  const sellBulkDiff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const cleanSellHeat = Math.min(
-    12,
-    Math.max(3.5, Math.round((2.5 + Math.log10(1 + finalPayout / 25_000) * 3.2) * Math.max(0.7, item.heatFactor) * 10) / 10)
+    15,
+    Math.max(
+      3.5,
+      Math.round(
+        (2.5 + Math.log10(1 + finalPayout / 25_000) * 3.2) *
+          Math.max(0.7, item.heatFactor) *
+          sellBulkDiff.heatGainMult *
+          10
+      ) / 10
+    )
   );
-  const heatGain = intercepted ? Math.min(24, Math.round((cleanSellHeat * 1.9 + 6) * 10) / 10) : cleanSellHeat;
+  const heatGain = intercepted ? Math.min(28, Math.round((cleanSellHeat * 1.9 + 6) * 10) / 10) : cleanSellHeat;
 
+  const bulkShareGain = Math.min(15, Math.max(3, Math.round(tender.qty / 14)));
   next = {
     ...next,
     assets: nextAssets,
     stashHouses: nextStashHouses,
     inventory: nextInv,
+    marketControl: applyMarketShareGain(next.marketControl, state.cityId, tender.commodityId, actorId, bulkShareGain),
     dirtyCash: next.dirtyCash + finalPayout,
     heat: Math.min(100, Math.round((next.heat + heatGain) * 10) / 10),
   };
 
   const prevWpSell = next.wanted?.points ?? 0;
   if (intercepted) {
-    next = addWantedPoints(next, 95, {
+    next = addWantedPoints(next, Math.round(95 * DIFFICULTY_CONFIGS[state.difficulty || 'medium'].wantedGainMult), {
       frontCoverApplies: true,
       godfatherApplies: true,
       actorId,

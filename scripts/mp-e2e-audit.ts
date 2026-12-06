@@ -258,6 +258,20 @@ async function runSuite() {
       });
       hostUpdate = await upd2;
       assert(hostUpdate.day === 1, 'load_snapshot must NEVER execute on multiplayer server!');
+
+      // P3-01 Red-Team: Attempt NaN market poisoning via malformed sandbox set_market_item
+      const upd3 = waitForEvent<RoomUpdatePayload>(hostSock, 'room_update');
+      hostSock.emit('player_action', {
+        code: hostAuth.code,
+        playerId: hostAuth.playerId,
+        authToken: hostAuth.authToken,
+        type: 'sandbox_action',
+        payload: { action: { kind: 'set_market_item', commodityId: 'weed', saturation: 'NaN_EXPLOIT' } },
+      });
+      hostUpdate = await upd3;
+      const weedSat = (hostUpdate.myState as unknown as { saturation?: Record<string, Record<string, number>> })
+        .saturation?.[hostUpdate.myState.cityId]?.weed ?? 0;
+      assert(Number.isFinite(weedSat), 'Malformed sandbox set_market_item poisoned saturation with NaN!');
     });
 
     // 5. Shared market trade + P2P Wholesale settlement across players
@@ -438,6 +452,16 @@ async function runSuite() {
         playerId: intruderAuth.playerId,
       });
       assert((await bannedErr).toLowerCase().includes('kicked'), 'Kicked player was allowed to rejoin!');
+
+      // P3-02 Red-Team: Kicked intruder tries to bypass ban by generating a brand-new playerId from the same IP!
+      const bannedNewIdErr = waitForEvent<string>(intruderSock, 'room_error');
+      intruderSock.emit('join_room', {
+        code: hostAuth.code,
+        playerName: 'BanEvader',
+        password: 'secret-pass',
+        playerId: 'pl-brand-new-evader-id',
+      });
+      assert((await bannedNewIdErr).toLowerCase().includes('kicked'), 'Kicked player bypassed ban by swapping playerId!');
     });
 
     // 9. Shared Godfather Election + Forged candidateId Guard

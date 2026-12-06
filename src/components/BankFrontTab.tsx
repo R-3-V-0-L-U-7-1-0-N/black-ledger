@@ -254,24 +254,30 @@ export const BankFrontTab: React.FC<Props> = ({
               <div className="text-[10px] text-zinc-400 font-sans">
                 {isAr ? 'مؤشر التدقيق المالي' : 'Audit Suspicion'}
               </div>
-              <div
-                className={`text-sm font-black mt-0.5 ${
-                  state.suspicion >= 85
-                    ? 'text-rose-400 animate-pulse'
-                    : state.suspicion >= 65
-                    ? 'text-rose-400'
-                    : state.suspicion >= 35
-                    ? 'text-purple-300'
-                    : 'text-emerald-400'
-                }`}
-              >
-                {Math.round(state.suspicion)}%
-                {state.suspicion >= 65 && (
-                  <span className="ms-1 text-[10px] font-mono text-rose-300">
-                    ({state.suspicion >= 85 ? '45%/d' : '25%/d'})
-                  </span>
-                )}
-              </div>
+              {(() => {
+                const auditMin = diff.auditThreshold;
+                const severeAudit = Math.min(95, auditMin + 20);
+                return (
+                  <div
+                    className={`text-sm font-black mt-0.5 ${
+                      state.suspicion >= severeAudit
+                        ? 'text-rose-400 animate-pulse'
+                        : state.suspicion >= auditMin
+                        ? 'text-rose-400'
+                        : state.suspicion >= Math.max(25, auditMin - 20)
+                        ? 'text-purple-300'
+                        : 'text-emerald-400'
+                    }`}
+                  >
+                    {Math.round(state.suspicion)}%
+                    {state.suspicion >= auditMin && (
+                      <span className="ms-1 text-[10px] font-mono text-rose-300">
+                        ({state.suspicion >= severeAudit ? '45%/d' : '25%/d'})
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>
 

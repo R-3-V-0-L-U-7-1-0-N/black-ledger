@@ -1,4 +1,4 @@
-const CACHE_NAME = 'black-ledger-pwa-v3';
+const CACHE_NAME = 'black-ledger-pwa-v4';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -86,7 +86,9 @@ self.addEventListener('fetch', (event) => {
       caches.match(req).then((cached) => {
         if (cached) return cached;
         return fetch(req).then((res) => {
-          if (res.ok) {
+          const contentType = (res.headers.get('content-type') || '').toLowerCase();
+          // P0-01 Security/Cache Fix: Never cache Vercel SPA text/html fallback under /assets/ or /icons/!
+          if (res.ok && !contentType.includes('text/html')) {
             const clone = res.clone();
             caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
           }

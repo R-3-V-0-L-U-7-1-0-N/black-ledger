@@ -166,9 +166,9 @@ export const CODEX_PAGES: CodexPage[] = [
         headingAr: '1. كيف تغيّر الصعوبة قواعد اللعبة؟',
         headingEn: '1. How Difficulty Reshapes the Rules',
         bodyAr:
-          'اختيار الصعوبة لا يغيّر رصيد البداية فقط؛ بل يضرب مباشرةً في 8 معاملات داخل المحرك: فائدة الدين، سرعة ارتفاع الـ Heat، خطر التفتيش الجمركي، احتمالية المداهمات، القوة النارية لفرق المداهمة، حجم مخزون السوق، وتوفر قروض الطوارئ.',
+          'نظام الصعوبة 2.0 (Difficulty 2.0) يعيد تشكيل المحرك بالكامل عبر 14 معاملًا حقيقيًا: المخزون والطلب معًا (0.72× في Legendary لمنع تضخم الأسعار الوهمي)، عتبة المداهمات الاستباقية (62% في Easy ← 55% Medium ← 48% Hard ← 40% Legendary)، سرعة التبريد (1.25× ← 0.72×)، عتبة التفتيش الضريبي (72% ← 50%) ومضاعف الشك (0.75× ← 1.45×)، سقف الغسيل الآمن (1.20× ← 0.80×)، تكلفة الرشاوى (0.80× ← 1.45×)، سرعة تصاعد المطلوبية WP (0.75× ← 1.50×)، شراسة حروب الكارتيلات والحاويات (0.75× ← 1.55×)، والمصاريف التشغيلية اليومية (0.85× ← 1.22×).',
         bodyEn:
-          'Difficulty scales far more than starting cash. It directly modifies 8 core engine multipliers: debt interest, Heat gain, customs interception risk, raid probability, raid squad firepower, available market stock, and emergency bailout access.',
+          'Difficulty 2.0 reshapes the entire engine across 14 live multipliers: coupled Stock & Demand (0.72× on Legendary so scarce supply never inflates sell prices artificially), proactive Raid Heat thresholds (62% Easy → 55% Medium → 48% Hard → 40% Legendary), passive Heat cooling (1.25× → 0.72×), Audit Suspicion triggers (72% → 50%) & gain (0.75× → 1.45×), Safe Launder Cap (1.20× → 0.80×), Customs/Raid Bribe costs (0.80× → 1.45×), Wanted WP escalation (0.75× → 1.50×), Cartel War & Bulk aggression (0.75× → 1.55×), and daily fixed Upkeep (0.85× → 1.22×).',
       },
       {
         headingAr: '2. المنظومة الأمنية الثلاثية: Heat (لحظي) + Wanted (نجوم) + Reputation (عالم تحت الأرض)',
@@ -199,12 +199,12 @@ export const CODEX_PAGES: CodexPage[] = [
           'Longer runs (1y–10y or Endless) lower daily debt interest and reward long-term CDs, Bonds, and Tier 4 production complexes. From the Top Bar, switch between Syndicate Tycoon and Cartel War (Last Don Standing):',
         bulletsAr: [
           'اللعب المفتوح (Open Game — الافتراضي): بدون أي شروط فوز إجبارية؛ استمتع ببناء إمبراطوريتك بحرية حتى نهاية المدة أو للأبد في Endless.',
-          'أهداف الفوز الاختيارية في Tycoon (تتدرّج تلقائيًا مع كل مدة من 30d إلى Endless): اختر «سباق الثروة (Net Worth Race — $250K في 30d حتى $10M+ في 1y/Endless قبل الدونات)»، أو «قمة الرتب (حتى Rank 10 بلا ديون)»، أو «إمبراطور الاحتكار (احتكارات محلية + قفل بدائل)»، أو «هيمنة العرّاب (كرسي العرّاب + خزينة أوفشور)» — مع خيار مواصلة اللعب الحر بعد الفوز!',
+          'أهداف الفوز القابلة للتخصيص الحر في Tycoon (من زر الكأس 🏆 في الديسكتوب والموبايل): اختر قالبًا سريعًا أو خصّص كل رقم بحرية كاملة (أي صافي ثروة من $0 حتى $1B + تشغيل/إيقاف سباق الدونات، أي رتبة 3–10، أي عدد احتكارات 1–12، قفل بدائل، أوفشور، كرسي العرّاب، وشرط $0 ديون) — مع خيار مواصلة اللعب الحر بعد الفوز!',
           'زر الإنهاء التلقائي (Auto End Day): اضبطه لعدد أيام محدد (أو 0 للتشغيل المستمر ∞) ويتوقف تلقائيًا فور حدوث مداهمة أو محاكمة أو انتخابات.',
         ],
         bulletsEn: [
           'Open Game (Default): Zero mandatory victory conditions — play freely until the run clock finishes or forever in Endless.',
-          'Optional Tycoon Victory Goals (auto-scaled per duration from 30d to Endless): Pick Net Worth Race ($250K on 30d up to $10M+ on 1y/Endless before any rival Don), Apex Rank (up to Rank 10 debt-free), Monopoly King (Local Monopolies + Category Lock), or Godfather Hegemony (Godfather Chair + Offshore vault) — with a "Continue Endless" option after winning!',
+          'Fully Customizable Tycoon Victory Goals (via the 🏆 Trophy button on both Desktop & Mobile): Pick any quick preset or freely customize every target ($0–$1B Net Worth + toggle Rival Race on/off, Rank 3–10, 1–12 Monopolies, Category Locks, Offshore Vault, Godfather Chair & $0 Debt) — with a "Continue Endless" option after winning!',
           'Auto End Day Counter: Set an exact day batch (or 0 for ∞); auto-pauses immediately on any raid, trial, or election.',
         ],
       },

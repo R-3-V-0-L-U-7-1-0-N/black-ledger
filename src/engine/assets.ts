@@ -340,6 +340,19 @@ export function getAvailableEnforcers(state: GameState): number {
   return Math.max(0, state.gang.enforcers - getTotalGarrisonedEnforcers(state.assets));
 }
 
+/** Ensures total garrisoned guards across all sites never exceeds surviving gang enforcers */
+export function clampAssetGarrisons(
+  assets: ProductionAsset[] = [],
+  maxEnforcers: number
+): ProductionAsset[] {
+  let pool = Math.max(0, Math.floor(maxEnforcers || 0));
+  return (assets || []).map((a) => {
+    const keep = Math.min(Math.max(0, a.garrison || 0), pool);
+    pool = Math.max(0, pool - keep);
+    return keep === a.garrison ? a : { ...a, garrison: keep };
+  });
+}
+
 export interface GarrisonDefenseAssessment {
   defenseScore: number;
   requiredDefense: number;
@@ -597,7 +610,7 @@ export function switchAssetCommodity(
   assetId: string,
   commodityId: string
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || isLayingLow(state)) return state;
   const asset = (state.assets || []).find((a) => a.id === assetId);
   if (!asset || asset.sealedDaysLeft > 0 || asset.commodityId === commodityId) return state;
 
@@ -638,7 +651,7 @@ export function setAssetMethod(
   assetId: string,
   method: ProductionMethod
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || isLayingLow(state)) return state;
   const asset = (state.assets || []).find((a) => a.id === assetId);
   const methodCfg = PRODUCTION_METHODS[method];
   if (!asset || asset.sealedDaysLeft > 0 || !methodCfg || asset.method === method) return state;
@@ -665,7 +678,7 @@ export function setAssetContract(
   assetId: string,
   contract: InputContractType
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || isLayingLow(state)) return state;
   const asset = (state.assets || []).find((a) => a.id === assetId);
   const cfg = INPUT_CONTRACTS[contract];
   if (!asset || asset.sealedDaysLeft > 0 || !cfg || asset.inputContract === contract) return state;
@@ -714,7 +727,7 @@ export function assignAssetGarrison(
   delta: number
 ): GameState {
   const safeDelta = Number.isFinite(delta) ? Math.trunc(delta) : 0;
-  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || safeDelta === 0) {
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || isLayingLow(state) || safeDelta === 0) {
     return state;
   }
   const asset = (state.assets || []).find((a) => a.id === assetId);
@@ -822,7 +835,7 @@ export function getAssetLiquidationBreakdown(asset: ProductionAsset): {
 }
 
 export function liquidateAsset(state: GameState, assetId: string): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
+  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || isLayingLow(state)) return state;
   const asset = (state.assets || []).find((a) => a.id === assetId);
   if (!asset || asset.sealedDaysLeft > 0) return state;
 
@@ -1200,7 +1213,8 @@ export function processDailyAssetsTick(state: GameState): {
       const dupDrag = getAssetDuplicateDrag(asset, allAssetsSnapshot);
       const dailySusp =
         (bp.baseSuspPerDay * methodCfg.suspMult + contractCfg.extraSuspPerDay) *
-        dupDrag.heatSuspMult;
+        dupDrag.heatSuspMult *
+        diff.suspicionMult;
       suspicionDelta += dailySusp;
     }
 
@@ -1273,6 +1287,12 @@ export function processDailyAssetsTick(state: GameState): {
             severity: 'warn',
           });
         } else {
+          // P1-10 Fix: Failed garrison defense suffers real casualties instead of 100% immortal guards!
+          if (asset.garrison > 0) {
+            const lostGuards = Math.max(1, Math.ceil(asset.garrison * 0.5));
+            asset.garrison = Math.max(0, asset.garrison - lostGuards);
+            enforcersLost += lostGuards;
+          }
           const seized = asset.storedQty;
           asset.storedQty = 0;
           heatDelta += 12;

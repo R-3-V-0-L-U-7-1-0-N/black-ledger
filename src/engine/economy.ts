@@ -37,7 +37,13 @@ import {
 import { recordLedger } from './ledger';
 import { isLayingLow } from './heatOps';
 import { getCouncilPrecursorModifiers } from './councilDecrees';
-import { applySabotageMarketShareHit } from './monopoly';
+import {
+  MONOPOLY_CONFIG,
+  applyMarketShareGain,
+  applySabotageMarketShareHit,
+  getEffectiveCartelPolicy,
+  getMonopolyPolicySellMultiplier,
+} from './monopoly';
 import { shiftUnderworldRep } from './underworld';
 
 /** Organic agricultural produce that gradually loses freshness in long storage (refined powders/vials are stable). */
@@ -431,7 +437,8 @@ function capWholesaleListings(
 export function hoardMarketToStash(
   state: GameState,
   commodityId: string,
-  qty: number
+  qty: number,
+  actorId: string = 'player'
 ): GameState {
   const safeQty = safePosInt(qty);
   if (
@@ -454,8 +461,14 @@ export function hoardMarketToStash(
   const actualQty = Math.min(safeQty, entry.stock ?? 0, maxFit);
   if (actualQty <= 0) return state;
 
+  // Anti-Exploit (Round 1 P0 #1): Hoarding from a squeezed Monopoly street pays the squeezed price
   const brokerTax = getEffectiveBrokerTax(state);
-  const unitPrice = Math.round(entry.price * (1 + brokerTax));
+  const thirstVal = entry.thirst ?? state.thirst?.[state.cityId]?.[commodityId] ?? 0;
+  const buySqueezeMult = Math.max(
+    1.0,
+    getMonopolyPolicySellMultiplier(state, state.cityId, commodityId, thirstVal, actorId).mult
+  );
+  const unitPrice = Math.round(entry.price * buySqueezeMult * (1 + brokerTax));
   const cost = unitPrice * actualQty;
   const paid = spendAnyCash(state, cost, false);
   if (!paid) return state;
@@ -515,6 +528,10 @@ export function hoardMarketToStash(
       cleanCash: paid.cleanCash,
       heat: nextHoardHeat,
       stashHouses: { ...(state.stashHouses || {}), [state.cityId]: nextHouse },
+      streetBoughtToday: {
+        ...(state.streetBoughtToday || {}),
+        [commodityId]: (state.streetBoughtToday?.[commodityId] ?? 0) + actualQty,
+      },
       thirst: nextThirst,
       saturation: nextSat,
       prices: {
@@ -696,8 +713,14 @@ export function peakDumpStash(state: GameState, commodityId: string, actorId: st
 
   const thirstBefore = state.thirst?.[state.cityId]?.[commodityId] ?? entry.thirst ?? 0;
   const brokerTax = getEffectiveBrokerTax(state);
-  const policyCfg = CARTEL_POLICY_CONFIG[state.cartelPolicy || 'balanced'];
-  const policyMult = thirstBefore >= 40 ? policyCfg.priceMult : 1.0;
+  const monEval = getMonopolyPolicySellMultiplier(
+    state,
+    state.cityId,
+    commodityId,
+    thirstBefore,
+    actorId
+  );
+  const policyMult = monEval.mult;
   const unitPrice = Math.max(
     1,
     Math.round(entry.price * stashed.purity * policyMult * (1 - brokerTax))
@@ -736,6 +759,17 @@ export function peakDumpStash(state: GameState, commodityId: string, actorId: st
   const profit = (unitPrice - stashed.avgCost) * sellQty;
   const nextDumpHeat = Math.min(100, Math.round((state.heat + heatGain) * 10) / 10);
   const dumpHeatDelta = Math.round((nextDumpHeat - state.heat) * 10) / 10;
+  const dumpShareGain =
+    Math.min(14, (sellQty / Math.max(8, entry.maxDemand || 25)) * 11) *
+    (monEval.policy === 'undercut' ? MONOPOLY_CONFIG.undercutShareMult : 1.0);
+  const nextMarketControl = applyMarketShareGain(
+    state.marketControl,
+    state.cityId,
+    commodityId,
+    actorId,
+    dumpShareGain
+  );
+
   let nextState = pushEcoLog(
     {
       ...state,
@@ -743,6 +777,7 @@ export function peakDumpStash(state: GameState, commodityId: string, actorId: st
       heat: nextDumpHeat,
       thirst: nextThirst,
       saturation: nextSat,
+      marketControl: nextMarketControl,
       stashHouses: {
         ...(state.stashHouses || {}),
         [state.cityId]: { ...house, items: nextHouseItems },
@@ -752,6 +787,8 @@ export function peakDumpStash(state: GameState, commodityId: string, actorId: st
         [commodityId]: {
           ...entry,
           price: crashedPrice,
+          // P1-01 Anti-Exploit: Peak Dump absorbs/disrupts local street supply for the day so you cannot immediately rebuy at -55%!
+          stock: 0,
           saturation: satAfter,
           trend: crashedPrice < entry.price ? 'down' : entry.trend,
           demand: Math.max(0, entry.demand - sellQty),
@@ -869,8 +906,8 @@ export function sellPrecursors(state: GameState, drums: number): GameState {
   const actualDrums = Math.min(safeDrums, current);
   if (actualDrums <= 0) return state;
 
-  // 55% of local port buy price (max $264 < min global buy $360 -> 0% arbitrage exploit!)
-  const unitSell = Math.round(unitBuy * 0.55);
+  // P1-03 Anti-Exploit: 55% of local port buy price capped at $210 (strictly < $233 Mumbai precursor_quota buy -> 0% arbitrage!)
+  const unitSell = Math.min(210, Math.round(unitBuy * 0.55));
   const proceeds = actualDrums * unitSell;
 
   const nextState = pushEcoLog(
@@ -1363,6 +1400,7 @@ export function processLivingEconomyTick(
   wholesaleListings: WholesaleListing[];
   thirst: Record<string, Record<string, number>>;
   saturation: GameState['saturation'];
+  marketControl: GameState['marketControl'];
   dirtyCashDelta: number;
   heatDelta: number;
   loyaltyDelta: number;
@@ -1390,10 +1428,10 @@ export function processLivingEconomyTick(
   const repFx = getReputationEffects(state, actorId);
   let nextSaturation = state.saturation;
   let nextThirst: Record<string, Record<string, number>> = { ...(state.thirst || {}) };
+  let nextMarketControl = state.marketControl;
   const logs: { type: PagerMessage['type']; ar: string; en: string }[] = [];
 
-  const policy = state.cartelPolicy || 'balanced';
-  const policyCfg = CARTEL_POLICY_CONFIG[policy];
+  const isPlayerSanctioned = state.day < (state.warfare?.sanctionedUntilDay ?? 0);
   const mmMult = DIFFICULTY_MARKET_MAKER_MULT[state.difficulty || 'medium'] ?? 1.0;
 
   // A. Stash Houses: upkeep, agricultural purity decay, and Controlled Drip
@@ -1426,17 +1464,20 @@ export function processLivingEconomyTick(
 
       // ENG-46: Controlled Drip automated daily release pauses while Laying Low (Go Dark)
       if (stashed.dripEnabled && !pausePlayerSales) {
+        const cityPolicy = getEffectiveCartelPolicy(state, cid);
+        const cityPolicyCfg = CARTEL_POLICY_CONFIG[cityPolicy];
         const dripVolScale = getCommodityCityVolumeScale(itemId, city.id, city.type, 'demand');
         const estDemand = Math.max(
           4,
-          Math.round(city.marketCapacity * dripVolScale * policyCfg.dripDemandShare)
+          Math.round(city.marketCapacity * dripVolScale * cityPolicyCfg.dripDemandShare)
         );
         const dripQty = Math.min(stashed.qty, Math.max(1, estDemand));
         const cityMult = getCommodityCityPriceMult(city, itemId);
         const evMod = getCityMarketEventModifiers(state.mapEvents, cid, itemId);
         const tVal = nextThirst[cid]?.[itemId] ?? 0;
         const satVal = nextSaturation[cid]?.[itemId] ?? 0;
-        const dripPolicyMult = tVal >= 40 ? policyCfg.priceMult : 1.0;
+        const dripMonEval = getMonopolyPolicySellMultiplier(state, cid, itemId, tVal, actorId);
+        const dripPolicyMult = dripMonEval.mult;
         const dripBrokerTax = getEffectiveBrokerTax(state);
         const estUnit = Math.max(
           5,
@@ -1462,11 +1503,15 @@ export function processLivingEconomyTick(
         stashed.qty -= dripQty;
         nextSaturation = applyTradeSaturation(nextSaturation, cid, itemId, dripQty * 0.55);
         nextThirst = adjustCityThirst(nextThirst, cid, itemId, -3);
+        const dripShareGain =
+          Math.min(8, (dripQty / Math.max(8, estDemand)) * 4) *
+          (cityPolicy === 'undercut' ? MONOPOLY_CONFIG.undercutShareMult : 1.0);
+        nextMarketControl = applyMarketShareGain(nextMarketControl, cid, itemId, actorId, dripShareGain);
 
         // Realistic value, item heatFactor & city police scaled Drip Heat (capped at 8%/item/day)
         const baseDripNoise =
           Math.log10(1 + rev / 20_000) * 1.45 * item.heatFactor * Math.max(0.75, city.policeMult * 0.65);
-        const droughtSpotlight = tVal >= 55 ? (policy === 'squeeze' ? 3.0 : 1.5) : 0;
+        const droughtSpotlight = tVal >= 55 ? (cityPolicy === 'squeeze' ? 3.0 : 1.5) : 0;
         heatDelta += Math.min(8, Math.max(0.4, Math.round((baseDripNoise + droughtSpotlight) * 10) / 10));
 
         if (cid === state.cityId || rev >= 5000) {
@@ -1552,15 +1597,19 @@ export function processLivingEconomyTick(
             nextSaturation = applyTradeSaturation(nextSaturation, l.cityId, l.commodityId, sellQty * 0.35);
             const wlRelief = -Math.min(12, (sellQty / Math.max(8, cityItemCap)) * 8);
             nextThirst = adjustCityThirst(nextThirst, l.cityId, l.commodityId, wlRelief);
+            const wlShare = Math.min(8, (sellQty / Math.max(8, cityItemCap)) * 5);
+            nextMarketControl = applyMarketShareGain(nextMarketControl, l.cityId, l.commodityId, actorId, wlShare);
           }
+          const wlDiff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
           const wlHeat = Math.min(
-            12,
+            15,
             Math.max(
               0.5,
               Number(
                 (
                   (Math.log10(1 + rev / 22_000) * 1.9 + sellQty * (item?.weight ?? 1) * 0.025) *
-                  (item?.heatFactor ?? 1)
+                  (item?.heatFactor ?? 1) *
+                  wlDiff.heatGainMult
                 ).toFixed(2)
               )
             )
@@ -1620,7 +1669,9 @@ export function processLivingEconomyTick(
       }
 
       if (l.qty > 0) {
-        const carryFee = Math.round(20 + l.qty * l.unitPrice * 0.005);
+        // Audit Bug #5 Fix: Active Commission Sanction doubles daily Wholesale brokerage carry fees!
+        const sanctionMult = isPlayerSanctioned ? 2 : 1;
+        const carryFee = Math.round((20 + l.qty * l.unitPrice * 0.005) * sanctionMult);
         dirtyCashDelta -= carryFee;
         wholesaleCarryFeesTotal += carryFee;
         survivingListings.push(l);
@@ -1678,16 +1729,19 @@ export function processLivingEconomyTick(
     });
   }
 
-  // D. ENG-35: Smuggler Arbitrage Magnet (in MP rooms use neutral 1.0 mult instead of Player 0's personal policy!)
-  const effectiveMagnetMult = actorId === 'player' ? policyCfg.magnetMult : 1.0;
+  // D. ENG-35: Smuggler Arbitrage Magnet (respects per-city policy in Solo; neutral 1.0x in MP rooms!)
   if (generateMarketMakers) for (const city of CITIES) {
     const cThirst = nextThirst[city.id];
     if (!cThirst) continue;
+    const cityMagnetMult =
+      actorId === 'player'
+        ? CARTEL_POLICY_CONFIG[getEffectiveCartelPolicy(state, city.id)].magnetMult
+        : 1.0;
     for (const [itemId, val] of Object.entries(cThirst)) {
       if (val >= 55) {
         const rMag = nextRand(rng);
         rng = rMag.nextState;
-        const magnetChance = Math.min(0.65, 0.24 * effectiveMagnetMult * (val / 70));
+        const magnetChance = Math.min(0.65, 0.24 * cityMagnetMult * (val / 70));
         const activeRival = state.rivals.find((rv) => (rv.disruptedDaysLeft ?? 0) <= 0);
         if (activeRival && rMag.value < magnetChance) {
           nextThirst = adjustCityThirst(nextThirst, city.id, itemId, -24);
@@ -1739,6 +1793,7 @@ export function processLivingEconomyTick(
     wholesaleListings: capWholesaleListings(survivingListings, 48),
     thirst: decayedThirst,
     saturation: nextSaturation,
+    marketControl: nextMarketControl,
     dirtyCashDelta,
     heatDelta,
     loyaltyDelta,

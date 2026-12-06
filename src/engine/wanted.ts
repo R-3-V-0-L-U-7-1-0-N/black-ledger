@@ -1,4 +1,6 @@
+import { CITY_MAP } from '../data/cities';
 import {
+  CARGO_UPGRADES,
   COMBAT_RANKS,
   FRONT_UPGRADES,
   WEAPON_CATALOG,
@@ -405,19 +407,40 @@ function spendAnyCash(state: GameState, cost: number): GameState | null {
   };
 }
 
-/** Strict 1:1 top-down syndicate intimidation power (1 ready weapon per fighter max). */
+/** Strict 1:1 top-down local syndicate intimidation power (excludes remote garrisons & HQ-locked heavy guns). */
 function estimateSyndicateThreatPower(state: GameState): number {
   const norm = normalizeGangState(state.gang);
   if (norm.enforcers <= 0) return 0;
+  const city = CITY_MAP[state.cityId];
+  const canUseHeavy =
+    !city?.isInternational ||
+    (CARGO_UPGRADES[state.cargoLevel]?.allowsHeavyWeaponTransit ?? false);
+
+  let remoteGarrison = (state.assets || []).reduce(
+    (sum, a) => (a.cityId !== state.cityId ? sum + Math.max(0, a.garrison || 0) : sum),
+    0
+  );
+  const localCombat = { ...norm.combatUnits };
+  for (const rId of ['soldiers', 'sicarios', 'militia', 'specops'] as const) {
+    if (remoteGarrison <= 0) break;
+    const take = Math.min(remoteGarrison, localCombat[rId] || 0);
+    localCombat[rId] = Math.max(0, (localCombat[rId] || 0) - take);
+    remoteGarrison -= take;
+  }
+  let localFighters = 0;
   let fighterPower = 0;
   for (const r of COMBAT_RANKS) {
-    fighterPower += (norm.combatUnits[r.id] || 0) * r.baseFirepower;
+    const cnt = localCombat[r.id] || 0;
+    localFighters += cnt;
+    fighterPower += cnt * r.baseFirepower;
   }
+  if (localFighters <= 0) return 0;
   let weaponBonus = 0;
-  let slotsLeft = norm.enforcers;
+  let slotsLeft = localFighters;
   const weaponsDesc = [...WEAPON_CATALOG].sort((a, b) => b.firepower - a.firepower);
   for (const w of weaponsDesc) {
     if (slotsLeft <= 0) break;
+    if (!w.portable && !canUseHeavy) continue;
     const stock = norm.arsenal?.[w.id];
     if (!stock || stock.qty <= 0 || (stock.condition ?? 100) <= 10) continue;
     const ammoSupported = Math.floor(stock.ammo / Math.max(1, w.ammoPerFight));
@@ -864,6 +887,7 @@ export function executeBlackmailOfficial(
     suspicion: Math.min(100, Math.round((next.suspicion + failSusp) * 10) / 10),
   };
   next = addWantedPoints(next, preview.failWpGain, {
+    identifyOnAdd: file.agency === 'fbi' || file.agency === 'interpol',
     frontCoverApplies: false,
     actorId,
   });
@@ -931,7 +955,8 @@ export function getDirectThreatPreview(
       !state.council?.electionPending,
     successChancePct,
     wpReduction: cfg?.threatWpCut ?? 90,
-    heatGainOnSuccess: 4,
+    // P2-07 Anti-Spam: Unprovoked threats at 0 WP draw double street Heat (+8%) & longer cooldown (7d)
+    heatGainOnSuccess: w.points <= 0 ? 8 : 4,
     failHeatGain: Math.round(28 * backlashMult),
     failWpGain: Math.round(180 * backlashMult),
     enforcersCount: normGang.enforcers,
@@ -956,7 +981,8 @@ export function executeDirectThreat(
     prngState: r.nextState,
     wanted: {
       ...w,
-      threatCooldownUntil: state.day + WANTED_CONFIG.threatCooldownDays,
+      threatCooldownUntil:
+        state.day + (w.points <= 0 ? WANTED_CONFIG.threatCooldownDays + 3 : WANTED_CONFIG.threatCooldownDays),
     },
   };
 
@@ -1005,6 +1031,7 @@ export function executeDirectThreat(
   const nextHeat = Math.min(100, Math.round((next.heat + preview.failHeatGain) * 10) / 10);
   next = { ...next, heat: nextHeat };
   next = addWantedPoints(next, preview.failWpGain, {
+    identifyOnAdd: agency === 'fbi' || agency === 'interpol',
     frontCoverApplies: false,
     actorId,
   });

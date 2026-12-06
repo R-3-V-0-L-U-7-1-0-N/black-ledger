@@ -104,6 +104,17 @@ function getStoredToken(code: string): string | undefined {
   return readStoredTokens()[code.toUpperCase()];
 }
 
+function removeStoredToken(code: string | null | undefined): void {
+  if (!code) return;
+  try {
+    const map = readStoredTokens();
+    delete map[code.toUpperCase()];
+    localStorage.setItem(AUTH_TOKENS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 interface UseMultiplayerOptions {
   autoEndDay: boolean;
   autoEndDayRef: MutableRefObject<boolean>;
@@ -150,17 +161,9 @@ export function useMultiplayer({
       const sock = socketRef.current;
       const code = activeRoomCodeRef.current;
       if (!sock || !code) return;
+      // P3-05 Fix: Only reconnect & rejoin when actually disconnected; avoids unnecessary token rotation race with in-flight actions!
       if (!sock.connected) {
         sock.connect();
-      } else {
-        const token = activeAuthTokenRef.current || getStoredToken(code);
-        if (token) {
-          sock.emit('rejoin_room', {
-            code,
-            playerId: playerIdRef.current,
-            authToken: token,
-          });
-        }
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
@@ -175,7 +178,8 @@ export function useMultiplayer({
       return socketRef.current;
     }
 
-    const socket = io(getServerUrl());
+    // P3-11 Fix: Generous 65s timeout accommodates Render free-tier Cold Start wakeups cleanly
+    const socket = io(getServerUrl(), { timeout: 65_000, reconnectionDelay: 1500, reconnectionDelayMax: 5000 });
 
     socket.on('connect', () => {
       if (activeRoomCodeRef.current) {
@@ -207,7 +211,7 @@ export function useMultiplayer({
     );
 
     socket.on('connect_error', () => {
-      setMpError('تعذّر الاتصال بالسيرفر — جاري إعادة المحاولة / Server connection failed — retrying...');
+      setMpError('السيرفر يستيقظ من وضع السكون (حتى 50 ثانية) — جاري إعادة المحاولة تلقائيًا... / Server waking from cold start (up to 50s) — retrying automatically...');
     });
 
     socket.on('disconnect', (reason: string) => {
@@ -309,6 +313,7 @@ export function useMultiplayer({
         typeof msg === 'string'
           ? msg
           : 'تم طردك من الغرفة / You were kicked from the room';
+      removeStoredToken(activeRoomCodeRef.current);
       activeRoomCodeRef.current = null;
       activeAuthTokenRef.current = '';
       setStoredActiveRoom(null);
@@ -481,6 +486,7 @@ export function useMultiplayer({
     } else {
       closingSocket?.disconnect();
     }
+    removeStoredToken(mpRoom?.code || activeRoomCodeRef.current);
     socketRef.current = null;
     activeRoomCodeRef.current = null;
     activeAuthTokenRef.current = '';

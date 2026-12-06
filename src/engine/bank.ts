@@ -1,3 +1,4 @@
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { BANK_CONSTANTS, CD_OPTIONS } from '../data/upgrades';
 import { GameState } from './types';
 import { nextRand } from './prng';
@@ -55,7 +56,8 @@ export function depositChecking(state: GameState, amount: number): GameState {
   const prevBrackets = Math.floor(prevDeposited / BANK_CONSTANTS.ctrDepositThreshold);
   const nextBrackets = Math.floor(nextDeposited / BANK_CONSTANTS.ctrDepositThreshold);
   const crossedBrackets = Math.max(0, nextBrackets - prevBrackets);
-  const ctrBump = crossedBrackets * BANK_CONSTANTS.ctrSuspicionBump;
+  const diffSuspMult = DIFFICULTY_CONFIGS[state.difficulty || 'medium'].suspicionMult;
+  const ctrBump = crossedBrackets > 0 ? Math.max(1, Math.round(crossedBrackets * BANK_CONSTANTS.ctrSuspicionBump * diffSuspMult)) : 0;
 
   return recordLedger(
     {
@@ -90,12 +92,19 @@ export function withdrawChecking(state: GameState, amount: number): GameState {
   if (!Number.isFinite(amount) || amount <= 0) return state;
   const amt = Math.floor(Math.min(amount, state.bank.checking));
   if (amt <= 0) return state;
-  // High Heat large bank withdrawals raise minor suspicion
-  const suspicionBump = state.heat >= 80 && amt >= 10000 ? 4 : 0;
+  // Anti-Smurfing (Sector C Fix #1): Track cumulative daily withdrawals under high Heat (>=80%)
+  const prevWithdrawn = Math.max(0, state.bankWithdrawnToday ?? 0);
+  const nextWithdrawn = prevWithdrawn + amt;
+  const prevBr = Math.floor(prevWithdrawn / 10_000);
+  const nextBr = Math.floor(nextWithdrawn / 10_000);
+  const crossed = Math.max(0, nextBr - prevBr);
+  const diffSuspMult = DIFFICULTY_CONFIGS[state.difficulty || 'medium'].suspicionMult;
+  const suspicionBump = state.heat >= 80 && crossed > 0 ? Math.min(25, Math.max(1, Math.round(crossed * 4 * diffSuspMult))) : 0;
   return recordLedger(
     {
       ...state,
       cleanCash: state.cleanCash + amt,
+      bankWithdrawnToday: nextWithdrawn,
       suspicion: Math.min(100, state.suspicion + suspicionBump),
       bank: { ...state.bank, checking: state.bank.checking - amt },
     },
@@ -329,9 +338,12 @@ export function depositOffshore(
         ...state.bank,
         checking: state.bank.checking - amt,
         offshore: state.bank.offshore + net,
+        // P1-07 Anti-Exploit: Depositing in the final 5 days of a 30d cycle starts a fresh cycle (blocks 24h Day 29->30 interest sniping!)
         lastOffshoreInterestDay:
           state.bank.offshore <= 0
-            ? Math.floor(state.day / 30) * 30
+            ? state.day % 30 >= 25
+              ? state.day
+              : Math.floor(state.day / 30) * 30
             : state.bank.lastOffshoreInterestDay ?? Math.floor(state.day / 30) * 30,
       },
     },
@@ -362,16 +374,23 @@ export function withdrawOffshore(state: GameState, amount: number): GameState {
   const net = amt - fee;
   const feePct = Math.round(feeRate * 100);
 
+  // Anti-Smurfing (Sector C Fix #1): Enforce daily cumulative Offshore repatriation safe wire cap
   const safeWireCap = 250_000 + Math.max(0, state.frontLevel || 0) * 150_000;
-  const excessWire = Math.max(0, amt - safeWireCap);
+  const prevOffOut = Math.max(0, state.offshoreWithdrawnToday ?? 0);
+  const nextOffOut = prevOffOut + amt;
+  const prevExcess = Math.max(0, prevOffOut - safeWireCap);
+  const nextExcess = Math.max(0, nextOffOut - safeWireCap);
+  const newExcess = Math.max(0, nextExcess - prevExcess);
+  const diffSuspMult = DIFFICULTY_CONFIGS[state.difficulty || 'medium'].suspicionMult;
   const wireSuspGain =
-    excessWire > 0
-      ? Math.min(15, Math.max(2, Math.round((excessWire / safeWireCap) * 6 * 10) / 10))
+    newExcess > 0
+      ? Math.min(22, Math.max(2, Math.round((newExcess / safeWireCap) * 6 * diffSuspMult * 10) / 10))
       : 0;
 
   return recordLedger(
     {
       ...state,
+      offshoreWithdrawnToday: nextOffOut,
       suspicion:
         wireSuspGain > 0
           ? Math.min(100, Math.round((state.suspicion + wireSuspGain) * 10) / 10)

@@ -26,6 +26,7 @@ export const SPONSORSHIP_CONFIG = {
   betrayalWarningLoyalty: 42,
   betrayalTriggerAmbition: 80,
   betrayalTriggerLoyalty: 25,
+  maxActiveVassals: 2,
 } as const;
 
 export interface ReserveSyndicateSpec {

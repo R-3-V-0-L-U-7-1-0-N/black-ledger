@@ -131,6 +131,15 @@ export const TutorialOverlay: React.FC<Props> = ({
 
   const activeRect = phase === 'active' && Boolean(effectiveTarget) ? rect : null;
 
+  // P4-04 UX: Allow pressing Escape on desktop to exit Tutorial cleanly
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onExitTutorial();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onExitTutorial]);
+
   useEffect(() => {
     if (phase !== 'active' || !effectiveTarget) {
       return;

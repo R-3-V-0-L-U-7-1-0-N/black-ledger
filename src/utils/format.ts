@@ -4,15 +4,15 @@
  */
 export function formatMoney(amount: number): string {
   const clean = Number.isFinite(amount) ? Math.round(amount) : 0;
-  if (clean < 0) return `-$${Math.abs(clean).toLocaleString()}`;
-  return `$${clean.toLocaleString()}`;
+  if (clean < 0) return `-$${Math.abs(clean).toLocaleString('en-US')}`;
+  return `$${clean.toLocaleString('en-US')}`;
 }
 
 export function formatSignedMoney(amount: number): string {
   const clean = Number.isFinite(amount) ? Math.round(amount) : 0;
   if (clean === 0) return '$0';
-  if (clean > 0) return `+$${clean.toLocaleString()}`;
-  return `-$${Math.abs(clean).toLocaleString()}`;
+  if (clean > 0) return `+$${clean.toLocaleString('en-US')}`;
+  return `-$${Math.abs(clean).toLocaleString('en-US')}`;
 }
 
 export function formatSignedNumber(val: number): string {

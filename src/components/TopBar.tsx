@@ -25,8 +25,8 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import { DifficultyLevel, DurationMode, GameMode, GameState, Lang, VictoryGoalId } from '../engine/types';
-import { MODE_CONFIGS, VICTORY_GOAL_CONFIGS, normalizeVictoryGoal } from '../data/modes';
+import { DifficultyLevel, DurationMode, GameMode, GameState, Lang } from '../engine/types';
+import { MODE_CONFIGS } from '../data/modes';
 import { evaluateVictoryGoalStatus } from '../engine/victory';
 import { SandboxPolicy } from '../engine/sandbox';
 import { CITY_MAP } from '../data/cities';
@@ -58,7 +58,7 @@ interface Props {
   onOpenMultiplayer?: () => void;
   onChangeDifficulty?: (diff: DifficultyLevel) => void;
   onChangeGameMode?: (gameMode: GameMode) => void;
-  onChangeVictoryGoal?: (goal: VictoryGoalId) => void;
+  onOpenVictoryModal?: () => void;
   tutorialActive?: boolean;
   tutorialCompletedCount?: number;
   onOpenTutorial?: () => void;
@@ -99,7 +99,7 @@ export const TopBar: React.FC<Props> = ({
   onOpenMultiplayer,
   onChangeDifficulty,
   onChangeGameMode,
-  onChangeVictoryGoal,
+  onOpenVictoryModal,
   tutorialActive = false,
   tutorialCompletedCount = 0,
   onOpenTutorial,
@@ -261,6 +261,22 @@ export const TopBar: React.FC<Props> = ({
                 {isAr ? `ي${state.day}` : `D${state.day}`}
                 {state.maxDays ? `/${state.maxDays}` : ''}
               </span>
+              {!isOnline && (state.difficulty === 'hard' || state.difficulty === 'legendary') && (
+                <span
+                  title={
+                    isAr
+                      ? DIFFICULTY_CONFIGS[state.difficulty].descAr
+                      : DIFFICULTY_CONFIGS[state.difficulty].descEn
+                  }
+                  className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded-md border shrink-0 ${
+                    state.difficulty === 'legendary'
+                      ? 'bg-rose-950/80 text-rose-300 border-rose-500/60'
+                      : 'bg-amber-950/75 text-amber-300 border-amber-500/50'
+                  }`}
+                >
+                  {state.difficulty === 'legendary' ? 'LEG' : 'HRD'}
+                </span>
+              )}
               <span className="text-xs font-bold text-zinc-100 truncate">
                 {isAr ? city.nameAr : city.nameEn}
               </span>
@@ -272,6 +288,23 @@ export const TopBar: React.FC<Props> = ({
                   <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse" />
                   {roomCode || 'MP'}
                 </span>
+              )}
+              {!isOnline && onOpenVictoryModal && (
+                <button
+                  type="button"
+                  onClick={onOpenVictoryModal}
+                  title={isAr ? 'أهداف الفوز وتخصيص الشروط' : 'Victory Goals & Custom Targets'}
+                  className={`inline-flex items-center gap-1 text-[10px] font-mono font-bold px-1.5 py-1 rounded-md border shrink-0 cursor-pointer transition ${
+                    state.gameMode === 'domination'
+                      ? 'bg-rose-950/75 text-rose-200 border-rose-500/55'
+                      : goalStatus.active
+                      ? 'bg-amber-950/75 text-amber-200 border-amber-500/55'
+                      : 'bg-zinc-900 text-zinc-300 border-zinc-700'
+                  }`}
+                >
+                  <Trophy className="w-3 h-3 text-amber-400 shrink-0" />
+                  {goalStatus.active && <span>{goalStatus.progressPct}%</span>}
+                </button>
               )}
               {sandboxEnabled && (
                 <button
@@ -483,8 +516,8 @@ export const TopBar: React.FC<Props> = ({
 
         {/* ================= DESKTOP 2-TIER COMMAND HEADER (>= 1024px) ================= */}
         <div className="hidden lg:block">
-          {/* Tier 1: Brand + Custom Rank Crest + Day/City (Start) | ALL Primary Controls pinned at Top (End) */}
-          <div className="max-w-7xl mx-auto px-4 py-2 flex items-center justify-between gap-3">
+          {/* Tier 1: Brand + Custom Rank Crest + Day/City (Start) | Primary Controls (responsive wrap at 1024px) */}
+          <div className="max-w-7xl mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-y-2 gap-x-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <h1 className="text-base xl:text-lg font-black tracking-wider text-emerald-400 shrink-0">
                 BLACK LEDGER
@@ -528,10 +561,37 @@ export const TopBar: React.FC<Props> = ({
                   {isAr ? city.nameAr : city.nameEn}
                 </span>
               </p>
+
+              {!isOnline && (
+                <span
+                  title={
+                    isAr
+                      ? DIFFICULTY_CONFIGS[state.difficulty || 'medium'].descAr
+                      : DIFFICULTY_CONFIGS[state.difficulty || 'medium'].descEn
+                  }
+                  className={`text-[10px] font-mono font-black px-2 py-0.5 rounded-md border shrink-0 ${
+                    state.difficulty === 'legendary'
+                      ? 'bg-rose-950/80 text-rose-200 border-rose-500/60'
+                      : state.difficulty === 'hard'
+                      ? 'bg-amber-950/75 text-amber-200 border-amber-500/50'
+                      : state.difficulty === 'easy'
+                      ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/40'
+                      : 'bg-zinc-900 text-zinc-300 border-zinc-700'
+                  }`}
+                >
+                  {state.difficulty === 'legendary'
+                    ? isAr
+                      ? 'أسطوري • IRONMAN'
+                      : 'LEGENDARY • IRONMAN'
+                    : isAr
+                    ? DIFFICULTY_CONFIGS[state.difficulty || 'medium'].nameAr.split(' ')[0]
+                    : DIFFICULTY_CONFIGS[state.difficulty || 'medium'].nameEn.toUpperCase()}
+                </span>
+              )}
             </div>
 
-            {/* Primary Controls — Pinned Cleanly on Row 1, Never Dropping Below */}
-            <div className="flex items-center gap-1.5 shrink-0">
+            {/* Primary Controls — Clean Responsive Row 1 */}
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
               {!isOnline && onToggleSandbox && !sandboxEnabled && (
                 <button
                   type="button"
@@ -677,30 +737,34 @@ export const TopBar: React.FC<Props> = ({
                     </select>
                   )}
 
-                  {onChangeVictoryGoal && (state.gameMode || 'tycoon') === 'tycoon' && (
-                    <select
-                      aria-label={isAr ? 'هدف الفوز' : 'Victory Goal'}
-                      value={normalizeVictoryGoal(state.victoryGoal)}
-                      onChange={(e) => onChangeVictoryGoal(e.target.value as VictoryGoalId)}
+                  {onOpenVictoryModal && (
+                    <button
+                      type="button"
+                      onClick={onOpenVictoryModal}
                       title={
                         isAr
-                          ? 'هدف فوز اختياري للجولة (الافتراضي: لعب مفتوح بلا شروط)'
-                          : 'Optional Victory Goal (default: Open Free Play)'
+                          ? 'فتح نافذة تخصيص أهداف الفوز ومتابعة التقدّم'
+                          : 'Open Customizable Victory Goals & Progress Tracker'
                       }
-                      className={`border rounded-lg px-2 py-1.5 text-xs font-semibold cursor-pointer ${
-                        normalizeVictoryGoal(state.victoryGoal) !== 'open'
-                          ? 'bg-amber-950/60 text-amber-200 border-amber-500/45'
-                          : 'bg-zinc-900 text-zinc-300 border-zinc-700'
+                      className={`flex items-center gap-1.5 border rounded-lg px-2.5 py-1.5 text-xs font-bold cursor-pointer transition ${
+                        state.gameMode === 'domination'
+                          ? 'bg-rose-950/65 hover:bg-rose-900/70 text-rose-200 border-rose-500/50'
+                          : goalStatus.active
+                          ? 'bg-amber-950/65 hover:bg-amber-900/70 text-amber-200 border-amber-500/50'
+                          : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border-zinc-700'
                       }`}
                     >
-                      {(Object.keys(VICTORY_GOAL_CONFIGS) as VictoryGoalId[]).map((gid) => (
-                        <option key={gid} value={gid}>
-                          {isAr
-                            ? `الهدف: ${VICTORY_GOAL_CONFIGS[gid].shortAr}`
-                            : `Goal: ${VICTORY_GOAL_CONFIGS[gid].shortEn}`}
-                        </option>
-                      ))}
-                    </select>
+                      <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span>
+                        {goalStatus.active
+                          ? isAr
+                            ? goalStatus.labelAr
+                            : goalStatus.labelEn
+                          : isAr
+                          ? 'الأهداف'
+                          : 'Goals'}
+                      </span>
+                    </button>
                   )}
 
                   <select
@@ -920,10 +984,12 @@ export const TopBar: React.FC<Props> = ({
                   </button>
                 )}
 
-                {goalStatus.active && (
-                  <div
+                {goalStatus.active && onOpenVictoryModal && (
+                  <button
+                    type="button"
+                    onClick={onOpenVictoryModal}
                     title={isAr ? goalStatus.detailAr : goalStatus.detailEn}
-                    className={`border rounded-lg px-2.5 py-1 flex items-center gap-1.5 font-mono text-[11px] font-bold ${
+                    className={`border rounded-lg px-2.5 py-1 flex items-center gap-1.5 font-mono text-[11px] font-bold cursor-pointer transition hover:brightness-115 ${
                       state.gameMode === 'domination'
                         ? 'bg-rose-950/55 border-rose-500/45 text-rose-200'
                         : 'bg-amber-950/55 border-amber-500/45 text-amber-200'
@@ -931,7 +997,7 @@ export const TopBar: React.FC<Props> = ({
                   >
                     <Trophy className="w-3.5 h-3.5 shrink-0" />
                     <span>{isAr ? goalStatus.labelAr : goalStatus.labelEn}</span>
-                  </div>
+                  </button>
                 )}
 
                 {state.suspicion > 0 && (
@@ -1316,28 +1382,29 @@ export const TopBar: React.FC<Props> = ({
                     </div>
                   )}
 
-                  {onChangeVictoryGoal && (state.gameMode || 'tycoon') === 'tycoon' && (
-                    <div className="space-y-1.5">
-                      <label className="text-[11px] font-bold text-zinc-300 block">
-                        {isAr ? 'هدف الفوز الاختياري (Victory Goal):' : 'Optional Victory Goal:'}
-                      </label>
-                      <select
-                        value={normalizeVictoryGoal(state.victoryGoal)}
-                        onChange={(e) => {
-                          setMobileMenuOpen(false);
-                          onChangeVictoryGoal(e.target.value as VictoryGoalId);
-                        }}
-                        className="w-full min-h-[42px] bg-zinc-950 text-zinc-100 border border-zinc-700 rounded-xl px-3 py-2 text-sm cursor-pointer"
-                      >
-                        {(Object.keys(VICTORY_GOAL_CONFIGS) as VictoryGoalId[]).map((gid) => (
-                          <option key={gid} value={gid}>
-                            {isAr
-                              ? VICTORY_GOAL_CONFIGS[gid].nameAr
-                              : VICTORY_GOAL_CONFIGS[gid].nameEn}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                  {onOpenVictoryModal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onOpenVictoryModal();
+                      }}
+                      className="w-full min-h-[42px] flex items-center justify-between gap-2 bg-amber-950/40 hover:bg-amber-900/50 border border-amber-500/45 text-amber-200 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
+                        {isAr ? 'تخصيص أهداف الفوز (Victory Goals)' : 'Customize Victory Goals'}
+                      </span>
+                      <span className="font-mono text-[11px]">
+                        {goalStatus.active
+                          ? isAr
+                            ? goalStatus.labelAr
+                            : goalStatus.labelEn
+                          : isAr
+                          ? 'مفتوح'
+                          : 'Open'}
+                      </span>
+                    </button>
                   )}
 
                   <div className="space-y-1.5">

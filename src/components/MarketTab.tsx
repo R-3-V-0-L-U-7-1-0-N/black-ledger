@@ -251,7 +251,8 @@ export const MarketTab: React.FC<Props> = ({
         myActorId
       );
       const policyMult = monEval.mult;
-      const buyUnitPrice = Math.round(p.price * (1 + effectiveBrokerTax));
+      const buySqueezeMult = Math.max(1.0, policyMult);
+      const buyUnitPrice = Math.round(p.price * buySqueezeMult * (1 + effectiveBrokerTax));
       const sellUnitPrice = Math.max(
         1,
         Math.round(p.price * purity * policyMult * (1 - effectiveBrokerTax))
@@ -274,6 +275,11 @@ export const MarketTab: React.FC<Props> = ({
           )
         : 0;
 
+      const myShare = getActorMarketShare(state, state.cityId, c.id, myActorId);
+      const ctrlInfo = getMarketController(state, state.cityId, c.id);
+      const rivalShare =
+        ctrlInfo.controllerId && ctrlInfo.controllerId !== myActorId ? ctrlInfo.share : 0;
+
       out.push({
         c,
         p,
@@ -292,6 +298,9 @@ export const MarketTab: React.FC<Props> = ({
         maxBuy,
         maxSell,
         maxHoard,
+        myShare,
+        isMonopoly: myShare >= MONOPOLY_CONFIG.monopolyThreshold,
+        rivalShare,
       });
     }
     return out;

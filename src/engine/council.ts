@@ -439,13 +439,20 @@ export function processRivalsAndCouncilTurn(
   }
 
   if (state.day >= nextCouncil.nextElectionDay && !nextCouncil.electionPending) {
-    nextCouncil.electionPending = true;
-    nextCouncil.electionDeadlineTs = Date.now() + ELECTION_WINDOW_SECONDS * 1000;
-    logs.push({
-      type: 'info',
-      ar: `حان موعد انتخابات مجلس العرّاب الشهرية (${ELECTION_WINDOW_SECONDS} ثوانٍ للتصويت)!`,
-      en: `Monthly Godfather Election Day (${ELECTION_WINDOW_SECONDS}s voting window)!`,
-    });
+    if (nextRivals.length === 0) {
+      nextCouncil.nextElectionDay = state.day + ELECTION_CYCLE_DAYS;
+      nextCouncil.godfatherId = actorId;
+      nextCouncil.godfatherNameAr = 'أنت (الزعيم)';
+      nextCouncil.godfatherNameEn = 'You (Boss)';
+    } else {
+      nextCouncil.electionPending = true;
+      nextCouncil.electionDeadlineTs = Date.now() + ELECTION_WINDOW_SECONDS * 1000;
+      logs.push({
+        type: 'info',
+        ar: `حان موعد انتخابات مجلس العرّاب الشهرية (${ELECTION_WINDOW_SECONDS} ثوانٍ للتصويت)!`,
+        en: `Monthly Godfather Election Day (${ELECTION_WINDOW_SECONDS}s voting window)!`,
+      });
+    }
   }
 
   return {
@@ -806,7 +813,7 @@ export function issueGodfatherDecree(
 
   if (decree === 'bribe_precinct') {
     const cost = 8000;
-    const paid = spendCash(state, cost);
+    const paid = spendCash(state, cost, true);
     if (!paid) return state;
     const heatFloor = getPlayerHeatFloor(paid, myActorId);
     const nextState = appendLog(
@@ -884,7 +891,7 @@ export function issueGodfatherDecree(
     const target = state.rivals.find((r) => r.id === targetRivalId);
     if (!target) return state;
     const cost = 10000;
-    const paid = spendCash(state, cost);
+    const paid = spendCash(state, cost, true);
     if (!paid) return state;
 
     let nextThirst = paid.thirst || {};
@@ -909,11 +916,31 @@ export function issueGodfatherDecree(
         : r
     );
 
+    const nextSynWorld = paid.syndicateWorld
+      ? {
+          ...paid.syndicateWorld,
+          dons: paid.syndicateWorld.dons[targetRivalId]
+            ? {
+                ...paid.syndicateWorld.dons,
+                [targetRivalId]: {
+                  ...paid.syndicateWorld.dons[targetRivalId],
+                  netWorth: Math.max(5000, Math.round(paid.syndicateWorld.dons[targetRivalId].netWorth * 0.82)),
+                  cash: Math.max(2000, Math.round(paid.syndicateWorld.dons[targetRivalId].cash * 0.82)),
+                  relation: -100,
+                  bribedForElection: false,
+                  disruptedDaysLeft: 5,
+                },
+              }
+            : paid.syndicateWorld.dons,
+        }
+      : paid.syndicateWorld;
+
     const struck = awardReputation(
       appendLog(
         {
           ...paid,
           rivals: nextRivals,
+          syndicateWorld: nextSynWorld,
           thirst: nextThirst,
           wholesaleListings: nextListings,
           council: {
@@ -999,7 +1026,7 @@ export function issueExpandedCouncilDecree(
     return state;
   }
 
-  const paid = spendCash(state, cfg.cost);
+  const paid = spendCash(state, cfg.cost, true);
   if (!paid) return state;
 
   const curLegit = getCouncilLegitimacy(paid.council);

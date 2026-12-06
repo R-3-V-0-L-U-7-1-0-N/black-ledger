@@ -1,4 +1,4 @@
-import { DurationMode, GameMode, VictoryGoalId } from '../engine/types';
+import { CustomVictoryConfig, DurationMode, GameMode, VictoryGoalId } from '../engine/types';
 
 export interface GameModeConfig {
   id: GameMode;
@@ -111,6 +111,15 @@ export const VICTORY_GOAL_CONFIGS: Record<VictoryGoalId, VictoryGoalConfig> = {
     descAr: 'الجلوس على كرسي العرّاب + خزينة أوفشور مستهدفة + تصفير الديون.',
     descEn: 'Hold the Godfather Chair + target Offshore vault reserve + $0 Debt.',
   },
+  custom: {
+    id: 'custom',
+    nameAr: 'أهداف مخصّصة (Custom Goals)',
+    nameEn: 'Custom Goals (Mix & Match)',
+    shortAr: 'مخصّص',
+    shortEn: 'Custom',
+    descAr: 'حدّد أرقامك وشروطك بنفسك بحرية كاملة: ثروة، رتبة، احتكارات، أوفشور، كرسي العرّاب، وسباق الخصوم!',
+    descEn: 'Customize every target freely: Net Worth, Rank, Monopolies, Offshore, Godfather Chair, and Rival Race!',
+  },
 };
 
 export interface VictoryGoalTargets {
@@ -140,9 +149,113 @@ export function normalizeVictoryGoal(raw?: unknown): VictoryGoalId {
     raw === 'net_worth' ||
     raw === 'rank_apex' ||
     raw === 'monopoly_king' ||
-    raw === 'godfather_hegemon'
+    raw === 'godfather_hegemon' ||
+    raw === 'custom'
   ) {
     return raw;
   }
   return 'open';
+}
+
+/** Builds editable starting targets for any preset goal so the player can customize EVERY number freely! */
+export function buildVictoryPresetConfig(
+  goalId: VictoryGoalId,
+  duration: DurationMode
+): CustomVictoryConfig {
+  const t = getVictoryTargetsForDuration(duration);
+  if (goalId === 'net_worth') {
+    return {
+      netWorthTarget: t.netWorth,
+      rivalsRace: true,
+      rankTarget: 0,
+      monopoliesTarget: 0,
+      categoryLocksTarget: 0,
+      offshoreTarget: 0,
+      requireGodfather: false,
+      requireDebtFree: false,
+    };
+  }
+  if (goalId === 'rank_apex') {
+    return {
+      netWorthTarget: 0,
+      rivalsRace: false,
+      rankTarget: t.rank,
+      monopoliesTarget: 0,
+      categoryLocksTarget: 0,
+      offshoreTarget: 0,
+      requireGodfather: false,
+      requireDebtFree: true,
+    };
+  }
+  if (goalId === 'monopoly_king') {
+    return {
+      netWorthTarget: 0,
+      rivalsRace: false,
+      rankTarget: 0,
+      monopoliesTarget: t.monopolies,
+      categoryLocksTarget: t.categoryLocks,
+      offshoreTarget: 0,
+      requireGodfather: false,
+      requireDebtFree: false,
+    };
+  }
+  if (goalId === 'godfather_hegemon') {
+    return {
+      netWorthTarget: 0,
+      rivalsRace: false,
+      rankTarget: 0,
+      monopoliesTarget: 0,
+      categoryLocksTarget: 0,
+      offshoreTarget: t.offshore,
+      requireGodfather: true,
+      requireDebtFree: true,
+    };
+  }
+  if (goalId === 'custom') {
+    return {
+      netWorthTarget: t.netWorth,
+      rivalsRace: true,
+      rankTarget: 0,
+      monopoliesTarget: 0,
+      categoryLocksTarget: 0,
+      offshoreTarget: 0,
+      requireGodfather: false,
+      requireDebtFree: false,
+    };
+  }
+  return {
+    netWorthTarget: 0,
+    rivalsRace: false,
+    rankTarget: 0,
+    monopoliesTarget: 0,
+    categoryLocksTarget: 0,
+    offshoreTarget: 0,
+    requireGodfather: false,
+    requireDebtFree: false,
+  };
+}
+
+export function normalizeCustomVictory(
+  raw: unknown,
+  goalId: VictoryGoalId,
+  duration: DurationMode
+): CustomVictoryConfig | undefined {
+  if (!raw || typeof raw !== 'object') {
+    return goalId === 'open' ? undefined : buildVictoryPresetConfig(goalId, duration);
+  }
+  const o = raw as Partial<CustomVictoryConfig>;
+  const num = (v: unknown, min: number, max: number) =>
+    typeof v === 'number' && Number.isFinite(v)
+      ? Math.max(min, Math.min(max, Math.round(v)))
+      : 0;
+  return {
+    netWorthTarget: num(o.netWorthTarget, 0, 1_000_000_000),
+    rivalsRace: Boolean(o.rivalsRace),
+    rankTarget: o.rankTarget ? Math.max(3, Math.min(10, num(o.rankTarget, 0, 10))) : 0,
+    monopoliesTarget: num(o.monopoliesTarget, 0, 12),
+    categoryLocksTarget: num(o.categoryLocksTarget, 0, 5),
+    offshoreTarget: num(o.offshoreTarget, 0, 500_000_000),
+    requireGodfather: Boolean(o.requireGodfather),
+    requireDebtFree: Boolean(o.requireDebtFree),
+  };
 }

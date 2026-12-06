@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Crosshair, DollarSign, Footprints, UserMinus } from 'lucide-react';
 import { GameState, Lang } from '../engine/types';
 import { computeCombatDeployment, evaluateFallGuy } from '../engine/combat';
@@ -21,6 +21,14 @@ export const RaidModal: React.FC<Props> = ({
   onChoice,
 }) => {
   const raid = state.activeRaid;
+  const [confirmAction, setConfirmAction] = useState<'firefight' | 'fallguy' | null>(null);
+
+  useEffect(() => {
+    if (!confirmAction) return;
+    const t = setTimeout(() => setConfirmAction(null), 4000);
+    return () => clearTimeout(t);
+  }, [confirmAction]);
+
   if (!raid || state.gameOver) return null;
 
   const isAr = lang === 'ar';
@@ -41,7 +49,7 @@ export const RaidModal: React.FC<Props> = ({
   const canFight = deployment.totalFighters > 0 && raid.firefightChance > 0;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div className="bg-zinc-950 border-t-2 sm:border-2 border-rose-600 rounded-t-2xl sm:rounded-2xl max-w-xl w-full p-5 sm:p-6 pb-safe-modal space-y-4 shadow-2xl max-h-[92dvh] overflow-y-auto overscroll-contain">
         <div className="flex items-center gap-3 text-rose-400">
           <AlertTriangle className="w-7 h-7 shrink-0 animate-pulse" />
@@ -149,14 +157,31 @@ export const RaidModal: React.FC<Props> = ({
 
           <button
             disabled={!canFight}
-            onClick={() => onChoice('firefight')}
-            className="min-h-[54px] flex items-center justify-between p-3 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 disabled:opacity-35 disabled:cursor-not-allowed border border-rose-600/50 text-start cursor-pointer"
+            onClick={() => {
+              if (confirmAction === 'firefight') {
+                setConfirmAction(null);
+                onChoice('firefight');
+              } else {
+                setConfirmAction('firefight');
+              }
+            }}
+            className={`min-h-[54px] flex items-center justify-between p-3 rounded-xl disabled:opacity-35 disabled:cursor-not-allowed border text-start cursor-pointer transition ${
+              confirmAction === 'firefight'
+                ? 'bg-rose-600/80 hover:bg-rose-600 border-rose-300 ring-2 ring-rose-400/60'
+                : 'bg-rose-950/50 hover:bg-rose-900/60 border-rose-600/50'
+            }`}
           >
             <div className="flex items-center gap-2.5">
               <Crosshair className="w-5 h-5 text-rose-400 shrink-0" />
               <div>
                 <div className="font-bold text-rose-300">
-                  {isAr ? '2. اشتباك مسلح (Firefight)' : '2. Armed Firefight'}
+                  {confirmAction === 'firefight'
+                    ? isAr
+                      ? 'اضغط مرة أخرى لتأكيد الاشتباك المسلح!'
+                      : 'Tap again to CONFIRM Armed Firefight!'
+                    : isAr
+                    ? '2. اشتباك مسلح (Firefight)'
+                    : '2. Armed Firefight'}
                 </div>
                 <div className="text-zinc-400 text-[11px]">
                   {!canFight
@@ -180,14 +205,31 @@ export const RaidModal: React.FC<Props> = ({
 
           <button
             disabled={!fallGuy.eligible}
-            onClick={() => onChoice('fallguy')}
-            className="min-h-[54px] flex items-center justify-between p-3 rounded-xl bg-amber-950/40 hover:bg-amber-900/50 disabled:opacity-35 border border-amber-600/50 text-start cursor-pointer"
+            onClick={() => {
+              if (confirmAction === 'fallguy') {
+                setConfirmAction(null);
+                onChoice('fallguy');
+              } else {
+                setConfirmAction('fallguy');
+              }
+            }}
+            className={`min-h-[54px] flex items-center justify-between p-3 rounded-xl disabled:opacity-35 border text-start cursor-pointer transition ${
+              confirmAction === 'fallguy'
+                ? 'bg-amber-600/75 hover:bg-amber-600 border-amber-300 ring-2 ring-amber-400/60'
+                : 'bg-amber-950/40 hover:bg-amber-900/50 border-amber-600/50'
+            }`}
           >
             <div className="flex items-center gap-2.5">
               <UserMinus className="w-5 h-5 text-amber-400 shrink-0" />
               <div>
                 <div className="font-bold text-amber-300">
-                  {isAr ? '3. كبش فداء متناسب + تسوية (100%)' : '3. Proportional Fall Guy (100%)'}
+                  {confirmAction === 'fallguy'
+                    ? isAr
+                      ? 'اضغط مرة أخرى لتأكيد التضحية بكبش الفداء!'
+                      : 'Tap again to CONFIRM Fall Guy sacrifice!'
+                    : isAr
+                    ? '3. كبش فداء متناسب + تسوية (100%)'
+                    : '3. Proportional Fall Guy (100%)'}
                 </div>
                 <div className="text-zinc-400 text-[11px]">
                   {fallGuy.eligible

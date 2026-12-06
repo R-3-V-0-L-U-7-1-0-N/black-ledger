@@ -1,5 +1,6 @@
 import { getIndustrialSynergies } from '../data/assets';
 import { CITY_MAP } from '../data/cities';
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { COMMODITY_MAP, getCommodityCityPriceMult, getCommodityCityVolumeScale } from '../data/commodities';
 import {
   BANK_CONSTANTS,
@@ -11,6 +12,12 @@ import {
   getWeaponMaintainCost,
   getWeaponRestockCost,
 } from '../data/upgrades';
+import { getCouncilMarketModifiers } from './councilDecrees';
+import {
+  MONOPOLY_CONFIG,
+  getMonopolyPolicySellMultiplier,
+  getSourceBottleneckCommodities,
+} from './monopoly';
 import { getPlayerUnderworldAlignment } from './underworld';
 import {
   GameState,
@@ -274,7 +281,8 @@ export function getEffectiveDailyLaunderCap(state: GameState): number {
   const ev = getActiveCityEvent(state.mapEvents, state.cityId);
   const eventMult = ev?.kind === 'shadow_amnesty' ? 1.3 : 1.0;
   const pharmaSynergyMult = 1 + getIndustrialSynergies(state.assets).launderCapBonusPct;
-  return Math.round(baseCap * cityMult * eventMult * pharmaSynergyMult);
+  const diffCapMult = DIFFICULTY_CONFIGS[state.difficulty || 'medium'].launderCapMult;
+  return Math.round(baseCap * cityMult * eventMult * pharmaSynergyMult * diffCapMult);
 }
 
 /**
@@ -438,6 +446,7 @@ export function estimateCargoPayoutInCity(
   let maxDaysNeeded = 1;
   let isDemandCapped = false;
   let hasCargo = false;
+  const sourceBottlenecks = getSourceBottleneckCommodities(state);
 
   for (const [cid, inv] of Object.entries(state.inventory || {})) {
     if (!inv || inv.qty <= 0) continue;
@@ -459,6 +468,24 @@ export function estimateCargoPayoutInCity(
         ? 1.35 + ((t - 50) / 25) * 0.5
         : 1.85 + ((t - 75) / 25) * 0.75;
     const evMod = getCityMarketEventModifiers(arrivalEvents, targetCityId, cid);
+    const councilMod = getCouncilMarketModifiers(
+      state.council,
+      targetCityId,
+      cid,
+      item.category,
+      arrivalDay
+    );
+    const hasBottleneck = Boolean(
+      sourceBottlenecks[cid] && (city.type === 'luxury' || city.type === 'hub')
+    );
+    const bottleneckMult = hasBottleneck ? 1 + MONOPOLY_CONFIG.sourceBottleneckPriceBonus : 1.0;
+    const monPolicyMult = getMonopolyPolicySellMultiplier(
+      state,
+      targetCityId,
+      cid,
+      t,
+      'player'
+    ).mult;
     const purity = inv.purity ?? 1;
 
     const estUnit = Math.max(
@@ -469,6 +496,9 @@ export function estimateCargoPayoutInCity(
           satFactor *
           thirstMult *
           evMod.priceMult *
+          councilMod.priceMult *
+          bottleneckMult *
+          monPolicyMult *
           purity *
           (1 - brokerTax)
       )

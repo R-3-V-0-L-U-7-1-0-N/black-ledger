@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { formatSignedMoney } from '../utils/format';
 import { subscribeNestedBack } from '../utils/nativeBridge';
 import {
+  Crown,
   Flame,
   Lock,
   TrendingDown,
@@ -36,6 +37,9 @@ export interface MarketRowData {
   maxBuy: number;
   maxSell: number;
   maxHoard: number;
+  myShare?: number;
+  isMonopoly?: boolean;
+  rivalShare?: number;
 }
 
 interface Props {
@@ -94,6 +98,9 @@ const MatrixTile: React.FC<TileProps> = React.memo(
       diffPct,
       maxBuy,
       maxSell,
+      myShare = 0,
+      isMonopoly = false,
+      rivalShare = 0,
     } = row;
 
     const maxStockRef = Math.max(1, p.maxStock || stock || 1);
@@ -159,6 +166,15 @@ const MatrixTile: React.FC<TileProps> = React.memo(
                   • {Math.round(thirst)}%🔥
                 </span>
               )}
+              {isMonopoly ? (
+                <span className="inline-flex items-center gap-0.5 text-amber-300 font-bold">
+                  • <Crown className="w-2.5 h-2.5 inline" />{Math.round(myShare)}%
+                </span>
+              ) : myShare >= 15 ? (
+                <span className="text-sky-300 font-bold">• {Math.round(myShare)}%</span>
+              ) : rivalShare >= 50 ? (
+                <span className="text-rose-400">• R{Math.round(rivalShare)}%</span>
+              ) : null}
             </div>
           </div>
 

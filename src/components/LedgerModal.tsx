@@ -2,27 +2,44 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  Award,
   BarChart3,
   Calendar,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Crown,
   DollarSign,
+  Download,
   Eye,
   FileText,
   Flame,
+  Lightbulb,
   MapPin,
   ScrollText,
   Search,
   ShieldAlert,
+  ShieldCheck,
   ShoppingBag,
+  Sparkles,
   Swords,
+  TrendingDown,
   TrendingUp,
   X,
 } from 'lucide-react';
 import { CITY_MAP } from '../data/cities';
 import { COMMODITY_MAP } from '../data/commodities';
 import { normalizeLedgerState } from '../engine/ledger';
+import {
+  analyzeEmpireStrategy,
+  buildLedgerCsv,
+  buildLedgerJsonReport,
+  describeFactorNarrative,
+  DiagnosticSeverity,
+  narrateDayDossier,
+  narrateLedgerEntry,
+  StrategyGrade,
+} from '../engine/ledgerAdvisor';
 import {
   computeEmpireAnalytics,
   DayDossier,
@@ -48,74 +65,12 @@ interface Props {
   onClose: () => void;
 }
 
-type MainView = 'dossier' | 'feed' | 'analytics';
+type MainView = 'strategy' | 'dossier' | 'feed' | 'analytics';
 type FilterTab = 'all' | LedgerCategory;
+type FlowFilter = 'all' | 'inflow' | 'outflow' | 'crises';
+type TimeRangeFilter = 'all' | 'today' | '7d' | '30d';
 
 const PAGE_SIZE = 40;
-
-const FACTOR_LABELS: Record<string, { ar: string; en: string }> = {
-  // Trade breakdown
-  market_price: { ar: 'سعر السوق الأساسي', en: 'Base Market Price' },
-  purity_mult: { ar: 'مضاعف النقاء', en: 'Purity Multiplier' },
-  policy_mult: { ar: 'سياسة الكارتل', en: 'Cartel Policy' },
-  broker_tax: { ar: 'ضريبة الوسطاء (Heat + السمعة)', en: 'Broker Tax (Heat & Alignment)' },
-  unit_price: { ar: 'سعر الوحدة الصافي', en: 'Effective Unit Price' },
-  total_cost: { ar: 'إجمالي التكلفة', en: 'Total Cost' },
-  new_avg_cost: { ar: 'متوسط الشراء الجديد', en: 'New Avg Cost' },
-  avg_cost: { ar: 'متوسط التكلفة', en: 'Avg Cost Basis' },
-  net_profit: { ar: 'الربح/الخسارة المحقّقة', en: 'Realized P&L' },
-  margin_pct: { ar: 'هامش العائد (ROI)', en: 'Margin (ROI)' },
-  heat_gain: { ar: 'أثر الصفقة على Heat', en: 'Trade Heat Impact' },
-  trade_rp: { ar: 'سمعة مكتسبة (RP)', en: 'Trade RP Earned' },
-
-  // Daily Cash Bridge
-  front_passive: { ar: 'دخل الواجهة الشرعية', en: 'Legal Front Income' },
-  council_tribute: { ar: 'إتاوة العرّاب', en: 'Godfather Tribute' },
-  drip_sales: { ar: 'مبيعات التقطير (Drip)', en: 'Auto-Drip Sales' },
-  wholesale_sales: { ar: 'مبيعات بورصة الجملة', en: 'Wholesale Sales' },
-  wl_expiry_liq: { ar: 'تصفية عروض منتهية (65%)', en: 'WL Expiry Liq (65%)' },
-  bank_yield: { ar: 'عوائد البنك والأوفشور', en: 'Bank & Offshore Yield' },
-  front_cargo_upkeep: { ar: 'مصاريف الواجهة والشحن', en: 'Front & Cargo Upkeep' },
-  gang_wages: { ar: 'رواتب العصابة', en: 'Crew Daily Wages' },
-  hideout_upkeep: { ar: 'تكلفة الاختفاء (Go Dark)', en: 'Safe House Hideout' },
-  asset_costs: { ar: 'تشغيل وخامات المصانع', en: 'Assets OpEx & Inputs' },
-  stash_upkeep: { ar: 'حراسة المخازن السرية', en: 'Stash House Guards' },
-  wl_carry_fees: { ar: 'رسوم عروض الجملة النشطة', en: 'Wholesale Carry Fees' },
-  bond_default_loss: { ar: 'خسارة تعثر سندات', en: 'Bond Default Write-Off' },
-  collector_seized: { ar: 'مصادرة محصّل القروض', en: 'Debt Collector Seizure' },
-  tax_audit_fine: { ar: 'غرامة التفتيش الضريبي', en: 'Tax Audit Fine Paid' },
-  power_vacuum_extort: { ar: 'إتاوة فراغ السلطة', en: 'Power Vacuum Extortion' },
-  audit_fine_assessed: { ar: 'الغرامة المقررة', en: 'Assessed Audit Fine' },
-  suspicion_trigger: { ar: 'مستوى الشك وقت التفتيش', en: 'Suspicion at Trigger' },
-  unpaid_shortfall: { ar: 'عجز غير مسدد (خُصم ولاء)', en: 'Unpaid Shortfall (Loyalty Hit)' },
-
-  // Daily Heat Bridge
-  heat_assets: { ar: 'حرارة تشغيل المصانع', en: 'Production Assets Heat' },
-  heat_eco: { ar: 'حرارة التقطير والجملة', en: 'Drip & Wholesale Heat' },
-  heat_collector: { ar: 'ضجة محصّل القروض', en: 'Debt Collector Heat' },
-  heat_council: { ar: 'تحركات المجلس والخصوم', en: 'Council / Rival Heat' },
-  heat_audit: { ar: 'قفزة التفتيش الضريبي', en: 'Tax Audit Heat Spike' },
-  cool_base: { ar: 'تبريد يومي أساسي', en: 'Base Daily Cooling' },
-  cool_front: { ar: 'غطاء الواجهة الشرعية', en: 'Legal Front Cover' },
-  cool_lawyer: { ar: 'تبريد المحامي الفاسد', en: 'Corrupt Lawyer Cool' },
-  cool_godfather: { ar: 'حصانة العرّاب', en: 'Godfather Shield' },
-  cool_godark: { ar: 'اختفاء المخبأ (Go Dark)', en: 'Safe House Lay-Low' },
-  cool_city: { ar: 'ميزة تبريد المدينة', en: 'City Cooling Trait' },
-  heat_floor_clamp: { ar: 'أرضية الحرارة الظرفية', en: 'Active Situational Heat Floor' },
-
-  // Combat & Trials
-  escape_odds: { ar: 'احتمال الهروب المحسوب', en: 'Calculated Escape Odds' },
-  firefight_odds: { ar: 'احتمال النصر الناري', en: 'Firefight Win Odds' },
-  bribe_odds: { ar: 'احتمال قبول الرشوة', en: 'Bribe Acceptance Odds' },
-  bribe_paid: { ar: 'قيمة الرشوة المدفوعة', en: 'Bribe Paid' },
-  dirty_cash_lost: { ar: 'كاش قذر مصادَر/مفقود', en: 'Dirty Cash Lost/Seized' },
-  cargo_seized_val: { ar: 'قيمة البضاعة المصادرة', en: 'Seized Cargo Value' },
-  case_strength: { ar: 'قوة ملف الادعاء', en: 'Prosecution Case Strength' },
-  fighters_lost: { ar: 'قتلى المقاتلين', en: 'Fighters KIA' },
-  weapons_lost: { ar: 'أسلحة مفقودة/تالفة', en: 'Weapons Lost/Broken' },
-  ammo_used: { ar: 'ذخيرة مستهلكة', en: 'Ammo Expended' },
-  heat_change: { ar: 'تغير الحرارة (Heat)', en: 'Heat Change' },
-};
 
 const RISK_FLAG_LABELS: Record<string, { ar: string; en: string }> = {
   unpaid_upkeep: { ar: 'عجز مصاريف', en: 'Unpaid Upkeep' },
@@ -131,12 +86,12 @@ const RISK_FLAG_LABELS: Record<string, { ar: string; en: string }> = {
 
 function formatOutflow(val: number): string {
   const rounded = Math.max(0, Math.round(val));
-  return rounded === 0 ? '$0' : `-$${rounded.toLocaleString()}`;
+  return rounded === 0 ? '$0' : `-$${rounded.toLocaleString('en-US')}`;
 }
 
 function formatInflow(val: number): string {
   const rounded = Math.max(0, Math.round(val));
-  return rounded === 0 ? '$0' : `+$${rounded.toLocaleString()}`;
+  return rounded === 0 ? '$0' : `+$${rounded.toLocaleString('en-US')}`;
 }
 
 function formatFactorValue(f: LedgerFactor): string {
@@ -149,7 +104,7 @@ function formatFactorValue(f: LedgerFactor): string {
       f.code === 'new_avg_cost' ||
       f.code === 'unpaid_shortfall'
     ) {
-      return `$${Math.abs(Math.round(v)).toLocaleString()}`;
+      return `$${Math.abs(Math.round(v)).toLocaleString('en-US')}`;
     }
     return formatSignedMoney(v);
   }
@@ -169,7 +124,7 @@ function formatFactorValue(f: LedgerFactor): string {
   if (f.unit === 'x') return `${v.toFixed(2)}×`;
   if (f.unit === 'rp') return `${v > 0 ? '+' : ''}${Math.round(v)} RP`;
   if (f.unit === 'd') return `${Math.round(v)}d`;
-  if (f.unit === 'u') return `${Math.round(v).toLocaleString()}`;
+  if (f.unit === 'u') return `${Math.round(v).toLocaleString('en-US')}`;
   return String(v);
 }
 
@@ -184,6 +139,76 @@ function formatSignedDelta(val: number, unit: string = ''): string {
   const r = Number.isInteger(val) ? val : Math.round(val * 10) / 10;
   if (r === 0) return `0${unit}`;
   return `${r > 0 ? '+' : ''}${r}${unit}`;
+}
+
+function gradeBadgeClasses(grade: StrategyGrade): string {
+  if (grade === 'S') return 'bg-amber-500/20 text-amber-300 border-amber-400/60';
+  if (grade === 'A') return 'bg-emerald-500/20 text-emerald-300 border-emerald-400/60';
+  if (grade === 'B') return 'bg-sky-500/20 text-sky-300 border-sky-400/60';
+  if (grade === 'C') return 'bg-zinc-700/60 text-zinc-200 border-zinc-500/60';
+  if (grade === 'D') return 'bg-orange-500/20 text-orange-300 border-orange-400/60';
+  return 'bg-rose-500/20 text-rose-300 border-rose-500/60';
+}
+
+function pillarBarColor(score: number): string {
+  if (score >= 78) return 'bg-emerald-500';
+  if (score >= 58) return 'bg-sky-500';
+  if (score >= 40) return 'bg-amber-500';
+  return 'bg-rose-500';
+}
+
+function diagnosticCardStyle(sev: DiagnosticSeverity): {
+  box: string;
+  badge: string;
+  labelAr: string;
+  labelEn: string;
+} {
+  if (sev === 'critical') {
+    return {
+      box: 'bg-rose-950/35 border-rose-500/45',
+      badge: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+      labelAr: 'خلل حرج',
+      labelEn: 'CRITICAL LEAK',
+    };
+  }
+  if (sev === 'warning') {
+    return {
+      box: 'bg-amber-950/30 border-amber-500/40',
+      badge: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+      labelAr: 'تنبيه وتحسين',
+      labelEn: 'OPTIMIZE',
+    };
+  }
+  if (sev === 'strength') {
+    return {
+      box: 'bg-emerald-950/30 border-emerald-500/40',
+      badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+      labelAr: 'نقطة قوة',
+      labelEn: 'STRENGTH',
+    };
+  }
+  return {
+    box: 'bg-sky-950/30 border-sky-500/35',
+    badge: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
+    labelAr: 'فرصة استراتيجية',
+    labelEn: 'OPPORTUNITY',
+  };
+}
+
+function triggerFileDownload(content: string, filename: string, mime: string): void {
+  try {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    // Ignore restricted browser download context
+  }
 }
 
 const TrajectorySparkline: React.FC<{
@@ -264,7 +289,6 @@ const TrajectorySparkline: React.FC<{
         <line x1={PAD_X} y1={PAD_Y} x2={W - PAD_X} y2={PAD_Y} stroke="#27272a" strokeDasharray="3 3" />
         <line x1={PAD_X} y1={H / 2} x2={W - PAD_X} y2={H / 2} stroke="#27272a" strokeDasharray="3 3" />
         <line x1={PAD_X} y1={H - PAD_Y} x2={W - PAD_X} y2={H - PAD_Y} stroke="#27272a" />
-
         <path d={areaPath} fill="rgba(16, 185, 129, 0.12)" />
         <polyline
           fill="none"
@@ -282,30 +306,14 @@ const TrajectorySparkline: React.FC<{
           strokeLinejoin="round"
           points={heatPolyline}
         />
-        <circle
-          cx={toX(points.length - 1)}
-          cy={toNwY(last.netWorth)}
-          r="3.5"
-          fill="#34d399"
-        />
-        <circle
-          cx={toX(points.length - 1)}
-          cy={toHeatY(last.heat)}
-          r="3"
-          fill="#fb7185"
-        />
+        <circle cx={toX(points.length - 1)} cy={toNwY(last.netWorth)} r="3.5" fill="#34d399" />
+        <circle cx={toX(points.length - 1)} cy={toHeatY(last.heat)} r="3" fill="#fb7185" />
       </svg>
 
       <div className="flex items-center justify-between text-[10px] font-mono text-zinc-500">
-        <span>
-          {isAr ? 'الأدنى:' : 'Min:'} {formatMoney(minNw)}
-        </span>
-        <span>
-          {isAr ? 'الأعلى:' : 'Peak:'} {formatMoney(maxNw)}
-        </span>
-        <span>
-          {isAr ? 'الحالي:' : 'Now:'} {formatMoney(last.netWorth)}
-        </span>
+        <span>{isAr ? 'الأدنى:' : 'Min:'} {formatMoney(minNw)}</span>
+        <span>{isAr ? 'الأعلى:' : 'Peak:'} {formatMoney(maxNw)}</span>
+        <span>{isAr ? 'الحالي:' : 'Now:'} {formatMoney(last.netWorth)}</span>
       </div>
     </div>
   );
@@ -318,14 +326,16 @@ export const LedgerModal: React.FC<Props> = ({
   myActorId = 'player',
   onClose,
 }) => {
-  const [mainView, setMainView] = useState<MainView>('dossier');
+  const [mainView, setMainView] = useState<MainView>('strategy');
   const [tab, setTab] = useState<FilterTab>('all');
-  const [crisesOnly, setCrisesOnly] = useState(false);
+  const [flowFilter, setFlowFilter] = useState<FlowFilter>('all');
+  const [timeRange, setTimeRange] = useState<TimeRangeFilter>('all');
   const [search, setSearch] = useState('');
   const [dayFilter, setDayFilter] = useState('');
   const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
   const [expandedDay, setExpandedDay] = useState<number | null>(state.day);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [exportNotice, setExportNotice] = useState<string>('');
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -339,7 +349,13 @@ export const LedgerModal: React.FC<Props> = ({
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
-  }, [open, mainView, tab, crisesOnly, search, dayFilter]);
+  }, [open, mainView, tab, flowFilter, timeRange, search, dayFilter]);
+
+  useEffect(() => {
+    if (!exportNotice) return;
+    const t = setTimeout(() => setExportNotice(''), 3000);
+    return () => clearTimeout(t);
+  }, [exportNotice]);
 
   const ledger = useMemo(
     () => (open ? normalizeLedgerState(state.ledger) : null),
@@ -348,6 +364,10 @@ export const LedgerModal: React.FC<Props> = ({
   const analytics = useMemo(
     () => (open ? computeEmpireAnalytics(state, myActorId) : null),
     [open, state, myActorId]
+  );
+  const strategyReport = useMemo(
+    () => (open && analytics ? analyzeEmpireStrategy(state, analytics, myActorId) : null),
+    [open, state, analytics, myActorId]
   );
   const liveNetWorth = useMemo(
     () => (open ? getNetWorth(state, myActorId) : 0),
@@ -373,13 +393,23 @@ export const LedgerModal: React.FC<Props> = ({
     return { all: ledger.entries.length, finance, trade, gang, empire };
   }, [ledger]);
 
+  const minAllowedDay = useMemo(() => {
+    if (timeRange === 'today') return state.day;
+    if (timeRange === '7d') return Math.max(1, state.day - 6);
+    if (timeRange === '30d') return Math.max(1, state.day - 29);
+    return 1;
+  }, [timeRange, state.day]);
+
   const filteredEntries = useMemo(() => {
     if (!ledger) return [];
     const q = search.trim().toLowerCase();
     const dayNum = dayFilter.trim() ? parseInt(dayFilter.trim(), 10) : null;
     return ledger.entries.filter((e) => {
+      if (e.day < minAllowedDay) return false;
       if (tab !== 'all' && e.category !== tab) return false;
-      if (crisesOnly && !isCrisisEntry(e)) return false;
+      if (flowFilter === 'crises' && !isCrisisEntry(e)) return false;
+      if (flowFilter === 'inflow' && !((e.cashDelta ?? 0) > 0)) return false;
+      if (flowFilter === 'outflow' && !((e.cashDelta ?? 0) < 0)) return false;
       if (dayNum !== null && Number.isFinite(dayNum) && e.day !== dayNum) return false;
       if (q) {
         const city = e.cityId ? CITY_MAP[e.cityId] : null;
@@ -400,14 +430,17 @@ export const LedgerModal: React.FC<Props> = ({
       }
       return true;
     });
-  }, [ledger, tab, crisesOnly, search, dayFilter]);
+  }, [ledger, tab, flowFilter, minAllowedDay, search, dayFilter]);
 
   const filteredDossiers = useMemo(() => {
     if (!analytics) return [];
     const q = search.trim().toLowerCase();
     const dayNum = dayFilter.trim() ? parseInt(dayFilter.trim(), 10) : null;
     return analytics.dayDossiers.filter((d) => {
-      if (crisesOnly && d.crisesCount === 0 && d.riskFlags.length === 0) return false;
+      if (d.day < minAllowedDay) return false;
+      if (flowFilter === 'crises' && d.crisesCount === 0 && d.riskFlags.length === 0) return false;
+      if (flowFilter === 'inflow' && (d.snapshot ? d.snapshot.cashDelta <= 0 : d.manualCashDelta <= 0)) return false;
+      if (flowFilter === 'outflow' && (d.snapshot ? d.snapshot.cashDelta >= 0 : d.manualCashDelta >= 0)) return false;
       if (dayNum !== null && Number.isFinite(dayNum) && d.day !== dayNum) return false;
       if (q) {
         const city = CITY_MAP[d.cityId];
@@ -424,13 +457,12 @@ export const LedgerModal: React.FC<Props> = ({
       }
       return true;
     });
-  }, [analytics, crisesOnly, search, dayFilter]);
+  }, [analytics, flowFilter, minAllowedDay, search, dayFilter]);
 
-  if (!open || !ledger || !analytics) return null;
+  if (!open || !ledger || !analytics || !strategyReport) return null;
 
   const isAr = lang === 'ar';
   const stats = ledger.stats;
-
   const netOperatingCashFlow =
     stats.totalRealizedProfit +
     stats.totalPassiveIncome +
@@ -438,6 +470,22 @@ export const LedgerModal: React.FC<Props> = ({
     stats.totalUpkeepPaid -
     stats.totalLaunderFees -
     stats.totalFinesAndBribes;
+
+  const handleExportCsv = () => {
+    const csv = buildLedgerCsv(filteredEntries.length > 0 ? filteredEntries : ledger.entries, lang);
+    triggerFileDownload(csv, `BlackLedger_D${state.day}_Statement.csv`, 'text/csv;charset=utf-8');
+    setExportNotice(
+      isAr ? 'تم تنزيل كشف الحساب بصيغة CSV (جاهز لـ Excel).' : 'Downloaded CSV financial statement (Excel-ready).'
+    );
+  };
+
+  const handleExportJson = () => {
+    const json = buildLedgerJsonReport(state, analytics, strategyReport);
+    triggerFileDownload(json, `BlackLedger_D${state.day}_CFO_Report.json`, 'application/json;charset=utf-8');
+    setExportNotice(
+      isAr ? 'تم تنزيل التقرير الاستراتيجي الكامل بصيغة JSON.' : 'Downloaded complete CFO Strategy Report (.json).'
+    );
+  };
 
   const categoryBadge = (cat: LedgerCategory) => {
     if (cat === 'finance') {
@@ -475,32 +523,31 @@ export const LedgerModal: React.FC<Props> = ({
     return 'border-s-zinc-700';
   };
 
-  const renderFactorGrid = (factors: LedgerFactor[], headingAr?: string, headingEn?: string) => {
+  const renderNarrativeFactors = (
+    factors: LedgerFactor[],
+    headingAr: string,
+    headingEn: string
+  ) => {
     if (!factors || factors.length === 0) return null;
     return (
       <div className="space-y-1.5">
-        {headingAr && headingEn && (
-          <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-            {isAr ? headingAr : headingEn}
-          </div>
-        )}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-          {factors.map((f, idx) => {
-            const label = FACTOR_LABELS[f.code] || { ar: f.code, en: f.code };
-            return (
-              <div
-                key={`${f.code}-${idx}`}
-                className="flex items-center justify-between gap-2 bg-zinc-950/85 border border-zinc-800/80 rounded-lg px-2.5 py-1.5 text-[11px]"
-              >
-                <span className="text-zinc-400 truncate">
-                  {isAr ? label.ar : label.en}
-                </span>
-                <span className={`font-mono font-bold shrink-0 ${factorToneClass(f.tone)}`}>
-                  {formatFactorValue(f)}
-                </span>
-              </div>
-            );
-          })}
+        <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+          {isAr ? headingAr : headingEn}
+        </div>
+        <div className="space-y-1.5">
+          {factors.map((f, idx) => (
+            <div
+              key={`${f.code}-${idx}`}
+              className="flex items-start justify-between gap-3 bg-zinc-950/90 border border-zinc-800/80 rounded-lg px-3 py-2 text-[11px]"
+            >
+              <span className="text-zinc-300 leading-relaxed">
+                {describeFactorNarrative(f, lang)}
+              </span>
+              <span className={`font-mono font-bold shrink-0 ${factorToneClass(f.tone)}`}>
+                {formatFactorValue(f)}
+              </span>
+            </div>
+          ))}
         </div>
       </div>
     );
@@ -511,6 +558,7 @@ export const LedgerModal: React.FC<Props> = ({
     const city = e.cityId ? CITY_MAP[e.cityId] : null;
     const item = e.itemId ? COMMODITY_MAP[e.itemId] : null;
     const expanded = expandedId === e.id;
+    const narrative = narrateLedgerEntry(e, lang);
     const hasRichDetails =
       Boolean(e.factors && e.factors.length > 0) ||
       e.heatDelta !== undefined ||
@@ -531,8 +579,8 @@ export const LedgerModal: React.FC<Props> = ({
           className="w-full text-start px-3 py-2.5 hover:bg-zinc-800/40 transition cursor-pointer"
         >
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 flex-wrap mb-1">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="font-mono text-[10px] font-bold bg-zinc-950 text-zinc-300 border border-zinc-800 px-1.5 py-0.5 rounded">
                   {isAr ? `يوم ${e.day}` : `D${e.day}`}
                 </span>
@@ -548,6 +596,11 @@ export const LedgerModal: React.FC<Props> = ({
                     {isAr ? city.nameAr : city.nameEn}
                   </span>
                 )}
+                {item && e.qty !== undefined && (
+                  <span className="text-[10px] font-mono text-zinc-400">
+                    • ×{e.qty.toLocaleString('en-US')} {isAr ? item.nameAr : item.nameEn}
+                  </span>
+                )}
                 {e.heatDelta !== undefined && e.heatDelta !== 0 && (
                   <span
                     className={`inline-flex items-center gap-0.5 font-mono text-[10px] px-1.5 py-0.5 rounded border ${
@@ -560,158 +613,107 @@ export const LedgerModal: React.FC<Props> = ({
                     {formatSignedDelta(e.heatDelta, '%')}
                   </span>
                 )}
-                {e.loyaltyDelta !== undefined && e.loyaltyDelta !== 0 && (
-                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded border bg-amber-950/50 text-amber-300 border-amber-500/35">
-                    {isAr ? 'ولاء' : 'Loy'} {formatSignedDelta(e.loyaltyDelta)}
-                  </span>
-                )}
-                {hasRichDetails && !expanded && (
-                  <span className="text-[9px] font-bold text-indigo-300/90 bg-indigo-500/10 border border-indigo-500/25 px-1.5 py-0.5 rounded">
-                    {isAr ? 'تحليل السبب' : 'Breakdown'}
-                  </span>
-                )}
               </div>
 
-              <div className="font-bold text-zinc-100 leading-snug">
+              <div className="font-bold text-zinc-100 text-xs">
                 {isAr ? e.titleAr : e.titleEn}
               </div>
 
-              {(e.detailAr || e.detailEn) && (
-                <div className="text-[11px] text-zinc-400 mt-0.5 leading-relaxed">
-                  {isAr ? e.detailAr : e.detailEn}
+              <p className="text-[11px] text-zinc-300 leading-relaxed">
+                {narrative.story}
+              </p>
+
+              {narrative.takeaway && (
+                <div className="inline-flex items-center gap-1.5 text-[10px] text-amber-200 bg-amber-950/35 border border-amber-500/30 rounded-lg px-2 py-1 mt-0.5">
+                  <Lightbulb className="w-3 h-3 text-amber-400 shrink-0" />
+                  <span>{narrative.takeaway}</span>
                 </div>
               )}
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <div className="text-end font-mono">
-                {e.cashDelta !== undefined && e.cashDelta !== 0 && (
-                  <div
-                    className={`font-bold ${
-                      e.cashDelta > 0 ? 'text-emerald-400' : 'text-rose-400'
-                    }`}
-                  >
-                    {formatSignedMoney(e.cashDelta)}
-                  </div>
-                )}
-                {e.debtDelta !== undefined && e.debtDelta !== 0 && (
-                  <div
-                    className={`text-[10px] font-bold ${
-                      e.debtDelta < 0 ? 'text-emerald-300' : 'text-amber-300'
-                    }`}
-                  >
-                    {isAr ? 'دين' : 'Debt'} {formatSignedMoney(e.debtDelta)}
-                  </div>
-                )}
-                {e.profit !== undefined && e.profit !== 0 && (
-                  <div
-                    className={`text-[10px] font-bold ${
-                      e.profit > 0 ? 'text-sky-300' : 'text-amber-400'
-                    }`}
-                  >
-                    {isAr ? 'ربح' : 'P&L'} {formatSignedMoney(e.profit)}
-                  </div>
-                )}
-              </div>
-              {expanded ? (
-                <ChevronUp className="w-4 h-4 text-zinc-500" />
-              ) : (
-                <ChevronDown className="w-4 h-4 text-zinc-500" />
+            <div className="flex flex-col items-end gap-1 shrink-0 font-mono">
+              {typeof e.cashDelta === 'number' && e.cashDelta !== 0 && (
+                <span
+                  className={`text-xs font-black ${
+                    e.cashDelta > 0 ? 'text-emerald-400' : 'text-rose-400'
+                  }`}
+                >
+                  {formatSignedMoney(e.cashDelta)}
+                </span>
+              )}
+              {typeof e.profit === 'number' && e.profit !== 0 && (
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                    e.profit > 0
+                      ? 'bg-emerald-950/50 text-emerald-300 border-emerald-500/35'
+                      : 'bg-rose-950/50 text-rose-300 border-rose-500/35'
+                  }`}
+                >
+                  {isAr ? 'صافي' : 'P&L'} {formatSignedMoney(e.profit)}
+                </span>
+              )}
+              {hasRichDetails && (
+                <span className="text-[10px] text-zinc-500 inline-flex items-center gap-0.5 font-sans">
+                  {expanded ? (
+                    <>
+                      {isAr ? 'إخفاء التفصيل' : 'Hide Details'} <ChevronUp className="w-3 h-3" />
+                    </>
+                  ) : (
+                    <>
+                      {isAr ? 'تفصيل كامل' : 'Full Breakdown'} <ChevronDown className="w-3 h-3" />
+                    </>
+                  )}
+                </span>
               )}
             </div>
           </div>
         </button>
 
-        {expanded && (
-          <div className="px-3 pb-3 pt-2.5 border-t border-zinc-800/80 bg-zinc-950/60 space-y-2.5 text-[11px]">
-            {e.factors &&
-              e.factors.length > 0 &&
-              renderFactorGrid(
-                e.factors,
-                'التفكيك الرقمي وأسباب النتيجة',
-                'Cause & Effect Numeric Breakdown'
-              )}
-
-            {(e.heatDelta !== undefined ||
-              e.suspicionDelta !== undefined ||
-              e.loyaltyDelta !== undefined ||
-              e.rpDelta !== undefined) && (
-              <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
-                {e.heatDelta !== undefined && e.heatDelta !== 0 && (
-                  <span className="bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded text-rose-300">
-                    Heat: {formatSignedDelta(e.heatDelta, '%')}
-                  </span>
-                )}
+        {expanded && hasRichDetails && (
+          <div className="px-3 pb-3 pt-2.5 border-t border-zinc-800/80 bg-zinc-950/60 space-y-2.5">
+            {renderNarrativeFactors(
+              e.factors || [],
+              'التفسير المحاسبي المفصّل لهذه العملية',
+              'Step-by-Step Forensic Breakdown'
+            )}
+            {(e.suspicionDelta || e.loyaltyDelta || e.rpDelta) && (
+              <div className="flex flex-wrap gap-2 text-[10px] font-mono">
                 {e.suspicionDelta !== undefined && e.suspicionDelta !== 0 && (
-                  <span className="bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded text-amber-300">
-                    {isAr ? 'الشك المالي:' : 'Suspicion:'}{' '}
+                  <span className="bg-purple-950/45 border border-purple-500/35 text-purple-200 px-2 py-0.5 rounded">
+                    {isAr ? 'تغيّر الشك المالي:' : 'Suspicion Delta:'}{' '}
                     {formatSignedDelta(e.suspicionDelta, '%')}
                   </span>
                 )}
                 {e.loyaltyDelta !== undefined && e.loyaltyDelta !== 0 && (
-                  <span className="bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded text-amber-300">
-                    {isAr ? 'ولاء العصابة:' : 'Loyalty:'}{' '}
-                    {formatSignedDelta(e.loyaltyDelta)}
+                  <span className="bg-sky-950/45 border border-sky-500/35 text-sky-200 px-2 py-0.5 rounded">
+                    {isAr ? 'تغيّر ولاء العصابة:' : 'Loyalty Delta:'}{' '}
+                    {formatSignedDelta(e.loyaltyDelta, '%')}
                   </span>
                 )}
                 {e.rpDelta !== undefined && e.rpDelta !== 0 && (
-                  <span className="bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded text-emerald-300">
-                    RP: {formatSignedDelta(e.rpDelta)}
+                  <span className="bg-amber-950/45 border border-amber-500/35 text-amber-200 px-2 py-0.5 rounded">
+                    {isAr ? 'تغيّر النفوذ:' : 'Reputation:'}{' '}
+                    {formatSignedDelta(e.rpDelta, ' RP')}
                   </span>
                 )}
               </div>
             )}
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[10px] pt-1 border-t border-zinc-800/60">
-              <div>
-                <span className="text-zinc-500 block font-sans">
-                  {isAr ? 'نوع القيد' : 'Event Kind'}
-                </span>
-                <span className="text-zinc-300">{e.kind}</span>
-              </div>
-              {item && (
-                <div>
-                  <span className="text-zinc-500 block font-sans">
-                    {isAr ? 'السلعة' : 'Commodity'}
-                  </span>
-                  <span className="text-zinc-200">{isAr ? item.nameAr : item.nameEn}</span>
-                </div>
-              )}
-              {e.qty !== undefined && (
-                <div>
-                  <span className="text-zinc-500 block font-sans">
-                    {isAr ? 'الكمية' : 'Quantity'}
-                  </span>
-                  <span className="text-zinc-200">×{e.qty.toLocaleString()}</span>
-                </div>
-              )}
-              {e.unitPrice !== undefined && (
-                <div>
-                  <span className="text-zinc-500 block font-sans">
-                    {isAr ? 'سعر الوحدة' : 'Unit Price'}
-                  </span>
-                  <span className="text-zinc-200">${e.unitPrice.toLocaleString()}</span>
-                </div>
-              )}
-            </div>
           </div>
         )}
       </div>
     );
   };
 
-  const renderDayCard = (d: DayDossier) => {
-    const isOpen = expandedDay === d.day;
-    const snap = d.snapshot;
+  const renderDayDossierCard = (d: DayDossier) => {
     const city = CITY_MAP[d.cityId];
-    const hasRisk = d.riskFlags.length > 0 || d.crisesCount > 0;
+    const snap = d.snapshot;
+    const isOpen = expandedDay === d.day;
+    const dayNarr = narrateDayDossier(d, lang);
 
     return (
       <div
-        key={`day-${d.day}`}
-        className={`bg-zinc-900/80 border rounded-xl overflow-hidden transition ${
-          hasRisk ? 'border-rose-500/40' : 'border-zinc-800'
-        }`}
+        key={d.day}
+        className="bg-zinc-900/75 border border-zinc-800 rounded-xl overflow-hidden"
       >
         <button
           type="button"
@@ -720,76 +722,67 @@ export const LedgerModal: React.FC<Props> = ({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1 font-mono font-black text-xs bg-indigo-500/20 text-indigo-200 border border-indigo-500/40 px-2 py-0.5 rounded-lg">
-                <Calendar className="w-3 h-3" />
+              <span className="font-mono font-black text-xs bg-indigo-500/20 text-indigo-200 border border-indigo-500/40 px-2 py-0.5 rounded-lg">
                 {isAr ? `اليوم ${d.day}` : `Day ${d.day}`}
               </span>
               {d.isLiveToday && (
-                <span className="text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-1.5 py-0.5 rounded">
+                <span className="text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 px-1.5 py-0.5 rounded">
                   {isAr ? 'اليوم الحالي' : 'LIVE'}
                 </span>
               )}
-              {city && (
-                <span className="inline-flex items-center gap-0.5 text-[11px] text-zinc-300">
-                  <MapPin className="w-3 h-3 text-zinc-500" />
-                  {isAr ? city.nameAr : city.nameEn}
+              {snap && (
+                <span
+                  className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                    dayNarr.reconciled
+                      ? 'bg-emerald-950/60 text-emerald-300 border-emerald-500/40'
+                      : 'bg-amber-950/60 text-amber-300 border-amber-500/40'
+                  }`}
+                >
+                  <CheckCircle2 className="w-2.5 h-2.5" />
+                  {dayNarr.reconciled
+                    ? isAr
+                      ? 'جرد متطابق 100%'
+                      : '100% Reconciled'
+                    : isAr
+                    ? `فرق ${formatSignedMoney(dayNarr.drift)}`
+                    : `Drift ${formatSignedMoney(dayNarr.drift)}`}
                 </span>
               )}
-              {snap?.layingLow && (
-                <span className="text-[10px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/35 px-1.5 py-0.5 rounded">
-                  {isAr ? 'اختفاء (Go Dark)' : 'Go Dark'}
-                </span>
-              )}
-              {snap?.inTransit && (
-                <span className="text-[10px] font-bold bg-zinc-800 text-zinc-300 border border-zinc-700 px-1.5 py-0.5 rounded">
-                  {isAr ? 'في الرحلة' : 'In Transit'}
-                </span>
-              )}
-              {d.riskFlags.map((flag) => {
-                const fl = RISK_FLAG_LABELS[flag] || { ar: flag, en: flag };
+              <span className="inline-flex items-center gap-1 text-[11px] text-zinc-300 font-semibold">
+                <MapPin className="w-3 h-3 text-zinc-400" />
+                {city ? (isAr ? city.nameAr : city.nameEn) : d.cityId}
+              </span>
+              {d.riskFlags.map((fl) => {
+                const lb = RISK_FLAG_LABELS[fl] || { ar: fl, en: fl };
                 return (
                   <span
-                    key={flag}
-                    className="inline-flex items-center gap-1 text-[10px] font-bold bg-rose-950/70 text-rose-300 border border-rose-500/45 px-1.5 py-0.5 rounded"
+                    key={fl}
+                    className="inline-flex items-center gap-1 text-[10px] font-bold bg-rose-950/60 text-rose-300 border border-rose-500/40 px-1.5 py-0.5 rounded"
                   >
                     <AlertTriangle className="w-2.5 h-2.5" />
-                    {isAr ? fl.ar : fl.en}
+                    {isAr ? lb.ar : lb.en}
                   </span>
                 );
               })}
             </div>
 
-            <div className="flex items-center gap-3 font-mono text-[11px]">
+            <div className="flex items-center gap-2.5 font-mono text-[11px]">
               {snap ? (
-                <>
-                  <span
-                    className={`font-bold ${
-                      snap.cashDelta > 0
-                        ? 'text-emerald-400'
-                        : snap.cashDelta < 0
-                        ? 'text-rose-400'
-                        : 'text-zinc-400'
-                    }`}
-                  >
-                    {isAr ? 'التشغيل:' : 'Tick:'} {formatSignedMoney(snap.cashDelta)}
-                  </span>
-                  <span
-                    className={`hidden sm:inline font-bold ${
-                      snap.heatDelta > 0
-                        ? 'text-rose-400'
-                        : snap.heatDelta < 0
-                        ? 'text-emerald-400'
-                        : 'text-zinc-400'
-                    }`}
-                  >
-                    🔥 {Math.round(snap.heat)}% ({formatSignedDelta(snap.heatDelta, '%')})
-                  </span>
-                </>
+                <span
+                  className={`font-black ${
+                    snap.netWorthDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                  }`}
+                >
+                  {isAr ? 'الثروة' : 'NW'} {formatSignedMoney(snap.netWorthDelta)}
+                </span>
               ) : (
-                <span className="text-zinc-400">
-                  {isAr ? `${d.entries.length} عمليات` : `${d.entries.length} ops`}
+                <span className="text-zinc-300">
+                  {formatSignedMoney(d.manualCashDelta)}
                 </span>
               )}
+              <span className="text-[10px] text-zinc-500">
+                {d.entries.length} {isAr ? 'عملية' : 'ops'}
+              </span>
               {isOpen ? (
                 <ChevronUp className="w-4 h-4 text-zinc-400" />
               ) : (
@@ -798,32 +791,14 @@ export const LedgerModal: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-[10px] font-mono text-zinc-400">
-            <span>
-              {isAr ? 'عمليات اليوم:' : 'Operations:'} {d.entries.length}
-            </span>
-            {d.manualCashDelta !== 0 && (
-              <span className={d.manualCashDelta > 0 ? 'text-emerald-300' : 'text-rose-300'}>
-                {isAr ? 'تدفق الصفقات/الأوامر:' : 'Manual Flow:'}{' '}
-                {formatSignedMoney(d.manualCashDelta)}
-              </span>
-            )}
-            {d.dayRealizedProfit !== 0 && (
-              <span className={d.dayRealizedProfit > 0 ? 'text-sky-300' : 'text-amber-300'}>
-                {isAr ? 'ربح تجاري:' : 'Trade P&L:'} {formatSignedMoney(d.dayRealizedProfit)}
-              </span>
-            )}
-            {snap && (
-              <span className={snap.netWorthDelta >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
-                {isAr ? 'تغير الثروة:' : 'NW Δ:'} {formatSignedMoney(snap.netWorthDelta)}
-              </span>
-            )}
-          </div>
+          <p className="text-[11px] text-zinc-300 leading-relaxed mt-2">
+            {dayNarr.story}
+          </p>
         </button>
 
         {isOpen && (
           <div className="px-3.5 pb-3.5 pt-3 border-t border-zinc-800/90 bg-zinc-950/55 space-y-3">
-            {snap ? (
+            {snap && (
               <>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
                   <div className="bg-zinc-900/90 border border-zinc-800 rounded-lg p-2.5">
@@ -831,15 +806,11 @@ export const LedgerModal: React.FC<Props> = ({
                       {isAr ? 'جسر السيولة والبنك' : 'Cash & Bank Bridge'}
                     </div>
                     <div className="text-[10px] text-zinc-400 mt-0.5">
-                      ${snap.cashStart.toLocaleString()} → ${snap.cashEnd.toLocaleString()}
+                      {formatMoney(snap.cashStart)} → {formatMoney(snap.cashEnd)}
                     </div>
                     <div
                       className={`font-black text-sm mt-0.5 ${
-                        snap.cashDelta > 0
-                          ? 'text-emerald-400'
-                          : snap.cashDelta < 0
-                          ? 'text-rose-400'
-                          : 'text-zinc-300'
+                        snap.cashDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'
                       }`}
                     >
                       {formatSignedMoney(snap.cashDelta)}
@@ -893,43 +864,41 @@ export const LedgerModal: React.FC<Props> = ({
                       {isAr ? 'شك' : 'Susp'} {snap.suspicion}% •{' '}
                       {snap.debtDelta !== 0
                         ? `${isAr ? 'دين' : 'Debt'} ${formatSignedMoney(snap.debtDelta)}`
-                        : `${isAr ? 'دين' : 'Debt'} $${snap.debt.toLocaleString()}`}
+                        : `${isAr ? 'دين' : 'Debt'} ${formatMoney(snap.debt)}`}
                     </div>
                   </div>
                 </div>
 
-                {snap.cashFactors.length > 0 &&
-                  renderFactorGrid(
-                    snap.cashFactors,
-                    'لماذا تغيّر الرصيد عند نهاية اليوم؟',
-                    'Why Cash & Bank Moved (End-of-Day Tick)'
-                  )}
-
-                {snap.heatFactors.length > 0 &&
-                  renderFactorGrid(
-                    snap.heatFactors,
-                    'لماذا تغيّرت الحرارة (Heat) اليوم؟',
-                    'Why Heat Changed Today'
-                  )}
-              </>
-            ) : (
-              <div className="bg-zinc-900/70 border border-zinc-800 rounded-lg px-3 py-2 text-[11px] text-zinc-400 flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  {d.isLiveToday
-                    ? isAr
-                      ? 'يوم جارٍ الآن — سيُسجَّل جسر الإغلاق الشامل (الكاش + الحرارة + الولاء) فور إنهاء اليوم.'
-                      : 'Active live day — full Opening → Closing Bridge (Cash, Heat & Loyalty) commits when you end the day.'
-                    : isAr
-                    ? 'يوم من حفظ سابق (لا يحتوي على لقطة جسر يومية) — جميع عملياته متاحة أدناه.'
-                    : 'Legacy day record (no snapshot stored) — all recorded operations appear below.'}
-                </span>
-                {d.isLiveToday && (
-                  <span className="font-mono text-zinc-200 font-bold">
-                    {isAr ? 'الثروة الآن:' : 'Live NW:'} {formatMoney(liveNetWorth)} •{' '}
-                    {isAr ? 'سيولة+بنك:' : 'Cash+Bank:'} {formatMoney(liveCashBank)}
-                  </span>
+                {dayNarr.cashStory && (
+                  <div className="bg-zinc-900/70 border border-zinc-800 rounded-lg px-3 py-2 text-[11px] text-zinc-300 leading-relaxed">
+                    <span className="font-bold text-emerald-300 me-1.5">
+                      {isAr ? 'ملخص حركة الكاش:' : 'Cash Summary:'}
+                    </span>
+                    {dayNarr.cashStory}
+                  </div>
                 )}
-              </div>
+
+                {renderNarrativeFactors(
+                  snap.cashFactors,
+                  'لماذا تغيّر الرصيد عند إغلاق اليوم؟ (بالتفصيل)',
+                  'Why Cash & Bank Changed at Day Close'
+                )}
+
+                {dayNarr.heatStory && (
+                  <div className="bg-zinc-900/70 border border-zinc-800 rounded-lg px-3 py-2 text-[11px] text-zinc-300 leading-relaxed">
+                    <span className="font-bold text-rose-300 me-1.5">
+                      {isAr ? 'ملخص حركة الحرارة:' : 'Heat Summary:'}
+                    </span>
+                    {dayNarr.heatStory}
+                  </div>
+                )}
+
+                {renderNarrativeFactors(
+                  snap.heatFactors,
+                  'تفصيل أسباب ارتفاع وتبريد الحرارة اليوم',
+                  'Detailed Heat Generation & Cooling Breakdown'
+                )}
+              </>
             )}
 
             <div className="space-y-1.5">
@@ -965,10 +934,11 @@ export const LedgerModal: React.FC<Props> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={isAr ? 'السجل الأسود الشامل' : 'Black Ledger Intelligence Dossier'}
-        className="w-full max-w-4xl h-[92dvh] sm:h-[88dvh] bg-zinc-950 border border-zinc-800 rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden text-xs pb-safe"
+        aria-label={isAr ? 'السجل الأسود — المستشار المالي والتحليل الاستراتيجي' : 'Black Ledger — CFO & Strategy Dossier'}
+        className="w-full max-w-5xl h-[93dvh] sm:h-[90dvh] bg-zinc-950 border border-zinc-800 rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden text-xs pb-safe"
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Header */}
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-zinc-800 bg-zinc-900/95 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-500/40 text-indigo-300 flex items-center justify-center shrink-0">
@@ -977,319 +947,562 @@ export const LedgerModal: React.FC<Props> = ({
             <div className="min-w-0">
               <h2 className="font-black text-sm sm:text-base text-zinc-100 truncate">
                 {isAr
-                  ? 'السجل الأسود — ملف الاستخبارات والمحاسبة'
-                  : 'Black Ledger — Intelligence & Financial Dossier'}
+                  ? 'السجل الأسود v3 — المستشار المالي وتحليل الاستراتيجية'
+                  : 'Black Ledger v3 — Forensic CFO & Strategy Dossier'}
               </h2>
-              <div className="text-[11px] font-mono text-zinc-400">
+              <div className="text-[11px] font-mono text-zinc-400 truncate">
                 {isAr
-                  ? `اليوم ${state.day} • ${ledger.entries.length} عملية • ${(ledger.dailySnapshots || []).length} يوم موثّق • ${analytics.totalCrises} أزمة`
-                  : `Day ${state.day} • ${ledger.entries.length} entries • ${(ledger.dailySnapshots || []).length} day bridges • ${analytics.totalCrises} crises`}
+                  ? `اليوم ${state.day} • التقييم ${strategyReport.grade} (${strategyReport.overallScore}/100) • ${ledger.entries.length} عملية • ${(ledger.dailySnapshots || []).length} يوم موثّق`
+                  : `Day ${state.day} • Grade ${strategyReport.grade} (${strategyReport.overallScore}/100) • ${ledger.entries.length} ops • ${(ledger.dailySnapshots || []).length} day bridges`}
               </div>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={isAr ? 'إغلاق السجل' : 'Close Ledger'}
-            className="min-w-[38px] min-h-[38px] rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 flex items-center justify-center cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="hidden sm:inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 font-bold text-[11px] cursor-pointer"
+              title={isAr ? 'تصدير كشف الحساب CSV' : 'Export CSV Statement'}
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-400" />
+              CSV
+            </button>
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="hidden sm:inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 font-bold text-[11px] cursor-pointer"
+              title={isAr ? 'تصدير التقرير الكامل JSON' : 'Export Full JSON Report'}
+            >
+              <Download className="w-3.5 h-3.5 text-sky-400" />
+              JSON
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={isAr ? 'إغلاق السجل' : 'Close Ledger'}
+              className="min-w-[38px] min-h-[38px] rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
+        {exportNotice && (
+          <div className="px-4 py-1.5 bg-emerald-950/70 border-b border-emerald-500/40 text-emerald-200 text-[11px] flex items-center gap-2 shrink-0">
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>{exportNotice}</span>
+          </div>
+        )}
+
+        {/* 4-Tab Navigation Bar (preserves data-tour="ledger-tab-analytics" for Academy!) */}
         <div className="px-4 py-2.5 border-b border-zinc-800 bg-zinc-900/50 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="grid grid-cols-3 gap-1.5 w-full sm:w-auto bg-zinc-950 border border-zinc-800 p-1 rounded-xl">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full lg:w-auto bg-zinc-950 border border-zinc-800 p-1 rounded-xl">
             {(
               [
-                {
-                  id: 'dossier',
-                  ar: 'التقرير اليومي',
-                  en: 'Daily Dossier',
-                  icon: <Calendar className="w-3.5 h-3.5" />,
-                },
-                {
-                  id: 'feed',
-                  ar: 'سجل العمليات',
-                  en: 'Operations',
-                  icon: <FileText className="w-3.5 h-3.5" />,
-                },
-                {
-                  id: 'analytics',
-                  ar: 'تحليلات الإمبراطورية',
-                  en: 'Analytics',
-                  icon: <BarChart3 className="w-3.5 h-3.5" />,
-                },
+                { id: 'strategy', ar: 'التشخيص والاستراتيجية', en: 'CFO & Strategy', icon: <Award className="w-3.5 h-3.5" /> },
+                { id: 'dossier', ar: 'اليوميات السردية', en: 'Daily Journal', icon: <Calendar className="w-3.5 h-3.5" /> },
+                { id: 'feed', ar: 'سجل التاريخ المالي', en: 'Full History', icon: <FileText className="w-3.5 h-3.5" /> },
+                { id: 'analytics', ar: 'تحليل البيانات', en: 'Data Analytics', icon: <BarChart3 className="w-3.5 h-3.5" /> },
               ] as const
-            ).map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                data-tour={`ledger-tab-${v.id}`}
-                onClick={() => { setMainView(v.id); setVisibleCount(PAGE_SIZE); }}
-                className={`min-h-[34px] px-3 py-1 rounded-lg font-bold text-[11px] inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                  mainView === v.id
-                    ? 'bg-indigo-600 text-white shadow'
-                    : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
-                }`}
-              >
-                {v.icon}
-                <span>{isAr ? v.ar : v.en}</span>
-              </button>
-            ))}
+            ).map((v) => {
+              const active = mainView === v.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  data-tour={`ledger-tab-${v.id}`}
+                  onClick={() => setMainView(v.id)}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    active
+                      ? 'bg-indigo-600 text-white shadow'
+                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
+                  }`}
+                >
+                  {v.icon}
+                  <span className="truncate">{isAr ? v.ar : v.en}</span>
+                </button>
+              );
+            })}
           </div>
 
-          <div className="hidden md:flex items-center gap-2 font-mono text-[10px]">
-            <span className="bg-zinc-900 border border-zinc-800 px-2.5 py-1 rounded-lg text-zinc-300">
-              {analytics.burn.netDailyBurn > 0 ? (
-                <>
-                  {isAr ? 'نزيف يومي:' : 'Net Burn:'}{' '}
-                  <strong className="text-rose-400">
-                    -${analytics.burn.netDailyBurn.toLocaleString()}/d
-                  </strong>
-                  {analytics.burn.pocketRunwayDays !== null && (
-                    <span className="text-zinc-400">
-                      {' '}
-                      (
-                      {isAr
-                        ? `كفاية ${analytics.burn.pocketRunwayDays}ي`
-                        : `${analytics.burn.pocketRunwayDays}d pocket`}
-                      )
-                    </span>
-                  )}
-                </>
-              ) : (
-                <>
-                  {isAr ? 'فائض سلبي:' : 'Passive Surplus:'}{' '}
-                  <strong className="text-emerald-400">
-                    +${analytics.burn.netDailySurplus.toLocaleString()}/d
-                  </strong>
-                </>
-              )}
+          <div className="flex items-center gap-2 font-mono text-[11px] ms-auto">
+            <span className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1 text-zinc-300">
+              {isAr ? 'الثروة:' : 'NW:'}{' '}
+              <strong className="text-emerald-400">{formatMoney(liveNetWorth)}</strong>
+            </span>
+            <span className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1 text-zinc-300">
+              {isAr ? 'سيولة+بنك:' : 'Liquid:'}{' '}
+              <strong className="text-sky-300">{formatMoney(liveCashBank)}</strong>
             </span>
           </div>
         </div>
 
-        <div ref={scrollRef} className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3.5">
-          {mainView !== 'analytics' && (
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative flex-1 min-w-[160px]">
-                  <Search className="w-3.5 h-3.5 text-zinc-500 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={search}
-                    onChange={(e) => { setSearch(e.target.value); setVisibleCount(PAGE_SIZE); }}
-                    aria-label={isAr ? 'بحث في السجل' : 'Search ledger'}
-                    placeholder={
-                      isAr
-                        ? 'ابحث بسلعة، مدينة، أو سبب...'
-                        : 'Search commodity, city, or cause...'
-                    }
-                    className="w-full min-h-[36px] bg-zinc-900 border border-zinc-800 focus:border-indigo-500/60 outline-none rounded-lg ps-8 pe-3 py-1.5 text-zinc-200 placeholder:text-zinc-500"
-                  />
-                </div>
+        {/* Search & Smart Filters (shown on Daily Journal & Full History) */}
+        {(mainView === 'dossier' || mainView === 'feed') && (
+          <div className="px-4 py-2.5 border-b border-zinc-800/80 bg-zinc-950/90 space-y-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 min-w-[180px]">
+                <Search className="w-3.5 h-3.5 text-zinc-500 absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" />
                 <input
-                  type="number"
-                  min={1}
-                  value={dayFilter}
-                  onChange={(e) => { setDayFilter(e.target.value); setVisibleCount(PAGE_SIZE); }}
-                  aria-label={isAr ? 'تصفية برقم اليوم' : 'Filter by day number'}
-                  placeholder={isAr ? 'اليوم #' : 'Day #'}
-                  className="w-20 min-h-[36px] bg-zinc-900 border border-zinc-800 focus:border-indigo-500/60 outline-none rounded-lg px-2.5 py-1.5 font-mono text-zinc-200 placeholder:text-zinc-500"
+                  type="text"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setVisibleCount(PAGE_SIZE);
+                  }}
+                  placeholder={isAr ? 'ابحث باسم سلعة، مدينة، أو عملية...' : 'Search commodity, city, or action...'}
+                  className="w-full min-h-[36px] bg-zinc-900 border border-zinc-800 focus:border-indigo-500 rounded-lg ps-8 pe-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none"
                 />
-                <button
-                  type="button"
-                  onClick={() => { setCrisesOnly((v) => !v); setVisibleCount(PAGE_SIZE); }}
-                  className={`min-h-[36px] px-2.5 py-1.5 rounded-lg font-bold text-[11px] border inline-flex items-center gap-1.5 cursor-pointer transition ${
-                    crisesOnly
-                      ? 'bg-rose-600/25 border-rose-500 text-rose-200'
-                      : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  <ShieldAlert className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'الأزمات فقط' : 'Crises Only'}</span>
-                </button>
               </div>
 
-              {mainView === 'feed' && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(
-                    [
-                      { id: 'all', ar: 'الكل', en: 'All', count: categoryCounts.all },
-                      { id: 'finance', ar: 'المالية', en: 'Finance', count: categoryCounts.finance },
-                      { id: 'trade', ar: 'التجارة', en: 'Trade', count: categoryCounts.trade },
-                      { id: 'gang', ar: 'العصابة', en: 'Gang', count: categoryCounts.gang },
-                      { id: 'empire', ar: 'الإمبراطورية', en: 'Empire', count: categoryCounts.empire },
-                    ] as const
-                  ).map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => { setTab(f.id); setVisibleCount(PAGE_SIZE); }}
-                      className={`min-h-[30px] px-2.5 py-1 rounded-lg font-bold text-[11px] border transition cursor-pointer ${
-                        tab === f.id
-                          ? 'bg-indigo-600/25 border-indigo-500 text-indigo-200'
-                          : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
-                      }`}
+              <input
+                type="number"
+                min={1}
+                value={dayFilter}
+                onChange={(e) => {
+                  setDayFilter(e.target.value);
+                  setVisibleCount(PAGE_SIZE);
+                }}
+                placeholder={isAr ? 'يوم #' : 'Day #'}
+                className="w-20 min-h-[36px] bg-zinc-900 border border-zinc-800 focus:border-indigo-500 rounded-lg px-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-500 outline-none"
+              />
+
+              <div className="inline-flex bg-zinc-900 border border-zinc-800 rounded-lg p-0.5 gap-0.5">
+                {(
+                  [
+                    { id: 'all', ar: 'الكل', en: 'All' },
+                    { id: 'inflow', ar: 'داخل (+)', en: 'In (+)' },
+                    { id: 'outflow', ar: 'خارج (-)', en: 'Out (-)' },
+                    { id: 'crises', ar: 'أزمات', en: 'Crises' },
+                  ] as const
+                ).map((fl) => (
+                  <button
+                    key={fl.id}
+                    type="button"
+                    onClick={() => {
+                      setFlowFilter(fl.id);
+                      setVisibleCount(PAGE_SIZE);
+                    }}
+                    className={`min-h-[30px] px-2 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                      flowFilter === fl.id
+                        ? fl.id === 'crises'
+                          ? 'bg-rose-600 text-white'
+                          : fl.id === 'inflow'
+                          ? 'bg-emerald-600 text-white'
+                          : fl.id === 'outflow'
+                          ? 'bg-amber-600 text-white'
+                          : 'bg-zinc-700 text-white'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {isAr ? fl.ar : fl.en}
+                  </button>
+                ))}
+              </div>
+
+              <div className="inline-flex bg-zinc-900 border border-zinc-800 rounded-lg p-0.5 gap-0.5 font-mono">
+                {(
+                  [
+                    { id: 'all', ar: 'الكل', en: 'All' },
+                    { id: 'today', ar: 'اليوم', en: 'Today' },
+                    { id: '7d', ar: '7ي', en: '7d' },
+                    { id: '30d', ar: '30ي', en: '30d' },
+                  ] as const
+                ).map((tr) => (
+                  <button
+                    key={tr.id}
+                    type="button"
+                    onClick={() => {
+                      setTimeRange(tr.id);
+                      setVisibleCount(PAGE_SIZE);
+                    }}
+                    className={`min-h-[30px] px-2 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                      timeRange === tr.id
+                        ? 'bg-indigo-600 text-white'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {isAr ? tr.ar : tr.en}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {mainView === 'feed' && (
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'all', ar: 'كل الفئات', en: 'All Categories' },
+                    { id: 'trade', ar: 'التجارة', en: 'Trade' },
+                    { id: 'finance', ar: 'المالية والبنك', en: 'Finance' },
+                    { id: 'gang', ar: 'العصابة والأمن', en: 'Gang & Law' },
+                    { id: 'empire', ar: 'الإمبراطورية', en: 'Empire' },
+                  ] as const
+                ).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setTab(c.id);
+                      setVisibleCount(PAGE_SIZE);
+                    }}
+                    className={`min-h-[30px] px-2.5 py-1 rounded-lg border text-[11px] font-bold transition cursor-pointer ${
+                      tab === c.id
+                        ? 'bg-indigo-600/25 border-indigo-400/60 text-indigo-200'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {isAr ? c.ar : c.en} ({categoryCounts[c.id]})
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Scrollable Content */}
+        <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-4">
+          {/* ================= TAB 1: CFO & STRATEGY ADVISOR ================= */}
+          {mainView === 'strategy' && (
+            <div className="space-y-4">
+              {/* Executive Summary Hero Card */}
+              <div className="bg-gradient-to-br from-zinc-900 via-zinc-900/95 to-indigo-950/35 border border-indigo-500/30 rounded-2xl p-4 space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1 flex-1 min-w-[220px]">
+                    <div className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-indigo-300">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>
+                        {isAr ? 'تقييم المستشار المالي (CFO Executive Brief)' : 'CFO Executive Strategy Brief'}
+                      </span>
+                    </div>
+                    <h3 className="text-base sm:text-lg font-black text-zinc-100">
+                      {isAr ? strategyReport.archetypeAr : strategyReport.archetypeEn}
+                    </h3>
+                    <p className="text-xs text-zinc-400">
+                      {isAr ? strategyReport.archetypeDescAr : strategyReport.archetypeDescEn}
+                    </p>
+                  </div>
+
+                  <div
+                    className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl border ${gradeBadgeClasses(
+                      strategyReport.grade
+                    )}`}
+                  >
+                    <div className="text-3xl font-black font-mono leading-none">
+                      {strategyReport.grade}
+                    </div>
+                    <div className="text-[10px] leading-tight">
+                      <div className="font-bold opacity-80">
+                        {isAr ? 'مؤشر الكفاءة' : 'STRATEGY SCORE'}
+                      </div>
+                      <div className="font-mono font-black text-sm">
+                        {strategyReport.overallScore}/100
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-3 text-xs text-zinc-200 leading-relaxed">
+                  {isAr ? strategyReport.executiveSummaryAr : strategyReport.executiveSummaryEn}
+                </div>
+
+                {/* 5 Quantitative Pillar Score Bars */}
+                <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+                  {strategyReport.pillars.map((p) => (
+                    <div
+                      key={p.id}
+                      className="bg-zinc-950/85 border border-zinc-800/90 rounded-xl p-2.5 space-y-1.5"
                     >
-                      {isAr ? f.ar : f.en}{' '}
-                      <span className="font-mono opacity-75">({f.count})</span>
-                    </button>
+                      <div className="flex items-center justify-between gap-1 text-[10px]">
+                        <span className="font-bold text-zinc-300 truncate">
+                          {isAr ? p.labelAr : p.labelEn}
+                        </span>
+                        <span className="font-mono font-black text-zinc-100">{p.score}</span>
+                      </div>
+                      <div className="h-1.5 w-full bg-zinc-800 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${pillarBarColor(p.score)}`}
+                          style={{ width: `${p.score}%` }}
+                        />
+                      </div>
+                      <div className="text-[10px] text-zinc-400 leading-snug">
+                        {isAr ? p.noteAr : p.noteEn}
+                      </div>
+                    </div>
                   ))}
                 </div>
-              )}
+              </div>
+
+              {/* Automated CFO Diagnostics: "هل أشتغل صح ولا عندي خلل؟" */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-black text-zinc-100 flex items-center gap-2 text-sm">
+                    <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                    <span>
+                      {isAr
+                        ? 'رادار التشخيص الذكي — هل تسير بشكل صحيح أم لديك خلل؟'
+                        : 'Live Diagnostic Radar — Strengths, Leaks & Action Plan'}
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-mono text-zinc-400">
+                    {strategyReport.findings.length} {isAr ? 'ملاحظات' : 'signals'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {strategyReport.findings.map((f) => {
+                    const st = diagnosticCardStyle(f.severity);
+                    return (
+                      <div
+                        key={f.id}
+                        className={`rounded-xl border p-3.5 space-y-2 ${st.box}`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="font-black text-zinc-100 text-xs leading-snug">
+                            {isAr ? f.titleAr : f.titleEn}
+                          </div>
+                          <span
+                            className={`text-[9px] font-black px-1.5 py-0.5 rounded border shrink-0 ${st.badge}`}
+                          >
+                            {isAr ? st.labelAr : st.labelEn}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-zinc-300 leading-relaxed">
+                          {isAr ? f.summaryAr : f.summaryEn}
+                        </p>
+                        <div className="bg-zinc-950/75 border border-white/[0.06] rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200 flex items-start gap-1.5">
+                          <Lightbulb className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                          <span>
+                            <strong className="text-amber-300 me-1">
+                              {isAr ? 'التوصية:' : 'Action:'}
+                            </strong>
+                            {isAr ? f.actionAr : f.actionEn}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Capital Allocation Breakdown */}
+              <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-bold text-zinc-100 flex items-center gap-2">
+                    <Eye className="w-4 h-4 text-sky-400" />
+                    <span>
+                      {isAr ? 'توزيع رأس المال ومستوى الأمان' : 'Capital Allocation & Exposure'}
+                    </span>
+                  </div>
+                  <div className="text-[10px] font-mono text-zinc-400">
+                    {isAr ? 'نسبة الدين للأصول:' : 'Debt/Assets:'}{' '}
+                    <strong className={strategyReport.debtToAssetsPct > 30 ? 'text-rose-400' : 'text-emerald-400'}>
+                      {strategyReport.debtToAssetsPct}%
+                    </strong>
+                  </div>
+                </div>
+
+                {strategyReport.capitalAllocation.length > 0 && (
+                  <>
+                    <div className="h-3 w-full rounded-full bg-zinc-950 border border-zinc-800 overflow-hidden flex">
+                      {strategyReport.capitalAllocation.map((sl) => (
+                        <div
+                          key={sl.id}
+                          className={`h-full ${sl.colorClass}`}
+                          style={{ width: `${Math.max(2, sl.pct)}%` }}
+                          title={`${isAr ? sl.labelAr : sl.labelEn}: ${formatMoney(sl.amount)} (${sl.pct}%)`}
+                        />
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {strategyReport.capitalAllocation.map((sl) => (
+                        <div
+                          key={sl.id}
+                          className="flex items-center justify-between gap-2 bg-zinc-950/85 border border-zinc-800/80 rounded-lg px-2.5 py-2 text-[11px]"
+                        >
+                          <span className="inline-flex items-center gap-2 text-zinc-300 truncate">
+                            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${sl.colorClass}`} />
+                            <span className="truncate">{isAr ? sl.labelAr : sl.labelEn}</span>
+                          </span>
+                          <span className="font-mono font-bold text-zinc-100 shrink-0">
+                            {formatMoney(sl.amount)} <span className="text-zinc-500">({sl.pct}%)</span>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           )}
 
+          {/* ================= TAB 2: DAILY NARRATIVE JOURNAL ================= */}
           {mainView === 'dossier' && (
             <div className="space-y-2.5">
               {filteredDossiers.length === 0 ? (
-                <div className="text-center py-12 text-zinc-500 bg-zinc-900/40 border border-dashed border-zinc-800 rounded-xl">
-                  <Eye className="w-7 h-7 mx-auto mb-2 opacity-40" />
-                  <div>
-                    {isAr
-                      ? 'لا توجد أيام مطابقة لخيارات البحث الحالية.'
-                      : 'No days match your current filters.'}
-                  </div>
+                <div className="bg-zinc-900/60 border border-dashed border-zinc-800 rounded-xl py-10 text-center text-zinc-500">
+                  {isAr
+                    ? 'لا توجد أيام مطابقة لخيارات البحث أو التصفية الحالية.'
+                    : 'No daily dossiers match your current filter.'}
                 </div>
               ) : (
-                filteredDossiers.map(renderDayCard)
+                filteredDossiers.map(renderDayDossierCard)
               )}
             </div>
           )}
 
+          {/* ================= TAB 3: FULL FINANCIAL HISTORY ================= */}
           {mainView === 'feed' && (
-            <>
+            <div className="space-y-2">
               {visibleEntries.length === 0 ? (
-                <div className="text-center py-12 text-zinc-500 bg-zinc-900/40 border border-dashed border-zinc-800 rounded-xl">
-                  <FileText className="w-7 h-7 mx-auto mb-2 opacity-40" />
-                  <div>
-                    {isAr
-                      ? 'لا توجد قيود مطابقة للبحث الحالي.'
-                      : 'No ledger entries match your current filter.'}
-                  </div>
+                <div className="bg-zinc-900/60 border border-dashed border-zinc-800 rounded-xl py-10 text-center text-zinc-500">
+                  {isAr
+                    ? 'لا توجد عمليات مطابقة للتصفية الحالية.'
+                    : 'No financial entries match the active filters.'}
                 </div>
               ) : (
-                <div className="space-y-2">
+                <>
                   {visibleEntries.map(renderEntryRow)}
                   {remainingCount > 0 && (
                     <button
                       type="button"
                       onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
-                      className="w-full min-h-[40px] bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-indigo-300 rounded-xl font-bold cursor-pointer transition"
+                      className="w-full min-h-[40px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-bold cursor-pointer"
                     >
                       {isAr
-                        ? `عرض المزيد (${remainingCount} قيد متبقي)`
+                        ? `عرض المزيد (${remainingCount} عملية متبقية)`
                         : `Load More (${remainingCount} remaining)`}
                     </button>
                   )}
-                </div>
+                </>
               )}
-            </>
+            </div>
           )}
 
+          {/* ================= TAB 4: DATA ANALYTICS & WATERFALL ================= */}
           {mainView === 'analytics' && (
-            <div className="space-y-3.5">
-              <div className="bg-zinc-900/85 border border-zinc-800 rounded-xl p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 font-bold text-zinc-100">
-                    <Activity className="w-4 h-4 text-amber-400" />
-                    <span>
-                      {isAr
-                        ? 'رادار النزيف اليومي وكفاية السيولة (Burn Rate & Runway)'
-                        : 'Daily Burn Rate & Liquidity Runway Radar'}
-                    </span>
-                  </div>
-                  {analytics.burn.pocketRunwayDays !== null &&
-                    analytics.burn.pocketRunwayDays <= 5 && (
-                      <span className="text-[10px] font-bold bg-rose-950/80 text-rose-300 border border-rose-500/50 px-2 py-0.5 rounded">
-                        {isAr ? 'تحذير سيولة!' : 'Low Runway!'}
-                      </span>
-                    )}
+            <div className="space-y-4">
+              {/* Mobile Export Bar */}
+              <div className="flex sm:hidden gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-emerald-300 font-bold cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {isAr ? 'تصدير CSV' : 'Export CSV'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportJson}
+                  className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-sky-300 font-bold cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {isAr ? 'تصدير JSON' : 'Export JSON'}
+                </button>
+              </div>
+
+              {/* KPI Strip: Burn Rate, Runway, Win Rate, 7d Velocity */}
+              <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-3.5 space-y-2.5">
+                <div className="font-bold text-zinc-100 flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-rose-400" />
+                  <span>
+                    {isAr
+                      ? 'رادار النزيف اليومي وكفاءة التنفيذ (Burn Rate & Execution KPIs)'
+                      : 'Daily Burn Rate, Runway & Execution KPIs'}
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono">
                   <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-2.5">
-                    <div className="text-[10px] text-zinc-500 font-sans">
-                      {isAr ? 'المصاريف الثابتة/يوم' : 'Fixed Upkeep / Day'}
-                    </div>
-                    <div className="text-sm font-black text-rose-400 mt-0.5">
-                      {formatOutflow(analytics.burn.dailyFixedUpkeep)}
-                    </div>
-                  </div>
-                  <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-2.5">
-                    <div className="text-[10px] text-zinc-500 font-sans">
-                      {isAr ? 'الدخل السلبي/يوم' : 'Passive Income / Day'}
-                    </div>
-                    <div className="text-sm font-black text-emerald-400 mt-0.5">
-                      {formatInflow(analytics.burn.dailyPassiveIncome)}
-                    </div>
-                  </div>
-                  <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-2.5">
-                    <div className="text-[10px] text-zinc-500 font-sans">
-                      {isAr ? 'كفاية كاش الجيب' : 'Pocket Cash Runway'}
-                    </div>
-                    <div
-                      className={`text-sm font-black mt-0.5 ${
-                        analytics.burn.pocketRunwayDays === null
-                          ? 'text-emerald-400'
-                          : analytics.burn.pocketRunwayDays <= 5
-                          ? 'text-rose-400'
-                          : 'text-amber-300'
+                    <span className="text-[10px] text-zinc-500 font-sans block">
+                      {analytics.burn.netDailyBurn > 0
+                        ? isAr
+                          ? 'صافي النزيف اليومي'
+                          : 'Net Daily Burn'
+                        : isAr
+                        ? 'فائض يومي تلقائي'
+                        : 'Daily Net Surplus'}
+                    </span>
+                    <span
+                      className={`text-sm font-black ${
+                        analytics.burn.netDailyBurn > 0 ? 'text-rose-400' : 'text-emerald-400'
                       }`}
                     >
-                      {analytics.burn.pocketRunwayDays === null
-                        ? isAr
-                          ? 'آمن (فائض)'
-                          : 'Infinite'
-                        : isAr
-                        ? `${analytics.burn.pocketRunwayDays} يوم`
-                        : `${analytics.burn.pocketRunwayDays} days`}
-                    </div>
+                      {analytics.burn.netDailyBurn > 0
+                        ? formatOutflow(analytics.burn.netDailyBurn)
+                        : formatInflow(analytics.burn.netDailySurplus)}
+                    </span>
                   </div>
+
                   <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-2.5">
-                    <div className="text-[10px] text-zinc-500 font-sans">
-                      {isAr ? 'كفاية إجمالي السيولة' : 'Total Liquid Runway'}
-                    </div>
-                    <div className="text-sm font-black text-sky-300 mt-0.5">
-                      {analytics.burn.totalRunwayDays === null
-                        ? isAr
-                          ? 'آمن (فائض)'
-                          : 'Infinite'
-                        : isAr
-                        ? `${analytics.burn.totalRunwayDays} يوم`
-                        : `${analytics.burn.totalRunwayDays} days`}
-                    </div>
+                    <span className="text-[10px] text-zinc-500 font-sans block">
+                      {isAr ? 'كفاية السيولة (Runway)' : 'Pocket / Total Runway'}
+                    </span>
+                    <span className="text-sm font-black text-sky-300">
+                      {analytics.burn.pocketRunwayDays === null
+                        ? '∞'
+                        : `${analytics.burn.pocketRunwayDays}d / ${analytics.burn.totalRunwayDays}d`}
+                    </span>
+                  </div>
+
+                  <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-2.5">
+                    <span className="text-[10px] text-zinc-500 font-sans block">
+                      {isAr ? 'نسبة الصفقات الرابحة' : 'Trade Win Rate'}
+                    </span>
+                    <span className="text-sm font-black text-emerald-400">
+                      {analytics.tradeWinRatePct}%{' '}
+                      <span className="text-[10px] text-zinc-400">
+                        ({analytics.winningSalesCount}W/{analytics.losingSalesCount}L)
+                      </span>
+                    </span>
+                  </div>
+
+                  <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-2.5">
+                    <span className="text-[10px] text-zinc-500 font-sans block">
+                      {isAr ? 'متوسط النمو (7 أيام)' : '7-Day Velocity'}
+                    </span>
+                    <span
+                      className={`text-sm font-black inline-flex items-center gap-1 ${
+                        strategyReport.velocity7dPerDay >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
+                      {strategyReport.velocity7dPerDay >= 0 ? (
+                        <TrendingUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <TrendingDown className="w-3.5 h-3.5" />
+                      )}
+                      {formatSignedMoney(strategyReport.velocity7dPerDay)}/d
+                    </span>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-1.5 font-mono text-[10px] text-zinc-400">
-                  <span>
-                    {isAr ? 'واجهة:' : 'Front:'} {formatOutflow(analytics.burn.frontUpkeep)}
-                  </span>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] font-mono text-zinc-400 bg-zinc-950/70 border border-zinc-800/80 rounded-lg px-2.5 py-1.5">
+                  <span>{isAr ? 'واجهة:' : 'Front:'} {formatOutflow(analytics.burn.frontUpkeep)}</span>
                   <span>•</span>
-                  <span>
-                    {isAr ? 'شحن:' : 'Cargo:'} {formatOutflow(analytics.burn.cargoUpkeep)}
-                  </span>
+                  <span>{isAr ? 'شحن:' : 'Cargo:'} {formatOutflow(analytics.burn.cargoUpkeep)}</span>
                   <span>•</span>
-                  <span>
-                    {isAr ? 'عصابة:' : 'Crew:'} {formatOutflow(analytics.burn.gangWages)}
-                  </span>
+                  <span>{isAr ? 'رواتب:' : 'Wages:'} {formatOutflow(analytics.burn.gangWages)}</span>
                   <span>•</span>
-                  <span>
-                    {isAr ? 'مخازن:' : 'Stash:'} {formatOutflow(analytics.burn.stashUpkeep)}
-                  </span>
+                  <span>{isAr ? 'مخازن:' : 'Stash:'} {formatOutflow(analytics.burn.stashUpkeep)}</span>
                   <span>•</span>
-                  <span>
-                    {isAr ? 'مصانع:' : 'Assets:'} {formatOutflow(analytics.burn.assetOpEx)}
-                  </span>
-                  {analytics.burn.hideoutUpkeep > 0 && (
+                  <span>{isAr ? 'مصانع:' : 'Assets:'} {formatOutflow(analytics.burn.assetOpEx)}</span>
+                  {strategyReport.bestDay && (
                     <>
                       <span>•</span>
-                      <span className="text-sky-300">
-                        {isAr ? 'اختفاء:' : 'Hideout:'} -$
-                        {analytics.burn.hideoutUpkeep.toLocaleString()}
+                      <span className="text-emerald-400">
+                        {isAr ? `أفضل يوم: ي${strategyReport.bestDay.day}` : `Best: D${strategyReport.bestDay.day}`}{' '}
+                        ({formatSignedMoney(strategyReport.bestDay.delta)})
+                      </span>
+                    </>
+                  )}
+                  {strategyReport.worstDay && strategyReport.worstDay.delta < 0 && (
+                    <>
+                      <span>•</span>
+                      <span className="text-rose-400">
+                        {isAr ? `أسوأ يوم: ي${strategyReport.worstDay.day}` : `Worst: D${strategyReport.worstDay.day}`}{' '}
+                        ({formatSignedMoney(strategyReport.worstDay.delta)})
                       </span>
                     </>
                   )}
@@ -1298,36 +1511,111 @@ export const LedgerModal: React.FC<Props> = ({
 
               <TrajectorySparkline points={analytics.trajectory} isAr={isAr} />
 
+              {/* Cash Flow Waterfall (Where every dollar came from & where it went!) */}
+              <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-bold text-zinc-100 flex items-center gap-2">
+                    <ShieldAlert className="w-4 h-4 text-amber-400" />
+                    <span>
+                      {isAr
+                        ? 'شلال التدفقات النقدية (من أين دخل المال وإلى أين ذهب؟)'
+                        : 'Cash Flow Waterfall (Sources vs Uses & Leakage)'}
+                    </span>
+                  </div>
+                  <span
+                    className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
+                      strategyReport.waterfall.leakagePctOfRevenue >= 22
+                        ? 'bg-rose-950/60 text-rose-300 border-rose-500/40'
+                        : 'bg-emerald-950/60 text-emerald-300 border-emerald-500/40'
+                    }`}
+                  >
+                    {isAr ? 'نسبة التسرّب:' : 'Cost Leakage:'}{' '}
+                    {strategyReport.waterfall.leakagePctOfRevenue}% (
+                    {formatMoney(strategyReport.waterfall.leakageTotal)})
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-emerald-300">
+                      <span>{isAr ? 'مصادر الدخول (Inflows)' : 'Cash Inflows'}</span>
+                      <span className="font-mono">{formatInflow(strategyReport.waterfall.totalInflow)}</span>
+                    </div>
+                    {strategyReport.waterfall.inflows.length === 0 ? (
+                      <div className="text-[11px] text-zinc-500">
+                        {isAr ? 'لا توجد تدفقات داخلة بعد.' : 'No inflows logged yet.'}
+                      </div>
+                    ) : (
+                      strategyReport.waterfall.inflows.map((b) => (
+                        <div key={b.id} className="space-y-1">
+                          <div className="flex justify-between text-[11px]">
+                            <span className="text-zinc-300">{isAr ? b.labelAr : b.labelEn}</span>
+                            <span className="font-mono text-emerald-400 font-bold">
+                              {formatInflow(b.amount)} ({b.pct}%)
+                            </span>
+                          </div>
+                          <div className="h-1.5 bg-zinc-900 rounded-full overflow-hidden">
+                            <div className="h-full bg-emerald-500/80 rounded-full" style={{ width: `${Math.max(3, b.pct)}%` }} />
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-rose-300">
+                      <span>{isAr ? 'منافذ الصرف (Outflows)' : 'Cash Outflows'}</span>
+                      <span className="font-mono">{formatOutflow(strategyReport.waterfall.totalOutflow)}</span>
+                    </div>
+                    {strategyReport.waterfall.outflows.length === 0 ? (
+                      <div className="text-[11px] text-zinc-500">
+                        {isAr ? 'لا توجد مصروفات بعد.' : 'No outflows logged yet.'}
+                      </div>
+                    ) : (
+                      strategyReport.waterfall.outflows.map((b) => (
+                        <div key={b.id} className="space-y-1">
+                          <div className="flex justify-between text-[11px]">
+                            <span className="text-zinc-300">{isAr ? b.labelAr : b.labelEn}</span>
+                            <span className="font-mono text-rose-400 font-bold">
+                              {formatOutflow(b.amount)} ({b.pct}%)
+                            </span>
+                          </div>
+                          <div className="h-1.5 bg-zinc-900 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                b.id === 'fines_bribes' || b.id === 'launder_fees'
+                                  ? 'bg-amber-500/85'
+                                  : 'bg-rose-500/80'
+                              }`}
+                              style={{ width: `${Math.max(3, b.pct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Commodity P&L Leaderboard */}
               <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-3.5 space-y-2">
                 <div className="font-bold text-zinc-100 flex items-center gap-2">
                   <ShoppingBag className="w-4 h-4 text-sky-400" />
-                  <span>
-                    {isAr
-                      ? 'أداء السلع (الأكثر ربحًا وخسارة)'
-                      : 'Commodity P&L Leaderboard'}
-                  </span>
+                  <span>{isAr ? 'أداء السلع (الأكثر ربحًا وخسارة)' : 'Commodity P&L Leaderboard'}</span>
                 </div>
                 {analytics.commodities.length === 0 ? (
                   <div className="text-[11px] text-zinc-500 py-3 text-center">
-                    {isAr
-                      ? 'لا توجد صفقات تجارية مسجلة بعد.'
-                      : 'No commodity trades recorded yet.'}
+                    {isAr ? 'لا توجد صفقات تجارية مسجلة بعد.' : 'No commodity trades recorded yet.'}
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-[11px] font-mono">
                       <thead>
                         <tr className="text-zinc-500 border-b border-zinc-800 text-start font-sans">
-                          <th className="py-1.5 pe-2 text-start">
-                            {isAr ? 'السلعة' : 'Commodity'}
-                          </th>
+                          <th className="py-1.5 pe-2 text-start">{isAr ? 'السلعة' : 'Commodity'}</th>
                           <th className="py-1.5 px-2 text-end">{isAr ? 'بيع' : 'Sold'}</th>
-                          <th className="py-1.5 px-2 text-end">
-                            {isAr ? 'متوسط شراء/بيع' : 'Avg Buy / Sell'}
-                          </th>
-                          <th className="py-1.5 px-2 text-end">
-                            {isAr ? 'الربح الصافي' : 'Realized P&L'}
-                          </th>
+                          <th className="py-1.5 px-2 text-end">{isAr ? 'متوسط شراء/بيع' : 'Avg Buy / Sell'}</th>
+                          <th className="py-1.5 px-2 text-end">{isAr ? 'الربح الصافي' : 'Realized P&L'}</th>
                           <th className="py-1.5 ps-2 text-end">ROI</th>
                         </tr>
                       </thead>
@@ -1340,10 +1628,10 @@ export const LedgerModal: React.FC<Props> = ({
                                 {item ? (isAr ? item.nameAr : item.nameEn) : c.commodityId}
                               </td>
                               <td className="py-1.5 px-2 text-end text-zinc-300">
-                                ×{c.soldQty.toLocaleString()}
+                                ×{c.soldQty.toLocaleString('en-US')}
                               </td>
                               <td className="py-1.5 px-2 text-end text-zinc-400">
-                                ${c.avgBuyPrice.toLocaleString()} / ${c.avgSellPrice.toLocaleString()}
+                                {formatMoney(c.avgBuyPrice)} / {formatMoney(c.avgSellPrice)}
                               </td>
                               <td
                                 className={`py-1.5 px-2 text-end font-bold ${
@@ -1368,12 +1656,11 @@ export const LedgerModal: React.FC<Props> = ({
                 )}
               </div>
 
+              {/* City Performance & Cash Flow */}
               <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-3.5 space-y-2">
                 <div className="font-bold text-zinc-100 flex items-center gap-2">
                   <MapPin className="w-4 h-4 text-amber-400" />
-                  <span>
-                    {isAr ? 'أداء المدن والتدفقات النقدية' : 'City Performance & Cash Flow'}
-                  </span>
+                  <span>{isAr ? 'أداء المدن والتدفقات النقدية' : 'City Performance & Cash Flow'}</span>
                 </div>
                 {analytics.cities.length === 0 ? (
                   <div className="text-[11px] text-zinc-500 py-3 text-center">
@@ -1387,9 +1674,7 @@ export const LedgerModal: React.FC<Props> = ({
                           <th className="py-1.5 pe-2 text-start">{isAr ? 'المدينة' : 'City'}</th>
                           <th className="py-1.5 px-2 text-end">{isAr ? 'داخل' : 'Inflow'}</th>
                           <th className="py-1.5 px-2 text-end">{isAr ? 'خارج' : 'Outflow'}</th>
-                          <th className="py-1.5 px-2 text-end">
-                            {isAr ? 'غرامات/رشاوى' : 'Fines/Bribes'}
-                          </th>
+                          <th className="py-1.5 px-2 text-end">{isAr ? 'غرامات/رشاوى' : 'Fines/Bribes'}</th>
                           <th className="py-1.5 ps-2 text-end">{isAr ? 'الصافي' : 'Net Flow'}</th>
                         </tr>
                       </thead>
@@ -1431,6 +1716,7 @@ export const LedgerModal: React.FC<Props> = ({
                 )}
               </div>
 
+              {/* Permanent Run-Lifetime P&L Statement */}
               <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-3.5 space-y-2.5">
                 <div className="font-bold text-zinc-100 flex items-center gap-2">
                   <DollarSign className="w-4 h-4 text-emerald-400" />
@@ -1445,11 +1731,7 @@ export const LedgerModal: React.FC<Props> = ({
                     <span className="text-[10px] text-zinc-500 block font-sans">
                       {isAr ? 'أرباح التجارة المحقّقة' : 'Realized Trade Profit'}
                     </span>
-                    <span
-                      className={`text-sm font-black ${
-                        stats.totalRealizedProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
+                    <span className={`text-sm font-black ${stats.totalRealizedProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                       {formatSignedMoney(stats.totalRealizedProfit)}
                     </span>
                   </div>
@@ -1457,11 +1739,7 @@ export const LedgerModal: React.FC<Props> = ({
                     <span className="text-[10px] text-zinc-500 block font-sans">
                       {isAr ? 'صافي التدفق التشغيلي' : 'Net Operating Flow'}
                     </span>
-                    <span
-                      className={`text-sm font-black ${
-                        netOperatingCashFlow >= 0 ? 'text-sky-300' : 'text-amber-400'
-                      }`}
-                    >
+                    <span className={`text-sm font-black ${netOperatingCashFlow >= 0 ? 'text-sky-300' : 'text-amber-400'}`}>
                       {formatSignedMoney(netOperatingCashFlow)}
                     </span>
                   </div>
@@ -1480,41 +1758,6 @@ export const LedgerModal: React.FC<Props> = ({
                     <span className="text-sm font-black text-amber-300">
                       {formatOutflow(stats.totalFinesAndBribes + stats.totalLaunderFees)}
                     </span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[10px] text-zinc-300 bg-zinc-950/70 border border-zinc-800/80 rounded-lg px-2.5 py-2">
-                  <div>
-                    <span className="text-zinc-500 font-sans block">
-                      {isAr ? 'إيرادات التجارة' : 'Trade Revenue'}
-                    </span>
-                    <strong className="text-emerald-300">
-                      {formatInflow(stats.totalTradeRevenue)}
-                    </strong>
-                  </div>
-                  <div>
-                    <span className="text-zinc-500 font-sans block">
-                      {isAr ? 'عوائد البنك والواجهات' : 'Bank & Front Yield'}
-                    </span>
-                    <strong className="text-emerald-300">
-                      {formatInflow(stats.totalBankYield + stats.totalPassiveIncome)}
-                    </strong>
-                  </div>
-                  <div>
-                    <span className="text-zinc-500 font-sans block">
-                      {isAr ? 'إنفاق العصابة والفوائد' : 'Gang Spend & Interest'}
-                    </span>
-                    <strong className="text-rose-300">
-                      {formatOutflow(stats.totalGangSpend + stats.totalInterestAccrued)}
-                    </strong>
-                  </div>
-                  <div>
-                    <span className="text-zinc-500 font-sans block">
-                      {isAr ? 'الاشتباكات والخسائر' : 'Combat Record'}
-                    </span>
-                    <strong className="text-zinc-200">
-                      {stats.firefightsWon}W / {stats.firefightsLost}L • {stats.totalFightersLost} KIA
-                    </strong>
                   </div>
                 </div>
               </div>

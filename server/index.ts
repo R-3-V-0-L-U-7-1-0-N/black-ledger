@@ -137,6 +137,7 @@ import {
   washUnderworldReputation,
 } from '../src/engine/underworld';
 import { executeBulkTender, manualRefreshBulkTenders } from '../src/engine/bulkMarket';
+import { setCityCartelPolicy } from '../src/engine/monopoly';
 import type { BlackmailMode, LawAgencyId, LawPerkId } from '../src/engine/types';
 import { CITY_MAP } from '../src/data/cities';
 import { COMMODITY_MAP } from '../src/data/commodities';
@@ -210,23 +211,33 @@ interface RateBucket {
   lastHit: number;
 }
 const rateBuckets = new Map<string, RateBucket>();
+const activeSocketsByIp = new Map<string, number>();
+const MAX_SOCKETS_PER_IP = 16;
 const AUTH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const TOKEN_ROTATION_GRACE_MS = 15_000;
+const TRUST_PROXY = process.env.TRUST_PROXY === 'true' || Boolean(process.env.RENDER);
 
 function getClientIp(socket: {
   handshake: { headers: Record<string, unknown>; address?: string };
 }): string {
-  const xff = socket.handshake.headers['x-forwarded-for'];
-  if (typeof xff === 'string' && xff.trim()) {
-    const parts = xff
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (parts.length > 0) {
-      // Render/reverse-proxy appends the real client IP at the right end (prevents left-side header spoofing)
-      return parts[parts.length - 1].slice(0, 64);
+  // P3-03 Security: Only trust X-Forwarded-For when explicitly behind a trusted reverse proxy (e.g. Render)
+  if (TRUST_PROXY) {
+    const xff = socket.handshake.headers['x-forwarded-for'];
+    if (typeof xff === 'string' && xff.trim()) {
+      const parts = xff
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (parts.length > 0) {
+        return parts[parts.length - 1].slice(0, 64);
+      }
     }
   }
   return (socket.handshake.address || 'unknown').slice(0, 64);
+}
+
+function hashClientIp(ip: string, salt: string): string {
+  return crypto.createHash('sha256').update(`${salt}:${ip}`).digest('hex').slice(0, 32);
 }
 
 function allowRate(
@@ -282,18 +293,36 @@ function tokensMatch(expected: string, provided?: string): boolean {
 
 function verifySlotToken(slot: PlayerSlot, provided?: string): boolean {
   if (typeof provided !== 'string' || !provided) return false;
-  if (slot.authTokenExpiresAt && Date.now() > slot.authTokenExpiresAt) return false;
-  return tokensMatch(slot.authTokenHash, hashAuthToken(provided));
+  const now = Date.now();
+  if (slot.authTokenExpiresAt && now > slot.authTokenExpiresAt) return false;
+  const providedHash = hashAuthToken(provided);
+  if (tokensMatch(slot.authTokenHash, providedHash)) return true;
+  // P3-05 Fix: Accept previous rotated token briefly (15s) for in-flight actions so legitimate reconnects never self-kick!
+  if (
+    slot.prevAuthTokenHash &&
+    slot.prevAuthTokenGraceUntil &&
+    now <= slot.prevAuthTokenGraceUntil &&
+    tokensMatch(slot.prevAuthTokenHash, providedHash)
+  ) {
+    return true;
+  }
+  return false;
 }
 
-function hashRoomPassword(password: string, salt: string): string {
-  return crypto.scryptSync(password, salt, 32).toString('hex');
+// P3-03 Security: Async scrypt prevents synchronous Event Loop DoS on password hashing/verification!
+function hashRoomPasswordAsync(password: string, salt: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, 32, (err, derived) => {
+      if (err) reject(err);
+      else resolve(derived.toString('hex'));
+    });
+  });
 }
 
-function verifyRoomPassword(room: Room, provided?: string): boolean {
+async function verifyRoomPasswordAsync(room: Room, provided?: string): Promise<boolean> {
   if (!room.passwordHash || !room.passwordSalt) return true;
   if (typeof provided !== 'string' || !provided) return false;
-  const candidate = hashRoomPassword(provided.trim().slice(0, 32), room.passwordSalt);
+  const candidate = await hashRoomPasswordAsync(provided.trim().slice(0, 32), room.passwordSalt);
   return tokensMatch(room.passwordHash, candidate);
 }
 
@@ -330,6 +359,9 @@ interface PlayerSlot {
   playerId: string;
   authTokenHash: string;
   authTokenExpiresAt: number;
+  prevAuthTokenHash?: string;
+  prevAuthTokenGraceUntil?: number;
+  lastIpHash?: string;
   socketId: string;
   connected: boolean;
   disconnectedAt: number | null;
@@ -352,6 +384,8 @@ interface Room {
   passwordSalt: string | null;
   passwordHash: string | null;
   kickedPlayerIds: string[];
+  ipBanSalt?: string;
+  kickedIpHashes?: string[];
   durationMode: DurationMode;
   difficulty: DifficultyLevel;
   sandbox: boolean;
@@ -361,6 +395,7 @@ interface Room {
   day: number;
   sharedSaturation: GameState['saturation'];
   sharedThirst: Record<string, Record<string, number>>;
+  sharedMarketControl?: GameState['marketControl'];
   sharedWholesaleListings: WholesaleListing[];
   sharedMapEvents: GlobalMapEvent[];
   rivals: CouncilRival[];
@@ -445,24 +480,39 @@ function generateFallbackPlayerId(): string {
  */
 function authenticatePlayerSlot(
   room: Room,
-  socketId: string,
+  socket: { id: string; rooms: Set<string> },
   playerId?: string,
   authToken?: string
 ): PlayerSlot | null {
+  // P3-05 Security: Require socket to actually be a joined member of this room (blocks silent session hijacking from outside!)
+  if (!socket.rooms.has(room.code)) return null;
   const cleanPid = cleanStr(playerId, 48);
   const slot =
     (cleanPid ? room.players[cleanPid] : undefined) ||
-    Object.values(room.players).find((p) => p.socketId === socketId);
+    Object.values(room.players).find((p) => p.socketId === socket.id);
   if (!slot) return null;
   if (!verifySlotToken(slot, authToken)) {
     return null;
   }
-  if (slot.socketId !== socketId || !slot.connected) {
-    slot.socketId = socketId;
+  if (slot.socketId !== socket.id) return null;
+  if (!slot.connected) {
     slot.connected = true;
     slot.disconnectedAt = null;
   }
   return slot;
+}
+
+/** P3-04 Fix: Clear Ghost Godfather seat whenever the seated human Godfather leaves, is kicked, or times out! */
+function clearGhostGodfather(room: Room, removedPlayerId: string): void {
+  if (room.council.godfatherId !== removedPlayerId) return;
+  const fallback = room.rivals[0];
+  room.council = {
+    ...room.council,
+    godfatherId: fallback?.id || 'carlo',
+    godfatherNameAr: fallback?.nameAr || 'المجلس الانتقالي',
+    godfatherNameEn: fallback?.nameEn || 'Interim Commission',
+    marketTaxActiveUntil: 0,
+  };
 }
 
 function getRoomGov(room: Room): RoomGovernanceState {
@@ -600,6 +650,7 @@ function syncSharedEconomyToPlayers(room: Room) {
       ...p.state,
       saturation: room.sharedSaturation,
       thirst: room.sharedThirst,
+      ...(room.sharedMarketControl ? { marketControl: room.sharedMarketControl } : {}),
       wholesaleListings: room.sharedWholesaleListings,
       mapEvents: room.sharedMapEvents || [],
     };
@@ -698,7 +749,8 @@ function broadcastRoom(room: Room) {
       myName: p.name,
       leaderboard: playerLeaderboard,
       chatMessages: room.chatMessages,
-      myState: p.state,
+      // P3-07 Security: Redact raw prngState & seed on non-sandbox rooms so clients cannot run a 100% RNG Oracle!
+      myState: room.sandbox ? p.state : { ...p.state, prngState: 0, seed: 0 },
       myReady: p.ready,
       myInTransitOrCustody:
         Boolean(p.inTransit) || (p.inCustodyDaysLeft ?? 0) > 0,
@@ -1038,6 +1090,7 @@ setInterval(() => {
         delete room.players[pid];
         delete room.electionVotes[pid];
         purgePlayerListings(room, pid);
+        clearGhostGodfather(room, pid);
         changed = true;
       }
     }
@@ -1073,9 +1126,16 @@ setInterval(() => {
 
 io.on('connection', (socket) => {
   const clientIp = getClientIp(socket);
+  const ipCount = (activeSocketsByIp.get(clientIp) ?? 0) + 1;
+  if (ipCount > MAX_SOCKETS_PER_IP) {
+    socket.emit('room_error', 'اتصالات كثيرة جدًا من نفس العنوان / Too many concurrent connections');
+    socket.disconnect(true);
+    return;
+  }
+  activeSocketsByIp.set(clientIp, ipCount);
   console.log(`[+] Connected: ${socket.id}`);
 
-  socket.on('create_room', (raw: unknown) => {
+  socket.on('create_room', async (raw: unknown) => {
       const {
         playerName,
         durationMode,
@@ -1111,7 +1171,8 @@ io.on('connection', (socket) => {
       const cleanPassword = cleanStr(password, 32);
       const passwordSalt = cleanPassword ? crypto.randomBytes(16).toString('hex') : null;
       const passwordHash =
-        cleanPassword && passwordSalt ? hashRoomPassword(cleanPassword, passwordSalt) : null;
+        cleanPassword && passwordSalt ? await hashRoomPasswordAsync(cleanPassword, passwordSalt) : null;
+      const ipBanSalt = crypto.randomBytes(12).toString('hex');
 
       const room: Room = {
         code,
@@ -1121,6 +1182,8 @@ io.on('connection', (socket) => {
         passwordSalt,
         passwordHash,
         kickedPlayerIds: [],
+        ipBanSalt,
+        kickedIpHashes: [],
         durationMode: roomDur,
         difficulty: roomDiff,
         sandbox: Boolean(sandbox),
@@ -1130,6 +1193,7 @@ io.on('connection', (socket) => {
         day: 1,
         sharedSaturation: initial.saturation,
         sharedThirst: initial.thirst || {},
+        sharedMarketControl: initial.marketControl,
         sharedWholesaleListings: initial.wholesaleListings || [],
         sharedMapEvents: initial.mapEvents || [],
         rivals: initial.rivals,
@@ -1142,6 +1206,7 @@ io.on('connection', (socket) => {
             playerId: pid,
             authTokenHash: hashAuthToken(authToken),
             authTokenExpiresAt: Date.now() + AUTH_TOKEN_TTL_MS,
+            lastIpHash: hashClientIp(clientIp, ipBanSalt),
             socketId: socket.id,
             connected: true,
             disconnectedAt: null,
@@ -1165,7 +1230,7 @@ io.on('connection', (socket) => {
     }
   );
 
-  socket.on('join_room', (raw: unknown) => {
+  socket.on('join_room', async (raw: unknown) => {
       const { code, playerName, playerId, authToken, password } = asRecord(raw);
       if (!allowRate(clientIp, 'join_room', 10, 60_000)) {
         socket.emit('room_error', 'طلبات كثيرة جدًا / Too many join attempts');
@@ -1191,8 +1256,13 @@ io.on('connection', (socket) => {
         const existing = room.players[pid];
         if (verifySlotToken(existing, typeof authToken === 'string' ? authToken : undefined)) {
           const rotatedToken = generateAuthToken();
+          existing.prevAuthTokenHash = existing.authTokenHash;
+          existing.prevAuthTokenGraceUntil = Date.now() + TOKEN_ROTATION_GRACE_MS;
           existing.authTokenHash = hashAuthToken(rotatedToken);
           existing.authTokenExpiresAt = Date.now() + AUTH_TOKEN_TTL_MS;
+          if (existing.socketId && existing.socketId !== socket.id) {
+            io.sockets.sockets.get(existing.socketId)?.leave(cleanCode);
+          }
           existing.socketId = socket.id;
           existing.connected = true;
           existing.disconnectedAt = null;
@@ -1208,7 +1278,12 @@ io.on('connection', (socket) => {
         pid = generateFallbackPlayerId();
       }
 
-      if ((room.kickedPlayerIds || []).includes(pid)) {
+      const ipSalt = room.ipBanSalt || room.code;
+      const joinerIpHash = hashClientIp(clientIp, ipSalt);
+      if (
+        (room.kickedPlayerIds || []).includes(pid) ||
+        (room.kickedIpHashes || []).includes(joinerIpHash)
+      ) {
         socket.emit('room_error', 'تم طردك من هذه الغرفة / You were kicked from this room');
         return;
       }
@@ -1216,7 +1291,7 @@ io.on('connection', (socket) => {
         socket.emit('room_error', 'الغرفة مغلقة ولا تقبل لاعبين جدد / Room is locked');
         return;
       }
-      if (!verifyRoomPassword(room, typeof password === 'string' ? password : undefined)) {
+      if (!(await verifyRoomPasswordAsync(room, typeof password === 'string' ? password : undefined))) {
         socket.emit('room_error', 'كلمة سر الغرفة غير صحيحة / Incorrect room password');
         return;
       }
@@ -1257,6 +1332,7 @@ io.on('connection', (socket) => {
         playerId: pid,
         authTokenHash: hashAuthToken(newAuthToken),
         authTokenExpiresAt: Date.now() + AUTH_TOKEN_TTL_MS,
+        lastIpHash: joinerIpHash,
         socketId: socket.id,
         connected: true,
         disconnectedAt: null,
@@ -1294,8 +1370,13 @@ io.on('connection', (socket) => {
       }
 
       const rotatedToken = generateAuthToken();
+      slot.prevAuthTokenHash = slot.authTokenHash;
+      slot.prevAuthTokenGraceUntil = Date.now() + TOKEN_ROTATION_GRACE_MS;
       slot.authTokenHash = hashAuthToken(rotatedToken);
       slot.authTokenExpiresAt = Date.now() + AUTH_TOKEN_TTL_MS;
+      if (slot.socketId && slot.socketId !== socket.id) {
+        io.sockets.sockets.get(slot.socketId)?.leave(cleanCode);
+      }
       slot.socketId = socket.id;
       slot.connected = true;
       slot.disconnectedAt = null;
@@ -1314,11 +1395,12 @@ io.on('connection', (socket) => {
       const room = rooms[cleanCode];
       if (!room) return;
 
-      const slot = authenticatePlayerSlot(room, socket.id, playerId, authToken);
+      const slot = authenticatePlayerSlot(room, socket, playerId, authToken);
       if (!slot) return;
 
       delete room.players[slot.playerId];
       delete room.electionVotes[slot.playerId];
+      clearGhostGodfather(room, slot.playerId);
       room.sharedWholesaleListings = room.sharedWholesaleListings.filter(
         (l) => !(l.isHuman && l.sellerId === slot.playerId)
       );
@@ -1358,7 +1440,7 @@ io.on('connection', (socket) => {
       if (!allowRate(clientIp, 'send_chat', 10, 10_000)) return;
       const room = rooms[cleanStr(code, 12).toUpperCase()];
       if (!room) return;
-      const slot = authenticatePlayerSlot(room, socket.id, playerId, authToken);
+      const slot = authenticatePlayerSlot(room, socket, playerId, authToken);
       const cleanText = cleanStr(text, 200);
       if (!slot || !cleanText) return;
 
@@ -1383,13 +1465,13 @@ io.on('connection', (socket) => {
     }
   );
 
-  socket.on('player_action', (raw: unknown) => {
+  socket.on('player_action', async (raw: unknown) => {
       const { code, type, payload, playerId, authToken } = asRecord(raw);
       if (!allowRate(clientIp, 'player_action', 45, 10_000)) return;
       if (typeof type !== 'string' || !type) return;
       const room = rooms[cleanStr(code, 12).toUpperCase()];
       if (!room) return;
-      const slot = authenticatePlayerSlot(room, socket.id, playerId, authToken);
+      const slot = authenticatePlayerSlot(room, socket, playerId, authToken);
       if (!slot) {
         socket.emit('room_error', 'جلسة غير صالحة / Invalid session token');
         return;
@@ -1437,7 +1519,7 @@ io.on('connection', (socket) => {
           const qty = posInt(p.qty, 100_000);
           const id = cleanStr(p.id, 32);
           if (!qty || !id) break;
-          slot.state = buyCommodity(slot.state, id, qty);
+          slot.state = buyCommodity(slot.state, id, qty, slot.playerId);
           room.sharedSaturation = slot.state.saturation;
           room.sharedThirst = slot.state.thirst || room.sharedThirst;
           syncSharedEconomyToPlayers(room);
@@ -1450,6 +1532,7 @@ io.on('connection', (socket) => {
           slot.state = sellCommodity(slot.state, id, qty, slot.playerId);
           room.sharedSaturation = slot.state.saturation;
           room.sharedThirst = slot.state.thirst || room.sharedThirst;
+          room.sharedMarketControl = slot.state.marketControl;
           syncSharedEconomyToPlayers(room);
           break;
         }
@@ -1557,7 +1640,7 @@ io.on('connection', (socket) => {
           break;
         }
         case 'stash_open_upgrade':
-          slot.state = openOrUpgradeStashHouse(slot.state);
+          slot.state = openOrUpgradeStashHouse(slot.state, slot.playerId);
           break;
         case 'stash_downgrade_close':
           slot.state = downgradeOrCloseStashHouse(slot.state);
@@ -1566,7 +1649,7 @@ io.on('connection', (socket) => {
           const qty = posInt(p.qty, 100_000);
           const id = cleanStr(p.id, 32);
           if (!qty || !id) break;
-          slot.state = hoardMarketToStash(slot.state, id, qty);
+          slot.state = hoardMarketToStash(slot.state, id, qty, slot.playerId);
           room.sharedSaturation = slot.state.saturation;
           room.sharedThirst = slot.state.thirst || room.sharedThirst;
           syncSharedEconomyToPlayers(room);
@@ -1606,10 +1689,17 @@ io.on('connection', (socket) => {
             slot.state = setCartelPolicy(slot.state, p.policy);
           }
           break;
+        case 'city_cartel_policy': {
+          const cid = cleanStr(p.cityId, 32);
+          if (cid && (p.policy === 'undercut' || p.policy === 'balanced' || p.policy === 'squeeze')) {
+            slot.state = setCityCartelPolicy(slot.state, cid, p.policy);
+          }
+          break;
+        }
         case 'buy_precursors': {
           const drums = posInt(p.drums, 500);
           if (!drums) break;
-          slot.state = buyPrecursors(slot.state, drums);
+          slot.state = buyPrecursors(slot.state, drums, slot.playerId);
           break;
         }
         case 'sell_precursors': {
@@ -1788,6 +1878,7 @@ io.on('connection', (socket) => {
           if (act.kind === 'load_snapshot') break;
 
           if (act.kind === 'fast_forward') {
+            if (!allowRate(clientIp, 'sandbox_ff', 6, 60_000)) break;
             const steps = boundedInt(act.days, 1, 30) ?? 1;
             for (let s = 0; s < steps; s++) {
               if (room.council.electionPending) break;
@@ -1797,6 +1888,7 @@ io.on('connection', (socket) => {
           }
 
           if (act.kind === 'jump_election_eve') {
+            if (!allowRate(clientIp, 'sandbox_ff', 6, 60_000)) break;
             const rawSteps = room.council.nextElectionDay - room.day - 1;
             const steps = Math.max(0, Math.min(30, rawSteps));
             for (let s = 0; s < steps; s++) {
@@ -1950,6 +2042,7 @@ io.on('connection', (socket) => {
                 p.decree === 'martial_law'
                   ? room.council.nextElectionDay + 5
                   : room.council.nextElectionDay,
+              legitimacy: slot.state.council.legitimacy,
             };
             slot.rivalRelations = Object.fromEntries(
               slot.state.rivals.map((r) => [r.id, r.relation])
@@ -2210,10 +2303,17 @@ io.on('connection', (socket) => {
           }
           const kickedName = targetSlot.name;
           const kickedSocketId = targetSlot.socketId;
+          const kickedIpHash = targetSlot.lastIpHash;
           delete room.players[targetId];
           delete room.electionVotes[targetId];
           purgePlayerListings(room, targetId);
+          clearGhostGodfather(room, targetId);
           applyRoomGov(room, nextGov);
+          if (kickedIpHash) {
+            const nextIps = new Set(room.kickedIpHashes || []);
+            nextIps.add(kickedIpHash);
+            room.kickedIpHashes = Array.from(nextIps).slice(-100);
+          }
           if (kickedSocketId) {
             io.to(kickedSocketId).emit(
               'room_kicked',
@@ -2259,6 +2359,10 @@ io.on('connection', (socket) => {
           break;
         }
         case 'set_room_password': {
+          if (!allowRate(clientIp, 'set_room_password', 5, 60_000)) {
+            socket.emit('room_error', 'محاولات كثيرة لتغيير كلمة السر / Too many password updates');
+            break;
+          }
           if (!canSetRoomPassword(getRoomGov(room), slot.playerId)) {
             socket.emit('room_error', 'هذه الصلاحية للهوست والـ Admins فقط / Host or Admin only');
             break;
@@ -2267,7 +2371,7 @@ io.on('connection', (socket) => {
           if (nextPass) {
             const salt = crypto.randomBytes(16).toString('hex');
             room.passwordSalt = salt;
-            room.passwordHash = hashRoomPassword(nextPass, salt);
+            room.passwordHash = await hashRoomPasswordAsync(nextPass, salt);
           } else {
             room.passwordSalt = null;
             room.passwordHash = null;
@@ -2388,6 +2492,9 @@ io.on('connection', (socket) => {
   );
 
   socket.on('disconnect', () => {
+    const curIpCount = activeSocketsByIp.get(clientIp) ?? 1;
+    if (curIpCount <= 1) activeSocketsByIp.delete(clientIp);
+    else activeSocketsByIp.set(clientIp, curIpCount - 1);
     for (const room of Object.values(rooms)) {
       const slot = Object.values(room.players).find((p) => p.socketId === socket.id);
       if (slot) {
@@ -2435,6 +2542,8 @@ async function bootstrap() {
       passwordSalt: data.passwordSalt ?? null,
       passwordHash: data.passwordHash ?? null,
       kickedPlayerIds: normalizeKickedIds(data.kickedPlayerIds),
+      ipBanSalt: data.ipBanSalt || crypto.randomBytes(12).toString('hex'),
+      kickedIpHashes: Array.isArray(data.kickedIpHashes) ? data.kickedIpHashes.slice(-100) : [],
       sharedMapEvents: data.sharedMapEvents || [],
       players: restoredPlayers,
       electionTimer: null,

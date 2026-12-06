@@ -1,4 +1,5 @@
-import { normalizeGangState } from '../data/upgrades';
+import { COMBAT_RANKS, ENFORCER_TIERS, WEAPON_CATALOG, normalizeGangState } from '../data/upgrades';
+import { COUNCIL_V2_CONFIG, isActorCouncilSanctioned, isPaxMafiosaActive } from './councilDecrees';
 import {
   GameState,
   PagerMessage,
@@ -11,8 +12,6 @@ import { recordLedger } from './ledger';
 
 export const UNDERWORLD_REP_MIN = -1500;
 export const UNDERWORLD_REP_MAX = 1500;
-
-let underworldEventSeq = 0;
 
 /**
  * Escalating non-linear thresholds (exact 5 vs 5 symmetry):
@@ -255,6 +254,7 @@ export interface UnderworldAlignmentProfile {
 export function createInitialUnderworldRep(): UnderworldRepState {
   return {
     score: 0,
+    eventSeq: 0,
     history: [],
     washCooldownUntil: 1,
     familyActionCooldownUntil: 1,
@@ -285,8 +285,11 @@ export function normalizeUnderworldRepState(
       });
     }
   }
+  const rawSeq = Number(u.eventSeq);
+  const eventSeq = Number.isFinite(rawSeq) ? Math.max(history.length, Math.floor(rawSeq)) : history.length;
   return {
     score,
+    eventSeq,
     history,
     washCooldownUntil: Math.max(1, Math.floor(Number(u.washCooldownUntil) || 1)),
     familyActionCooldownUntil: Math.max(1, Math.floor(Number(u.familyActionCooldownUntil) || 1)),
@@ -411,9 +414,10 @@ export function shiftUnderworldRep(
   const actualDelta = nextScore - cur.score;
   if (actualDelta === 0) return state;
 
-  underworldEventSeq += 1;
+  // P2-05 Determinism: Pure state-embedded monotonic eventSeq (100% deterministic & strictly unique forever!)
+  const nextEventSeq = (cur.eventSeq ?? cur.history.length) + 1;
   const ev: UnderworldRepEvent = {
-    id: `urep_${state.day}_${underworldEventSeq}_${nextScore}`,
+    id: `urep_${state.day}_${nextEventSeq}_${nextScore}`,
     day: state.day,
     delta: actualDelta,
     reasonAr,
@@ -424,6 +428,7 @@ export function shiftUnderworldRep(
     underworldRep: {
       ...cur,
       score: nextScore,
+      eventSeq: nextEventSeq,
       history: [ev, ...cur.history].slice(0, 30),
     },
   };
@@ -669,6 +674,32 @@ export function executeFamilyGift(state: GameState, rivalId: string): GameState 
   return next;
 }
 
+function estimateFreeIntimidationFp(state: GameState): number {
+  const g = normalizeGangState(state.gang);
+  const garrisoned = (state.assets || []).reduce((s, a) => s + Math.max(0, a.garrison || 0), 0);
+  const freeFighters = Math.max(0, g.enforcers - garrisoned);
+  if (freeFighters <= 0) return 0;
+  const tierMult = ENFORCER_TIERS[Math.max(0, g.enforcerTier - 1)]?.multiplier ?? 1.0;
+  let baseFp = 0;
+  let slots = freeFighters;
+  for (const rank of [...COMBAT_RANKS].reverse()) {
+    const cnt = Math.min(slots, g.combatUnits[rank.id] || 0);
+    baseFp += cnt * rank.baseFirepower;
+    slots -= cnt;
+  }
+  let weaponFp = 0;
+  let wSlots = freeFighters;
+  for (const w of [...WEAPON_CATALOG].reverse()) {
+    if (wSlots <= 0) break;
+    const st = g.arsenal[w.id];
+    if (!st || st.qty <= 0 || st.ammo <= 0 || st.condition <= 0) continue;
+    const used = Math.min(wSlots, st.qty);
+    weaponFp += used * w.firepower * (st.condition / 100);
+    wSlots -= used;
+  }
+  return Math.round((baseFp + weaponFp * 0.75) * tierMult);
+}
+
 export function executeFamilyExtort(state: GameState, rivalId: string): GameState {
   if (
     state.gameOver ||
@@ -682,12 +713,24 @@ export function executeFamilyExtort(state: GameState, rivalId: string): GameStat
   const cur = normalizeUnderworldRepState(state.underworldRep);
   if (state.day < (cur.familyActionCooldownUntil ?? 1)) return state;
   const normGang = normalizeGangState(state.gang);
-  if (normGang.enforcers < 2) return state;
+  // Sector D Fix #2: Require >= 2 FREE (non-garrisoned) enforcers so remote guards cannot extort!
+  const garrisoned = (state.assets || []).reduce((s, a) => s + Math.max(0, a.garrison || 0), 0);
+  const freeEnforcers = Math.max(0, normGang.enforcers - garrisoned);
+  if (freeEnforcers < 2) return state;
   const target = state.rivals.find((r) => r.id === rivalId);
   if (!target) return state;
 
-  const payout = getFamilyExtortPayout(target.netWorth);
-  if (payout <= 0) return state;
+  const basePayout = getFamilyExtortPayout(target.netWorth);
+  if (basePayout <= 0) return state;
+
+  // Scale extortion leverage realistically against target Don's real firepower!
+  // Unarmed 2 soldiers can no longer shake down $35K from a 500 FP Don!
+  const donActor = state.syndicateWorld?.dons?.[rivalId];
+  const donFp = donActor?.firepower ?? 120;
+  const playerFp = estimateFreeIntimidationFp(state);
+  const leverageMult = Math.min(1.0, Math.max(0.25, playerFp / Math.max(40, donFp * 0.6)));
+  const payout = Math.max(500, Math.round((basePayout * leverageMult) / 100) * 100);
+
   const nextHeat = Math.min(100, Math.round((state.heat + 6) * 10) / 10);
   const nextRivals = state.rivals.map((r) =>
     r.id === rivalId
@@ -698,27 +741,91 @@ export function executeFamilyExtort(state: GameState, rivalId: string): GameStat
         }
       : r
   );
+
+  // Sync SyndicateWorld Don wealth/relation + enforce Grace Period / Pax Mafiosa / Casus Belli
+  const nextSyndicateWorld = state.syndicateWorld
+    ? {
+        ...state.syndicateWorld,
+        dons: donActor
+          ? {
+              ...state.syndicateWorld.dons,
+              [rivalId]: {
+                ...donActor,
+                cash: Math.max(1_000, donActor.cash - payout),
+                netWorth: Math.max(5_000, donActor.netWorth - payout),
+                relation: Math.max(-100, donActor.relation - 25),
+              },
+            }
+          : state.syndicateWorld.dons,
+      }
+    : state.syndicateWorld;
+
+  const isDomination = state.gameMode === 'domination';
+  const sanctionedTarget = isActorCouncilSanctioned(state.council, rivalId, state.day);
+  const brokeGrace =
+    isDomination &&
+    Boolean(donActor?.commissionGraceUntilDay && state.day < donActor.commissionGraceUntilDay) &&
+    !sanctionedTarget;
+  const brokePax = isDomination && isPaxMafiosaActive(state.council, state.day) && !sanctionedTarget;
+
+  const nextWarfare = state.warfare
+    ? {
+        ...state.warfare,
+        sanctionedUntilDay: brokeGrace
+          ? Math.max(state.warfare.sanctionedUntilDay, state.day + 15)
+          : state.warfare.sanctionedUntilDay,
+        grievances: [
+          ...state.warfare.grievances,
+          {
+            id: `cb-extort-${rivalId}-player-${state.day}`,
+            victimId: rivalId,
+            againstId: 'player',
+            reasonAr: `فرض خاوة قسرية (-$${payout.toLocaleString()})`,
+            reasonEn: `Forced extortion tribute (-$${payout.toLocaleString()})`,
+            createdDay: state.day,
+            expiresDay: state.day + 15,
+            consumed: false,
+          },
+        ].slice(-40),
+      }
+    : state.warfare;
+
   let next: GameState = {
     ...state,
     dirtyCash: state.dirtyCash + payout,
     heat: nextHeat,
     rivals: nextRivals,
+    syndicateWorld: nextSyndicateWorld,
+    warfare: nextWarfare,
     underworldRep: {
       ...cur,
       familyActionCooldownUntil: state.day + UNDERWORLD_WASH_CONFIG.familyActionCooldownDays,
     },
   };
+  const uwShift = brokePax
+    ? COUNCIL_V2_CONFIG.paxMafiosaBreakInfamy
+    : brokeGrace
+    ? -350
+    : -85;
   next = shiftUnderworldRep(
     next,
-    -85,
-    `فرض خاوة قسرية على عائلة ${target.nameAr}`,
-    `Extorted tribute from ${target.nameEn}'s family`
+    uwShift,
+    brokePax
+      ? `خرق هدنة المجلس بابتزاز ${target.nameAr}`
+      : brokeGrace
+      ? `خرق حصانة الدم بابتزاز ${target.nameAr}`
+      : `فرض خاوة قسرية على عائلة ${target.nameAr}`,
+    brokePax
+      ? `Broke Pax Mafiosa by extorting ${target.nameEn}`
+      : brokeGrace
+      ? `Violated Blood Law Grace by extorting ${target.nameEn}`
+      : `Extorted tribute from ${target.nameEn}'s family`
   );
   next = pushMafiaLog(
     next,
     'warn',
-    `ابتزاز عائلات: فرضت إتاوة قسرية +$${payout.toLocaleString()} على ${target.nameAr} (-25 علاقة، -85 رهبة، +6% Heat).`,
-    `Family Extortion: Extracted +$${payout.toLocaleString()} from ${target.nameEn} (-25 Relation, -85 Infamy UP, +6% Heat).`
+    `ابتزاز عائلات: فرضت إتاوة قسرية +$${payout.toLocaleString()} على ${target.nameAr} (-25 علاقة، ${uwShift} رهبة، +6% Heat).`,
+    `Family Extortion: Extracted +$${payout.toLocaleString()} from ${target.nameEn} (-25 Relation, ${uwShift} Infamy UP, +6% Heat).`
   );
   next = recordLedger(
     next,
@@ -730,8 +837,8 @@ export function executeFamilyExtort(state: GameState, rivalId: string): GameStat
       heatDelta: nextHeat - state.heat,
       titleAr: `فرض خاوة على ${target.nameAr}`,
       titleEn: `Extorted ${target.nameEn}`,
-      detailAr: `+$${payout.toLocaleString()} كاش قذر • -25 علاقة • -85 Infamy`,
-      detailEn: `+$${payout.toLocaleString()} Dirty Cash • -25 Relation • -85 Infamy UP`,
+      detailAr: `+$${payout.toLocaleString()} كاش قذر • -25 علاقة • ${uwShift} Infamy`,
+      detailEn: `+$${payout.toLocaleString()} Dirty Cash • -25 Relation • ${uwShift} Infamy UP`,
       severity: 'warn',
     },
     { totalPassiveIncome: payout }

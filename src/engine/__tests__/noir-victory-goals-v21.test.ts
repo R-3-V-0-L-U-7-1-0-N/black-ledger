@@ -13,7 +13,7 @@ import { continueAfterVictory, evaluateVictoryGoalStatus } from '../victory';
 
 describe('Black Ledger 2.1 — Optional Tycoon Victory Goals, Seeded 14 Noir Rising Crews & Mafia Cast Rebrand', () => {
   it('1. Defaults to Open Game (zero forced victory/loss) & scales optional targets cleanly across all 7 durations', () => {
-    expect(Object.keys(VICTORY_GOAL_CONFIGS).length).toBe(5);
+    expect(Object.keys(VICTORY_GOAL_CONFIGS).length).toBe(6);
     expect(getVictoryTargetsForDuration('30d').netWorth).toBe(250_000);
     expect(getVictoryTargetsForDuration('1y').netWorth).toBe(10_000_000);
     expect(DURATION_VICTORY_TARGETS.endless.rank).toBe(10);
@@ -35,7 +35,7 @@ describe('Black Ledger 2.1 — Optional Tycoon Victory Goals, Seeded 14 Noir Ris
     const won = advanceDays(playerRich, 1);
     expect(won.gameOver).toBe(true);
     expect(won.victory).toBe(true);
-    expect(won.endReasonEn).toContain('NET WORTH RACE VICTORY');
+    expect(won.endReasonEn).toContain('VICTORY ACHIEVED');
 
     // Continue Playing (Free Endless) cleanly reopens the save in Open Endless mode
     const continued = continueAfterVictory(won);

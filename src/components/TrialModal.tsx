@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Gavel, Handshake, Scale, ShieldAlert, ShieldCheck, UserX } from 'lucide-react';
 import { GameState, Lang } from '../engine/types';
 
@@ -13,7 +13,15 @@ interface Props {
 
 export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
   const trial = state.activeTrial;
-  const [flipTarget, setFlipTarget] = useState(state.rivals[0]?.id || 'marco');
+  const [flipTarget, setFlipTarget] = useState(state.rivals[0]?.id || '');
+  const [confirmChoice, setConfirmChoice] = useState<'defense' | 'flip' | null>(null);
+
+  useEffect(() => {
+    if (!confirmChoice) return;
+    const t = setTimeout(() => setConfirmChoice(null), 4000);
+    return () => clearTimeout(t);
+  }, [confirmChoice]);
+  const effectiveFlipTarget = state.rivals.some((r) => r.id === flipTarget) ? flipTarget : (state.rivals[0]?.id || '');
 
   if (!trial || state.gameOver) return null;
 
@@ -27,7 +35,7 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
   const flipShortfall = Math.max(0, flipFine - totalFunds);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div
         className={`bg-zinc-950 border-t-2 sm:border-2 rounded-t-2xl sm:rounded-2xl max-w-xl w-full p-5 sm:p-6 pb-safe-modal space-y-4 shadow-2xl max-h-[92dvh] overflow-y-auto overscroll-contain ${
           isFBI ? 'border-rose-600' : 'border-amber-500'
@@ -205,12 +213,29 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
         {isFBI && (
           <div className="space-y-2.5 text-xs">
             <button
-              onClick={() => onChoice('defense')}
-              className="w-full min-h-[54px] flex items-center justify-between p-3 rounded-xl bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-600/50 text-start cursor-pointer"
+              onClick={() => {
+                if (confirmChoice === 'defense') {
+                  setConfirmChoice(null);
+                  onChoice('defense');
+                } else {
+                  setConfirmChoice('defense');
+                }
+              }}
+              className={`w-full min-h-[54px] flex items-center justify-between p-3 rounded-xl border text-start cursor-pointer transition ${
+                confirmChoice === 'defense'
+                  ? 'bg-emerald-700/80 hover:bg-emerald-700 border-emerald-300 ring-2 ring-emerald-400/60'
+                  : 'bg-emerald-950/40 hover:bg-emerald-900/50 border-emerald-600/50'
+              }`}
             >
               <div>
                 <div className="font-bold text-emerald-300">
-                  {isAr ? '1. مرافعة ودفاع قانوني كامل' : '1. Fight Charges (Full Legal Defense)'}
+                  {confirmChoice === 'defense'
+                    ? isAr
+                      ? 'اضغط مرة أخرى لتأكيد المخاطرة بالمرافعة الفيدرالية!'
+                      : 'Tap again to CONFIRM Federal Defense gamble!'
+                    : isAr
+                    ? '1. مرافعة ودفاع قانوني كامل'
+                    : '1. Fight Charges (Full Legal Defense)'}
                 </div>
                 <div className="text-[11px] text-zinc-400">
                   {isAr
@@ -274,7 +299,7 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
 
               <div className="flex flex-col sm:flex-row gap-2 pt-1">
                 <select
-                  value={flipTarget}
+                  value={effectiveFlipTarget}
                   onChange={(e) => setFlipTarget(e.target.value)}
                   className="flex-1 min-h-[42px] sm:min-h-0 bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-2 sm:py-1.5 text-sm sm:text-xs text-zinc-200"
                 >
@@ -285,10 +310,28 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
                   ))}
                 </select>
                 <button
-                  onClick={() => onChoice('flip', flipTarget)}
-                  className="min-h-[42px] sm:min-h-0 bg-rose-600 hover:bg-rose-500 text-white px-3.5 py-2 sm:py-1.5 rounded-lg font-bold cursor-pointer"
+                  disabled={!effectiveFlipTarget}
+                  onClick={() => {
+                    if (confirmChoice === 'flip') {
+                      setConfirmChoice(null);
+                      onChoice('flip', effectiveFlipTarget);
+                    } else {
+                      setConfirmChoice('flip');
+                    }
+                  }}
+                  className={`min-h-[42px] sm:min-h-0 text-white px-3.5 py-2 sm:py-1.5 rounded-lg font-bold cursor-pointer transition ${
+                    confirmChoice === 'flip'
+                      ? 'bg-rose-500 ring-2 ring-rose-300'
+                      : 'bg-rose-600 hover:bg-rose-500'
+                  }`}
                 >
-                  {isAr ? 'تسليم الملف' : 'Flip Rival'}
+                  {confirmChoice === 'flip'
+                    ? isAr
+                      ? 'تأكيد الوشاية (وشّاي 15 يوم)'
+                      : 'Confirm Flip (15d Snitch)'
+                    : isAr
+                    ? 'تسليم الملف'
+                    : 'Flip Rival'}
                 </button>
               </div>
             </div>

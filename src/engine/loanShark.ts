@@ -1,6 +1,7 @@
 import { COMMODITY_MAP } from '../data/commodities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { deductCombatUnits, normalizeGangState } from '../data/upgrades';
+import { clampAssetGarrisons } from './assets';
 import { DifficultyLevel, GameState, LoanSharkState } from './types';
 import { recordLedger } from './ledger';
 import { shiftUnderworldRep } from './underworld';
@@ -335,6 +336,7 @@ export function processDebtCollectorTick(state: GameState): {
     debt: nextDebt,
     inventory,
     gang,
+    assets: enforcerLost > 0 ? clampAssetGarrisons(state.assets, gang.enforcers) : state.assets,
     heat: nextHeat,
     loanShark: nextLs,
   };

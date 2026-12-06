@@ -1,12 +1,28 @@
 import {
   VICTORY_GOAL_CONFIGS,
-  getVictoryTargetsForDuration,
+  buildVictoryPresetConfig,
+  normalizeCustomVictory,
   normalizeVictoryGoal,
 } from '../data/modes';
 import { getNetWorth } from './market';
 import { MONOPOLY_CONFIG, isCategoryLockedInCity } from './monopoly';
 import { getReputationEffects } from './reputation';
-import { CommodityCategory, GameState, VictoryGoalId } from './types';
+import {
+  CommodityCategory,
+  CustomVictoryConfig,
+  GameState,
+  VictoryGoalId,
+} from './types';
+
+export interface VictoryCriterionProgress {
+  key: string;
+  met: boolean;
+  pct: number;
+  labelAr: string;
+  labelEn: string;
+  valueAr: string;
+  valueEn: string;
+}
 
 export interface VictoryGoalStatus {
   goalId: VictoryGoalId;
@@ -20,6 +36,8 @@ export interface VictoryGoalStatus {
   detailEn: string;
   reasonAr: string;
   reasonEn: string;
+  criteria: VictoryCriterionProgress[];
+  leadingRival?: { nameAr: string; nameEn: string; netWorth: number } | null;
 }
 
 const ALL_CATEGORIES: CommodityCategory[] = [
@@ -30,10 +48,13 @@ const ALL_CATEGORIES: CommodityCategory[] = [
   'depressants',
 ];
 
-function formatCompact(n: number): string {
-  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(n % 1_000_000 === 0 ? 0 : 1)}M`;
-  if (n >= 1_000) return `$${Math.round(n / 1_000)}K`;
-  return `$${n}`;
+export function formatCompactGoalMoney(n: number): string {
+  const neg = n < 0 ? '-' : '';
+  const abs = Math.abs(n);
+  if (abs >= 1_000_000_000) return `${neg}$${(abs / 1_000_000_000).toFixed(abs % 1_000_000_000 === 0 ? 0 : 1)}B`;
+  if (abs >= 1_000_000) return `${neg}$${(abs / 1_000_000).toFixed(abs % 1_000_000 === 0 ? 0 : 1)}M`;
+  if (abs >= 1_000) return `${neg}$${Math.round(abs / 1_000)}K`;
+  return `${neg}$${Math.round(abs)}`;
 }
 
 export function countActorMonopoliesAndLocks(
@@ -57,9 +78,34 @@ export function countActorMonopoliesAndLocks(
   return { monopolies, categoryLocks };
 }
 
+export function getEffectiveVictoryConfig(state: GameState): CustomVictoryConfig | null {
+  const goalId = normalizeVictoryGoal(state.victoryGoal);
+  if (goalId === 'open') return null;
+  if (state.customVictory) {
+    return (
+      normalizeCustomVictory(state.customVictory, goalId, state.durationMode) ||
+      buildVictoryPresetConfig(goalId, state.durationMode)
+    );
+  }
+  return buildVictoryPresetConfig(goalId, state.durationMode);
+}
+
+export function hasAnyVictoryCriterion(cfg: CustomVictoryConfig | null | undefined): boolean {
+  if (!cfg) return false;
+  return Boolean(
+    cfg.netWorthTarget > 0 ||
+      cfg.rankTarget > 0 ||
+      cfg.monopoliesTarget > 0 ||
+      cfg.categoryLocksTarget > 0 ||
+      cfg.offshoreTarget > 0 ||
+      cfg.requireGodfather ||
+      cfg.requireDebtFree
+  );
+}
+
 /**
- * Evaluates live progress & instant win/loss triggers for optional Tycoon Victory Goals
- * (and live Don count tracker for Cartel War Domination mode).
+ * Evaluates live progress & instant win/loss triggers for ANY customizable Tycoon Victory Goal
+ * (or Last Don Standing status in Cartel War Domination mode).
  */
 export function evaluateVictoryGoalStatus(
   state: GameState,
@@ -78,138 +124,206 @@ export function evaluateVictoryGoalStatus(
       won: aliveDons === 0,
       lost: false,
       progressPct: pct,
-      labelAr: `دونات متبقين: ${aliveDons}`,
-      labelEn: `Dons Left: ${aliveDons}`,
+      labelAr: `دونات: ${aliveDons}`,
+      labelEn: `Dons: ${aliveDons}`,
       detailAr: `الناجي الأخير: تم تصفية ${eliminated} عائلة ومتبقي ${aliveDons}.`,
       detailEn: `Last Don Standing: ${eliminated} eliminated, ${aliveDons} remaining.`,
       reasonAr: '',
       reasonEn: '',
+      criteria: [
+        {
+          key: 'dons',
+          met: aliveDons === 0,
+          pct,
+          labelAr: 'تصفية جميع الدونات المنافسين',
+          labelEn: 'Eliminate All Rival Dons',
+          valueAr: `${eliminated} / ${total}`,
+          valueEn: `${eliminated} / ${total}`,
+        },
+      ],
+      leadingRival: null,
     };
   }
 
   const goalId = normalizeVictoryGoal(state.victoryGoal);
-  const cfg = VICTORY_GOAL_CONFIGS[goalId];
-  if (goalId === 'open') {
+  const cfgMeta = VICTORY_GOAL_CONFIGS[goalId];
+  const cfg = getEffectiveVictoryConfig(state);
+
+  if (goalId === 'open' || !cfg || !hasAnyVictoryCriterion(cfg)) {
     return {
-      goalId,
+      goalId: 'open',
       active: false,
       won: false,
       lost: false,
       progressPct: 0,
-      labelAr: cfg.shortAr,
-      labelEn: cfg.shortEn,
-      detailAr: cfg.descAr,
-      detailEn: cfg.descEn,
+      labelAr: cfgMeta.shortAr,
+      labelEn: cfgMeta.shortEn,
+      detailAr: cfgMeta.descAr,
+      detailEn: cfgMeta.descEn,
       reasonAr: '',
       reasonEn: '',
+      criteria: [],
+      leadingRival: null,
     };
   }
 
-  const targets = getVictoryTargetsForDuration(state.durationMode);
+  const criteria: VictoryCriterionProgress[] = [];
+  const nw = getNetWorth(state, actorId);
+  let rivalWinner: { nameAr: string; nameEn: string; netWorth: number } | null = null;
+  let leadingRival: { nameAr: string; nameEn: string; netWorth: number } | null = null;
 
-  if (goalId === 'net_worth') {
-    const nw = getNetWorth(state, actorId);
-    const target = targets.netWorth;
-    const pct = Math.max(0, Math.min(100, Math.round((nw / Math.max(1, target)) * 100)));
-    const rivalWinner = state.rivals.find((r) => r.netWorth >= target);
-    const playerWon = nw >= target;
-    const rivalWon = !playerWon && Boolean(rivalWinner);
-    return {
-      goalId,
-      active: true,
-      won: playerWon,
-      lost: rivalWon,
-      progressPct: pct,
-      labelAr: `هدف ${formatCompact(target)} (${pct}%)`,
-      labelEn: `Goal ${formatCompact(target)} (${pct}%)`,
-      detailAr: `سباق الثروة: ${formatCompact(Math.max(0, nw))} / ${formatCompact(target)} قبل الدونات المنافسين.`,
-      detailEn: `Net Worth Race: ${formatCompact(Math.max(0, nw))} / ${formatCompact(target)} before rival Dons.`,
-      reasonAr: playerWon
-        ? `انتصار سباق الثروة! بلغت صافي ثروة ${formatCompact(target)} قبل جميع الدونات في اليوم ${state.day}!`
-        : rivalWinner
-        ? `خسرت سباق الثروة! سبقك «${rivalWinner.nameAr}» وبلغ هدف ${formatCompact(target)} أولاً في اليوم ${state.day}.`
-        : '',
-      reasonEn: playerWon
-        ? `NET WORTH RACE VICTORY! You reached ${formatCompact(target)} ahead of every rival Don on Day ${state.day}!`
-        : rivalWinner
-        ? `NET WORTH RACE LOST! ${rivalWinner.nameEn} reached ${formatCompact(target)} first on Day ${state.day}.`
-        : '',
+  if (state.rivals.length > 0) {
+    const sortedRivals = [...state.rivals].sort((a, b) => b.netWorth - a.netWorth);
+    leadingRival = {
+      nameAr: sortedRivals[0].nameAr,
+      nameEn: sortedRivals[0].nameEn,
+      netWorth: sortedRivals[0].netWorth,
     };
   }
 
-  if (goalId === 'rank_apex') {
+  if (cfg.netWorthTarget > 0) {
+    const pct = Math.max(0, Math.min(100, Math.round((nw / cfg.netWorthTarget) * 100)));
+    const met = nw >= cfg.netWorthTarget;
+    if (cfg.rivalsRace && !met) {
+      const rWin = state.rivals.find((r) => r.netWorth >= cfg.netWorthTarget);
+      if (rWin) {
+        rivalWinner = { nameAr: rWin.nameAr, nameEn: rWin.nameEn, netWorth: rWin.netWorth };
+      }
+    }
+    criteria.push({
+      key: 'net_worth',
+      met,
+      pct,
+      labelAr: cfg.rivalsRace ? 'صافي الثروة (سباق ضد الدونات)' : 'صافي الثروة المستهدف',
+      labelEn: cfg.rivalsRace ? 'Net Worth (Race vs Dons)' : 'Target Net Worth',
+      valueAr: `${formatCompactGoalMoney(Math.max(0, nw))} / ${formatCompactGoalMoney(cfg.netWorthTarget)}`,
+      valueEn: `${formatCompactGoalMoney(Math.max(0, nw))} / ${formatCompactGoalMoney(cfg.netWorthTarget)}`,
+    });
+  }
+
+  if (cfg.rankTarget > 0) {
     const rep = getReputationEffects(state, actorId);
-    const targetRank = targets.rank;
-    const pct = Math.max(0, Math.min(100, Math.round((rep.rank / Math.max(1, targetRank)) * 100)));
-    const won = rep.rank >= targetRank && state.debt <= 0;
-    return {
-      goalId,
-      active: true,
-      won,
-      lost: false,
-      progressPct: pct,
-      labelAr: `رتبة R${rep.rank}/R${targetRank}`,
-      labelEn: `Rank R${rep.rank}/R${targetRank}`,
-      detailAr: `بلوغ الرتبة R${targetRank} مع $0 ديون (الديون الحالية: $${state.debt.toLocaleString()}).`,
-      detailEn: `Reach Rank ${targetRank} with $0 Debt (current debt: $${state.debt.toLocaleString()}).`,
-      reasonAr: won
-        ? `انتصار قمة الرتب! وصلت إلى الرتبة R${targetRank} بلا ديون وتُوّجت أسطورة العالم السفلي في اليوم ${state.day}!`
-        : '',
-      reasonEn: won
-        ? `APEX RANK VICTORY! You achieved Rank ${targetRank} completely debt-free on Day ${state.day}!`
-        : '',
-    };
+    const pct = Math.max(0, Math.min(100, Math.round((rep.rank / cfg.rankTarget) * 100)));
+    criteria.push({
+      key: 'rank',
+      met: rep.rank >= cfg.rankTarget,
+      pct,
+      labelAr: 'الرتبة المطلوبة',
+      labelEn: 'Target Syndicate Rank',
+      valueAr: `R${rep.rank} / R${cfg.rankTarget}`,
+      valueEn: `R${rep.rank} / R${cfg.rankTarget}`,
+    });
   }
 
-  if (goalId === 'monopoly_king') {
+  if (cfg.monopoliesTarget > 0 || cfg.categoryLocksTarget > 0) {
     const { monopolies, categoryLocks } = countActorMonopoliesAndLocks(state, actorId);
-    const needMon = targets.monopolies;
-    const needLock = targets.categoryLocks;
-    const monRatio = Math.min(1, monopolies / Math.max(1, needMon));
-    const lockRatio = needLock > 0 ? Math.min(1, categoryLocks / needLock) : 1;
-    const pct = Math.round(((monRatio + lockRatio) / 2) * 100);
-    const won = monopolies >= needMon && categoryLocks >= needLock;
-    return {
-      goalId,
-      active: true,
-      won,
-      lost: false,
-      progressPct: pct,
-      labelAr: `احتكار ${monopolies}/${needMon}${needLock > 0 ? ` • قفل ${categoryLocks}/${needLock}` : ''}`,
-      labelEn: `Mon ${monopolies}/${needMon}${needLock > 0 ? ` • Lock ${categoryLocks}/${needLock}` : ''}`,
-      detailAr: `امتلاك ${needMon} احتكار محلي (75%+)${needLock > 0 ? ` + ${needLock} قفل بدائل` : ''}.`,
-      detailEn: `Hold ${needMon} Local Monopoly(ies) (75%+)${needLock > 0 ? ` + ${needLock} Category Lock(s)` : ''}.`,
-      reasonAr: won
-        ? `انتصار إمبراطور الاحتكار! أحكمت قبضتك على ${monopolies} احتكارات محلية في اليوم ${state.day}!`
-        : '',
-      reasonEn: won
-        ? `MONOPOLY KING VICTORY! You locked down ${monopolies} Local Monopolies on Day ${state.day}!`
-        : '',
-    };
+    if (cfg.monopoliesTarget > 0) {
+      const pct = Math.min(100, Math.round((monopolies / cfg.monopoliesTarget) * 100));
+      criteria.push({
+        key: 'monopolies',
+        met: monopolies >= cfg.monopoliesTarget,
+        pct,
+        labelAr: 'الاحتكارات المحلية (75%+)',
+        labelEn: 'Local Monopolies (75%+)',
+        valueAr: `${monopolies} / ${cfg.monopoliesTarget}`,
+        valueEn: `${monopolies} / ${cfg.monopoliesTarget}`,
+      });
+    }
+    if (cfg.categoryLocksTarget > 0) {
+      const pct = Math.min(100, Math.round((categoryLocks / cfg.categoryLocksTarget) * 100));
+      criteria.push({
+        key: 'category_locks',
+        met: categoryLocks >= cfg.categoryLocksTarget,
+        pct,
+        labelAr: 'قفل البدائل (Category Lock)',
+        labelEn: 'Category Locks',
+        valueAr: `${categoryLocks} / ${cfg.categoryLocksTarget}`,
+        valueEn: `${categoryLocks} / ${cfg.categoryLocksTarget}`,
+      });
+    }
   }
 
-  // godfather_hegemon
-  const isGf = state.council.godfatherId === actorId;
-  const offTarget = targets.offshore;
-  const offRatio = Math.min(1, (state.bank.offshore || 0) / Math.max(1, offTarget));
-  const pct = Math.round(((isGf ? 0.5 : 0) + offRatio * 0.5) * 100);
-  const won = isGf && state.bank.offshore >= offTarget && state.debt <= 0;
+  if (cfg.offshoreTarget > 0) {
+    const off = state.bank.offshore || 0;
+    const pct = Math.max(0, Math.min(100, Math.round((off / cfg.offshoreTarget) * 100)));
+    criteria.push({
+      key: 'offshore',
+      met: off >= cfg.offshoreTarget,
+      pct,
+      labelAr: 'خزينة الأوفشور',
+      labelEn: 'Offshore Vault',
+      valueAr: `${formatCompactGoalMoney(off)} / ${formatCompactGoalMoney(cfg.offshoreTarget)}`,
+      valueEn: `${formatCompactGoalMoney(off)} / ${formatCompactGoalMoney(cfg.offshoreTarget)}`,
+    });
+  }
+
+  if (cfg.requireGodfather) {
+    const isGf = state.council.godfatherId === actorId;
+    criteria.push({
+      key: 'godfather',
+      met: isGf,
+      pct: isGf ? 100 : 0,
+      labelAr: 'كرسي العرّاب',
+      labelEn: 'Godfather Chair',
+      valueAr: isGf ? 'عرّاب حالي ✓' : 'غير مُنتخَب',
+      valueEn: isGf ? 'Seated ✓' : 'Not Seated',
+    });
+  }
+
+  if (cfg.requireDebtFree) {
+    const free = state.debt <= 0;
+    criteria.push({
+      key: 'debt_free',
+      met: free,
+      pct: free ? 100 : 0,
+      labelAr: 'تصفير الديون',
+      labelEn: 'Zero Debt',
+      valueAr: free ? '$0 ✓' : `$${state.debt.toLocaleString()}`,
+      valueEn: free ? '$0 ✓' : `$${state.debt.toLocaleString()}`,
+    });
+  }
+
+  const totalPct =
+    criteria.length > 0
+      ? Math.round(criteria.reduce((s, c) => s + c.pct, 0) / criteria.length)
+      : 0;
+  const allMet = criteria.length > 0 && criteria.every((c) => c.met);
+  const lost = !allMet && Boolean(rivalWinner);
+
+  const summaryPartsAr = criteria.map((c) => `${c.labelAr}: ${c.valueAr}`);
+  const summaryPartsEn = criteria.map((c) => `${c.labelEn}: ${c.valueEn}`);
+
+  const compactLabelAr =
+    criteria.length === 1 && criteria[0].key === 'net_worth'
+      ? `${formatCompactGoalMoney(cfg.netWorthTarget)} (${totalPct}%)`
+      : `${cfgMeta.shortAr} ${totalPct}%`;
+  const compactLabelEn =
+    criteria.length === 1 && criteria[0].key === 'net_worth'
+      ? `${formatCompactGoalMoney(cfg.netWorthTarget)} (${totalPct}%)`
+      : `${cfgMeta.shortEn} ${totalPct}%`;
+
   return {
     goalId,
     active: true,
-    won,
-    lost: false,
-    progressPct: pct,
-    labelAr: `${isGf ? '👑 عرّاب' : 'عرّاب ✗'} • أوفشور ${Math.round(offRatio * 100)}%`,
-    labelEn: `${isGf ? '👑 GF' : 'GF ✗'} • Off ${Math.round(offRatio * 100)}%`,
-    detailAr: `كرسي العرّاب + ${formatCompact(offTarget)} أوفشور + $0 ديون.`,
-    detailEn: `Hold Godfather Chair + ${formatCompact(offTarget)} Offshore + $0 Debt.`,
-    reasonAr: won
-      ? `انتصار هيمنة العرّاب! جلست على عرش المجلس بخزينة أوفشور ${formatCompact(state.bank.offshore)} بلا ديون في اليوم ${state.day}!`
+    won: allMet,
+    lost,
+    progressPct: totalPct,
+    labelAr: compactLabelAr,
+    labelEn: compactLabelEn,
+    detailAr: summaryPartsAr.join(' • '),
+    detailEn: summaryPartsEn.join(' • '),
+    reasonAr: allMet
+      ? `انتصار مُحقّق (${cfgMeta.nameAr})! أنجزت جميع أهدافك المختارة في اليوم ${state.day}: ${summaryPartsAr.join(' • ')}.`
+      : rivalWinner
+      ? `خسرت سباق الثروة! سبقك «${rivalWinner.nameAr}» وبلغ هدف ${formatCompactGoalMoney(cfg.netWorthTarget)} أولاً في اليوم ${state.day}.`
       : '',
-    reasonEn: won
-      ? `GODFATHER HEGEMONY VICTORY! You claimed the Commission Chair with ${formatCompact(state.bank.offshore)} Offshore debt-free on Day ${state.day}!`
+    reasonEn: allMet
+      ? `VICTORY ACHIEVED (${cfgMeta.nameEn})! You completed all chosen goals on Day ${state.day}: ${summaryPartsEn.join(' • ')}.`
+      : rivalWinner
+      ? `NET WORTH RACE LOST! ${rivalWinner.nameEn} reached ${formatCompactGoalMoney(cfg.netWorthTarget)} first on Day ${state.day}.`
       : '',
+    criteria,
+    leadingRival,
   };
 }
 
@@ -223,6 +337,7 @@ export function continueAfterVictory(state: GameState): GameState {
     endReasonAr: '',
     endReasonEn: '',
     victoryGoal: 'open',
+    customVictory: undefined,
     durationMode: 'endless',
     maxDays: null,
   };

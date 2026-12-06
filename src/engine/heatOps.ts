@@ -2,7 +2,12 @@ import { CITY_MAP } from '../data/cities';
 import { COMMODITY_MAP } from '../data/commodities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import {
+  CARGO_UPGRADES,
+  COMBAT_RANKS,
+  ENFORCER_TIERS,
   FRONT_UPGRADES,
+  WEAPON_CATALOG,
+  WEAPON_MAP,
   getActiveRaidDeterrence,
   normalizeGangState,
 } from '../data/upgrades';
@@ -225,29 +230,75 @@ export function getHeatOpsStatus(
 
   const atFloor = state.heat <= heatFloor + 0.1;
 
-  // Daily passive cool rate + active lay-low bonus (halved if hiding with >80w hot pocket cargo)
+  // P2-09 Fix: Exact Difficulty 2.0 parity with turnProcessor.ts & computeMathXRay (heatCoolMult + raidHeatThreshold + exact local firepower)
   const lawyerCool = normGang.hasLawyer ? 1.5 : 0;
   const godfatherCool = state.council?.godfatherId === actorId ? 1.2 : 0;
   const layLowCool = ops.layingLowDaysLeft > 0 ? getEffectiveGoDarkDailyCool(state) : 0;
   const cityCoolBonus = CITY_MAP[state.cityId]?.traits?.heatDecayBonus ?? 0;
-  const dailyCoolRate = Number(
-    (2.0 + front.heatDecayBonus + lawyerCool + godfatherCool + layLowCool + cityCoolBonus).toFixed(1)
-  );
+  const bonusCool = front.heatDecayBonus + lawyerCool + godfatherCool + layLowCool + cityCoolBonus;
+  const dailyCoolRate = Number((2.0 + bonusCool * diff.heatCoolMult).toFixed(1));
 
-  // Tonight's raid probability (100% synced with turnProcessor: FBI ignores street deterrence & local PD threat immunity)
+  // Compute exact local combat firepower (identical to computeCombatDeployment, zero circular import!)
+  const cityCfg = CITY_MAP[state.cityId];
+  const canUseHeavy =
+    !cityCfg?.isInternational ||
+    (CARGO_UPGRADES[state.cargoLevel]?.allowsHeavyWeaponTransit ?? false);
+  const divisionMult = ENFORCER_TIERS[normGang.enforcerTier - 1]?.multiplier ?? 1.0;
+  const readyPools: { id: keyof typeof WEAPON_MAP; remaining: number; condMult: number }[] = [];
+  for (const w of [...WEAPON_CATALOG].sort((a, b) => b.firepower - a.firepower)) {
+    const st = normGang.arsenal[w.id];
+    if (!st || st.qty <= 0 || (!w.portable && !canUseHeavy) || st.condition <= 10) continue;
+    const readyCount = Math.min(st.qty, Math.floor(st.ammo / Math.max(1, w.ammoPerFight)));
+    if (readyCount > 0) {
+      const condMult =
+        st.condition >= 75
+          ? 1.0
+          : st.condition >= 40
+          ? 0.65 + ((st.condition - 40) / 35) * 0.35
+          : 0.42;
+      readyPools.push({ id: w.id, remaining: readyCount, condMult });
+    }
+  }
+  let remoteGar = (state.assets || []).reduce(
+    (sum, a) => (a.cityId !== state.cityId ? sum + Math.max(0, a.garrison || 0) : sum),
+    0
+  );
+  const availCombat: Record<CombatRankId, number> = { ...normGang.combatUnits };
+  for (const rId of ['soldiers', 'sicarios', 'militia', 'specops'] as CombatRankId[]) {
+    if (remoteGar <= 0) break;
+    const take = Math.min(remoteGar, availCombat[rId] || 0);
+    availCombat[rId] = Math.max(0, (availCombat[rId] || 0) - take);
+    remoteGar -= take;
+  }
+  let rawFp = 0;
+  for (const rank of [...COMBAT_RANKS].sort((a, b) => b.rankLevel - a.rankLevel)) {
+    let left = availCombat[rank.id] || 0;
+    if (left <= 0) continue;
+    for (const pool of readyPools) {
+      if (left <= 0) break;
+      if (pool.remaining <= 0) continue;
+      const take = Math.min(left, pool.remaining);
+      const wCfg = WEAPON_MAP[pool.id];
+      rawFp += take * (rank.baseFirepower + wCfg.firepower * pool.condMult * rank.weaponSynergy) * divisionMult;
+      left -= take;
+      pool.remaining -= take;
+    }
+    if (left > 0) {
+      rawFp += left * rank.baseFirepower * 0.72 * divisionMult;
+    }
+  }
+  const activeLocalFp = Math.round(rawFp);
+
+  // Tonight's raid probability (100% synced with turnProcessor & Difficulty 2.0!)
   let tonightRaidChancePct = 0;
   const isFbiThreat = state.heat >= 76 || getPlayerWantedStars(state) >= 3;
   const hasRaidImmunity =
     state.day < (state.raidImmunityUntilDay ?? 0) ||
     (!isFbiThreat && state.day < (state.policeRaidImmunityUntilDay ?? 0));
-  if (state.heat >= 55 && !hasRaidImmunity) {
-    const baseProb = state.heat >= 85 ? 0.36 : state.heat >= 70 ? 0.22 : 0.13;
-    const estPower =
-      normGang.combatUnits.soldiers * 22 +
-      normGang.combatUnits.sicarios * 65 +
-      normGang.combatUnits.militia * 135 +
-      normGang.combatUnits.specops * 240;
-    const deterrenceMult = isFbiThreat ? 1 : 1 - getActiveRaidDeterrence(estPower);
+  if (state.heat >= diff.raidHeatThreshold && !hasRaidImmunity) {
+    const baseProb =
+      state.heat >= 85 ? 0.36 : state.heat >= 70 ? 0.22 : state.heat >= 55 ? 0.13 : 0.08;
+    const deterrenceMult = isFbiThreat ? 1 : 1 - getActiveRaidDeterrence(activeLocalFp);
     const moleSupp = getAgencySuppression(state, isFbiThreat ? 'fbi' : 'local_pd');
     const rawProb = Math.min(
       0.65,

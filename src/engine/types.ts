@@ -11,7 +11,27 @@ export type VictoryGoalId =
   | 'net_worth'
   | 'rank_apex'
   | 'monopoly_king'
-  | 'godfather_hegemon';
+  | 'godfather_hegemon'
+  | 'custom';
+
+export interface CustomVictoryConfig {
+  /** Target Net Worth ($0 = disabled) */
+  netWorthTarget: number;
+  /** If true, a rival Don reaching netWorthTarget first defeats you */
+  rivalsRace: boolean;
+  /** Target Syndicate Rank (0 = disabled, 3..10 = active) */
+  rankTarget: number;
+  /** Target Local Monopolies >= 75% (0 = disabled, 1..12 = active) */
+  monopoliesTarget: number;
+  /** Target Category Locks (0 = disabled, 1..5 = active) */
+  categoryLocksTarget: number;
+  /** Target Offshore Vault Balance ($0 = disabled) */
+  offshoreTarget: number;
+  /** Must hold the Godfather Chair to claim victory */
+  requireGodfather: boolean;
+  /** Must hold $0 Debt to claim victory */
+  requireDebtFree: boolean;
+}
 
 export type CommodityCategory =
   | 'cannabis'
@@ -604,6 +624,7 @@ export interface ReputationState {
   tradeRpToday: number;
   milestones: string[];
   snitchUntilDay: number;
+  eventSeq?: number;
   history: ReputationEvent[];
 }
 
@@ -799,6 +820,7 @@ export interface UnderworldRepEvent {
 export interface UnderworldRepState {
   /** Bipolar underworld standing: -1500 (The Infamous) to 0 (Unmarked) to +1500 (The Untouchable) */
   score: number;
+  eventSeq?: number;
   history: UnderworldRepEvent[];
   /** Cooldown day for Underworld Tribute / Blood Statement washing */
   washCooldownUntil?: number;
@@ -846,6 +868,7 @@ export interface GameState {
   difficulty: DifficultyLevel;
   gameMode?: GameMode;
   victoryGoal?: VictoryGoalId;
+  customVictory?: CustomVictoryConfig;
   cityId: string;
 
   dirtyCash: number;
@@ -857,6 +880,10 @@ export interface GameState {
   suspicion: number;
   launderedToday: number;
   bankDepositedToday?: number;
+  bankWithdrawnToday?: number;
+  offshoreWithdrawnToday?: number;
+  /** Units bought from street/hoarded today (prevents same-day street-to-Bulk export flip) */
+  streetBoughtToday?: Record<string, number>;
   hustledToday: boolean;
   raidImmunityUntilDay?: number;
   policeRaidImmunityUntilDay?: number;

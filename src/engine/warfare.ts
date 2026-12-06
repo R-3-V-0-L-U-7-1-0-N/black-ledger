@@ -1,16 +1,17 @@
 import { ASSET_BLUEPRINT_MAP } from '../data/assets';
 import { CITY_MAP } from '../data/cities';
 import { COMMODITY_MAP } from '../data/commodities';
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { getModeConfig } from '../data/modes';
-import { deductCombatUnits, normalizeGangState } from '../data/upgrades';
-import { getAvailableEnforcers } from './assets';
-import { getActiveFirepower } from './combat';
+import { WEAPON_CATALOG, deductCombatUnits, normalizeGangState } from '../data/upgrades';
+import { clampAssetGarrisons, getAvailableEnforcers } from './assets';
+import { computeCombatDeployment, getActiveFirepower } from './combat';
 import { adjustCityThirst, getStashUsedWeight } from './economy';
 import { COUNCIL_V2_CONFIG, isActorCouncilSanctioned, isPaxMafiosaActive } from './councilDecrees';
 import { isLayingLow } from './heatOps';
 import { recordLedger } from './ledger';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from './market';
-import { applySabotageMarketShareHit } from './monopoly';
+import { applySabotageMarketShareHit, purgeActorFromMarketControl } from './monopoly';
 import { nextRand } from './prng';
 import { awardReputation } from './reputation';
 import {
@@ -277,10 +278,13 @@ export function eliminateSyndicateDon(
     };
   }
 
+  const purgedMarketControl = purgeActorFromMarketControl(state.marketControl, targetId);
+
   let next: GameState = {
     ...state,
     rivals: nextRivals,
     wholesaleListings: nextListings,
+    marketControl: purgedMarketControl,
     council: nextCouncil,
     syndicateWorld: {
       ...world,
@@ -371,14 +375,47 @@ export function raidRivalFacility(
   if (freeEnforcers < 2) return state;
 
   const g = normalizeGangState(state.gang);
-  const basePlayerFp = getActiveFirepower(state);
-  const hasRpg = (g.arsenal.rpg_7?.qty ?? 0) > 0 && (g.arsenal.rpg_7?.ammo ?? 0) > 0;
-  const effectiveAttackFp = Math.round(
-    basePlayerFp * (mode === 'loot_burn' && hasRpg ? WARFARE_CONFIG.rpgDemolitionBonusMult : 1.0)
-  );
+  const deployment = computeCombatDeployment(state);
+  const basePlayerFp = deployment.totalFirepower;
+  // P2-02 Fix: Match combat.ts jammed threshold (condition <= 10 is JAMMED!) & bound RPG demolition bonus to ready launchers
+  const rpgReadyCount =
+    deployment.canUseHeavy && (g.arsenal.rpg_7?.condition ?? 0) > 10
+      ? Math.min(g.arsenal.rpg_7?.qty ?? 0, g.arsenal.rpg_7?.ammo ?? 0)
+      : 0;
+  const hasRpg = rpgReadyCount > 0;
+
+  // Anti-Exploit: Kinetic raids consume real deployed ammo, 1 RPG rocket on Loot & Burn, and wear condition down to 0 (genuinely jams!)
+  const spentArsenal = { ...g.arsenal };
+  for (const w of WEAPON_CATALOG) {
+    spentArsenal[w.id] = { ...g.arsenal[w.id] };
+  }
+  let rpgSpentInCombat = false;
+  for (const asgn of deployment.assignments) {
+    const st = spentArsenal[asgn.weaponId];
+    if (st && st.qty > 0) {
+      const usedAmmo = Math.min(st.ammo, Math.max(1, Math.ceil(asgn.count * asgn.ammoPerFight * 0.5)));
+      st.ammo -= usedAmmo;
+      st.condition = Math.max(0, st.condition - 5);
+      if (asgn.weaponId === 'rpg_7' && usedAmmo > 0) rpgSpentInCombat = true;
+    }
+  }
+  if (mode === 'loot_burn' && hasRpg && !rpgSpentInCombat && spentArsenal.rpg_7.ammo > 0) {
+    spentArsenal.rpg_7.ammo = Math.max(0, spentArsenal.rpg_7.ammo - 1);
+    spentArsenal.rpg_7.condition = Math.max(0, spentArsenal.rpg_7.condition - 8);
+  }
+  const armedAfterAmmo = normalizeGangState({ ...g, arsenal: spentArsenal });
+  const rpgBonusFp =
+    mode === 'loot_burn' && hasRpg
+      ? Math.min(
+          Math.round(basePlayerFp * (WARFARE_CONFIG.rpgDemolitionBonusMult - 1)),
+          rpgReadyCount * 160
+        )
+      : 0;
+  const effectiveAttackFp = basePlayerFp + rpgBonusFp;
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const siteDefenseFp = Math.max(
     45,
-    Math.round(targetAsset.garrison * 42 + targetAsset.tier * 35 + targetDon.firepower * 0.25)
+    Math.round((targetAsset.garrison * 42 + targetAsset.tier * 35 + targetDon.firepower * 0.25) * diff.warAggressionMult)
   );
 
   const city = CITY_MAP[targetAsset.cityId];
@@ -410,18 +447,19 @@ export function raidRivalFacility(
     if (idxG !== -1) nextGrievances[idxG].consumed = true;
   }
 
-  // Geography-Scaled Heat & WP: heavy gunfire in Tokyo/London sparks massive crackdown vs Medellin/Juarez!
+  // Geography + Difficulty Scaled Heat & WP: heavy gunfire in Tokyo/London sparks massive crackdown!
   const baseHeat = mode === 'loot_burn' ? 16 : 9;
-  const heatGain = Math.min(35, Math.round(baseHeat * policeMult * 10) / 10);
-  const wpGain = Math.round((mode === 'loot_burn' ? 95 : 45) * policeMult);
+  const heatGain = Math.min(40, Math.round(baseHeat * policeMult * diff.heatGainMult * 10) / 10);
+  const wpGain = Math.round((mode === 'loot_burn' ? 95 : 45) * policeMult * diff.wantedGainMult);
 
   let nextDirtyCash = state.dirtyCash;
   let nextInventory = { ...state.inventory };
   let nextStashHouses = state.stashHouses ? { ...state.stashHouses } : {};
-  let nextGang = g;
+  let nextGang = armedAfterAmmo;
   let playerCasualties = 0;
   let lootedUnits = 0;
   let fencedCash = 0;
+  let concedeCash = 0;
   let burnedSite = false;
 
   const updatedAssets: ProductionAsset[] = targetDon.assets.map((a) => ({ ...a }));
@@ -571,7 +609,7 @@ export function raidRivalFacility(
     responseEn = `${targetDon.nameEn} avoided a frontal clash and leaked your raid to police (+8% Heat).`;
   } else {
     // Concede & Retreat: Weak rival surrenders local turf & pays peace tribute to stop bleeding!
-    const concedeCash = Math.min(nextDonCash, Math.max(4_000, Math.round(nextDonCash * 0.18)));
+    concedeCash = Math.min(nextDonCash, Math.max(4_000, Math.round(nextDonCash * 0.18)));
     nextDonCash = Math.max(0, nextDonCash - concedeCash);
     nextDirtyCash += concedeCash;
     nextMarketControl = applySabotageMarketShareHit(
@@ -653,6 +691,7 @@ export function raidRivalFacility(
     inventory: nextInventory,
     stashHouses: nextStashHouses,
     gang: nextGang,
+    assets: playerCasualties > 0 ? clampAssetGarrisons(state.assets, nextGang.enforcers) : state.assets,
     rivals: nextRivals,
     thirst: nextThirst,
     marketControl: nextMarketControl,
@@ -716,7 +755,7 @@ export function raidRivalFacility(
       mode === 'loot_burn' ? 55 : 30,
       `غارة كارتيل ناجحة ضد ${targetDon.nameAr}`,
       `Successful Cartel Raid against ${targetDon.nameEn}`,
-      { actorId }
+      { actorId, milestoneKey: `war_raid_${targetRivalId}_m${Math.floor(state.day / 30)}` }
     );
   }
 
@@ -743,7 +782,7 @@ export function raidRivalFacility(
     category: 'gang',
     kind: mode === 'loot_burn' ? 'war_loot_burn' : 'war_smash_grab',
     cityId: targetAsset.cityId,
-    cashDelta: fencedCash > 0 ? fencedCash : undefined,
+    cashDelta: fencedCash + concedeCash > 0 ? fencedCash + concedeCash : undefined,
     heatDelta: Math.round((heatGain + responseHeatExtra) * 10) / 10,
     titleAr: `${opAr}: ${targetDon.nameAr}`,
     titleEn: `${opEn}: ${targetDon.nameEn}`,
@@ -765,7 +804,16 @@ export function demandSyndicateCapitulation(
   targetRivalId: string,
   actorId: string = 'player'
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
+  // P2-01 Fix: Block during Go Dark, require overwhelming Firepower superiority, and enforce Pax Mafiosa / Grace / Heat / Infamy!
+  if (
+    state.gameOver ||
+    state.activeRaid ||
+    state.activeTrial ||
+    state.council?.electionPending ||
+    isLayingLow(state)
+  ) {
+    return state;
+  }
   if (!getModeConfig(state.gameMode).allowSyndicateElimination) return state;
 
   const world = normalizeSyndicateWorldState(state.syndicateWorld, state.rivals, state.difficulty);
@@ -775,15 +823,29 @@ export function demandSyndicateCapitulation(
   const playerFp = getActiveFirepower(state);
   const activeSites = don.assets.filter((a) => a.sealedDaysLeft <= 0).length;
   const eligible =
-    activeSites === 0 ||
-    (playerFp >= Math.max(120, don.firepower * WARFARE_CONFIG.capitulationPowerRatio) &&
+    (activeSites === 0 && playerFp >= Math.max(120, Math.round(don.firepower * 1.5))) ||
+    (activeSites <= 1 &&
+      playerFp >= Math.max(150, Math.round(don.firepower * WARFARE_CONFIG.capitulationPowerRatio)) &&
       don.netWorth <= WARFARE_CONFIG.capitulationMaxRivalNw);
   if (!eligible) return state;
 
+  const wf = normalizeWarfareState(state.warfare);
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+  const sanctionedTarget = isActorCouncilSanctioned(state.council, targetRivalId, state.day);
+  const hasJustCause =
+    sanctionedTarget || hasValidCasusBelli(wf, actorId, targetRivalId, state.day);
+  const brokePax = isPaxMafiosaActive(state.council, state.day) && !sanctionedTarget;
+  const brokeGrace = isCommissionGraceActive(don, state.day) && !hasJustCause;
+  const nextSanctionedUntil = brokeGrace
+    ? Math.max(wf.sanctionedUntilDay, state.day + WARFARE_CONFIG.graceBreakSanctionDays)
+    : wf.sanctionedUntilDay;
+
+  const capHeat = Math.min(20, Math.round(8 * diff.heatGainMult * 10) / 10);
   const warSpoils = Math.min(80_000, Math.round(don.cash * 0.45));
-  const withSpoils: GameState = {
+  let withSpoils: GameState = {
     ...state,
     dirtyCash: state.dirtyCash + warSpoils,
+    heat: Math.min(100, Math.round((state.heat + capHeat) * 10) / 10),
     marketControl: applySabotageMarketShareHit(
       state.marketControl,
       don.homeCityId,
@@ -791,7 +853,52 @@ export function demandSyndicateCapitulation(
       targetRivalId,
       actorId
     ),
+    warfare: {
+      ...wf,
+      sanctionedUntilDay: nextSanctionedUntil,
+    },
   };
+  if (brokePax) {
+    withSpoils = shiftUnderworldRep(
+      withSpoils,
+      COUNCIL_V2_CONFIG.paxMafiosaBreakInfamy,
+      `خرق هدنة المجلس العليا بفرض الاستسلام على ${don.nameAr}`,
+      `Broke Pax Mafiosa Ceasefire by forcing ${don.nameEn}'s capitulation`
+    );
+  } else if (brokeGrace) {
+    withSpoils = shiftUnderworldRep(
+      withSpoils,
+      WARFARE_CONFIG.graceBreakInfamyPenalty,
+      `خرق حصانة الدم بفرض الاستسلام على ${don.nameAr}`,
+      `Violated Blood Law Grace by forcing ${don.nameEn}'s capitulation`
+    );
+  } else if (hasJustCause) {
+    withSpoils = shiftUnderworldRep(
+      withSpoils,
+      WARFARE_CONFIG.justifiedRetaliationHonor,
+      `استسلام مشروع بعد ثأر شريف ضد ${don.nameAr}`,
+      `Justified capitulation enforced on ${don.nameEn}`
+    );
+  } else {
+    withSpoils = shiftUnderworldRep(
+      withSpoils,
+      -90,
+      `فرض استسلام وحلّ قسري على ${don.nameAr}`,
+      `Forced coercive dissolution of ${don.nameEn}`
+    );
+  }
+  withSpoils = recordLedger(withSpoils, {
+    category: 'gang',
+    kind: 'war_capitulation',
+    cityId: don.homeCityId,
+    cashDelta: warSpoils > 0 ? warSpoils : undefined,
+    heatDelta: capHeat,
+    titleAr: `غنائم استسلام: ${don.nameAr}`,
+    titleEn: `Capitulation Spoils: ${don.nameEn}`,
+    detailAr: `حلّ العائلة القسري • +$${warSpoils.toLocaleString()} • +${capHeat}% Heat`,
+    detailEn: `Forced dissolution • +$${warSpoils.toLocaleString()} • +${capHeat}% Heat`,
+    severity: 'warn',
+  });
   const rewarded = awardReputation(
     withSpoils,
     120,
@@ -833,11 +940,39 @@ export function executeStrongholdElimination(
   const activeSites = don.assets.filter((a) => a.sealedDaysLeft <= 0).length;
   if (activeSites > 0) return state;
 
+  // Anti-Teleport Realism Rule (Round 1 P0 #2): Stronghold Hit requires local city presence or local Stash House!
+  if (!canRaidFacilityLocally(state, don.homeCityId)) return state;
+
   const freeEnforcers = getAvailableEnforcers(state);
   if (freeEnforcers < 3) return state;
 
-  const playerFp = getActiveFirepower(state);
-  const guardFp = Math.max(60, Math.round(don.firepower * 0.75));
+  // Enforce Pax Mafiosa, Blood Law Grace Period & Casus Belli on Stronghold Hits too!
+  const wf = normalizeWarfareState(state.warfare);
+  const sanctionedTarget = isActorCouncilSanctioned(state.council, targetRivalId, state.day);
+  const hasJustCause =
+    sanctionedTarget || hasValidCasusBelli(wf, actorId, targetRivalId, state.day);
+  const brokePax = isPaxMafiosaActive(state.council, state.day) && !sanctionedTarget;
+  const brokeGrace = isCommissionGraceActive(don, state.day) && !hasJustCause;
+  const nextSanctionedUntil = brokeGrace
+    ? Math.max(wf.sanctionedUntilDay, state.day + WARFARE_CONFIG.graceBreakSanctionDays)
+    : wf.sanctionedUntilDay;
+
+  const gNorm = normalizeGangState(state.gang);
+  const stDeploy = computeCombatDeployment(state);
+  const playerFp = stDeploy.totalFirepower;
+  const stArsenal = { ...gNorm.arsenal };
+  for (const w of WEAPON_CATALOG) {
+    stArsenal[w.id] = { ...gNorm.arsenal[w.id] };
+  }
+  for (const asgn of stDeploy.assignments) {
+    const st = stArsenal[asgn.weaponId];
+    if (st && st.qty > 0) {
+      st.ammo = Math.max(0, st.ammo - Math.max(1, Math.ceil(asgn.count * asgn.ammoPerFight * 0.6)));
+      st.condition = Math.max(0, st.condition - 6);
+    }
+  }
+  const gangAfterAmmo = normalizeGangState({ ...gNorm, arsenal: stArsenal });
+  const guardFp = Math.max(60, Math.round(don.firepower * 0.75 * DIFFICULTY_CONFIGS[state.difficulty || 'medium'].warAggressionMult));
   let rng = ((state.prngState ^ Math.imul(state.day + 71, 0x85ebca6b)) >>> 0) || 99;
   const roll = nextRand(rng);
   rng = roll.nextState;
@@ -845,11 +980,13 @@ export function executeStrongholdElimination(
 
   if (roll.value >= winOdds) {
     const loss = Math.min(freeEnforcers, 2);
+    const gangAfterLoss = deductCombatUnits(gangAfterAmmo, loss);
     const failed = appendWarLog(
       {
         ...state,
         prngState: rng,
-        gang: deductCombatUnits(normalizeGangState(state.gang), loss),
+        gang: gangAfterLoss,
+        assets: clampAssetGarrisons(state.assets, gangAfterLoss.enforcers),
         heat: Math.min(100, state.heat + 15),
       },
       'danger',
@@ -863,9 +1000,43 @@ export function executeStrongholdElimination(
   let next: GameState = {
     ...state,
     prngState: rng,
+    gang: gangAfterAmmo,
     dirtyCash: state.dirtyCash + spoils,
     heat: Math.min(100, state.heat + 18),
+    warfare: {
+      ...wf,
+      sanctionedUntilDay: nextSanctionedUntil,
+    },
   };
+  if (brokePax) {
+    next = shiftUnderworldRep(
+      next,
+      COUNCIL_V2_CONFIG.paxMafiosaBreakInfamy,
+      `خرق هدنة المجلس العليا بتصفية مقر ${don.nameAr}`,
+      `Broke Pax Mafiosa Ceasefire by eliminating ${don.nameEn}'s stronghold`
+    );
+  } else if (brokeGrace) {
+    next = shiftUnderworldRep(
+      next,
+      WARFARE_CONFIG.graceBreakInfamyPenalty,
+      `خرق حصانة الدم بتصفية مقر ${don.nameAr}`,
+      `Violated Blood Law Grace by eliminating ${don.nameEn}'s stronghold`
+    );
+  } else if (hasJustCause) {
+    next = shiftUnderworldRep(
+      next,
+      WARFARE_CONFIG.justifiedRetaliationHonor,
+      `تصفية شريفة ومشروعة لمقر ${don.nameAr}`,
+      `Justified stronghold elimination of ${don.nameEn}`
+    );
+  } else {
+    next = shiftUnderworldRep(
+      next,
+      -180,
+      `تصفية دموية غير مبررة لمقر ${don.nameAr}`,
+      `Unprovoked stronghold assassination of ${don.nameEn}`
+    );
+  }
   next = awardReputation(
     next,
     150,
@@ -891,9 +1062,12 @@ export function negotiateWarTruce(
   const wf = normalizeWarfareState(state.warfare);
   if (!isAtWar(wf, actorId, rivalId, state.day)) return state;
   const rival = state.rivals.find((r) => r.id === rivalId);
-  const cost = Math.max(
-    WARFARE_CONFIG.truceBaseCost,
-    Math.min(75_000, Math.round((rival?.netWorth ?? 50_000) * 0.12))
+  const truceMult = DIFFICULTY_CONFIGS[state.difficulty || 'medium'].bribeCostMult;
+  const cost = Math.round(
+    Math.max(
+      WARFARE_CONFIG.truceBaseCost,
+      Math.min(75_000, Math.round((rival?.netWorth ?? 50_000) * 0.12))
+    ) * truceMult
   );
   const paid = spendWarFunds(state, cost);
   if (!paid) return state;
@@ -1081,10 +1255,11 @@ export function processDailyWarfareTick(
   const playerFp = getActiveFirepower(cur);
   const curWf = normalizeWarfareState(cur.warfare);
 
+  const warAgg = DIFFICULTY_CONFIGS[cur.difficulty || 'medium'].warAggressionMult;
   if (!curWf.pendingUltimatum && playerNw >= 180_000 && !isLayingLow(cur)) {
     const rInit = nextRand(rng);
     rng = rInit.nextState;
-    if (rInit.value < 0.08) {
+    if (rInit.value < Math.min(0.22, 0.08 * warAgg)) {
       const curWorld = normalizeSyndicateWorldState(cur.syndicateWorld, cur.rivals, cur.difficulty);
       const aggressiveCandidate = Object.values(curWorld.dons).find(
         (d) =>
@@ -1133,7 +1308,7 @@ export function processDailyWarfareTick(
     const enemyDon = curWorld.dons[enemyId];
     const rStrike = nextRand(rng);
     rng = rStrike.nextState;
-    if (enemyDon && (enemyDon.disruptedDaysLeft ?? 0) <= 0 && rStrike.value < 0.25) {
+    if (enemyDon && (enemyDon.disruptedDaysLeft ?? 0) <= 0 && rStrike.value < Math.min(0.45, 0.25 * warAgg)) {
       // Enemy targets weakest garrisoned active player facility
       const vulnerable = [...cur.assets]
         .filter((a) => a.sealedDaysLeft <= 0 && !a.mothballed)
@@ -1195,5 +1370,5 @@ export function processDailyWarfareTick(
     }
   }
 
-  return cur;
+  return { ...cur, prngState: rng };
 }

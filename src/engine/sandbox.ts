@@ -19,6 +19,7 @@ import {
 import {
   AssetTypeId,
   CombatRankId,
+  GameMode,
   GameState,
   LawAgencyId,
   LegalCase,
@@ -39,6 +40,9 @@ import {
 } from './combat';
 import { getAssetDailyOpEx, getAssetMaxStorage, normalizeProductionAssets } from './assets';
 import { ELECTION_WINDOW_SECONDS } from './council';
+import { clampLegitimacy } from './councilDecrees';
+import { applyMarketShareGain } from './monopoly';
+import { normalizeWarfareState } from './warfare';
 import { HEAT_OPS_CONFIG, getEffectiveGoDarkDailyCool, getPlayerHeatFloor, isLayingLow, normalizeHeatOpsState } from './heatOps';
 import {
   UNIDENTIFIED_WP_CAP,
@@ -136,6 +140,11 @@ export type SandboxAction =
   | { kind: 'spawn_kompromat'; agency: LawAgencyId; tier: LeverageTier }
   | { kind: 'set_underworld_rep'; score: number; clearCooldowns?: boolean }
   | { kind: 'refresh_bulk_tenders' }
+  | { kind: 'set_game_mode'; gameMode: GameMode }
+  | { kind: 'boost_local_monopoly'; commodityId?: string; delta?: number }
+  | { kind: 'set_council_legitimacy'; legitimacy: number }
+  | { kind: 'spawn_war_ultimatum' }
+  | { kind: 'clear_warfare_cooldowns' }
   | { kind: 'apply_preset'; presetId: SandboxPresetId }
   | { kind: 'load_snapshot'; snapshot: GameState };
 
@@ -182,9 +191,7 @@ export function computeMathXRay(state: GameState, actorId: string = 'player'): M
   const hideoutUpkeep = layingLow ? HEAT_OPS_CONFIG.goDarkDailyUpkeep : 0;
 
   const dailyUpkeepTotal =
-    front.dailyUpkeep +
-    cargo.dailyUpkeep +
-    gangWages +
+    Math.round((front.dailyUpkeep + cargo.dailyUpkeep + gangWages) * diff.upkeepMult) +
     hideoutUpkeep +
     assetOpEx +
     stashUpkeep;
@@ -196,16 +203,13 @@ export function computeMathXRay(state: GameState, actorId: string = 'player'): M
 
   const cityHeatBonus = CITY_MAP[state.cityId]?.traits?.heatDecayBonus ?? 0;
   const goDarkCool = layingLow ? getEffectiveGoDarkDailyCool(state) : 0;
-  const dailyHeatDecay = Number(
-    (
-      2.0 +
-      front.heatDecayBonus +
-      (state.gang.hasLawyer ? 1.5 : 0) +
-      (state.council.godfatherId === actorId ? 1.2 : 0) +
-      goDarkCool +
-      cityHeatBonus
-    ).toFixed(1)
-  );
+  const bonusCool =
+    front.heatDecayBonus +
+    (state.gang.hasLawyer ? 1.5 : 0) +
+    (state.council.godfatherId === actorId ? 1.2 : 0) +
+    cityHeatBonus +
+    goDarkCool;
+  const dailyHeatDecay = Number((2.0 + bonusCool * diff.heatCoolMult).toFixed(1));
 
   const activeFirepower = getActiveFirepower(state);
   let tonightRaidProbPct = 0;
@@ -213,8 +217,9 @@ export function computeMathXRay(state: GameState, actorId: string = 'player'): M
   const hasRaidImmunity =
     state.day < (state.raidImmunityUntilDay ?? 0) ||
     (!isFbiThreat && state.day < (state.policeRaidImmunityUntilDay ?? 0));
-  if (state.heat >= 55 && !hasRaidImmunity) {
-    const baseProb = state.heat >= 85 ? 0.36 : state.heat >= 70 ? 0.22 : 0.13;
+  if (state.heat >= diff.raidHeatThreshold && !hasRaidImmunity) {
+    const baseProb =
+      state.heat >= 85 ? 0.36 : state.heat >= 70 ? 0.22 : state.heat >= 55 ? 0.13 : 0.08;
     const deterrenceMult = isFbiThreat ? 1 : 1 - getActiveRaidDeterrence(activeFirepower);
     const moleSupp = getAgencySuppression(state, isFbiThreat ? 'fbi' : 'local_pd');
     const rawProb = Math.min(
@@ -430,7 +435,7 @@ export function applySandboxAction(
 
     case 'remove_cargo': {
       const owned = state.inventory[action.commodityId];
-      const dec = Math.max(0, Math.round(action.qty));
+      const dec = Number.isFinite(action.qty) ? Math.max(0, Math.round(action.qty)) : 0;
       if (!owned || dec <= 0) return state;
       const nextQty = owned.qty - dec;
       const nextInv = { ...state.inventory };
@@ -533,7 +538,8 @@ export function applySandboxAction(
       const entry = state.prices[action.commodityId];
       if (!entry) return state;
       let nextThirst = state.thirst || {};
-      if (action.thirst !== undefined) {
+      // P3-01 Security: Strictly validate numeric bounds so malformed client payloads can NEVER poison shared market with NaN!
+      if (typeof action.thirst === 'number' && Number.isFinite(action.thirst)) {
         const cur = nextThirst[state.cityId]?.[action.commodityId] ?? 0;
         nextThirst = adjustCityThirst(
           nextThirst,
@@ -543,7 +549,7 @@ export function applySandboxAction(
         );
       }
       let nextSat = state.saturation;
-      if (action.saturation !== undefined) {
+      if (typeof action.saturation === 'number' && Number.isFinite(action.saturation)) {
         nextSat = {
           ...nextSat,
           [state.cityId]: {
@@ -565,7 +571,13 @@ export function applySandboxAction(
         state.reputation?.rank ?? 1
       );
       const updatedEntry = pRes.prices[action.commodityId];
-      if (updatedEntry && action.status) {
+      if (
+        updatedEntry &&
+        (action.status === 'normal' ||
+          action.status === 'surplus' ||
+          action.status === 'shortage' ||
+          action.status === 'crackdown')
+      ) {
         updatedEntry.status = action.status;
         if (action.status === 'crackdown') updatedEntry.stock = 0;
         else if (action.status === 'surplus') {
@@ -706,6 +718,8 @@ export function applySandboxAction(
     case 'spawn_asset': {
       const bp = ASSET_BLUEPRINT_MAP[action.typeId];
       if (!bp) return state;
+      // P3-01 Security: Cap sandbox facilities at 12 to prevent JSONB memory DoS on multiplayer server
+      if ((state.assets || []).length >= 12) return state;
       const tier = Math.max(1, Math.min(4, Math.round(action.tier || 1)));
       const tierCfg = ASSET_TIERS[tier - 1];
       const cityId =
@@ -767,6 +781,7 @@ export function applySandboxAction(
     }
 
     case 'heat_assets': {
+      if (typeof action.assetHeat !== 'number' || !Number.isFinite(action.assetHeat)) return state;
       const val = Math.max(0, Math.min(100, Math.round(action.assetHeat)));
       return {
         ...state,
@@ -775,7 +790,7 @@ export function applySandboxAction(
     }
 
     case 'adjust_assets_heat': {
-      const delta = Math.round(action.delta || 0);
+      const delta = typeof action.delta === 'number' && Number.isFinite(action.delta) ? Math.round(action.delta) : 0;
       return {
         ...state,
         assets: (state.assets || []).map((a) => ({
@@ -869,6 +884,14 @@ export function applySandboxAction(
     }
 
     case 'spawn_kompromat': {
+      if (
+        action.agency !== 'local_pd' &&
+        action.agency !== 'customs_dea' &&
+        action.agency !== 'fbi' &&
+        action.agency !== 'interpol'
+      ) {
+        return state;
+      }
       const cur = normalizeWantedState(state.wanted);
       const tier: LeverageTier = action.tier === 3 ? 3 : action.tier === 2 ? 2 : 1;
       const file = {
@@ -908,6 +931,90 @@ export function applySandboxAction(
 
     case 'refresh_bulk_tenders': {
       return refreshBulkTenders(state, true);
+    }
+
+    case 'set_game_mode': {
+      return appendLog(
+        {
+          ...state,
+          gameMode: action.gameMode === 'domination' ? 'domination' : 'tycoon',
+        },
+        'info',
+        `[Sandbox] تم تبديل نمط اللعب إلى: ${action.gameMode === 'domination' ? 'حروب الكارتيلات' : 'Tycoon'}.`,
+        `[Sandbox] Switched Game Mode to: ${action.gameMode === 'domination' ? 'Cartel War' : 'Tycoon'}.`
+      );
+    }
+
+    case 'boost_local_monopoly': {
+      const cid = action.commodityId && COMMODITY_MAP[action.commodityId] ? action.commodityId : 'cocaine';
+      const delta = Math.max(5, Math.min(100, Number(action.delta) || 40));
+      const nextMc = applyMarketShareGain(state.marketControl, state.cityId, cid, 'player', delta);
+      return appendLog(
+        { ...state, marketControl: nextMc },
+        'info',
+        `[Sandbox] رفع الحصة السوقية (+${delta}%) لـ ${COMMODITY_MAP[cid]?.nameAr || cid} في ${CITY_MAP[state.cityId]?.nameAr || state.cityId}.`,
+        `[Sandbox] Boosted Market Share (+${delta}%) for ${COMMODITY_MAP[cid]?.nameEn || cid} in ${CITY_MAP[state.cityId]?.nameEn || state.cityId}.`
+      );
+    }
+
+    case 'set_council_legitimacy': {
+      const nextLeg = clampLegitimacy(Number(action.legitimacy) || 0);
+      return appendLog(
+        {
+          ...state,
+          council: { ...state.council, legitimacy: nextLeg },
+        },
+        'info',
+        `[Sandbox] تم ضبط شرعية العرّاب إلى ${nextLeg}%.`,
+        `[Sandbox] Set Council Legitimacy to ${nextLeg}%.`
+      );
+    }
+
+    case 'spawn_war_ultimatum': {
+      const firstDon = state.rivals[0];
+      if (!firstDon) return state;
+      const wf = normalizeWarfareState(state.warfare);
+      return appendLog(
+        {
+          ...state,
+          gameMode: 'domination',
+          warfare: {
+            ...wf,
+            pendingUltimatum: {
+              id: `sb-ult-${firstDon.id}-${state.day}`,
+              fromRivalId: firstDon.id,
+              fromNameAr: firstDon.nameAr,
+              fromNameEn: firstDon.nameEn,
+              cityId: firstDon.homeCityId || firstDon.cityId,
+              demandCash: 25_000,
+              issuedDay: state.day,
+              deadlineDay: state.day + 2,
+              reasonAr: '[Sandbox] إنذار اختبار حربي فوري.',
+              reasonEn: '[Sandbox] Instant test war ultimatum.',
+            },
+          },
+        },
+        'danger',
+        `[Sandbox] تم إطلاق إنذار حرب من ${firstDon.nameAr}.`,
+        `[Sandbox] Spawned War Ultimatum from ${firstDon.nameEn}.`
+      );
+    }
+
+    case 'clear_warfare_cooldowns': {
+      const wf = normalizeWarfareState(state.warfare);
+      return appendLog(
+        {
+          ...state,
+          warfare: {
+            ...wf,
+            raidCooldownUntil: 1,
+            sanctionedUntilDay: 0,
+          },
+        },
+        'info',
+        '[Sandbox] تم تصفير انتظار الغارات وعقوبة المجلس.',
+        '[Sandbox] Cleared Cartel Raid cooldown & Commission Sanction.'
+      );
     }
 
     case 'apply_preset': {

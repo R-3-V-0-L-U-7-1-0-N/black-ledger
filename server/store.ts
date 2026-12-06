@@ -15,6 +15,7 @@ const LOCAL_STORE_PATH =
   process.env.ROOM_STORE_PATH?.trim() ||
   path.resolve(process.cwd(), 'server', '.rooms-store.json');
 const SAVE_DEBOUNCE_MS = 1200;
+const SAVE_MAX_WAIT_MS = 10_000;
 const STALE_ROOM_HOURS = 24;
 
 export function createRoomStore(): RoomStore {
@@ -24,6 +25,7 @@ export function createRoomStore(): RoomStore {
   let pool: Pool | null = null;
   const pendingTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const pendingPayloads = new Map<string, unknown>();
+  const pendingFirstAt = new Map<string, number>();
   const roomQueues = new Map<string, Promise<void>>();
   const deletedRooms = new Set<string>();
   let localCache: Record<string, unknown> = {};
@@ -149,11 +151,16 @@ export function createRoomStore(): RoomStore {
     scheduleSave(code: string, data: unknown): void {
       deletedRooms.delete(code);
       pendingPayloads.set(code, data);
+      const now = Date.now();
+      const firstAt = pendingFirstAt.get(code) ?? now;
+      if (!pendingFirstAt.has(code)) pendingFirstAt.set(code, now);
+
       const existing = pendingTimers.get(code);
       if (existing) clearTimeout(existing);
 
-      const timer = setTimeout(() => {
+      const flushCode = () => {
         pendingTimers.delete(code);
+        pendingFirstAt.delete(code);
         const latest = pendingPayloads.get(code);
         pendingPayloads.delete(code);
         if (latest !== undefined && !deletedRooms.has(code)) {
@@ -161,7 +168,16 @@ export function createRoomStore(): RoomStore {
             console.error(`[Store] Failed to persist room ${code}:`, err);
           });
         }
-      }, SAVE_DEBOUNCE_MS);
+      };
+
+      // P3-08 Anti-Starvation: Force persistence once SAVE_MAX_WAIT_MS elapses even under continuous room traffic!
+      if (now - firstAt >= SAVE_MAX_WAIT_MS) {
+        flushCode();
+        return;
+      }
+
+      const delay = Math.min(SAVE_DEBOUNCE_MS, Math.max(10, SAVE_MAX_WAIT_MS - (now - firstAt)));
+      const timer = setTimeout(flushCode, delay);
       pendingTimers.set(code, timer);
     },
 
@@ -173,6 +189,7 @@ export function createRoomStore(): RoomStore {
         pendingTimers.delete(code);
       }
       pendingPayloads.delete(code);
+      pendingFirstAt.delete(code);
 
       await enqueueRoomOp(code, async () => {
         if (pool) {
@@ -188,13 +205,16 @@ export function createRoomStore(): RoomStore {
       for (const [code, timer] of pendingTimers.entries()) {
         clearTimeout(timer);
         pendingTimers.delete(code);
+        pendingFirstAt.delete(code);
         const payload = pendingPayloads.get(code);
         pendingPayloads.delete(code);
         if (payload !== undefined && !deletedRooms.has(code)) {
           void enqueueRoomOp(code, () => writeRoomNow(code, payload));
         }
       }
-      await Promise.allSettled([localWriteQueue, ...Array.from(roomQueues.values())]);
+      // P3-08 Fix: Await all per-room queues FIRST (which may schedule localWriteQueue), then await final localWriteQueue!
+      await Promise.allSettled(Array.from(roomQueues.values()));
+      await localWriteQueue.catch(() => {});
       if (pool) {
         await pool.end().catch(() => {});
       }

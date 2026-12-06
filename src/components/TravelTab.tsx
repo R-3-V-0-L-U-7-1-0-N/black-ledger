@@ -25,6 +25,7 @@ import {
   isCrossBorderRoute,
 } from '../engine/market';
 import { isLayingLow } from '../engine/heatOps';
+import { getCouncilCustomsModifiers } from '../engine/councilDecrees';
 import { isWantedNoFlyActive } from '../engine/wanted';
 import {
   estimateCargoPayoutInCity,
@@ -367,6 +368,7 @@ export const TravelTab: React.FC<Props> = ({
                   !isCrisis && !isHere && !lockedByWealth && !noFlyBlocked && canAfford;
 
                 const cityEv = getActiveCityEvent(activeEvents, city.id);
+                const corridorActive = getCouncilCustomsModifiers(state.council, state.cityId, city.id, state.day).corridorActive;
                 const cargoPreview =
                   !isHere && cargoUsed > 0
                     ? estimateCargoPayoutInCity(state, city.id, totalFare)
@@ -405,9 +407,15 @@ export const TravelTab: React.FC<Props> = ({
                         </span>
                       </div>
 
-                      {/* Trait Badge + Active Global Event Pill */}
-                      {(city.traits || cityEv) && (
+                      {/* Trait Badge + Active Global Event Pill + Council Customs Corridor */}
+                      {(city.traits || cityEv || corridorActive) && (
                         <div className="flex flex-wrap items-center gap-1.5">
+                          {corridorActive && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-teal-950/70 border border-teal-500/50 text-teal-200 px-2 py-0.5 rounded-md">
+                              <ShieldCheck className="w-3 h-3 shrink-0" />
+                              {isAr ? 'ممر العرّاب (-30% جمارك)' : 'Council Corridor (-30% Customs)'}
+                            </span>
+                          )}
                           {city.traits && (
                             <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-sky-950/60 border border-sky-500/40 text-sky-200 px-2 py-0.5 rounded-md">
                               {isAr ? city.traits.badgeAr : city.traits.badgeEn}

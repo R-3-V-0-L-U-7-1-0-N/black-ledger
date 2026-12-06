@@ -118,7 +118,8 @@ export const CouncilTab: React.FC<Props> = ({
 }) => {
   const isAr = lang === 'ar';
   const [view, setView] = useState<MafiaView>('overview');
-  const [targetId, setTargetId] = useState(state.rivals[0]?.id || 'marco');
+  const [targetId, setTargetId] = useState(state.rivals[0]?.id || '');
+  const effectiveTargetId = state.rivals.some((r) => r.id === targetId) ? targetId : (state.rivals[0]?.id || '');
   const [decreeCityId, setDecreeCityId] = useState(state.cityId || 'miami');
   const [decreeCommId, setDecreeCommId] = useState('cocaine');
   const [decreeCategory, setDecreeCategory] = useState<CommodityCategory>('stimulants');
@@ -198,6 +199,11 @@ export const CouncilTab: React.FC<Props> = ({
   const councilLegit = getCouncilLegitimacy(state.council);
   const activeDecrees = getActiveCouncilDecrees(state.council, state.day);
   const atDecreeCap = activeDecrees.length >= COUNCIL_V2_CONFIG.maxActiveDecrees;
+  const activeVassalCount = [
+    ...Object.values(synWorld.dons),
+    ...Object.values(synWorld.risingCrews),
+  ].filter((a) => a.sponsorId === myActorId).length;
+  const atVassalCap = activeVassalCount >= SPONSORSHIP_CONFIG.maxActiveVassals;
 
   const showFamilies = view === 'overview' || view === 'families';
   const showRising = view === 'overview' || view === 'rising';
@@ -738,7 +744,7 @@ export const CouncilTab: React.FC<Props> = ({
               </button>
 
               <button
-                disabled={isBlocked || !isGodfather || cooldownLeft > 0 || totalCash < 8000}
+                disabled={isBlocked || !isGodfather || cooldownLeft > 0 || totalWithChecking < 8000}
                 onClick={() => onDecree('bribe_precinct')}
                 className="bg-zinc-900/70 hover:bg-zinc-900 disabled:opacity-35 border border-white/[0.07] rounded-xl p-3 text-start cursor-pointer transition space-y-1"
               >
@@ -775,7 +781,7 @@ export const CouncilTab: React.FC<Props> = ({
                 </div>
                 <div className="flex gap-1.5">
                   <select
-                    value={targetId}
+                    value={effectiveTargetId}
                     onChange={(e) => setTargetId(e.target.value)}
                     className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-200 text-[11px]"
                   >
@@ -786,8 +792,8 @@ export const CouncilTab: React.FC<Props> = ({
                     ))}
                   </select>
                   <button
-                    disabled={isBlocked || !isGodfather || cooldownLeft > 0 || totalCash < 10000}
-                    onClick={() => onDecree('fbi_tipoff', targetId)}
+                    disabled={isBlocked || !isGodfather || cooldownLeft > 0 || totalWithChecking < 10000 || !effectiveTargetId}
+                    onClick={() => onDecree('fbi_tipoff', effectiveTargetId)}
                     className="bg-rose-600 hover:bg-rose-500 disabled:opacity-35 text-white px-3 py-1 rounded-lg font-bold cursor-pointer"
                   >
                     {isAr ? 'اضرب' : 'Strike'}
@@ -847,7 +853,7 @@ export const CouncilTab: React.FC<Props> = ({
                       </select>
                       <button
                         type="button"
-                        disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalCash < 12000}
+                        disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalWithChecking < 12000}
                         onClick={() =>
                           onExpandedDecree('market_embargo', {
                             cityId: decreeCityId,
@@ -883,7 +889,7 @@ export const CouncilTab: React.FC<Props> = ({
                       </select>
                       <button
                         type="button"
-                        disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalCash < 10000}
+                        disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalWithChecking < 10000}
                         onClick={() => onExpandedDecree('price_floor', { category: decreeCategory })}
                         className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white px-2.5 py-1 rounded-lg font-bold text-[10px] cursor-pointer"
                       >
@@ -895,7 +901,7 @@ export const CouncilTab: React.FC<Props> = ({
                   {/* 7. Precursor Quota Redirect */}
                   <button
                     type="button"
-                    disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalCash < 9000}
+                    disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalWithChecking < 9000}
                     onClick={() => onExpandedDecree('precursor_quota', {})}
                     className="bg-zinc-900/70 hover:bg-zinc-900 disabled:opacity-35 border border-white/[0.07] rounded-xl p-3 text-start cursor-pointer transition space-y-1"
                   >
@@ -931,7 +937,7 @@ export const CouncilTab: React.FC<Props> = ({
                       </select>
                       <button
                         type="button"
-                        disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalCash < 14000}
+                        disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalWithChecking < 14000}
                         onClick={() => onExpandedDecree('customs_corridor', { cityId: decreeCityId })}
                         className="bg-sky-600 hover:bg-sky-500 disabled:opacity-35 text-white px-2.5 py-1 rounded-lg font-bold text-[10px] cursor-pointer"
                       >
@@ -945,7 +951,7 @@ export const CouncilTab: React.FC<Props> = ({
                     <>
                       <button
                         type="button"
-                        disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalCash < 8000}
+                        disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalWithChecking < 8000}
                         onClick={() => onExpandedDecree('pax_mafiosa', {})}
                         className="bg-emerald-950/35 hover:bg-emerald-950/55 disabled:opacity-35 border border-emerald-500/35 rounded-xl p-3 text-start cursor-pointer transition space-y-1"
                       >
@@ -968,7 +974,7 @@ export const CouncilTab: React.FC<Props> = ({
                         </div>
                         <div className="flex gap-1.5">
                           <select
-                            value={targetId}
+                            value={effectiveTargetId}
                             onChange={(e) => setTargetId(e.target.value)}
                             className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-200 text-[10px]"
                           >
@@ -980,8 +986,8 @@ export const CouncilTab: React.FC<Props> = ({
                           </select>
                           <button
                             type="button"
-                            disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalCash < 12000}
-                            onClick={() => onExpandedDecree('council_sanction', { targetRivalId: targetId })}
+                            disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalWithChecking < 12000 || !effectiveTargetId}
+                            onClick={() => onExpandedDecree('council_sanction', { targetRivalId: effectiveTargetId })}
                             className="bg-rose-600 hover:bg-rose-500 disabled:opacity-35 text-white px-2.5 py-1 rounded-lg font-bold text-[10px] cursor-pointer"
                           >
                             {isAr ? 'معاقبة' : 'Sanction'}
@@ -1055,7 +1061,9 @@ export const CouncilTab: React.FC<Props> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-black text-sm text-zinc-100 flex items-center gap-1.5">
               <Users className="w-4 h-4 text-amber-400" />
-              {isAr ? 'عائلات المافيا السبع والدبلوماسية' : 'The 7 Mafia Families & Diplomacy'}
+              {isAr
+                ? `دونات المجلس والدبلوماسية (${state.rivals.length})`
+                : `Commission Dons & Diplomacy (${state.rivals.length})`}
             </h3>
             <span className="text-[11px] font-mono text-zinc-400">
               {familyCdLeft > 0
@@ -1153,6 +1161,32 @@ export const CouncilTab: React.FC<Props> = ({
                             : `Loy ${donActor.sponsorLoyalty ?? 70}% • Amb ${donActor.ambition ?? 20}%`}
                         </span>
                       )}
+                    </div>
+                  )}
+
+                  {/* Audit Bug #9 Fix: Vassal Don tribute adjustment controls */}
+                  {isMyVassal && donActor && onSetVassalTribute && (
+                    <div className="flex items-center gap-1.5 bg-emerald-950/25 border border-emerald-500/25 rounded-lg px-2 py-1.5">
+                      <span className="text-[10px] text-emerald-200 font-semibold">
+                        {isAr ? 'إتاوة التابع:' : 'Vassal Tribute:'}
+                      </span>
+                      {SPONSORSHIP_CONFIG.tributeRates.map((rate) => {
+                        const active = Math.abs((donActor.tributeRate ?? 0.12) - rate) < 0.01;
+                        return (
+                          <button
+                            key={rate}
+                            type="button"
+                            onClick={() => onSetVassalTribute(donActor.id, rate)}
+                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border cursor-pointer ${
+                              active
+                                ? 'bg-emerald-600 text-white border-emerald-400'
+                                : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:border-zinc-600'
+                            }`}
+                          >
+                            {Math.round(rate * 100)}%
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
 
@@ -1375,7 +1409,19 @@ export const CouncilTab: React.FC<Props> = ({
                                 {activeSites.length === 0 && onStrongholdEliminate && (
                                   <button
                                     type="button"
-                                    disabled={isBlocked || layingLow || enforcersCount < 3}
+                                    disabled={
+                                      isBlocked ||
+                                      layingLow ||
+                                      enforcersCount < 3 ||
+                                      !canRaidFacilityLocally(state, donActor.homeCityId)
+                                    }
+                                    title={
+                                      !canRaidFacilityLocally(state, donActor.homeCityId)
+                                        ? isAr
+                                          ? `يتطلب التواجد في ${CITY_MAP[donActor.homeCityId]?.nameAr || donActor.homeCityId} أو مخزن سري محلي`
+                                          : `Travel to ${CITY_MAP[donActor.homeCityId]?.nameEn || donActor.homeCityId} or own a local Stash House`
+                                        : ''
+                                    }
                                     onClick={() => onStrongholdEliminate(r.id)}
                                     className="flex-1 min-h-[30px] px-2 py-1 rounded bg-rose-700 hover:bg-rose-600 disabled:opacity-30 text-white font-bold text-[10px] cursor-pointer"
                                   >
@@ -1491,6 +1537,7 @@ export const CouncilTab: React.FC<Props> = ({
                   !isBlocked &&
                   !layingLow &&
                   !crew.sponsorId &&
+                  !atVassalCap &&
                   totalWithChecking >= SPONSORSHIP_CONFIG.sponsorCost;
                 const rebelDanger =
                   isSponsoredByMe &&
@@ -1625,7 +1672,11 @@ export const CouncilTab: React.FC<Props> = ({
                             className="w-full min-h-[34px] flex items-center justify-center gap-1.5 bg-emerald-600/20 hover:bg-emerald-600/35 disabled:opacity-35 text-emerald-200 border border-emerald-500/40 px-3 py-1.5 rounded-lg font-bold text-[11px] cursor-pointer"
                           >
                             <Handshake className="w-3.5 h-3.5" />
-                            {isAr
+                            {atVassalCap
+                              ? isAr
+                                ? `الحد الأقصى للتابعين (${SPONSORSHIP_CONFIG.maxActiveVassals}/${SPONSORSHIP_CONFIG.maxActiveVassals})`
+                                : `Max Vassals (${SPONSORSHIP_CONFIG.maxActiveVassals}/${SPONSORSHIP_CONFIG.maxActiveVassals})`
+                              : isAr
                               ? `رعاية وتبنّي ($${SPONSORSHIP_CONFIG.sponsorCost.toLocaleString()})`
                               : `Sponsor Crew ($${SPONSORSHIP_CONFIG.sponsorCost.toLocaleString()})`}
                           </button>

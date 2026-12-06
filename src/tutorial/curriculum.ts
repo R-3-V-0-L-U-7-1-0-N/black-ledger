@@ -761,7 +761,7 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         id: 'sov-4-city-policy',
         chapterId: 'sovereign',
         mode: 'action',
-        target: 'market-cartel-policy',
+        target: 'market-subtab-stash',
         requiredTab: 'market',
         titleAr: '4. سياسة المدينة والاحتكار وقفل البدائل',
         titleEn: '4. Per-City Cartel Policy, Monopoly & Category Lock',

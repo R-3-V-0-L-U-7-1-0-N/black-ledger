@@ -1,6 +1,7 @@
 import { CITY_MAP } from '../data/cities';
 import { COMMODITY_MAP, getEffectiveItemMarketCap } from '../data/commodities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
+import { buildVictoryPresetConfig } from '../data/modes';
 import {
   AMMO_DEPOT_UPGRADES,
   ARMORY_UPGRADES,
@@ -37,6 +38,7 @@ import {
 } from '../data/assets';
 import {
   CombatRankId,
+  CustomVictoryConfig,
   DifficultyLevel,
   DurationMode,
   GameMode,
@@ -175,7 +177,8 @@ export function createInitialState(
   seed: number = Math.floor(Date.now() % 1000000),
   difficulty: DifficultyLevel = 'medium',
   gameMode: GameMode = 'tycoon',
-  victoryGoal: VictoryGoalId = 'open'
+  victoryGoal: VictoryGoalId = 'open',
+  customVictory?: CustomVictoryConfig
 ): GameState {
   const cfg = DURATION_CONFIGS[durationMode];
   const diff = DIFFICULTY_CONFIGS[difficulty];
@@ -203,6 +206,10 @@ export function createInitialState(
     difficulty,
     gameMode,
     victoryGoal: gameMode === 'domination' ? 'open' : victoryGoal,
+    customVictory:
+      gameMode === 'domination' || victoryGoal === 'open'
+        ? undefined
+        : customVictory || buildVictoryPresetConfig(victoryGoal, durationMode),
     cityId: 'bronx',
 
     dirtyCash: diff.startDirtyCash,
@@ -386,11 +393,11 @@ export function isBankrupt(
     (sum, sh) => sum + (sh?.dailyUpkeep || 0),
     0
   );
-  const totalUpkeep =
-    front.dailyUpkeep +
-    cargo.dailyUpkeep +
-    getGangDailyWages(state.gang) +
-    stashUpkeep;
+  const scaledFrontCargoGang =
+    Math.round(front.dailyUpkeep * diff.upkeepMult) +
+    Math.round(cargo.dailyUpkeep * diff.upkeepMult) +
+    Math.round(getGangDailyWages(state.gang) * diff.upkeepMult);
+  const totalUpkeep = scaledFrontCargoGang + stashUpkeep;
 
   if (front.passiveIncome > totalUpkeep) return false;
 
@@ -417,11 +424,21 @@ export function isBankrupt(
     if (eff < cheapestBuyPrice) cheapestBuyPrice = eff;
   }
 
+  // P1-09 Fix: Also detect Legendary Financial Zombie when totalLiquid (incl. tiny Checking) cannot buy a single unit OR a travel ticket!
   const netDailyDrain = Math.max(0, totalUpkeep - front.passiveIncome);
+  let cheapestTravel = Infinity;
+  for (const c of Object.values(CITY_MAP)) {
+    if (c.id === state.cityId) continue;
+    if (c.unlockMinNetWorth > 0 && totalLiquid < c.unlockMinNetWorth) continue;
+    if (c.travelCost < cheapestTravel) cheapestTravel = c.travelCost;
+  }
+  const hasOffshoreYield = (state.bank.offshore || 0) > 0;
   if (
     cheapestBuyPrice !== Infinity &&
     totalLiquid < cheapestBuyPrice &&
-    (totalLiquid < 5 || (bankReserve === 0 && netDailyDrain >= pocketCash))
+    (totalLiquid < 5 ||
+      (bankReserve === 0 && netDailyDrain >= pocketCash) ||
+      (!hasOffshoreYield && netDailyDrain >= pocketCash && (totalLiquid < cheapestTravel || totalLiquid < 15)))
   ) {
     return true;
   }
@@ -532,7 +549,8 @@ export function computeTradeHeatGain(params: {
 export function buyCommodity(
   state: GameState,
   commodityId: string,
-  qty: number
+  qty: number,
+  actorId: string = 'player'
 ): GameState {
   const safeQty = Number.isFinite(qty) ? Math.floor(qty) : 0;
   if (safeQty <= 0 || state.activeRaid || state.activeTrial || state.gameOver || state.council?.electionPending || isLayingLow(state)) return state;
@@ -544,8 +562,14 @@ export function buyCommodity(
   const actualQty = Math.min(safeQty, availableStock);
   if (actualQty <= 0) return state;
 
+  // Anti-Exploit (Round 1 P0 #1): Buying from your own Squeezed Monopoly street pays the squeezed street price
   const brokerTax = getEffectiveBrokerTax(state);
-  const effectiveUnitPrice = Math.round(entry.price * (1 + brokerTax));
+  const thirstVal = entry.thirst ?? state.thirst?.[state.cityId]?.[commodityId] ?? 0;
+  const buySqueezeMult = Math.max(
+    1.0,
+    getMonopolyPolicySellMultiplier(state, state.cityId, commodityId, thirstVal, actorId).mult
+  );
+  const effectiveUnitPrice = Math.round(entry.price * buySqueezeMult * (1 + brokerTax));
   const cost = effectiveUnitPrice * actualQty;
 
   const cap = getCargoCapacity(state);
@@ -622,6 +646,10 @@ export function buyCommodity(
           stock: Math.max(0, availableStock - actualQty),
           thirst: Math.round(nextThirst[state.cityId]?.[commodityId] ?? 0),
         },
+      },
+      streetBoughtToday: {
+        ...(state.streetBoughtToday || {}),
+        [commodityId]: (state.streetBoughtToday?.[commodityId] ?? 0) + actualQty,
       },
       saturation: nextSat,
       thirst: nextThirst,
@@ -736,9 +764,9 @@ export function sellCommodity(
     thirstRelief
   );
 
-  // Phase 3: Selling builds organic Market Share (1.75x faster during an Undercut Price War!)
+  // Phase 3 + P1-02 Anti-Exploit: Strictly proportional Market Share (zero 0.5% per-click floor so 1u split-sale spamming cannot mint instant monopolies!)
   const rawShareGain =
-    Math.min(14, Math.max(0.5, (actualQty / Math.max(8, itemDemandCap)) * 12)) *
+    Math.min(14, (actualQty / Math.max(8, itemDemandCap)) * 12) *
     (monEval.policy === 'undercut' ? MONOPOLY_CONFIG.undercutShareMult : 1.0);
   const nextMarketControl = applyMarketShareGain(
     state.marketControl,
@@ -1081,10 +1109,11 @@ export function launderMoney(state: GameState, amount: number): GameState {
   const netClean = Math.round(amt * (1 - front.feeRate));
   const nextLaunderedToday = state.launderedToday + amt;
 
+  const diffSuspMult = DIFFICULTY_CONFIGS[state.difficulty || 'medium'].suspicionMult;
   let suspicionGain = 0;
   if (nextLaunderedToday > effectiveCap) {
     const excessRatio = (nextLaunderedToday - effectiveCap) / Math.max(1, effectiveCap);
-    suspicionGain = Math.round((8 + excessRatio * 28) * citySuspMult);
+    suspicionGain = Math.round((8 + excessRatio * 28) * citySuspMult * diffSuspMult);
   }
 
   let next: GameState = {
@@ -2358,9 +2387,14 @@ export function advanceDays(
     assets: state.assets || [],
     activeTrial: state.activeTrial ?? null,
     gang: normalizeGangState(state.gang),
-    rivals: state.rivals?.length
-      ? state.rivals
-      : createInitialRivals(state.difficulty || 'medium'),
+    // P1-04 Fix: Never resurrect eliminated Commission Dons during Domination Continue Endless!
+    rivals:
+      Array.isArray(state.rivals) &&
+      (state.rivals.length > 0 ||
+        (state.warfare?.eliminatedCount ?? 0) > 0 ||
+        (state.syndicateWorld?.fallenSyndicates?.length ?? 0) > 0)
+        ? state.rivals
+        : createInitialRivals(state.difficulty || 'medium'),
     council: state.council || createInitialCouncil(),
   };
 
@@ -2495,9 +2529,15 @@ export function advanceDays(
     const dayLoyaltyStart = Math.round(current.gang.loyalty);
     const dayRpStart = Math.round(current.reputation?.rp ?? 0);
 
+    const prevUltId = current.warfare?.pendingUltimatum?.id ?? null;
+    const prevPetId = current.syndicateWorld?.pendingPetition?.id ?? null;
+
     current.day += 1;
     current.launderedToday = 0;
     current.bankDepositedToday = 0;
+    current.bankWithdrawnToday = 0;
+    current.offshoreWithdrawnToday = 0;
+    current.streetBoughtToday = {};
     current.hustledToday = false;
     const diff = DIFFICULTY_CONFIGS[current.difficulty || 'medium'];
 
@@ -2560,7 +2600,12 @@ export function advanceDays(
     const cargo = CARGO_UPGRADES[current.cargoLevel];
     const gangWages = getGangDailyWages(current.gang);
 
-    const totalUpkeep = front.dailyUpkeep + cargo.dailyUpkeep + gangWages + hideoutUpkeep;
+    // Difficulty 2.0 + P1-06 Ledger Seal: Scale each core upkeep line identically to ledgerAnalytics.ts so sum(cashFactors) === cashDelta!
+    const scaledFrontUpkeep = Math.round(front.dailyUpkeep * diff.upkeepMult);
+    const scaledCargoUpkeep = Math.round(cargo.dailyUpkeep * diff.upkeepMult);
+    const scaledGangWages = Math.round(gangWages * diff.upkeepMult);
+    const scaledFrontCargoUpkeep = scaledFrontUpkeep + scaledCargoUpkeep;
+    const totalUpkeep = scaledFrontCargoUpkeep + scaledGangWages + hideoutUpkeep;
     current.cleanCash += front.passiveIncome;
 
     // ENG-52: Keep $0 floor + -8 loyalty penalty (no auto-debt), while tracking actual cash paid vs unpaid shortfall
@@ -2685,6 +2730,7 @@ export function advanceDays(
     current.wholesaleListings = ecoRes.wholesaleListings;
     current.thirst = ecoRes.thirst;
     current.saturation = ecoRes.saturation;
+    current.marketControl = ecoRes.marketControl;
     current.prngState = ecoRes.nextPrng;
     current.heat = Math.min(100, Math.round((current.heat + ecoRes.heatDelta) * 10) / 10);
     let unpaidEcoUpkeep = 0;
@@ -2784,8 +2830,9 @@ export function advanceDays(
     const lawyerCool = current.gang.hasLawyer ? 1.5 : 0;
     const godfatherCool = current.council.godfatherId === actorId ? 1.2 : 0;
     const goDarkCool = layingLowToday ? getEffectiveGoDarkDailyCool(current) : 0;
-    const heatDecay =
-      2.0 + front.heatDecayBonus + lawyerCool + godfatherCool + goDarkCool + cityCoolBonus;
+    const bonusCool =
+      front.heatDecayBonus + lawyerCool + godfatherCool + cityCoolBonus + goDarkCool;
+    const heatDecay = Math.round((2.0 + bonusCool * diff.heatCoolMult) * 10) / 10;
     const rawCooledHeat = Math.round((current.heat - heatDecay) * 10) / 10;
     const clampedByHeatFloor = heatFloor > 0 && rawCooledHeat < heatFloor;
     current.heat = Math.max(heatFloor, rawCooledHeat);
@@ -2868,6 +2915,9 @@ export function advanceDays(
 
     // Saturation decay & 7 Rivals (Market Makers) + Godfather Council turn (once per room turn!)
     let councilDirtyCashDelta = 0;
+    let godfatherTributeDelta = 0;
+    let vassalTributeDelta = 0;
+    let monopolySkimDelta = 0;
     let councilHeatDelta = 0;
     if (generateMarketMakers) {
       current.saturation = decayAllSaturation(current.saturation, 1);
@@ -2877,7 +2927,8 @@ export function advanceDays(
       current.saturation = councilRes.nextSaturation;
       current.thirst = councilRes.nextThirst;
       current.prngState = councilRes.nextPrng;
-      councilDirtyCashDelta = councilRes.dirtyCashDelta;
+      godfatherTributeDelta = Math.max(0, councilRes.dirtyCashDelta);
+      councilDirtyCashDelta = godfatherTributeDelta;
       councilHeatDelta = councilRes.heatDelta;
       current.dirtyCash += councilRes.dirtyCashDelta;
       current.heat = Math.min(100, current.heat + councilRes.heatDelta);
@@ -2902,6 +2953,7 @@ export function advanceDays(
       current.syndicateWorld = synTick.nextWorld;
       current.rivals = synTick.nextRivals;
       if (synTick.tributeDirtyCashDelta > 0) {
+        vassalTributeDelta = synTick.tributeDirtyCashDelta;
         councilDirtyCashDelta += synTick.tributeDirtyCashDelta;
         current.dirtyCash += synTick.tributeDirtyCashDelta;
       }
@@ -2913,6 +2965,7 @@ export function advanceDays(
       const monTick = processDailyMonopolyTick(current, actorId);
       current.marketControl = monTick.nextMarketControl;
       if (monTick.streetSkimDirtyCash > 0) {
+        monopolySkimDelta = monTick.streetSkimDirtyCash;
         councilDirtyCashDelta += monTick.streetSkimDirtyCash;
         current.dirtyCash += monTick.streetSkimDirtyCash;
       }
@@ -2970,9 +3023,17 @@ export function advanceDays(
         detAr.push(`دخل واجهة +$${front.passiveIncome.toLocaleString()}`);
         detEn.push(`Front +$${front.passiveIncome.toLocaleString()}`);
       }
-      if (councilDirtyCashDelta > 0) {
-        detAr.push(`إتاوة عرّاب +$${councilDirtyCashDelta.toLocaleString()}`);
-        detEn.push(`Tribute +$${councilDirtyCashDelta.toLocaleString()}`);
+      if (godfatherTributeDelta > 0) {
+        detAr.push(`إتاوة عرّاب +$${godfatherTributeDelta.toLocaleString()}`);
+        detEn.push(`Godfather Tribute +$${godfatherTributeDelta.toLocaleString()}`);
+      }
+      if (vassalTributeDelta > 0) {
+        detAr.push(`إتاوة تابعين +$${vassalTributeDelta.toLocaleString()}`);
+        detEn.push(`Vassal Tribute +$${vassalTributeDelta.toLocaleString()}`);
+      }
+      if (monopolySkimDelta > 0) {
+        detAr.push(`كشط احتكار +$${monopolySkimDelta.toLocaleString()}`);
+        detEn.push(`Monopoly Skim +$${monopolySkimDelta.toLocaleString()}`);
       }
       if (ecoRes.dripRevenueTotal + ecoRes.wholesaleRevenueTotal > 0) {
         const autoRev = ecoRes.dripRevenueTotal + ecoRes.wholesaleRevenueTotal;
@@ -2988,13 +3049,13 @@ export function advanceDays(
         detEn.push(`Bank Yield +$${dayBankYield.toLocaleString()}`);
       }
       if (actualCoreUpkeepPaid > 0) {
-        if (front.dailyUpkeep + cargo.dailyUpkeep > 0) {
-          detAr.push(`واجهة/شحن -$${(front.dailyUpkeep + cargo.dailyUpkeep).toLocaleString()}`);
-          detEn.push(`Front/Cargo -$${(front.dailyUpkeep + cargo.dailyUpkeep).toLocaleString()}`);
+        if (scaledFrontCargoUpkeep > 0) {
+          detAr.push(`واجهة/شحن -$${scaledFrontCargoUpkeep.toLocaleString()}`);
+          detEn.push(`Front/Cargo -$${scaledFrontCargoUpkeep.toLocaleString()}`);
         }
-        if (gangWages > 0) {
-          detAr.push(`رواتب عصابة -$${gangWages.toLocaleString()}`);
-          detEn.push(`Crew Wages -$${gangWages.toLocaleString()}`);
+        if (scaledGangWages > 0) {
+          detAr.push(`رواتب عصابة -$${scaledGangWages.toLocaleString()}`);
+          detEn.push(`Crew Wages -$${scaledGangWages.toLocaleString()}`);
         }
         if (hideoutUpkeep > 0) {
           detAr.push(`اختفاء بالمخبأ -$${hideoutUpkeep.toLocaleString()}`);
@@ -3025,14 +3086,16 @@ export function advanceDays(
 
       const dailyPnlFactors = buildDailyCashFactors({
         frontPassive: front.passiveIncome,
-        councilTribute: Math.max(0, councilDirtyCashDelta),
+        councilTribute: godfatherTributeDelta,
+        vassalTribute: vassalTributeDelta,
+        monopolySkim: monopolySkimDelta,
         dripRevenue: ecoRes.dripRevenueTotal,
         wholesaleRevenue: ecoRes.wholesaleRevenueTotal,
         wholesaleExpiryLiq: ecoRes.wholesaleExpiryLiquidationTotal,
         bankYield: dayBankYield,
         bondDefaultLoss: 0,
-        frontCargoUpkeep: front.dailyUpkeep + cargo.dailyUpkeep,
-        gangWages,
+        frontCargoUpkeep: scaledFrontCargoUpkeep,
+        gangWages: scaledGangWages,
         hideoutUpkeep,
         actualCoreUpkeepPaid,
         assetOpExAndInputs: dayAssetOpEx + dayAssetInputs,
@@ -3103,14 +3166,16 @@ export function advanceDays(
 
       const cashFactors = buildDailyCashFactors({
         frontPassive: front.passiveIncome,
-        councilTribute: Math.max(0, councilDirtyCashDelta),
+        councilTribute: godfatherTributeDelta,
+        vassalTribute: vassalTributeDelta,
+        monopolySkim: monopolySkimDelta,
         dripRevenue: ecoRes.dripRevenueTotal,
         wholesaleRevenue: ecoRes.wholesaleRevenueTotal,
         wholesaleExpiryLiq: ecoRes.wholesaleExpiryLiquidationTotal,
         bankYield: dayBankYield,
         bondDefaultLoss: bankTick.bondDefaultLoss,
-        frontCargoUpkeep: front.dailyUpkeep + cargo.dailyUpkeep,
-        gangWages,
+        frontCargoUpkeep: scaledFrontCargoUpkeep,
+        gangWages: scaledGangWages,
         hideoutUpkeep,
         actualCoreUpkeepPaid,
         assetOpExAndInputs: dayAssetOpEx + dayAssetInputs,
@@ -3290,10 +3355,12 @@ export function advanceDays(
       break;
     }
 
-    if (current.suspicion >= 65) {
+    const auditMinSusp = diff.auditThreshold;
+    const severeAuditSusp = Math.min(95, auditMinSusp + 20);
+    if (current.suspicion >= auditMinSusp) {
       const rAud = nextRand(current.prngState);
       current.prngState = rAud.nextState;
-      const isSevereAudit = current.suspicion >= 85;
+      const isSevereAudit = current.suspicion >= severeAuditSusp;
       const auditProb = isSevereAudit ? 0.45 : 0.25;
       if (rAud.value < auditProb) {
         const prevSusp = current.suspicion;
@@ -3327,7 +3394,7 @@ export function advanceDays(
         const auditHeatBump = isSevereAudit ? 18 : 15;
         current.heat = Math.min(100, current.heat + auditHeatBump);
         taxAuditHeatGain = Math.round((current.heat - prevHeatAud) * 10) / 10;
-        current = addWantedPoints(current, isSevereAudit ? 100 : 75, {
+        current = addWantedPoints(current, Math.round((isSevereAudit ? 100 : 75) * diff.wantedGainMult), {
           identifyOnAdd: false,
           frontCoverApplies: true,
           godfatherApplies: true,
@@ -3379,10 +3446,11 @@ export function advanceDays(
     const hasRaidImmunity =
       current.day < (current.raidImmunityUntilDay ?? 0) ||
       (!isFbiThreat && current.day < (current.policeRaidImmunityUntilDay ?? 0));
-    if (!isInTransitToday && !hasRaidImmunity && raidHeatRef >= 55) {
+    if (!isInTransitToday && !hasRaidImmunity && raidHeatRef >= diff.raidHeatThreshold) {
       const rRaid = nextRand(current.prngState);
       current.prngState = rRaid.nextState;
-      const baseRaidProb = raidHeatRef >= 85 ? 0.36 : raidHeatRef >= 70 ? 0.22 : 0.13;
+      const baseRaidProb =
+        raidHeatRef >= 85 ? 0.36 : raidHeatRef >= 70 ? 0.22 : raidHeatRef >= 55 ? 0.13 : 0.08;
       // Realistic Gang Perk: Street firepower deters Local Police (-40%), NOT Federal FBI Task Forces
       const deterrenceMult = isFbiThreat
         ? 1
@@ -3428,6 +3496,11 @@ export function advanceDays(
     current = checkBankruptcy(current, actorId);
     commitDaySnapshot();
     if (current.gameOver) {
+      break;
+    }
+    const newUltId = current.warfare?.pendingUltimatum?.id ?? null;
+    const newPetId = current.syndicateWorld?.pendingPetition?.id ?? null;
+    if ((newUltId && newUltId !== prevUltId) || (newPetId && newPetId !== prevPetId)) {
       break;
     }
   }

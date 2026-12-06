@@ -24,6 +24,7 @@ import {
   AssetTypeId,
   AutoVoteMode,
   CartelPricingPolicy,
+  CustomVictoryConfig,
   DifficultyLevel,
   DurationMode,
   ExpandedCouncilDecreeKind,
@@ -209,6 +210,9 @@ const LedgerModal = lazy(() =>
 const HeatModal = lazy(() =>
   import('./components/HeatModal').then((m) => ({ default: m.HeatModal }))
 );
+const VictoryGoalModal = lazy(() =>
+  import('./components/VictoryGoalModal').then((m) => ({ default: m.VictoryGoalModal }))
+);
 
 const CodexModal = lazy(() =>
   import('./components/CodexModal').then((m) => ({ default: m.CodexModal }))
@@ -264,6 +268,7 @@ export default function App() {
   const [cargoModalOpen, setCargoModalOpen] = useState(false);
   const [ledgerModalOpen, setLedgerModalOpen] = useState(false);
   const [heatModalOpen, setHeatModalOpen] = useState(false);
+  const [victoryModalOpen, setVictoryModalOpen] = useState(false);
   const [pendingNewGame, setPendingNewGame] = useState<{
     mode: DurationMode;
     diff?: DifficultyLevel;
@@ -421,7 +426,8 @@ export default function App() {
       localState.gameOver ||
       localState.activeRaid ||
       localState.activeTrial ||
-      localState.council?.electionPending
+      localState.council?.electionPending ||
+      Boolean(localState.warfare?.pendingUltimatum)
     ) {
       const stopTimer = window.setTimeout(stopAutoEndDay, 0);
       return () => window.clearTimeout(stopTimer);
@@ -448,6 +454,7 @@ export default function App() {
     localState.activeRaid,
     localState.activeTrial,
     localState.council?.electionPending,
+    localState.warfare?.pendingUltimatum,
     stopAutoEndDay,
     updateAutoDaysRemaining,
   ]);
@@ -731,6 +738,7 @@ export default function App() {
         cargoModalOpen ||
         ledgerModalOpen ||
         heatModalOpen ||
+        victoryModalOpen ||
         Boolean(pendingNewGame) ||
         mpModalOpen ||
         sandboxPanelOpen ||
@@ -770,6 +778,7 @@ export default function App() {
     cargoModalOpen,
     ledgerModalOpen,
     heatModalOpen,
+    victoryModalOpen,
     pendingNewGame,
     mpModalOpen,
     sandboxPanelOpen,
@@ -1019,11 +1028,14 @@ export default function App() {
     startFreshRun(localState.durationMode, localState.difficulty, newGameMode, newGameMode === 'domination' ? 'open' : localState.victoryGoal);
   };
 
-  const handleChangeVictoryGoal = (newGoal: VictoryGoalId) => {
+  const handleApplyVictoryGoal = (newGoal: VictoryGoalId, custom?: CustomVictoryConfig) => {
     if (mpRoom) return;
-    if (newGoal === (localState.victoryGoal || 'open')) return;
-    // Allow freely toggling optional Victory Goal mid-run or on Day 1 without wiping progress!
-    setLocalState((s) => ({ ...s, victoryGoal: newGoal }));
+    SFX.pager();
+    setLocalState((s) => ({
+      ...s,
+      victoryGoal: newGoal,
+      customVictory: newGoal === 'open' ? undefined : custom,
+    }));
   };
 
   const handleLoadSave = (envelope: SaveEnvelope) => {
@@ -1168,6 +1180,10 @@ export default function App() {
     if (dispatchNestedBackEvent()) return true;
 
     // 2. Close App-level modals in top-to-bottom visual priority
+    if (victoryModalOpen) {
+      setVictoryModalOpen(false);
+      return true;
+    }
     if (tutorialHubOpen) {
       setTutorialHubOpen(false);
       return true;
@@ -1275,7 +1291,7 @@ export default function App() {
         onOpenMultiplayer={() => setMpModalOpen(true)}
         onChangeDifficulty={handleChangeDifficulty}
         onChangeGameMode={handleChangeGameMode}
-        onChangeVictoryGoal={handleChangeVictoryGoal}
+        onOpenVictoryModal={() => setVictoryModalOpen(true)}
         onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
         tutorialActive={tutorialChapterId !== null}
         tutorialCompletedCount={tutorialProgress.completedChapterIds.length}
@@ -2240,6 +2256,19 @@ export default function App() {
             lang={lang}
             myActorId={myActorId}
             onClose={closeLedgerModal}
+          />
+        </Suspense>
+      )}
+
+      {victoryModalOpen && !mpRoom && (
+        <Suspense fallback={null}>
+          <VictoryGoalModal
+            open={victoryModalOpen}
+            state={state}
+            lang={lang}
+            myActorId={myActorId}
+            onClose={() => setVictoryModalOpen(false)}
+            onApply={handleApplyVictoryGoal}
           />
         </Suspense>
       )}

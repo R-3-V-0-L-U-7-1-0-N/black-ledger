@@ -1,3 +1,4 @@
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { CARGO_UPGRADES, FRONT_UPGRADES, getGangDailyWages } from '../data/upgrades';
 import { getAssetDailyOpEx } from './assets';
 import { HEAT_OPS_CONFIG, isLayingLow } from './heatOps';
@@ -131,6 +132,8 @@ export function buildTradeSellFactors(params: {
 export function buildDailyCashFactors(params: {
   frontPassive: number;
   councilTribute: number;
+  vassalTribute?: number;
+  monopolySkim?: number;
   dripRevenue: number;
   wholesaleRevenue: number;
   wholesaleExpiryLiq: number;
@@ -155,6 +158,12 @@ export function buildDailyCashFactors(params: {
   }
   if (params.councilTribute > 0) {
     out.push({ code: 'council_tribute', val: params.councilTribute, unit: '$', tone: 'pos' });
+  }
+  if (params.vassalTribute && params.vassalTribute > 0) {
+    out.push({ code: 'vassal_tribute', val: params.vassalTribute, unit: '$', tone: 'pos' });
+  }
+  if (params.monopolySkim && params.monopolySkim > 0) {
+    out.push({ code: 'monopoly_skim', val: params.monopolySkim, unit: '$', tone: 'pos' });
   }
   if (params.dripRevenue > 0) {
     out.push({ code: 'drip_sales', val: params.dripRevenue, unit: '$', tone: 'pos' });
@@ -358,6 +367,8 @@ export interface DayDossier {
   dayRealizedProfit: number;
   crisesCount: number;
   riskFlags: string[];
+  factorsCashSum: number;
+  isReconciled: boolean;
 }
 
 export interface TrajectoryPoint {
@@ -375,6 +386,12 @@ export interface EmpireAnalytics {
   dayDossiers: DayDossier[];
   trajectory: TrajectoryPoint[];
   totalCrises: number;
+  winningSalesCount: number;
+  losingSalesCount: number;
+  tradeWinRatePct: number;
+  avgProfitPerSale: number;
+  totalCashInflow: number;
+  totalCashOutflow: number;
 }
 
 export function computeEmpireAnalytics(
@@ -382,9 +399,13 @@ export function computeEmpireAnalytics(
   actorId: string = 'player'
 ): EmpireAnalytics {
   const ledger = normalizeLedgerState(state.ledger);
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const front = FRONT_UPGRADES[state.frontLevel] || FRONT_UPGRADES[0];
   const cargo = CARGO_UPGRADES[state.cargoLevel] || CARGO_UPGRADES[0];
   const gangWages = getGangDailyWages(state.gang);
+  const scaledFrontUpkeep = Math.round(front.dailyUpkeep * diff.upkeepMult);
+  const scaledCargoUpkeep = Math.round(cargo.dailyUpkeep * diff.upkeepMult);
+  const scaledGangWages = Math.round(gangWages * diff.upkeepMult);
   const stashUpkeep = Object.values(state.stashHouses || {}).reduce(
     (sum, sh) => sum + (sh?.dailyUpkeep || 0),
     0
@@ -393,15 +414,15 @@ export function computeEmpireAnalytics(
   const assetOpEx = layingLow
     ? 0
     : (state.assets || []).reduce(
-        (sum, a) => sum + (a.sealedDaysLeft > 0 ? 0 : getAssetDailyOpEx(a)),
+        (sum, a) => sum + (a.sealedDaysLeft > 0 ? 0 : getAssetDailyOpEx(a, state.assets)),
         0
       );
   const hideoutUpkeep = layingLow ? HEAT_OPS_CONFIG.goDarkDailyUpkeep : 0;
 
   const dailyFixedUpkeep =
-    front.dailyUpkeep +
-    cargo.dailyUpkeep +
-    gangWages +
+    scaledFrontUpkeep +
+    scaledCargoUpkeep +
+    scaledGangWages +
     stashUpkeep +
     assetOpEx +
     hideoutUpkeep;
@@ -414,9 +435,9 @@ export function computeEmpireAnalytics(
   );
 
   const burn: BurnRateAnalysis = {
-    frontUpkeep: front.dailyUpkeep,
-    cargoUpkeep: cargo.dailyUpkeep,
-    gangWages,
+    frontUpkeep: scaledFrontUpkeep,
+    cargoUpkeep: scaledCargoUpkeep,
+    gangWages: scaledGangWages,
     stashUpkeep,
     assetOpEx,
     hideoutUpkeep,
@@ -434,10 +455,19 @@ export function computeEmpireAnalytics(
   const cityMap = new Map<string, CityPerformance>();
   const entriesByDay = new Map<number, LedgerEntry[]>();
   let totalCrises = 0;
+  let winningSalesCount = 0;
+  let losingSalesCount = 0;
+  let salesProfitSum = 0;
+  let totalCashInflow = 0;
+  let totalCashOutflow = 0;
 
   for (const e of ledger.entries) {
     const crisis = isCrisisEntry(e);
     if (crisis) totalCrises += 1;
+    if (e.kind !== 'daily_pnl' && typeof e.cashDelta === 'number' && Number.isFinite(e.cashDelta)) {
+      if (e.cashDelta > 0) totalCashInflow += e.cashDelta;
+      else if (e.cashDelta < 0) totalCashOutflow += Math.abs(e.cashDelta);
+    }
 
     const list = entriesByDay.get(e.day);
     if (list) list.push(e);
@@ -480,7 +510,11 @@ export function computeEmpireAnalytics(
       } else {
         rec.soldQty += qty;
         rec.totalRevenue += Math.max(0, e.cashDelta || 0);
-        rec.realizedProfit += e.profit || 0;
+        const salePnl = e.profit || 0;
+        rec.realizedProfit += salePnl;
+        salesProfitSum += salePnl;
+        if (salePnl > 0) winningSalesCount += 1;
+        else if (salePnl < 0) losingSalesCount += 1;
       }
       commMap.set(e.itemId, rec);
     }
@@ -590,6 +624,12 @@ export function computeEmpireAnalytics(
     }
 
     const cityId = snap?.cityId || entries[0]?.cityId || state.cityId;
+    const factorsCashSum = snap
+      ? (snap.cashFactors || [])
+          .filter((f) => f.code !== 'unpaid_shortfall')
+          .reduce((acc, f) => acc + f.val, 0)
+      : 0;
+    const isReconciled = snap ? Math.abs(factorsCashSum - snap.cashDelta) <= 2 : true;
     return {
       day,
       cityId,
@@ -600,6 +640,8 @@ export function computeEmpireAnalytics(
       dayRealizedProfit,
       crisesCount,
       riskFlags: Array.from(flagSet),
+      factorsCashSum,
+      isReconciled,
     };
   });
 
@@ -635,6 +677,12 @@ export function computeEmpireAnalytics(
     };
   }
 
+  const totalScoredSales = winningSalesCount + losingSalesCount;
+  const tradeWinRatePct =
+    totalScoredSales > 0 ? Math.round((winningSalesCount / totalScoredSales) * 100) : 0;
+  const avgProfitPerSale =
+    totalScoredSales > 0 ? Math.round(salesProfitSum / totalScoredSales) : 0;
+
   return {
     burn,
     commodities,
@@ -642,5 +690,11 @@ export function computeEmpireAnalytics(
     dayDossiers,
     trajectory,
     totalCrises,
+    winningSalesCount,
+    losingSalesCount,
+    tradeWinRatePct,
+    avgProfitPerSale,
+    totalCashInflow,
+    totalCashOutflow,
   };
 }

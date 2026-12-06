@@ -2,6 +2,7 @@ import { ASSET_BLUEPRINT_MAP } from '../data/assets';
 import { SPONSORSHIP_CONFIG } from '../data/syndicates';
 import { getCouncilLegitimacy } from './councilDecrees';
 import { CITY_MAP } from '../data/cities';
+import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { getAssetMaxStorage, isAssetStorageStandby } from './assets';
 import { getAssetPhysicsKind, getPrecursorsPerBatch } from './economy';
 import { GameState } from './types';
@@ -35,9 +36,13 @@ export interface OperationalAlert {
  * - Low Precursors for active chemical labs
  * - Low Gang Loyalty (< 35%) mutiny risk
  */
-export function computeOperationalAlerts(state: GameState): OperationalAlert[] {
+export function computeOperationalAlerts(
+  state: GameState,
+  actorId: string = 'player'
+): OperationalAlert[] {
   if (state.gameOver) return [];
   const alerts: OperationalAlert[] = [];
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
 
   if (state.council?.electionPending) {
     alerts.push({
@@ -51,7 +56,7 @@ export function computeOperationalAlerts(state: GameState): OperationalAlert[] {
     });
   }
 
-  if (state.council?.godfatherId === 'player' && !state.council.electionPending) {
+  if (state.council?.godfatherId === actorId && !state.council.electionPending) {
     const leg = getCouncilLegitimacy(state.council);
     if (leg <= 35) {
       alerts.push({
@@ -80,7 +85,7 @@ export function computeOperationalAlerts(state: GameState): OperationalAlert[] {
   }
 
   const activePlayerWars = (state.warfare?.activeWars || []).filter(
-    (w) => w.expiresDay >= state.day && (w.actorA === 'player' || w.actorB === 'player')
+    (w) => w.expiresDay >= state.day && (w.actorA === actorId || w.actorB === actorId)
   );
   if (activePlayerWars.length > 0) {
     alerts.push({
@@ -110,7 +115,7 @@ export function computeOperationalAlerts(state: GameState): OperationalAlert[] {
   const allVassals = [
     ...Object.values(state.syndicateWorld?.dons || {}),
     ...Object.values(state.syndicateWorld?.risingCrews || {}),
-  ].filter((a) => a.sponsorId === 'player');
+  ].filter((a) => a.sponsorId === actorId);
   for (const v of allVassals) {
     if (
       (v.ambition ?? 0) >= SPONSORSHIP_CONFIG.betrayalWarningAmbition &&
@@ -138,35 +143,37 @@ export function computeOperationalAlerts(state: GameState): OperationalAlert[] {
       detailAr: 'خطر مداهمة فيدرالية مرتفع — استخدم غرفة التمويه أو برّد الحرارة فورًا.',
       detailEn: 'High federal raid risk — open Counter-Surveillance or cool down immediately.',
     });
-  } else if (state.heat >= 55) {
+  } else if (state.heat >= diff.raidHeatThreshold) {
     alerts.push({
       id: 'heat_police',
       severity: 'warn',
       route: 'heat_modal',
-      titleAr: `منطقة مداهمات الشرطة (${Math.round(state.heat)}% Heat)`,
-      titleEn: `Police Raid Zone (${Math.round(state.heat)}% Heat)`,
+      titleAr: `منطقة مداهمات الشرطة (${Math.round(state.heat)}% / عتبة ${diff.raidHeatThreshold}%)`,
+      titleEn: `Police Raid Zone (${Math.round(state.heat)}% / ≥${diff.raidHeatThreshold}%)`,
       detailAr: 'الشرطة تراقب تحركاتك الليلية؛ تجنّب إغراق السوق.',
       detailEn: 'Local police raid checks are active tonight; avoid loud bulk dumps.',
     });
   }
 
-  if (state.suspicion >= 85) {
+  const auditMin = diff.auditThreshold;
+  const severeAudit = Math.min(95, auditMin + 20);
+  if (state.suspicion >= severeAudit) {
     alerts.push({
       id: 'suspicion_severe',
       severity: 'danger',
       route: 'bank',
-      titleAr: `تفتيش فيدرالي وشيك (${Math.round(state.suspicion)}% شك)`,
-      titleEn: `Severe Tax Audit Risk (${Math.round(state.suspicion)}% Suspicion)`,
+      titleAr: `تفتيش فيدرالي وشيك (${Math.round(state.suspicion)}% شك — عتبة ${severeAudit}%)`,
+      titleEn: `Severe Tax Audit Risk (${Math.round(state.suspicion)}% / ≥${severeAudit}%)`,
       detailAr: 'احتمال 45% يوميًا لمصادرة جزء من الكاش النظيف والحساب الجاري (+100 WP).',
       detailEn: '45% daily audit risk seizing Clean Cash & Domestic Checking (+100 WP).',
     });
-  } else if (state.suspicion >= 65) {
+  } else if (state.suspicion >= auditMin) {
     alerts.push({
       id: 'suspicion_warn',
       severity: 'warn',
       route: 'bank',
-      titleAr: `خطر تفتيش ضريبي (${Math.round(state.suspicion)}% شك)`,
-      titleEn: `Tax Audit Risk (${Math.round(state.suspicion)}% Suspicion)`,
+      titleAr: `خطر تفتيش ضريبي (${Math.round(state.suspicion)}% شك — عتبة ${auditMin}%)`,
+      titleEn: `Tax Audit Risk (${Math.round(state.suspicion)}% / ≥${auditMin}%)`,
       detailAr: 'احتمال 25% يوميًا لغرامة من الكاش النظيف والجاري — التزم بالسقف الآمن أو سافر لزيورخ.',
       detailEn: '25% daily audit risk on Clean/Checking — cool down or travel to Zurich (2× cool).',
     });

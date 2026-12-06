@@ -63,7 +63,7 @@ black-ledger/
 │   └── store.ts          # Debounced Neon PostgreSQL room persistence + local file fallback
 ├── src/
 │   ├── engine/           # Deterministic simulation core (wanted, underworld, bulkMarket, market, economy, assets, bank, combat, council, sandbox)
-│   │   └── __tests__/    # 37 Vitest automated engine, red-team & regression suites
+│   │   └── __tests__/    # 45 Vitest automated engine, red-team & regression suites
 │   ├── data/             # Static game tables (cities, commodities, assets, upgrades, difficulties, 16-chapter codex)
 │   ├── hooks/            # useMultiplayer.ts (Socket lifecycle, authToken storage, reconnects)
 │   ├── components/       # Unified Luxury Noir UI (7 main tabs, modals, TopBar, Pager & Live Toast)

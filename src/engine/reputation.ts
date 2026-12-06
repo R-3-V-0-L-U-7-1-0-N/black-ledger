@@ -12,8 +12,6 @@ import { GameState, PagerMessage, ReputationEvent, ReputationState } from './typ
 import { getNetWorth } from './market';
 import { recordLedger } from './ledger';
 
-let rpEventSeq = 0;
-
 function finiteOr(val: unknown, fallback: number): number {
   return typeof val === 'number' && Number.isFinite(val) ? val : fallback;
 }
@@ -27,6 +25,7 @@ export function createInitialReputation(): ReputationState {
     tradeRpToday: 0,
     milestones: [],
     snitchUntilDay: 0,
+    eventSeq: 0,
     history: [],
   };
 }
@@ -48,6 +47,7 @@ export function normalizeReputationState(
     tradeRpToday: Math.max(0, Math.round(finiteOr(rep.tradeRpToday, 0))),
     milestones: Array.isArray(rep.milestones) ? rep.milestones : [],
     snitchUntilDay: Math.max(0, Math.floor(finiteOr(rep.snitchUntilDay, 0))),
+    eventSeq: Math.max(0, Math.floor(finiteOr(rep.eventSeq, Array.isArray(rep.history) ? rep.history.length : 0))),
     history: Array.isArray(rep.history) ? rep.history.slice(0, 20) : [],
   };
 }
@@ -415,9 +415,10 @@ export function awardReputation(
     ? [...rep.milestones, opts.milestoneKey]
     : rep.milestones;
 
-  rpEventSeq += 1;
+  // P2-05 Determinism: Pure state-embedded monotonic eventSeq (100% deterministic & strictly unique forever!)
+  const nextEventSeq = (rep.eventSeq ?? rep.history.length) + 1;
   const ev: ReputationEvent = {
-    id: `rp-${state.day}-${state.logSeq}-${rpEventSeq}`,
+    id: `rp-${state.day}-${state.logSeq}-${nextEventSeq}`,
     day: state.day,
     delta: gain,
     reasonAr,
@@ -432,6 +433,7 @@ export function awardReputation(
       tradeRpDay,
       tradeRpToday,
       milestones: nextMilestones,
+      eventSeq: nextEventSeq,
       history: [ev, ...rep.history].slice(0, 20),
     },
   };
@@ -461,9 +463,10 @@ export function penalizeReputation(
     ? Math.max(rep.snitchUntilDay, state.day + REPUTATION_CONSTANTS.snitchDurationDays)
     : rep.snitchUntilDay;
 
-  rpEventSeq += 1;
+  // P2-05 Determinism: Pure state-embedded monotonic eventSeq (100% deterministic & strictly unique forever!)
+  const nextEventSeq = (rep.eventSeq ?? rep.history.length) + 1;
   const ev: ReputationEvent = {
-    id: `rp-${state.day}-${state.logSeq}-${rpEventSeq}`,
+    id: `rp-${state.day}-${state.logSeq}-${nextEventSeq}`,
     day: state.day,
     delta: -actualLoss,
     reasonAr: opts.reasonAr,
@@ -476,6 +479,7 @@ export function penalizeReputation(
       ...rep,
       rp: nextRp,
       snitchUntilDay,
+      eventSeq: nextEventSeq,
       history: [ev, ...rep.history].slice(0, 20),
     },
   };

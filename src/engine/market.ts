@@ -111,7 +111,9 @@ export function isCrossBorderRoute(
 
 export function getEffectiveBrokerTax(state: GameState): number {
   const heatTax = getHeatEffects(state.heat).brokerTax;
-  const uwDelta = getPlayerUnderworldAlignment(state).brokerTaxDelta;
+  const rawUwDelta = getPlayerUnderworldAlignment(state).brokerTaxDelta;
+  // P2-08 Balance: When Heat is calm (0% heatTax), Infamy street surcharge is halved so Path of Infamy isn't a -26% round-trip self-destruct trap!
+  const uwDelta = heatTax === 0 && rawUwDelta > 0 ? rawUwDelta * 0.5 : rawUwDelta;
   return Math.max(0, Math.min(0.28, Number((heatTax + uwDelta).toFixed(3))));
 }
 
@@ -210,8 +212,8 @@ export function getNetWorth(state: GameState, actorId: string = 'player'): numbe
     }
   }
 
-  // ENG-05: Conservative liquidation valuation ($260 < $310 Mumbai min buy) prevents phantom Net Worth inflation
-  const precursorValue = (state.precursors || 0) * 260;
+  // P1-03 / ENG-05: Conservative liquidation valuation ($200 < $233 Mumbai precursor_quota buy) prevents phantom Net Worth inflation
+  const precursorValue = (state.precursors || 0) * 200;
   const cdTotal = state.bank.cds.reduce((sum, cd) => sum + cd.principal, 0);
   const bondTotal = state.bank.bonds.reduce((sum, b) => sum + b.principal, 0);
 
@@ -388,12 +390,13 @@ export function generateCityPrices(
 
     const maxStock = status === 'crackdown' ? 0 : Math.max(2, Math.round(rawStock));
 
-    // Macro city demand (independent of personal Runners, so hiring Runners NEVER inflates buy prices!)
+    // Macro city demand (scales with diff.demandMult alongside diff.stockMult so Legendary never gets fake deficit price boosts!)
     let macroRawDemand =
       city.marketCapacity *
       demandVolScale *
       accessMult *
       demandAffinity *
+      diff.demandMult *
       evMod.demandMult *
       (0.78 + (1 - rQty.value) * 0.48);
 
@@ -749,6 +752,7 @@ export function getCustomsBribeCost(state: GameState, targetCityId: string): num
     targetCityId,
     state.day
   );
+  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
   const valueCut = cargoBaseValue * 0.042;
   const base =
     (target.travelCost * 0.85 + cargoUsed * 16 + valueCut) *
@@ -758,6 +762,7 @@ export function getCustomsBribeCost(state: GameState, targetCityId: string): num
     evCustoms.bribeMult *
     syndicateBribeMult *
     maskingBribeMult *
-    councilCustoms.bribeMult;
+    councilCustoms.bribeMult *
+    diff.bribeCostMult;
   return Math.max(1000, Math.round(base / 100) * 100);
 }
