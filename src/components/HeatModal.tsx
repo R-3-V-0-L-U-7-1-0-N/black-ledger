@@ -8,7 +8,7 @@ import {
   Scale,
   UserMinus,
 } from 'lucide-react';
-import { getHeatEffects } from '../engine/market';
+import { getHeatAlertTier, getHeatCautionThreshold, isHeatApex } from '../engine/alerts';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { HEAT_OPS_CONFIG, getEffectiveGoDarkDailyCool, getHeatOpsStatus } from '../engine/heatOps';
 import { WANTED_CONFIG, getPlayerWantedStars, normalizeWantedState } from '../engine/wanted';
@@ -45,36 +45,44 @@ export const HeatModal: React.FC<Props> = ({
   if (!open) return null;
 
   const isAr = lang === 'ar';
-  const fx = getHeatEffects(state.heat);
   const ops = getHeatOpsStatus(state, myActorId);
   const wanted = normalizeWantedState(state.wanted);
   const stars = getPlayerWantedStars(state);
 
+  const heatTier = getHeatAlertTier(state.heat, state.difficulty || 'medium');
+  const cautionMin = getHeatCautionThreshold(state.difficulty || 'medium');
+  const raidMin = DIFFICULTY_CONFIGS[state.difficulty || 'medium'].raidHeatThreshold;
+  const heatApex = isHeatApex(state.heat);
+
   const tierLabel =
-    fx.tier === 'most_wanted'
+    heatTier === 'critical' && heatApex
       ? isAr
-        ? 'المطلوب رقم 1 (Most Wanted)'
-        : 'Most Wanted'
-      : fx.tier === 'hunted'
+        ? 'خطر حرج أقصى — مطاردة FBI'
+        : 'Critical Apex — Extreme FBI Manhunt'
+      : heatTier === 'critical'
       ? isAr
-        ? 'مُطارد (Hunted)'
-        : 'Hunted'
-      : fx.tier === 'watched'
+        ? 'خطر حرج (أحمر) — مطاردة FBI'
+        : 'Critical (Red) — FBI Manhunt'
+      : heatTier === 'danger'
       ? isAr
-        ? 'تحت المراقبة (Watched)'
-        : 'Watched'
+        ? 'خطر فعلي (برتقالي) — مداهمات شرطة'
+        : 'Danger (Orange) — Police Raids Active'
+      : heatTier === 'caution'
+      ? isAr
+        ? 'قلق ومراقبة (أصفر)'
+        : 'Caution (Yellow) — Elevated Watch'
       : isAr
-      ? 'هادئ (Calm)'
-      : 'Calm';
+      ? 'هادئ (لا يوجد خطر)'
+      : 'Calm — No Active Threat';
 
   const tierColor =
-    fx.tier === 'most_wanted'
+    heatTier === 'critical'
       ? 'text-rose-400'
-      : fx.tier === 'hunted'
-      ? 'text-amber-400'
-      : fx.tier === 'watched'
-      ? 'text-sky-400'
-      : 'text-emerald-400';
+      : heatTier === 'danger'
+      ? 'text-orange-400'
+      : heatTier === 'caution'
+      ? 'text-yellow-300'
+      : 'text-zinc-300';
 
   const handleScapegoatClick = () => {
     if (!ops.scapegoatEligible) return;
@@ -92,7 +100,7 @@ export const HeatModal: React.FC<Props> = ({
       onClose={onClose}
       variant="dialog"
       size="md"
-      tone={ops.layingLowDaysLeft > 0 ? 'steel' : state.heat >= 75 ? 'crimson' : 'gold'}
+      tone={ops.layingLowDaysLeft > 0 ? 'steel' : heatTier === 'critical' ? 'crimson' : heatTier === 'danger' || heatTier === 'caution' ? 'gold' : 'slate'}
       closeLabel={isAr ? 'إغلاق' : 'Close'}
       eyebrow={isAr ? 'عمليات التمويه والتبريد // HEAT OPS' : 'COUNTER-SURVEILLANCE // HEAT OPS'}
       title={
@@ -107,6 +115,28 @@ export const HeatModal: React.FC<Props> = ({
       }
       icon={ops.layingLowDaysLeft > 0 ? <EyeOff className="w-5 h-5" /> : <Flame className="w-5 h-5" />}
     >
+          {/* 4-Stage Semantic Heat Ladder Indicator */}
+          <div className="rounded-xl bg-black/35 border border-white/[0.08] p-3 space-y-2">
+            <div className="flex items-center justify-between text-[11px] font-mono">
+              <span className="text-zinc-400">{isAr ? 'مقياس تدرج الخطر' : '4-Stage Threat Ladder'}</span>
+              <span className={`font-black ${tierColor}`}>{Math.round(state.heat)}%</span>
+            </div>
+            <div className="grid grid-cols-4 gap-1 text-[10px] font-mono text-center">
+              <div className={`rounded-lg px-1.5 py-1 border ${heatTier === 'calm' ? 'bg-white/[0.08] border-white/25 text-zinc-100 font-black' : 'bg-zinc-950/60 border-white/[0.05] text-zinc-500'}`}>
+                {isAr ? 'هادئ' : 'Calm'} &lt;{cautionMin}%
+              </div>
+              <div className={`rounded-lg px-1.5 py-1 border ${heatTier === 'caution' ? 'bg-yellow-500/20 border-yellow-400/70 text-yellow-200 font-black' : 'bg-zinc-950/60 border-white/[0.05] text-zinc-500'}`}>
+                {isAr ? 'قلق' : 'Yellow'} {cautionMin}%+
+              </div>
+              <div className={`rounded-lg px-1.5 py-1 border ${heatTier === 'danger' ? 'bg-orange-500/25 border-orange-400/80 text-orange-200 font-black' : 'bg-zinc-950/60 border-white/[0.05] text-zinc-500'}`}>
+                {isAr ? 'خطر' : 'Orange'} {raidMin}%+
+              </div>
+              <div className={`rounded-lg px-1.5 py-1 border ${heatTier === 'critical' ? 'bg-rose-500/25 border-rose-400/80 text-rose-100 font-black' : 'bg-zinc-950/60 border-white/[0.05] text-zinc-500'}`}>
+                {isAr ? 'حرج' : 'Red'} 75%+
+              </div>
+            </div>
+          </div>
+
           {/* Live Telemetry Grid */}
           <div className="grid grid-cols-3 gap-2 font-mono text-center">
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5">

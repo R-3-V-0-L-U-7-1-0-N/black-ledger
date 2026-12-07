@@ -157,7 +157,8 @@ import {
 } from './utils/nativeBridge';
 import { TopBar } from './components/TopBar';
 import { ActiveAlertToast, AlertToastStack } from './components/AlertToastStack';
-import { ALERT_PRIORITY_RANK, AlertTargetRoute, computeOperationalAlerts, diffNewToastAlerts, getAlertToastDurationMs, getHeatAlertTier } from './engine/alerts';
+import { SyndicateWire } from './components/SyndicateWire';
+import { ALERT_PRIORITY_RANK, AlertTargetRoute, computeOperationalAlerts, diffNewToastAlerts, getAlertToastDurationMs, getHeatAlertTier, isHeatApex } from './engine/alerts';
 import { MarketTab } from './components/MarketTab';
 import { PagerPanel } from './components/PagerPanel';
 import { RankEmblem } from './components/RankEmblem';
@@ -293,6 +294,7 @@ export default function App() {
   const [dismissedAlertIds, setDismissedAlertIds] = useState<string[]>([]);
   const [alertToasts, setAlertToasts] = useState<ActiveAlertToast[]>([]);
   const prevAlertBaselineRef = useRef<{ seed: number; ids: Set<string> } | null>(null);
+  const lastAlertPopupDayRef = useRef<Record<string, number>>({});
   const alertToastTimersRef = useRef<Map<string, number>>(new Map());
 
   // Interactive Tutorial Mode (100% isolated from real Autosave & Online Multiplayer)
@@ -912,16 +914,25 @@ export default function App() {
     const base = prevAlertBaselineRef.current;
     if (!base || base.seed !== state.seed) {
       prevAlertBaselineRef.current = { seed: state.seed, ids: curIds };
+      lastAlertPopupDayRef.current = {};
       return;
     }
 
-    const newlyTriggered = diffNewToastAlerts(base.ids, liveOperationalAlerts);
+    // Anti-spam 2-day cooldown per alert ID (escalating to a higher tier like heat_police -> heat_fbi -> heat_critical always fires immediately!)
+    const newlyTriggered = diffNewToastAlerts(base.ids, liveOperationalAlerts, {
+      currentDay: state.day,
+      lastShownDayById: lastAlertPopupDayRef.current,
+      cooldownDays: 2,
+    });
     prevAlertBaselineRef.current = { seed: state.seed, ids: curIds };
 
     if (alertsMuted || state.gameOver || newlyTriggered.length === 0) return;
 
-    // Priority-preemptive batch: P0 Critical & P1 High always sort to the front and replace lower-priority noise!
-    const batch = newlyTriggered.slice(0, 3);
+    // Priority-preemptive batch: max 2 crisp popups at once (zero spam!)
+    const batch = newlyTriggered.slice(0, 2);
+    for (const al of batch) {
+      lastAlertPopupDayRef.current[al.id] = state.day;
+    }
     if (batch.some((a) => a.priority === 'critical' || a.priority === 'high' || a.severity === 'danger')) {
       SFX.danger();
     } else {
@@ -956,7 +967,7 @@ export default function App() {
       }, durMs);
       alertToastTimersRef.current.set(item.toastKey, tm);
     }
-  }, [liveOperationalAlerts, state.seed, state.gameOver, alertsMuted]);
+  }, [liveOperationalAlerts, state.seed, state.day, state.gameOver, alertsMuted]);
 
   const handleNavigateAlert = useCallback(
     (route: AlertTargetRoute) => {
@@ -1399,13 +1410,15 @@ export default function App() {
 
   const ambientHeatTier = getHeatAlertTier(state.heat, state.difficulty || 'medium');
   const ambientGlowClass =
-    ambientHeatTier === 'critical'
-      ? 'from-rose-600/20 via-rose-950/10 to-transparent'
-      : ambientHeatTier === 'high'
-      ? 'from-rose-700/12 via-transparent to-transparent'
-      : ambientHeatTier === 'warn'
-      ? 'from-amber-600/10 via-transparent to-transparent'
-      : 'from-amber-500/[0.04] via-transparent to-transparent';
+    ambientHeatTier === 'critical' && isHeatApex(state.heat)
+      ? 'from-red-600/24 via-rose-950/12 to-transparent'
+      : ambientHeatTier === 'critical'
+      ? 'from-rose-600/16 via-rose-950/8 to-transparent'
+      : ambientHeatTier === 'danger'
+      ? 'from-orange-500/14 via-orange-950/6 to-transparent'
+      : ambientHeatTier === 'caution'
+      ? 'from-yellow-500/10 via-transparent to-transparent'
+      : 'from-amber-500/[0.03] via-transparent to-transparent';
 
   return (
     <div
@@ -1486,12 +1499,25 @@ export default function App() {
       )}
 
       {/* Main Workspace — generous bottom clearance on phones for Fixed Bottom Dock */}
-      <main className="max-w-7xl mx-auto px-2.5 sm:px-4 pt-3 lg:pt-4 pb-36 lg:pb-20 grid grid-cols-1 lg:grid-cols-4 gap-4 items-start">
-        <section className="lg:col-span-3 space-y-3 lg:space-y-4 min-w-0">
-          {/* Desktop Top Tab Bar (hidden on Phone because Phone uses Fixed Bottom Nav) */}
+      <main className="relative z-10 max-w-7xl mx-auto px-2.5 sm:px-4 pt-3 lg:pt-4 pb-36 lg:pb-20 grid grid-cols-1 lg:grid-cols-4 gap-4 items-start">
+        <section className="lg:col-span-3 space-y-3 lg:space-y-3.5 min-w-0">
+          {/* On-Screen Underworld Wire / Public News Dispatch (PC + Mobile, Zero Popup Spam) */}
+          {!state.gameOver && (
+            <SyndicateWire
+              alerts={liveOperationalAlerts.filter(
+                (a) => !activeDismissedAlertIds.includes(a.id)
+              )}
+              cityId={state.cityId}
+              day={state.day}
+              lang={lang}
+              onNavigate={handleNavigateAlert}
+            />
+          )}
+
+          {/* Desktop Top Tab Bar — Sculpted Luxury Noir Command Rail */}
           <div
             ref={desktopTabsRef}
-            className="hidden lg:flex flex-wrap items-center justify-between gap-2 bg-zinc-950/90 border border-white/[0.08] p-1.5 rounded-2xl shadow-[0_8px_24px_rgba(0,0,0,0.4)]"
+            className="hidden lg:flex flex-wrap items-center justify-between gap-2 bl-card-elev border border-white/[0.08] p-1.5 rounded-2xl"
           >
             <div className="flex flex-wrap gap-1.5">
               {NAV_TABS.map((t, idx) => {
@@ -1503,19 +1529,19 @@ export default function App() {
                     data-tour={`nav-${t.id}`}
                     onClick={() => handleSelectTab(t.id, false)}
                     title={`${isAr ? t.ar : t.en} (${idx + 1})`}
-                    className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold cursor-pointer transition ${
+                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition active:scale-[0.98] border ${
                       active
-                        ? 'bg-emerald-600 text-white shadow'
-                        : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
+                        ? 'bg-gradient-to-b from-amber-500/20 to-amber-500/10 text-amber-200 border-amber-400/45 shadow-[0_0_20px_rgba(245,158,11,0.12)]'
+                        : 'border-transparent text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100'
                     }`}
                   >
-                    <Icon className="w-4 h-4" />
+                    <Icon className={`w-4 h-4 ${active ? 'text-amber-300' : ''}`} />
                     <span>{isAr ? t.ar : t.en}</span>
                     <kbd
-                      className={`text-[9px] font-mono px-1 py-0.5 rounded leading-none ${
+                      className={`text-[9px] font-mono px-1.5 py-0.5 rounded leading-none ${
                         active
-                          ? 'bg-black/25 text-emerald-100'
-                          : 'bg-zinc-950/80 text-zinc-500 border border-zinc-800'
+                          ? 'bg-amber-500/20 text-amber-200 border border-amber-400/35'
+                          : 'bg-black/40 text-zinc-500 border border-white/[0.07]'
                       }`}
                     >
                       {idx + 1}
@@ -2062,7 +2088,7 @@ export default function App() {
       </div>
 
       {/* ================= PHONE FIXED BOTTOM DOCK (< 1024px) ================= */}
-      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 pb-safe shadow-[0_-6px_24px_rgba(0,0,0,0.6)]">
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#0a0a0e]/95 backdrop-blur-xl border-t border-amber-500/15 pb-safe shadow-[0_-8px_32px_rgba(0,0,0,0.75)]">
         {/* Thumb Quick Action Strip: (Lab Console) + Pager/Chat + Turn Controls */}
         <div className="px-2.5 pt-2 pb-1.5 flex items-center gap-1.5 border-b border-zinc-900">
           {sandboxEnabled && (
@@ -2182,12 +2208,12 @@ export default function App() {
                 }}
                 className={`relative min-h-[52px] py-1.5 flex flex-col items-center justify-center gap-0.5 cursor-pointer transition ${
                   active
-                    ? 'text-emerald-400'
-                    : 'text-zinc-500 active:text-zinc-200'
+                    ? 'text-amber-300'
+                    : 'text-zinc-400 active:text-zinc-100'
                 }`}
               >
                 {active && (
-                  <span className="absolute top-0 inset-x-2 h-0.5 rounded-full bg-emerald-400" />
+                  <span className="absolute top-0 inset-x-2.5 h-0.5 rounded-full bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.7)]" />
                 )}
                 <Icon className="w-4 h-4" />
                 <span className="text-[10px] font-bold leading-none truncate max-w-full px-0.5">
@@ -2569,7 +2595,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-32 lg:bottom-auto lg:top-24 inset-x-3 lg:inset-x-auto lg:end-4 z-[75] flex justify-center lg:justify-end pointer-events-none"
+          className="fixed top-[126px] lg:top-24 inset-x-3 lg:inset-x-auto lg:end-5 z-[75] flex justify-center lg:justify-end pointer-events-none"
         >
           <div
             className={`bl-slide-up pointer-events-auto max-w-sm w-full lg:w-auto rounded-2xl border backdrop-blur-xl px-3.5 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.7)] flex items-center gap-3 ${

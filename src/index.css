@@ -7,6 +7,8 @@
   --bl-surface-3: #22222c;
   --bl-gold: #d4a24c;
   --bl-gold-bright: #f59e0b;
+  --bl-caution: #facc15;
+  --bl-danger: #f97316;
   --bl-crimson: #e11d48;
   --bl-emerald: #10b981;
   --bl-steel: #38bdf8;
@@ -195,4 +197,24 @@
 
 .bl-sheet-in {
   animation: bl-sheet-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes bl-toast-drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.bl-toast-drain {
+  transform-origin: left center;
+  animation-name: bl-toast-drain;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+[dir="rtl"] .bl-toast-drain {
+  transform-origin: right center;
 }

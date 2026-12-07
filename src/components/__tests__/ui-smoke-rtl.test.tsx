@@ -5,6 +5,7 @@ import { applySandboxAction } from '../../engine/sandbox';
 import { createInitialState } from '../../engine/turnProcessor';
 import { GameState } from '../../engine/types';
 import { AlertToastStack } from '../AlertToastStack';
+import { SyndicateWire } from '../SyndicateWire';
 import { AssetsTab } from '../AssetsTab';
 import { BankFrontTab } from '../BankFrontTab';
 import { GangTab } from '../GangTab';
@@ -392,5 +393,60 @@ describe('Wave 6 — UI Component, RTL, ARIA & Bilingual Render Verification (T5
       />
     );
     expect(assetsHtml).toContain('text-base sm:text-xs');
+  });
+
+  it('8. Design Wave D: 4-Stage Heat Colors in TopBar + On-Screen SyndicateWire + Top-Anchored Mobile Popups', () => {
+    const leg = createInitialState('90d', 96008, 'legendary');
+
+    const calmTop = renderToStaticMarkup(
+      <TopBar state={{ ...leg, heat: 15 }} lang="ar" onToggleLang={noop} onOpenCodex={noop} onOpenReputation={noop} onOpenSaves={noop} onOpenCargo={noop} onOpenLedger={noop} onOpenHeat={noop} onNewGame={noop} onPayDebt={noop} onSurrender={noop} />
+    );
+    expect(calmTop).toContain('data-heat-tier="calm"');
+
+    const yellowTop = renderToStaticMarkup(
+      <TopBar state={{ ...leg, heat: 30 }} lang="ar" onToggleLang={noop} onOpenCodex={noop} onOpenReputation={noop} onOpenSaves={noop} onOpenCargo={noop} onOpenLedger={noop} onOpenHeat={noop} onNewGame={noop} onPayDebt={noop} onSurrender={noop} />
+    );
+    expect(yellowTop).toContain('data-heat-tier="caution"');
+    expect(yellowTop).toContain('border-yellow-400/65');
+
+    const orangeTop = renderToStaticMarkup(
+      <TopBar state={{ ...leg, heat: 48 }} lang="ar" onToggleLang={noop} onOpenCodex={noop} onOpenReputation={noop} onOpenSaves={noop} onOpenCargo={noop} onOpenLedger={noop} onOpenHeat={noop} onNewGame={noop} onPayDebt={noop} onSurrender={noop} />
+    );
+    expect(orangeTop).toContain('data-heat-tier="danger"');
+    expect(orangeTop).toContain('border-orange-500/80');
+
+    const redTop = renderToStaticMarkup(
+      <TopBar state={{ ...leg, heat: 82 }} lang="ar" onToggleLang={noop} onOpenCodex={noop} onOpenReputation={noop} onOpenSaves={noop} onOpenCargo={noop} onOpenLedger={noop} onOpenHeat={noop} onNewGame={noop} onPayDebt={noop} onSurrender={noop} />
+    );
+    expect(redTop).toContain('data-heat-tier="critical"');
+    expect(redTop).toContain('border-rose-500');
+
+    // SyndicateWire renders calmly with 0 alerts & renders active Yellow Caution on-screen without popups
+    const calmWire = renderToStaticMarkup(
+      <SyndicateWire alerts={[]} cityId="bronx" day={1} lang="ar" onNavigate={noop} />
+    );
+    expect(calmWire).toContain('data-syndicate-wire="calm"');
+
+    const yellowAlerts = computeOperationalAlerts({ ...leg, heat: 30 }, 'player');
+    const activeWire = renderToStaticMarkup(
+      <SyndicateWire alerts={yellowAlerts} cityId="bronx" day={5} lang="ar" onNavigate={noop} />
+    );
+    expect(activeWire).toContain('data-syndicate-wire="active"');
+    expect(activeWire).toContain('border-yellow-400/45');
+
+    // AlertToastStack renders top-anchored on mobile with orange/red styling & countdown bar
+    const orangeAlerts = computeOperationalAlerts({ ...leg, heat: 48 }, 'player');
+    const toastHtml = renderToStaticMarkup(
+      <AlertToastStack
+        toasts={orangeAlerts.map((alert, i) => ({ toastKey: `t-${i}`, alert }))}
+        lang="en"
+        onNavigate={noop}
+        onDismiss={noop}
+        onMuteAll={noop}
+      />
+    );
+    expect(toastHtml).toContain('top-[126px]');
+    expect(toastHtml).toContain('bg-orange-500');
+    expect(toastHtml).toContain('bl-toast-drain');
   });
 });

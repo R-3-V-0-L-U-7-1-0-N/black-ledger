@@ -323,7 +323,7 @@ export const MarketTab: React.FC<Props> = ({
   return (
     <div className="space-y-3">
       {/* ================= LUXURY NOIR EXCHANGE COMMAND HERO ================= */}
-      <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-zinc-950 shadow-[0_12px_40px_rgba(0,0,0,0.55)] text-xs">
+      <div className="relative overflow-hidden rounded-2xl border border-amber-500/15 bl-card-elev text-xs">
         <div
           className={`pointer-events-none absolute inset-0 ${
             subView === 'bulk'
@@ -364,7 +364,7 @@ export const MarketTab: React.FC<Props> = ({
                 {isAr ? 'بورصة السوق السوداء' : 'BLACK MARKET // EXCHANGE'}
               </div>
               <div className="flex flex-wrap items-center gap-2 mt-0.5">
-                <h2 className="font-black text-sm sm:text-base text-zinc-100 truncate">
+                <h2 className="font-display font-bold text-base sm:text-lg text-zinc-50 truncate">
                   {city ? (isAr ? city.nameAr : city.nameEn) : state.cityId}
                 </h2>
                 <span className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-zinc-300">

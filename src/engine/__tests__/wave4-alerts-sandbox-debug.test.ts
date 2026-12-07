@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeGangState } from '../../data/upgrades';
-import { computeOperationalAlerts, diffNewToastAlerts, getHeatAlertTier } from '../alerts';
+import { computeOperationalAlerts, diffNewToastAlerts, getHeatAlertTier, getHeatCautionThreshold, isHeatApex } from '../alerts';
 import { getAssetMaxStorage } from '../assets';
 import {
   applySandboxAction,
@@ -116,24 +116,48 @@ describe('Wave 4 — Comprehensive Notification Alerts & Pro Sandbox Debugging W
     expect(safeRel).toBe(d);
   });
 
-  it('4. M3-02 Priority Alert System: exact 3-stage Heat escalation (warn -> high -> critical) matches TopBar color tiers & emits distinct escalating toasts', () => {
-    const leg = createInitialState('90d', 94004, 'legendary');
-    expect(getHeatAlertTier(39, 'legendary')).toBe('safe');
-    expect(getHeatAlertTier(40, 'legendary')).toBe('warn');
-    expect(getHeatAlertTier(75, 'legendary')).toBe('high');
-    expect(getHeatAlertTier(90, 'legendary')).toBe('critical');
+  it('4. 4-Stage Heat Ladder (Calm/Yellow/Orange/Red) & 3-Channel Anti-Spam Delivery (Popup vs Wire)', () => {
+    const leg = createInitialState('90d', 94004, 'legendary'); // caution=25, raid=40, critical=75, apex=90
+    expect(getHeatCautionThreshold('legendary')).toBe(25);
+    expect(getHeatAlertTier(24, 'legendary')).toBe('calm');
+    expect(getHeatAlertTier(25, 'legendary')).toBe('caution');
+    expect(getHeatAlertTier(40, 'legendary')).toBe('danger');
+    expect(getHeatAlertTier(75, 'legendary')).toBe('critical');
+    expect(isHeatApex(89)).toBe(false);
+    expect(isHeatApex(90)).toBe(true);
 
-    const atWarn = computeOperationalAlerts({ ...leg, heat: 42 }, 'player');
-    const warnAlert = atWarn.find((a) => a.id === 'heat_police');
-    expect(warnAlert?.priority).toBe('medium');
+    // Stage 0 (Calm): zero heat alert
+    const atCalm = computeOperationalAlerts({ ...leg, heat: 18 }, 'player');
+    expect(atCalm.some((a) => a.id.startsWith('heat_'))).toBe(false);
 
-    const atHigh = computeOperationalAlerts({ ...leg, heat: 76 }, 'player');
-    const freshHigh = diffNewToastAlerts(new Set(atWarn.map((a) => a.id)), atHigh);
-    expect(freshHigh.some((a) => a.id === 'heat_fbi' && a.priority === 'high')).toBe(true);
+    // Stage 1 (Yellow Caution): wire-only (NO spam popup!)
+    const atCaution = computeOperationalAlerts({ ...leg, heat: 30 }, 'player');
+    const cautionAlert = atCaution.find((a) => a.id === 'heat_caution');
+    expect(cautionAlert?.channel).toBe('wire');
+    expect(cautionAlert?.toneHint).toBe('yellow');
+    expect(diffNewToastAlerts(new Set(), atCaution).some((a) => a.id === 'heat_caution')).toBe(false);
 
-    const atCrit = computeOperationalAlerts({ ...leg, heat: 92 }, 'player');
-    const freshCrit = diffNewToastAlerts(new Set(atHigh.map((a) => a.id)), atCrit);
-    expect(freshCrit.some((a) => a.id === 'heat_critical' && a.priority === 'critical')).toBe(true);
-    expect(atCrit[0].priority).toBe('critical');
+    // Stage 2 (Orange Danger): fires popup on crossing into Police Raid Zone!
+    const atDanger = computeOperationalAlerts({ ...leg, heat: 42 }, 'player');
+    const dangerPopups = diffNewToastAlerts(new Set(atCaution.map((a) => a.id)), atDanger);
+    expect(dangerPopups.some((a) => a.id === 'heat_police' && a.channel === 'popup' && a.toneHint === 'orange')).toBe(true);
+
+    // Anti-spam cooldown: flickering heat_police again on Day 2 (within 2d) is suppressed!
+    const suppressedFlicker = diffNewToastAlerts(new Set(), atDanger, {
+      currentDay: 2,
+      lastShownDayById: { heat_police: 1 },
+      cooldownDays: 2,
+    });
+    expect(suppressedFlicker.some((a) => a.id === 'heat_police')).toBe(false);
+
+    // Stage 3 (Red Critical 75% & Apex 90%+): escalates immediately with fresh Red & P0 Critical popups!
+    const atRed = computeOperationalAlerts({ ...leg, heat: 76 }, 'player');
+    const redPopups = diffNewToastAlerts(new Set(atDanger.map((a) => a.id)), atRed);
+    expect(redPopups.some((a) => a.id === 'heat_fbi' && a.priority === 'high' && a.toneHint === 'red')).toBe(true);
+
+    const atApex = computeOperationalAlerts({ ...leg, heat: 92 }, 'player');
+    const apexPopups = diffNewToastAlerts(new Set(atRed.map((a) => a.id)), atApex);
+    expect(apexPopups.some((a) => a.id === 'heat_critical' && a.priority === 'critical')).toBe(true);
+    expect(atApex[0].priority).toBe('critical');
   });
 });

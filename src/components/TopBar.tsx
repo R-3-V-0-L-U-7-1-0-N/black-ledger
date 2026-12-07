@@ -35,7 +35,7 @@ import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { DURATION_CONFIGS } from '../data/upgrades';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from '../engine/market';
 import { isBankrupt } from '../engine/turnProcessor';
-import { AlertCategory, AlertTargetRoute, computeOperationalAlerts, getHeatAlertTier } from '../engine/alerts';
+import { AlertCategory, AlertTargetRoute, computeOperationalAlerts, getHeatAlertTier, isHeatApex } from '../engine/alerts';
 import { getReputationEffects } from '../engine/reputation';
 import { getPlayerWantedStars, normalizeWantedState } from '../engine/wanted';
 import {
@@ -261,25 +261,29 @@ export const TopBar: React.FC<Props> = ({
       myActorId
     );
 
+  // 4-Stage Semantic Heat Color Ladder: Calm (Neutral) -> Caution (Yellow) -> Danger (Orange) -> Critical (Red / Apex Pulsing Red)
   const heatTier = getHeatAlertTier(state.heat, state.difficulty || 'medium');
+  const heatApex = isHeatApex(state.heat);
   const heatBadgeClass =
-    heatTier === 'critical'
-      ? 'bg-rose-950/90 border-rose-400 text-rose-100 ring-1 ring-rose-500/50 animate-pulse'
-      : heatTier === 'high'
-      ? 'bg-rose-950/75 border-rose-500/75 text-rose-200'
-      : heatTier === 'warn'
-      ? 'bg-amber-950/65 border-amber-500/70 text-amber-200'
-      : 'bg-zinc-900 border-zinc-800 text-zinc-300';
+    heatTier === 'critical' && heatApex
+      ? 'bg-red-950/95 border-red-400 text-red-50 ring-1 ring-red-500/60 animate-pulse shadow-[0_0_16px_rgba(239,68,68,0.35)]'
+      : heatTier === 'critical'
+      ? 'bg-rose-950/85 border-rose-500 text-rose-100 shadow-[0_0_12px_rgba(225,29,72,0.22)]'
+      : heatTier === 'danger'
+      ? 'bg-orange-950/75 border-orange-500/80 text-orange-200 shadow-[0_0_10px_rgba(249,115,22,0.18)]'
+      : heatTier === 'caution'
+      ? 'bg-yellow-950/60 border-yellow-400/65 text-yellow-200'
+      : 'bg-white/[0.04] border-white/[0.1] text-zinc-300';
 
   return (
     <>
-      <header className="bg-zinc-950/95 backdrop-blur-xl border-b border-white/[0.08] sticky top-0 z-30 pt-safe shadow-[0_4px_24px_rgba(0,0,0,0.45)]">
+      <header className="bg-[#0a0a0e]/92 backdrop-blur-xl border-b border-amber-500/15 sticky top-0 z-30 pt-safe shadow-[0_8px_32px_rgba(0,0,0,0.55)]">
         {/* ================= PHONE SLIM HUD (< 1024px) ================= */}
         <div className="lg:hidden px-2.5 py-2 space-y-1.5">
           {/* Row 1: Brand, Rank, Day, Full City Name, Live Badges & Menu */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0">
-              <span className="font-black text-xs tracking-wider text-emerald-400 shrink-0">
+              <span className="font-display font-extrabold text-xs tracking-[0.16em] bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent shrink-0">
                 BL
               </span>
               <button
@@ -391,9 +395,10 @@ export const TopBar: React.FC<Props> = ({
             <button
               type="button"
               data-tour="topbar-heat"
+              data-heat-tier={heatTier}
               onClick={onOpenHeat}
               title={isAr ? 'التبريد الميداني السريع (Heat)' : 'Quick Tactical Heat Ops'}
-              className={`flex-1 min-w-0 flex items-center justify-center gap-1 border rounded-lg px-2 py-1 text-[11px] font-mono font-bold cursor-pointer transition ${
+              className={`flex-1 min-w-0 min-h-[34px] flex items-center justify-center gap-1 border rounded-lg px-2 py-1 text-[11px] font-mono font-bold cursor-pointer transition active:scale-95 ${
                 layLowDays > 0
                   ? 'bg-sky-950/75 border-sky-500/70 text-sky-200'
                   : heatBadgeClass
@@ -562,7 +567,7 @@ export const TopBar: React.FC<Props> = ({
           <div className="max-w-7xl mx-auto px-4 py-2 flex items-center justify-between gap-3">
             {/* Start: Brand, Rank Crest, Day/City & Interactive Difficulty Badge */}
             <div className="flex items-center gap-2 min-w-0">
-              <h1 className="text-sm xl:text-base font-black tracking-wider text-emerald-400 shrink-0">
+              <h1 className="font-display text-sm xl:text-base font-extrabold tracking-[0.2em] bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent shrink-0">
                 BLACK LEDGER
               </h1>
 
@@ -1012,7 +1017,7 @@ export const TopBar: React.FC<Props> = ({
           )}
 
           {/* Tier 2: Slim Live Financial & Risk Telemetry Strip (Balanced Full-Width Single Row) */}
-          <div data-tour="topbar-telemetry" className="border-t border-zinc-800/80 bg-zinc-900/45">
+          <div data-tour="topbar-telemetry" className="border-t border-white/[0.06] bg-black/35">
             <div className="max-w-7xl mx-auto px-4 py-1.5 flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="bg-zinc-900/90 border border-zinc-800 rounded-lg px-2.5 py-1 flex items-center gap-2">
@@ -1083,6 +1088,7 @@ export const TopBar: React.FC<Props> = ({
                 <button
                   type="button"
                   data-tour="topbar-heat"
+                  data-heat-tier={heatTier}
                   onClick={onOpenHeat}
                   title={
                     isAr
@@ -1323,16 +1329,19 @@ export const TopBar: React.FC<Props> = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-64 overflow-y-auto">
                   {filteredAlerts.map((al) => {
                     const prio = al.priority ?? (al.severity === 'danger' ? 'high' : al.severity === 'warn' ? 'medium' : 'low');
+                    const isPopup = al.channel === 'popup';
                     return (
                     <div
                       key={al.id}
                       className={`rounded-xl border px-3 py-2.5 text-xs flex items-start justify-between gap-2 ${
                         prio === 'critical'
-                          ? 'bg-rose-950/70 border-rose-400/75 text-rose-50 ring-1 ring-rose-500/30'
-                          : prio === 'high'
-                          ? 'bg-rose-950/45 border-rose-500/45 text-rose-100'
-                          : prio === 'medium'
-                          ? 'bg-amber-950/40 border-amber-500/40 text-amber-100'
+                          ? 'bg-red-950/75 border-red-400/75 text-red-50 ring-1 ring-red-500/35'
+                          : prio === 'high' || al.toneHint === 'red'
+                          ? 'bg-rose-950/50 border-rose-500/50 text-rose-100'
+                          : al.toneHint === 'orange' || prio === 'medium'
+                          ? 'bg-orange-950/50 border-orange-500/50 text-orange-100'
+                          : al.toneHint === 'yellow'
+                          ? 'bg-yellow-950/45 border-yellow-400/45 text-yellow-100'
                           : 'bg-sky-950/35 border-sky-500/35 text-sky-100'
                       }`}
                     >
@@ -1348,21 +1357,28 @@ export const TopBar: React.FC<Props> = ({
                           <span
                             className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded border leading-none ${
                               prio === 'critical'
-                                ? 'bg-rose-500 text-white border-rose-300/60'
-                                : prio === 'high'
+                                ? 'bg-red-500 text-white border-red-300/60'
+                                : prio === 'high' || al.toneHint === 'red'
                                 ? 'bg-rose-500/25 text-rose-200 border-rose-400/45'
-                                : prio === 'medium'
-                                ? 'bg-amber-500/25 text-amber-200 border-amber-400/45'
+                                : al.toneHint === 'orange' || prio === 'medium'
+                                ? 'bg-orange-500/25 text-orange-200 border-orange-400/45'
+                                : al.toneHint === 'yellow'
+                                ? 'bg-yellow-500/20 text-yellow-200 border-yellow-400/45'
                                 : 'bg-sky-500/20 text-sky-200 border-sky-400/40'
                             }`}
                           >
                             {prio === 'critical'
                               ? isAr ? 'P0 حرج' : 'P0 CRIT'
                               : prio === 'high'
-                              ? isAr ? 'P1 خطر' : 'P1 HIGH'
-                              : prio === 'medium'
-                              ? isAr ? 'P2 تحذير' : 'P2 WARN'
-                              : isAr ? 'P3 معلومة' : 'P3 INFO'}
+                              ? isAr ? 'P1 أحمر' : 'P1 RED'
+                              : al.toneHint === 'orange'
+                              ? isAr ? 'P2 برتقالي' : 'P2 ORANGE'
+                              : al.toneHint === 'yellow'
+                              ? isAr ? 'قلق أصفر' : 'YELLOW'
+                              : isAr ? 'نشرة' : 'WIRE'}
+                          </span>
+                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-black/30 border border-white/10 opacity-75">
+                            {isPopup ? (isAr ? 'منبثق' : 'POPUP') : isAr ? 'الشريط' : 'WIRE'}
                           </span>
                           <span className="font-bold leading-snug">
                             {isAr ? al.titleAr : al.titleEn}

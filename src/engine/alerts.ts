@@ -31,7 +31,21 @@ export type AlertSeverity = 'danger' | 'warn' | 'info';
  */
 export type AlertPriority = 'critical' | 'high' | 'medium' | 'low';
 
-export type HeatAlertTier = 'safe' | 'warn' | 'high' | 'critical';
+/**
+ * 3-Channel Intelligence Delivery:
+ * - popup: High-impact live popup banner on appearance/escalation (AND pinned to Syndicate Wire + Bell)
+ * - wire:  Ambient on-screen Public News / Syndicate Wire ticker + Bell (ZERO popup spam!)
+ */
+export type AlertDeliveryChannel = 'popup' | 'wire';
+
+/**
+ * 4-Stage Semantic Heat Color Ladder (Single Source of Truth for TopBar, HeatModal, Vignette & Alerts):
+ * - calm     (Neutral / No color):  heat < cautionThreshold (no danger)
+ * - caution  (Yellow / أصفر):       cautionThreshold <= heat < diff.raidHeatThreshold (watchful concern — Wire only)
+ * - danger   (Orange / برتقالي):    diff.raidHeatThreshold <= heat < 75 (active Police Raids — Popup + Wire)
+ * - critical (Red / أحمر):          heat >= 75 (FBI Federal Manhunt — Red Popup + Wire; >=90% adds pulsing P0 Apex!)
+ */
+export type HeatAlertTier = 'calm' | 'caution' | 'danger' | 'critical';
 
 export const ALERT_PRIORITY_RANK: Record<AlertPriority, number> = {
   critical: 0,
@@ -40,29 +54,31 @@ export const ALERT_PRIORITY_RANK: Record<AlertPriority, number> = {
   low: 3,
 };
 
-/**
- * Single Source of Truth shared by TopBar Heat pill colors AND Operational Alerts engine:
- * - critical: Heat >= 90% (P0 pulsing crimson alert)
- * - high:     Heat >= 75% (P1 red FBI zone — exact match with TopBar red transition!)
- * - warn:     Heat >= diff.raidHeatThreshold (P2 orange/amber Police zone — exact match with TopBar orange transition!)
- * - safe:     below raid threshold
- */
+export function getHeatCautionThreshold(difficulty: DifficultyLevel = 'medium'): number {
+  const diff = DIFFICULTY_CONFIGS[difficulty] || DIFFICULTY_CONFIGS.medium;
+  return Math.min(35, Math.max(20, diff.raidHeatThreshold - 15));
+}
+
 export function getHeatAlertTier(
   heat: number,
   difficulty: DifficultyLevel = 'medium'
 ): HeatAlertTier {
   const diff = DIFFICULTY_CONFIGS[difficulty] || DIFFICULTY_CONFIGS.medium;
-  if (heat >= 90) return 'critical';
-  if (heat >= 75) return 'high';
-  if (heat >= diff.raidHeatThreshold) return 'warn';
-  return 'safe';
+  if (heat >= 75) return 'critical';
+  if (heat >= diff.raidHeatThreshold) return 'danger';
+  if (heat >= getHeatCautionThreshold(difficulty)) return 'caution';
+  return 'calm';
+}
+
+export function isHeatApex(heat: number): boolean {
+  return heat >= 90;
 }
 
 export function getAlertToastDurationMs(priority: AlertPriority): number {
-  if (priority === 'critical') return 10_500;
-  if (priority === 'high') return 7_500;
+  if (priority === 'critical') return 10_000;
+  if (priority === 'high') return 7_200;
   if (priority === 'medium') return 5_500;
-  return 4_200;
+  return 4_000;
 }
 
 export type AlertCategory =
@@ -89,6 +105,10 @@ export interface OperationalAlert {
   id: string;
   severity: AlertSeverity;
   priority?: AlertPriority;
+  /** Delivery channel: 'popup' triggers an interruptive toast + wire; 'wire' stays ambient on-screen */
+  channel?: AlertDeliveryChannel;
+  /** Optional semantic color hint for 4-stage visual rendering (yellow/orange/red) */
+  toneHint?: 'yellow' | 'orange' | 'red' | 'steel' | 'emerald';
   category: AlertCategory;
   route: AlertTargetRoute;
   titleAr: string;
@@ -127,50 +147,74 @@ export function computeOperationalAlerts(
 
   // ================= 1. SECURITY, HEAT & LAW ENFORCEMENT =================
   const heatTier = getHeatAlertTier(state.heat, state.difficulty || 'medium');
-  if (heatTier === 'critical') {
+  const cautionMin = getHeatCautionThreshold(state.difficulty || 'medium');
+  if (heatTier === 'critical' && isHeatApex(state.heat)) {
     alerts.push({
       id: 'heat_critical',
       severity: 'danger',
       priority: 'critical',
+      channel: 'popup',
+      toneHint: 'red',
       category: 'security',
       route: 'heat_modal',
-      titleAr: `إنذار حرج! مطاردة FBI قصوى (${Math.round(state.heat)}%)`,
-      titleEn: `CRITICAL! Extreme FBI Manhunt (${Math.round(state.heat)}%)`,
-      detailAr: 'خطر مداهمة فيدرالية وشيك جدًا الليلة — ادخل المخبأ السري (Go Dark) أو اطمس الملفات فورًا!',
+      titleAr: `خطر حرج أقصى! مطاردة FBI (${Math.round(state.heat)}%)`,
+      titleEn: `CRITICAL APEX! Extreme FBI Manhunt (${Math.round(state.heat)}%)`,
+      detailAr: 'مداهمة فيدرالية وشيكة جدًا الليلة — ادخل المخبأ السري (Go Dark) أو اطمس الملفات فورًا!',
       detailEn: 'Imminent federal raid risk tonight — Go Dark or Burn Dossier immediately!',
-      actionAr: 'فتح غرفة التمويه فورًا',
-      actionEn: 'Open Heat Ops Now',
+      actionAr: 'غرفة التمويه فورًا',
+      actionEn: 'Heat Ops Now',
       notifyToast: true,
     });
-  } else if (heatTier === 'high') {
+  } else if (heatTier === 'critical') {
     alerts.push({
       id: 'heat_fbi',
       severity: 'danger',
       priority: 'high',
+      channel: 'popup',
+      toneHint: 'red',
       category: 'security',
       route: 'heat_modal',
-      titleAr: `منطقة خطر أحمر — مطاردة FBI (${Math.round(state.heat)}%)`,
-      titleEn: `Red Danger Zone — FBI Manhunt (${Math.round(state.heat)}%)`,
+      titleAr: `خطر حرج أحمر — مطاردة FBI (${Math.round(state.heat)}%)`,
+      titleEn: `Critical Red Zone — FBI Manhunt (${Math.round(state.heat)}%)`,
       detailAr: 'تجاوزت 75% حرارة! خطر مداهمة فيدرالية مرتفع — استخدم غرفة التمويه أو برّد الحرارة الآن.',
       detailEn: 'Crossed 75% Heat! High federal raid risk — open Counter-Surveillance or cool down now.',
       actionAr: 'فتح غرفة التمويه',
       actionEn: 'Open Heat Ops',
       notifyToast: true,
     });
-  } else if (heatTier === 'warn') {
+  } else if (heatTier === 'danger') {
     alerts.push({
       id: 'heat_police',
       severity: 'warn',
       priority: 'medium',
+      channel: 'popup',
+      toneHint: 'orange',
       category: 'security',
       route: 'heat_modal',
-      titleAr: `تحذير حرارة — منطقة مداهمات الشرطة (${Math.round(state.heat)}% / عتبة ${diff.raidHeatThreshold}%)`,
-      titleEn: `Heat Warning — Police Raid Zone (${Math.round(state.heat)}% / ≥${diff.raidHeatThreshold}%)`,
-      detailAr: 'دخلت نطاق مراقبة ومداهمات الشرطة الليلية؛ تجنّب إغراق السوق أو برّد الحرارة.',
-      detailEn: 'Local police raid checks are active tonight; avoid loud dumps or cool down.',
+      titleAr: `خطر برتقالي — منطقة مداهمات الشرطة (${Math.round(state.heat)}% / عتبة ${diff.raidHeatThreshold}%)`,
+      titleEn: `Orange Danger — Police Raid Zone (${Math.round(state.heat)}% / ≥${diff.raidHeatThreshold}%)`,
+      detailAr: 'دخلت نطاق مداهمات الشرطة الليلية؛ خفّف صفقاتك أو برّد الحرارة قبل الوصول لـ 75%.',
+      detailEn: 'Local police raid checks are active tonight; cool down before crossing 75%.',
       actionAr: 'إدارة الحرارة',
       actionEn: 'Manage Heat',
       notifyToast: true,
+    });
+  } else if (heatTier === 'caution') {
+    alerts.push({
+      id: 'heat_caution',
+      severity: 'warn',
+      priority: 'low',
+      channel: 'wire',
+      toneHint: 'yellow',
+      category: 'security',
+      route: 'heat_modal',
+      titleAr: `مراقبة صفراء — الحرارة ترتفع (${Math.round(state.heat)}% / عتبة القلق ${cautionMin}%)`,
+      titleEn: `Yellow Caution — Heat Rising (${Math.round(state.heat)}% / Watch ≥${cautionMin}%)`,
+      detailAr: `اقتربت من عتبة مداهمات الشرطة (${diff.raidHeatThreshold}%) — تشديد جمركي خفيف نشط.`,
+      detailEn: `Approaching Police Raid threshold (${diff.raidHeatThreshold}%) — elevated customs scrutiny active.`,
+      actionAr: 'تفاصيل الحرارة',
+      actionEn: 'Inspect Heat',
+      notifyToast: false,
     });
   }
 
@@ -205,7 +249,9 @@ export function computeOperationalAlerts(
         detailEn: `Your -${Math.round(mole.strength * 100)}% suppression inside ${ag.en} ends soon — prep fresh Kompromat.`,
         actionAr: 'تجديد الاختراق',
         actionEn: 'Renew Mole',
-        notifyToast: true,
+        channel: 'wire',
+        toneHint: 'yellow',
+        notifyToast: false,
       });
     }
   }
@@ -254,7 +300,9 @@ export function computeOperationalAlerts(
       detailEn: '25% daily audit risk on Clean/Checking — cool down or travel to Zurich (2× cool).',
       actionAr: 'مراجعة البنك',
       actionEn: 'Inspect Bank',
-      notifyToast: true,
+      channel: 'wire',
+      toneHint: 'yellow',
+      notifyToast: false,
     });
   }
 
@@ -354,7 +402,9 @@ export function computeOperationalAlerts(
       detailEn: `~$${totalCdVal.toLocaleString('en-US')} settles automatically into your Checking account on maturity.`,
       actionAr: 'عرض البنك',
       actionEn: 'View Bank',
-      notifyToast: true,
+      channel: 'wire',
+      toneHint: 'steel',
+      notifyToast: false,
     });
   }
 
@@ -416,7 +466,9 @@ export function computeOperationalAlerts(
         detailEn: `Storage ${a.storedQty}/${maxSt} (halted in 30% Standby OpEx) — collect output or ship via Bulk Tender.`,
         actionAr: 'استلام الإنتاج',
         actionEn: 'Collect Output',
-        notifyToast: true,
+        channel: 'wire',
+        toneHint: 'orange',
+        notifyToast: false,
       });
     } else if (
       !a.mothballed &&
@@ -476,7 +528,9 @@ export function computeOperationalAlerts(
       detailEn: 'Buy Precursor drums at port hubs to avoid +35% batch penalty & +6 Site Heat.',
       actionAr: 'توريد سلائف',
       actionEn: 'Buy Precursors',
-      notifyToast: true,
+      channel: 'wire',
+      toneHint: 'yellow',
+      notifyToast: false,
     });
   }
 
@@ -555,7 +609,9 @@ export function computeOperationalAlerts(
       detailEn: 'Unloaded weapons are excluded from firefight deployment — restock ammo in Gang tab.',
       actionAr: 'تعبئة الذخيرة',
       actionEn: 'Restock Ammo',
-      notifyToast: true,
+      channel: 'wire',
+      toneHint: 'yellow',
+      notifyToast: false,
     });
   }
 
@@ -572,7 +628,9 @@ export function computeOperationalAlerts(
       detailEn: 'Cast your ballot in the Mafia Council to decide the next Godfather.',
       actionAr: 'التصويت الآن',
       actionEn: 'Vote Now',
-      notifyToast: true,
+      channel: 'wire',
+      toneHint: 'steel',
+      notifyToast: false,
     });
   } else if (
     state.council &&
@@ -663,7 +721,9 @@ export function computeOperationalAlerts(
       detailEn: `Strict majority (${pet.requiredVotes}/${pet.totalVoters}) required — cast Approve or Reject in the Mafia Hub.`,
       actionAr: 'التصويت',
       actionEn: 'Cast Vote',
-      notifyToast: true,
+      channel: 'wire',
+      toneHint: 'steel',
+      notifyToast: false,
     });
   }
 
@@ -713,30 +773,34 @@ export function computeOperationalAlerts(
       detailEn: 'Expired listings return to Stash or liquidate at 65% — review your Wholesale Board.',
       actionAr: 'بورصة الجملة',
       actionEn: 'Open Market',
-      notifyToast: true,
+      channel: 'wire',
+      toneHint: 'yellow',
+      notifyToast: false,
     });
   }
 
-  // Active favorable market event in current city
+  // Public News: Active local city world event (both market booms & police/customs crackdowns on the Syndicate Wire!)
   const localEv = getActiveCityEvent(state.mapEvents, state.cityId);
-  if (
-    localEv &&
-    localEv.expiresDay > state.day &&
-    (localEv.kind === 'festival_boom' ||
+  if (localEv && localEv.expiresDay > state.day) {
+    const isPositive =
+      localEv.kind === 'festival_boom' ||
       localEv.kind === 'port_surplus' ||
-      localEv.kind === 'shadow_amnesty')
-  ) {
+      localEv.kind === 'shadow_amnesty';
     alerts.push({
       id: `city_event_${localEv.id}`,
-      severity: 'info',
+      severity: isPositive ? 'info' : 'warn',
+      priority: isPositive ? 'low' : 'medium',
+      channel: 'wire',
+      toneHint: isPositive ? 'emerald' : 'yellow',
       category: 'market',
       route: localEv.kind === 'shadow_amnesty' ? 'bank' : 'market',
-      titleAr: `فرصة محلية: ${localEv.titleAr}`,
-      titleEn: `Local Opportunity: ${localEv.titleEn}`,
+      titleAr: `${isPositive ? 'خبر عاجل' : 'تحذير محلي'}: ${localEv.titleAr}`,
+      titleEn: `${isPositive ? 'Breaking Wire' : 'City Alert'}: ${localEv.titleEn}`,
       detailAr: `${localEv.effectAr} (متبقي ${localEv.expiresDay - state.day} يوم).`,
       detailEn: `${localEv.effectEn} (${localEv.expiresDay - state.day}d remaining).`,
       actionAr: localEv.kind === 'shadow_amnesty' ? 'فتح البنك' : 'فتح السوق',
       actionEn: localEv.kind === 'shadow_amnesty' ? 'Open Bank' : 'Open Market',
+      notifyToast: false,
     });
   }
 
@@ -754,21 +818,40 @@ export function computeOperationalAlerts(
       detailEn: `${goalStatus.labelEn} — ${goalStatus.detailEn}`,
       actionAr: 'عرض التقدم',
       actionEn: 'Inspect Progress',
-      notifyToast: true,
+      channel: 'wire',
+      toneHint: 'emerald',
+      notifyToast: false,
     });
   }
 
-  // Normalize default priority from severity for all alerts without an explicit override
-  const normalized = alerts.map((al) => ({
-    ...al,
-    priority:
+  // Normalize default priority, delivery channel & semantic tone for every alert
+  const normalized = alerts.map((al) => {
+    const priority: AlertPriority =
       al.priority ??
       (al.severity === 'danger'
-        ? ('high' as AlertPriority)
+        ? 'high'
         : al.severity === 'warn'
-        ? ('medium' as AlertPriority)
-        : ('low' as AlertPriority)),
-  }));
+        ? 'medium'
+        : 'low');
+    const channel: AlertDeliveryChannel =
+      al.channel ?? (al.notifyToast ? 'popup' : 'wire');
+    const toneHint =
+      al.toneHint ??
+      (priority === 'critical' || priority === 'high'
+        ? 'red'
+        : priority === 'medium'
+        ? 'orange'
+        : al.severity === 'warn'
+        ? 'yellow'
+        : 'steel');
+    return {
+      ...al,
+      priority,
+      channel,
+      toneHint,
+      notifyToast: channel === 'popup',
+    };
+  });
 
   normalized.sort(
     (a, b) => ALERT_PRIORITY_RANK[a.priority] - ALERT_PRIORITY_RANK[b.priority]
@@ -777,15 +860,33 @@ export function computeOperationalAlerts(
 }
 
 /**
- * Pure diff helper: returns newly appeared toast-worthy alerts sorted by priority (critical -> high -> medium -> low).
- * Prevents duplicate spam while guaranteeing instant escalating popups for every new crisis or warning.
+ * Pure diff helper: returns newly appeared popup-channel alerts sorted by priority (P0 -> P1 -> P2).
+ * Optional anti-spam cooldown suppresses repeated flicker popups of the exact same non-critical alert within 2 game days.
  */
 export function diffNewToastAlerts(
   prevIds: Set<string>,
-  currentAlerts: OperationalAlert[]
+  currentAlerts: OperationalAlert[],
+  opts?: { currentDay?: number; lastShownDayById?: Record<string, number>; cooldownDays?: number }
 ): OperationalAlert[] {
+  const curDay = opts?.currentDay;
+  const lastMap = opts?.lastShownDayById;
+  const cdDays = opts?.cooldownDays ?? 2;
+
   return currentAlerts
-    .filter((al) => al.notifyToast && !prevIds.has(al.id))
+    .filter((al) => {
+      if (!al.notifyToast || al.channel === 'wire') return false;
+      if (prevIds.has(al.id)) return false;
+      if (
+        curDay !== undefined &&
+        lastMap &&
+        al.priority !== 'critical' &&
+        lastMap[al.id] !== undefined &&
+        curDay - lastMap[al.id] < cdDays
+      ) {
+        return false;
+      }
+      return true;
+    })
     .sort(
       (a, b) =>
         ALERT_PRIORITY_RANK[a.priority ?? 'medium'] -
