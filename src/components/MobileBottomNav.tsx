@@ -10,6 +10,7 @@ import { GameState, Lang } from '../engine/types';
 import { MpRoomState } from '../hooks/useMultiplayer';
 import { ChatMessage, LeaderboardEntry, PagerPanel } from './PagerPanel';
 import { NAV_TABS, TabId } from './navTabs';
+import { OverlayPortal } from './ui/OverlayPortal';
 import { DifficultyLevel } from '../engine/types';
 
 export interface MobilePagerMpProps {
@@ -218,16 +219,21 @@ export function MobileBottomNav({
 
       {/* ================= PHONE PAGER & COMMS BOTTOM SHEET ================= */}
       {mobilePagerOpen && (
+        <OverlayPortal>
         <div
+          dir={isAr ? 'rtl' : 'ltr'}
           role="dialog"
           aria-modal="true"
           aria-label={isAr ? 'البيجر والاتصالات' : 'Pager and Comms'}
-          className="lg:hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end"
+          className="lg:hidden fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-end bl-fade-in"
           onClick={(e) => {
             if (e.target === e.currentTarget) onCloseMobilePager();
           }}
         >
-          <div className="bg-zinc-950 border-t border-zinc-800 rounded-t-2xl w-full max-h-[86vh] flex flex-col shadow-2xl pb-safe">
+          <div className="bg-zinc-950 border-t border-zinc-800 rounded-t-3xl w-full max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl pb-safe bl-sheet-in">
+            <div className="flex justify-center pt-2.5 pb-1 shrink-0">
+              <span className="w-10 h-1 rounded-full bg-white/20" />
+            </div>
             <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 shrink-0">
               <div className="flex items-center gap-2">
                 <Radio className="w-4 h-4 text-emerald-400" />
@@ -251,7 +257,7 @@ export function MobileBottomNav({
               </button>
             </div>
 
-            <div className="overflow-y-auto overscroll-contain p-3">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3">
               <PagerPanel
                 mode="sheet"
                 state={state}
@@ -268,6 +274,7 @@ export function MobileBottomNav({
             </div>
           </div>
         </div>
+        </OverlayPortal>
       )}
     </>
   );

@@ -4,6 +4,7 @@ import { Lang } from '../engine/types';
 import { TacticalMilestoneToast } from '../hooks/useAlertNotifications';
 import { useDraggable } from '../hooks/useDraggable';
 import { TabId } from './navTabs';
+import { OverlayPortal } from './ui/OverlayPortal';
 
 interface Props {
   toast: TacticalMilestoneToast | null;
@@ -27,7 +28,9 @@ export const TacticalMilestoneBanner: React.FC<Props> = React.memo(({
   if (!toast) return null;
 
   return (
+    <OverlayPortal>
     <div
+      dir={isAr ? 'rtl' : 'ltr'}
       role="status"
       aria-live="polite"
       className="fixed top-[126px] lg:top-24 inset-x-3 lg:inset-x-auto lg:end-5 z-[75] flex justify-center lg:justify-end pointer-events-none"
@@ -96,5 +99,6 @@ export const TacticalMilestoneBanner: React.FC<Props> = React.memo(({
         </div>
       </div>
     </div>
+    </OverlayPortal>
   );
 });

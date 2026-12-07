@@ -54,6 +54,25 @@ const AGENCY_STAR_BADGE: Record<LawAgencyId, string> = {
   interpol: '5★',
 };
 
+const MOLE_EFFECT_LABEL: Record<LawAgencyId, { ar: string; en: string }> = {
+  local_pd: {
+    ar: 'يخفض احتمال مداهمات الشرطة الليلية ونقاط المطلوبية المحلية',
+    en: 'Cuts nightly Police raid odds & Local PD Wanted gain',
+  },
+  customs_dea: {
+    ar: 'يخفض خطر تفتيش الجمارك الدولية ومخاطر عقود حاويات الكارتيل',
+    en: 'Cuts international Customs risk & Cartel Bulk ambush risk',
+  },
+  fbi: {
+    ar: 'يخفض احتمال مداهمات الـ FBI الفيدرالية ونقاط المطلوبية الفيدرالية',
+    en: 'Cuts Federal FBI raid odds & FBI Wanted gain',
+  },
+  interpol: {
+    ar: 'يخفض نقاط مطلوبِيّة الإنتربول الدولية (3★–5★)',
+    en: 'Cuts international Interpol Wanted Points gain (3★–5★)',
+  },
+};
+
 export const LawEnforcementTab: React.FC<Props> = React.memo(({
   state,
   lang,
@@ -87,7 +106,18 @@ export const LawEnforcementTab: React.FC<Props> = React.memo(({
   const intelCdLeft = Math.max(0, (wanted.intelCooldownUntil ?? 1) - state.day);
   const blackmailCdLeft = Math.max(0, (wanted.blackmailCooldownUntil ?? 1) - state.day);
   const threatCdLeft = Math.max(0, (wanted.threatCooldownUntil ?? 1) - state.day);
-  const activeMolesCount = LAW_AGENCIES.filter((a) => getAgencySuppression(state, a.id) > 0).length;
+  const activeMoles = LAW_AGENCIES.flatMap((ag) => {
+    const supp = getAgencySuppression(state, ag.id);
+    const comp = wanted.compromisedOfficials.find(
+      (c) => c.agency === ag.id && c.untilDay > state.day
+    );
+    if (supp <= 0 || !comp) return [];
+    return [{ agency: ag, suppPct: Math.round(supp * 100), daysLeft: comp.untilDay - state.day }];
+  });
+  const activeMolesCount = activeMoles.length;
+  const latestLawOutcome = state.pagerLog.find(
+    (m) => m.day === state.day && m.id.startsWith('law-')
+  );
 
 
 
@@ -581,6 +611,69 @@ export const LawEnforcementTab: React.FC<Props> = React.memo(({
               })}
             </div>
           </div>
+
+          {/* Live Law Operation Outcome Banner (immediate feedback on Mole / Expunge success or backfire) */}
+          {latestLawOutcome && (
+            <div
+              data-law-outcome-banner="true"
+              className={`rounded-xl border px-3.5 py-2.5 flex items-center gap-2.5 text-xs ${
+                latestLawOutcome.type === 'danger'
+                  ? 'bg-rose-950/50 border-rose-500/45 text-rose-100'
+                  : 'bg-emerald-950/45 border-emerald-500/45 text-emerald-100'
+              }`}
+            >
+              {latestLawOutcome.type === 'danger' ? (
+                <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+              ) : (
+                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+              )}
+              <span className="leading-snug font-semibold">
+                {isAr ? latestLawOutcome.textAr : latestLawOutcome.textEn}
+              </span>
+            </div>
+          )}
+
+          {/* Active Compromised Moles Roster (Visible right inside Vault so recruited moles never feel "missing"!) */}
+          {activeMoles.length > 0 && (
+            <div
+              data-active-moles-roster="true"
+              className="rounded-2xl border border-emerald-500/35 bg-emerald-950/20 p-3.5 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-black text-emerald-300 flex items-center gap-1.5 text-xs uppercase tracking-wider">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>
+                    {isAr
+                      ? `عملاؤك المجنَّدون داخل المؤسسات (${activeMoles.length}/${LAW_AGENCIES.length})`
+                      : `Active Compromised Moles (${activeMoles.length}/${LAW_AGENCIES.length})`}
+                  </span>
+                </div>
+                <span className="text-[10px] font-mono text-emerald-300/80">
+                  {isAr ? 'حماية سلبية نشطة' : 'Passive Protection Active'}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {activeMoles.map(({ agency, suppPct, daysLeft }) => (
+                  <div
+                    key={agency.id}
+                    className="rounded-xl border border-emerald-500/30 bg-zinc-950/90 px-3 py-2.5 space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-zinc-100 text-xs">
+                        {isAr ? agency.nameAr : agency.nameEn}
+                      </span>
+                      <span className="font-mono text-[10px] font-black px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 shrink-0">
+                        -{suppPct}% • {daysLeft}d
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-zinc-300 leading-snug">
+                      {isAr ? MOLE_EFFECT_LABEL[agency.id].ar : MOLE_EFFECT_LABEL[agency.id].en}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Collected Kompromat Dossier Vault */}
           <div className="space-y-2.5">

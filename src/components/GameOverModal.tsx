@@ -5,6 +5,7 @@ import { GameState, Lang } from '../engine/types';
 import { useDraggable } from '../hooks/useDraggable';
 import { formatMoney } from '../utils/format';
 import { RankEmblem } from './RankEmblem';
+import { OverlayPortal } from './ui/OverlayPortal';
 
 interface GameOverModalProps {
   state: GameState;
@@ -33,16 +34,18 @@ export function GameOverModal({
   const rfx = getReputationEffects(state, myActorId);
 
   return (
+    <OverlayPortal>
     <div
+      dir={isAr ? 'rtl' : 'ltr'}
       role="dialog"
       aria-modal="true"
       aria-labelledby="gameover-modal-title"
-      className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4"
+      className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-4"
     >
       <div
         ref={setTargetRef}
         style={dragStyle}
-        className="bg-zinc-950 border border-zinc-700 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl"
+        className="bg-zinc-950 border border-zinc-700 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
       >
         <div
           {...dragHandleProps}
@@ -52,7 +55,7 @@ export function GameOverModal({
           <GripHorizontal className="w-3.5 h-3.5" />
           <span>{isAr ? 'اسحب للتحريك' : 'Drag to move'}</span>
         </div>
-        <div className="p-6 text-center space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 text-center space-y-4">
           <h2
             id="gameover-modal-title"
             className={`text-2xl font-black ${
@@ -111,6 +114,7 @@ export function GameOverModal({
         </div>
       </div>
     </div>
+    </OverlayPortal>
   );
 }
 
@@ -140,11 +144,13 @@ export function NewGameConfirmModal({
   const isAr = lang === 'ar';
 
   return (
+    <OverlayPortal>
     <div
+      dir={isAr ? 'rtl' : 'ltr'}
       role="dialog"
       aria-modal="true"
       aria-labelledby="newgame-confirm-title"
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onCancel();
       }}
@@ -152,7 +158,7 @@ export function NewGameConfirmModal({
       <div
         ref={setTargetRef}
         style={dragStyle}
-        className="bg-zinc-950 border-t sm:border border-amber-500/50 rounded-t-2xl sm:rounded-2xl max-w-md w-full overflow-hidden text-xs shadow-2xl"
+        className="bg-zinc-950 border-t sm:border border-amber-500/50 rounded-t-3xl sm:rounded-2xl max-w-md w-full max-h-[88dvh] flex flex-col overflow-hidden text-xs shadow-2xl"
       >
         <div
           {...dragHandleProps}
@@ -162,7 +168,7 @@ export function NewGameConfirmModal({
           <GripHorizontal className="w-3.5 h-3.5" />
           <span>{isAr ? 'اسحب للتحريك' : 'Drag to move'}</span>
         </div>
-        <div className="p-5 sm:p-6 pb-safe-modal space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6 pb-safe-modal space-y-4">
           <h2 id="newgame-confirm-title" className="font-black text-sm text-amber-300">
             {isAr ? 'بدء جولة جديدة — تنبيه حفظ!' : 'Start New Run — Save Warning'}
           </h2>
@@ -199,5 +205,6 @@ export function NewGameConfirmModal({
         </div>
       </div>
     </div>
+    </OverlayPortal>
   );
 }

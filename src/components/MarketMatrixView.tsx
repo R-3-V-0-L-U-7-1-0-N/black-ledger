@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { formatSignedMoney } from '../utils/format';
 import { subscribeNestedBack } from '../utils/nativeBridge';
+import { OverlayPortal } from './ui/OverlayPortal';
 import {
   Crown,
   Flame,
@@ -307,15 +308,22 @@ export const MarketMatrixView: React.FC<Props> = ({
   const [selectedId, setSelectedId] = useState<string>(rows[0]?.c.id || 'weed');
   const [mobileSheetOpen, setMobileSheetOpen] = useState<boolean>(false);
 
-  // Close mobile ticket sheet on Escape and nested modal Back navigation
+  // Close mobile ticket sheet on Escape/Back & lock background scroll while open
   useEffect(() => {
     if (!mobileSheetOpen) return;
+    const prevOverflow = typeof document !== 'undefined' ? document.body.style.overflow : '';
+    if (typeof document !== 'undefined') {
+      document.body.style.overflow = 'hidden';
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMobileSheetOpen(false);
     };
     window.addEventListener('keydown', onKey);
     const unsubBack = subscribeNestedBack(() => setMobileSheetOpen(false));
     return () => {
+      if (typeof document !== 'undefined') {
+        document.body.style.overflow = prevOverflow;
+      }
       window.removeEventListener('keydown', onKey);
       unsubBack();
     };
@@ -597,15 +605,27 @@ export const MarketMatrixView: React.FC<Props> = ({
 
       {/* ================= PHONE QUICK TRADE TICKET BOTTOM SHEET (< 768px) ================= */}
       {mobileSheetOpen && (
+        <OverlayPortal>
         <div
-          className="md:hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end"
+          dir={isAr ? 'rtl' : 'ltr'}
+          className="md:hidden fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-end bl-fade-in"
           onClick={(e) => {
             if (e.target === e.currentTarget) setMobileSheetOpen(false);
           }}
         >
-          <div className="bg-zinc-950 border-t border-zinc-700 rounded-t-2xl w-full p-4 pb-safe-modal space-y-3.5 shadow-2xl text-xs">
-            {/* Sheet Header */}
-            <div className="flex items-start justify-between gap-2">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={isAr ? c.nameAr : c.nameEn}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-zinc-950 border-t border-zinc-700/90 rounded-t-3xl w-full max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl text-xs bl-sheet-in"
+          >
+            <div className="flex justify-center pt-2.5 pb-1 shrink-0">
+              <span className="w-10 h-1 rounded-full bg-white/20" />
+            </div>
+
+            {/* Sticky Sheet Header */}
+            <div className="flex items-start justify-between gap-2 px-4 pt-1.5 pb-3 border-b border-white/[0.08] shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span
                   className={`w-2 h-9 rounded-full shrink-0 ${CATEGORY_DOT[c.category]}`}
@@ -650,13 +670,16 @@ export const MarketMatrixView: React.FC<Props> = ({
 
               <button
                 type="button"
+                aria-label={isAr ? 'إغلاق' : 'Close'}
                 onClick={() => setMobileSheetOpen(false)}
-                className="w-9 h-9 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 flex items-center justify-center shrink-0 cursor-pointer"
+                className="w-11 h-11 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            {/* Scrollable Body — guarantees Buy, Sell & Hoard are 100% visible & reachable */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 pb-safe-modal space-y-3.5">
             {/* Live Metrics Strip */}
             <div className="grid grid-cols-4 gap-1.5 bg-zinc-900 border border-zinc-800 rounded-xl p-2.5 font-mono text-center">
               <div>
@@ -822,8 +845,10 @@ export const MarketMatrixView: React.FC<Props> = ({
                 </span>
               </button>
             )}
+            </div>
           </div>
         </div>
+        </OverlayPortal>
       )}
     </div>
   );

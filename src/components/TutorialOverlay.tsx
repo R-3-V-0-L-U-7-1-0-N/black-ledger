@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Lang } from '../engine/types';
 import { useDraggable } from '../hooks/useDraggable';
+import { OverlayPortal } from './ui/OverlayPortal';
 import {
   TutorialChapter,
   TutorialChapterId,
@@ -195,13 +196,14 @@ export const TutorialOverlay: React.FC<Props> = ({
   // --- PHASE 1: CHAPTER BRIEFING POPUP ---
   if (phase === 'briefing') {
     return (
-      <div className="fixed inset-0 z-[65] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <OverlayPortal>
+      <div dir={isAr ? 'rtl' : 'ltr'} className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
         <div
           ref={overlayDrag.setTargetRef}
           style={overlayDrag.dragStyle}
           role="dialog"
           aria-modal="true"
-          className="w-full max-w-lg bg-zinc-950 border border-teal-500/50 rounded-2xl shadow-2xl p-5 sm:p-6 space-y-4 text-xs"
+          className="w-full max-w-lg max-h-[88dvh] overflow-y-auto overscroll-contain bg-zinc-950 border border-teal-500/50 rounded-2xl shadow-2xl p-5 sm:p-6 space-y-4 text-xs"
         >
           <div
             {...overlayDrag.dragHandleProps}
@@ -260,19 +262,21 @@ export const TutorialOverlay: React.FC<Props> = ({
           </div>
         </div>
       </div>
+      </OverlayPortal>
     );
   }
 
   // --- PHASE 3: CHAPTER MASTERY SUMMARY POPUP ---
   if (phase === 'summary') {
     return (
-      <div className="fixed inset-0 z-[65] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <OverlayPortal>
+      <div dir={isAr ? 'rtl' : 'ltr'} className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
         <div
           ref={overlayDrag.setTargetRef}
           style={overlayDrag.dragStyle}
           role="dialog"
           aria-modal="true"
-          className="w-full max-w-lg bg-zinc-950 border border-emerald-500/50 rounded-2xl shadow-2xl p-5 sm:p-6 space-y-4 text-xs"
+          className="w-full max-w-lg max-h-[88dvh] overflow-y-auto overscroll-contain bg-zinc-950 border border-emerald-500/50 rounded-2xl shadow-2xl p-5 sm:p-6 space-y-4 text-xs"
         >
           <div
             {...overlayDrag.dragHandleProps}
@@ -339,6 +343,7 @@ export const TutorialOverlay: React.FC<Props> = ({
           </div>
         </div>
       </div>
+      </OverlayPortal>
     );
   }
 
@@ -404,7 +409,8 @@ export const TutorialOverlay: React.FC<Props> = ({
     : null;
 
   return (
-    <div className="fixed inset-0 z-[60] pointer-events-none">
+    <OverlayPortal>
+    <div dir={isAr ? 'rtl' : 'ltr'} className="fixed inset-0 z-[60] pointer-events-none">
       {/* Persistent Top-Center Academy Strip (Always gives 1-click Reset / Hub / Exit) */}
       <div className="fixed top-2 inset-x-0 flex justify-center px-2 pointer-events-none z-[62]">
         <div className="pointer-events-auto inline-flex flex-wrap items-center gap-2 bg-zinc-950/95 border border-teal-500/60 shadow-xl rounded-full px-3 py-1 text-[11px] backdrop-blur-md">
@@ -563,5 +569,6 @@ export const TutorialOverlay: React.FC<Props> = ({
         </div>
       </div>
     </div>
+    </OverlayPortal>
   );
 };

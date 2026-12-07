@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import { GripHorizontal, X } from 'lucide-react';
 import { useDraggable } from '../../hooks/useDraggable';
 import { subscribeNestedBack } from '../../utils/nativeBridge';
+import { OverlayPortal } from './OverlayPortal';
 
 export type ModalTone = 'gold' | 'crimson' | 'emerald' | 'slate' | 'fuchsia' | 'steel';
 export type ModalSize = 'sm' | 'md' | 'lg' | 'xl';
@@ -280,6 +281,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   } flex flex-col overflow-hidden text-xs`;
 
   return (
+    <OverlayPortal>
     <div
       className={`fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex justify-center bl-fade-in ${
         isSheet
@@ -308,5 +310,6 @@ export const ModalShell: React.FC<ModalShellProps> = ({
         )}
       </div>
     </div>
+    </OverlayPortal>
   );
 };

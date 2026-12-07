@@ -19,6 +19,7 @@ import {
 } from '../engine/alerts';
 import { Lang } from '../engine/types';
 import { useDraggable } from '../hooks/useDraggable';
+import { OverlayPortal } from './ui/OverlayPortal';
 
 export interface ActiveAlertToast {
   toastKey: string;
@@ -241,7 +242,9 @@ export const AlertToastStack: React.FC<Props> = React.memo(({
   const isAr = lang === 'ar';
 
   return (
+    <OverlayPortal>
     <div
+      dir={isAr ? 'rtl' : 'ltr'}
       role="status"
       aria-live="polite"
       data-toast-stack="true"
@@ -263,5 +266,6 @@ export const AlertToastStack: React.FC<Props> = React.memo(({
         />
       ))}
     </div>
+    </OverlayPortal>
   );
 });

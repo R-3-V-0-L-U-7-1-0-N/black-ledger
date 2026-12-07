@@ -63,6 +63,7 @@ import {
   UNDERWORLD_LADDER_INFAMY,
 } from '../engine/underworld';
 import { RankEmblem } from './RankEmblem';
+import { OverlayPortal } from './ui/OverlayPortal';
 import { CartelPricingPolicy, Lang, LawPerkId } from '../engine/types';
 import { useDraggable } from '../hooks/useDraggable';
 
@@ -1656,8 +1657,10 @@ export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
   };
 
   return (
+    <OverlayPortal>
     <div
-      className="fixed inset-0 z-50 bg-black/90 sm:backdrop-blur-sm flex items-center justify-center p-0 md:p-5"
+      dir={isAr ? 'rtl' : 'ltr'}
+      className="fixed inset-0 z-[70] bg-black/90 sm:backdrop-blur-sm flex items-center justify-center p-0 md:p-5"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -1896,5 +1899,6 @@ export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
         </div>
       </div>
     </div>
+    </OverlayPortal>
   );
 };

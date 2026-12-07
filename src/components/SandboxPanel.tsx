@@ -32,6 +32,7 @@ import { normalizeUnderworldRepState } from '../engine/underworld';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { computeOperationalAlerts } from '../engine/alerts';
 import { useDraggable } from '../hooks/useDraggable';
+import { OverlayPortal } from './ui/OverlayPortal';
 import { AssetTypeId, DifficultyLevel, GameState, Lang, MapEventKind, MarketItemStatus } from '../engine/types';
 import {
   SandboxAction,
@@ -248,8 +249,10 @@ export const SandboxPanel: React.FC<Props> = ({
     <>
       {/* Lab Drawer Modal (Triggered cleanly from TopBar on PC & Bottom Dock / Top HUD on Phone) */}
       {isOpen && (
+        <OverlayPortal>
         <div
-          className="fixed inset-0 z-50 bg-black/85 sm:backdrop-blur-sm flex items-center justify-end"
+          dir={isAr ? 'rtl' : 'ltr'}
+          className="fixed inset-0 z-[70] bg-black/85 sm:backdrop-blur-sm flex items-center justify-end"
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsOpen(false);
           }}
@@ -1952,6 +1955,7 @@ export const SandboxPanel: React.FC<Props> = ({
             </div>
           </div>
         </div>
+        </OverlayPortal>
       )}
     </>
   );

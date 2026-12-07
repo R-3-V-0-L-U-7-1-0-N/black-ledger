@@ -197,6 +197,14 @@ export default function App() {
     updateAutoDaysRemaining,
   });
 
+  // Keep root <html> dir & lang synced so portaled modals/sheets always inherit RTL/LTR & Arabic fonts
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+      document.documentElement.lang = lang;
+    }
+  }, [lang]);
+
   useEffect(() => {
     void initNativeChrome();
     const unregister = registerNativeBackHandler(() => nativeBackHandlerRef.current());
@@ -823,7 +831,7 @@ export default function App() {
       )}
 
       {/* Main Workspace */}
-      <main className="relative z-10 max-w-7xl mx-auto px-2.5 sm:px-4 pt-3 lg:pt-4 pb-36 lg:pb-20 grid grid-cols-1 lg:grid-cols-4 gap-4 items-start">
+      <main className="relative max-w-7xl mx-auto px-2.5 sm:px-4 pt-3 lg:pt-4 pb-36 lg:pb-20 grid grid-cols-1 lg:grid-cols-4 gap-4 items-start">
         <section className="lg:col-span-3 space-y-3 lg:space-y-3.5 min-w-0">
           {!state.gameOver && (
             <SyndicateWire
@@ -1106,7 +1114,7 @@ export default function App() {
       <Suspense
         fallback={
           sandboxPanelOpen ? (
-            <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center text-xs font-mono text-fuchsia-300">
+            <div className="fixed inset-0 z-[70] bg-black/70 flex items-center justify-center text-xs font-mono text-fuchsia-300">
               {isAr ? 'جاري تحميل المختبر...' : 'Loading Sandbox Lab...'}
             </div>
           ) : null
@@ -1159,7 +1167,7 @@ export default function App() {
       <Suspense
         fallback={
           codexOpen ? (
-            <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center text-xs font-mono text-emerald-300">
+            <div className="fixed inset-0 z-[70] bg-black/75 flex items-center justify-center text-xs font-mono text-emerald-300">
               {isAr ? 'جاري تحميل الموسوعة...' : 'Loading Codex...'}
             </div>
           ) : null

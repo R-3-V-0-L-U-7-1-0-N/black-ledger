@@ -58,6 +58,7 @@ import {
 } from '../engine/types';
 import { formatMoney, formatSignedMoney } from '../utils/format';
 import { useDraggable } from '../hooks/useDraggable';
+import { OverlayPortal } from './ui/OverlayPortal';
 
 interface Props {
   open: boolean;
@@ -930,8 +931,10 @@ export const LedgerModal: React.FC<Props> = ({
   const remainingCount = Math.max(0, filteredEntries.length - visibleEntries.length);
 
   return (
+    <OverlayPortal>
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      dir={isAr ? 'rtl' : 'ltr'}
+      className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={onClose}
     >
       <div
@@ -1772,5 +1775,6 @@ export const LedgerModal: React.FC<Props> = ({
         </div>
       </div>
     </div>
+    </OverlayPortal>
   );
 };

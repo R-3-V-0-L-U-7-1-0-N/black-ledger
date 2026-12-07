@@ -44,6 +44,7 @@ import {
   normalizeUnderworldRepState,
 } from '../engine/underworld';
 import { RankEmblem } from './RankEmblem';
+import { OverlayPortal } from './ui/OverlayPortal';
 import { formatMoney } from '../utils/format';
 import { useDraggable } from '../hooks/useDraggable';
 import { subscribeNestedBack } from '../utils/nativeBridge';
@@ -1419,13 +1420,18 @@ export const TopBar: React.FC<Props> = React.memo(({
 
       {/* ================= PHONE MENU & EXACT STATS DRAWER ================= */}
       {mobileMenuOpen && (
+        <OverlayPortal>
         <div
-          className="lg:hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end"
+          dir={isAr ? 'rtl' : 'ltr'}
+          className="lg:hidden fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-end bl-fade-in"
           onClick={(e) => {
             if (e.target === e.currentTarget) setMobileMenuOpen(false);
           }}
         >
-          <div className="bg-zinc-950 border-t border-zinc-800 rounded-t-2xl w-full max-h-[88vh] flex flex-col shadow-2xl pb-safe">
+          <div className="bg-zinc-950 border-t border-zinc-800 rounded-t-3xl w-full max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl pb-safe bl-sheet-in">
+            <div className="flex justify-center pt-2.5 pb-1 shrink-0">
+              <span className="w-10 h-1 rounded-full bg-white/20" />
+            </div>
             <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 shrink-0">
               <div>
                 <h2 className="font-black text-sm tracking-wider text-emerald-400">
@@ -1802,14 +1808,17 @@ export const TopBar: React.FC<Props> = React.memo(({
             </div>
           </div>
         </div>
+        </OverlayPortal>
       )}
 
-      {/* Custom Debt Repayment Modal (Bottom Sheet on Phone, Centered on Desktop) */}
+      {/* Custom Debt Repayment Modal (Centered Floating Modal, Portaled to z-[70]) */}
       {isDebtModalOpen && (
+        <OverlayPortal>
         <div
+          dir={isAr ? 'rtl' : 'ltr'}
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
+          className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 sm:p-6"
           onClick={(e) => {
             if (e.target === e.currentTarget) setDebtModalOpen(false);
           }}
@@ -1818,7 +1827,7 @@ export const TopBar: React.FC<Props> = React.memo(({
             ref={debtDrag.setTargetRef}
             style={debtDrag.dragStyle}
             onSubmit={handleConfirmPayDebt}
-            className="bg-zinc-950 border-t sm:border border-rose-500/40 rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 pb-safe-modal space-y-4 shadow-2xl text-xs"
+            className="bg-zinc-950 border border-rose-500/40 rounded-2xl max-w-md w-full max-h-[88dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-4 shadow-2xl text-xs"
           >
             <div
               {...debtDrag.dragHandleProps}
@@ -1978,14 +1987,17 @@ export const TopBar: React.FC<Props> = React.memo(({
             </div>
           </form>
         </div>
+        </OverlayPortal>
       )}
 
-      {/* Surrender / Give Up Confirmation Modal (Bottom Sheet on Phone) */}
+      {/* Surrender / Give Up Confirmation Modal (Centered Floating Modal, Portaled to z-[70]) */}
       {isSurrenderModalOpen && (
+        <OverlayPortal>
         <div
+          dir={isAr ? 'rtl' : 'ltr'}
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
+          className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 sm:p-6"
           onClick={(e) => {
             if (e.target === e.currentTarget) setSurrenderModalOpen(false);
           }}
@@ -1993,7 +2005,7 @@ export const TopBar: React.FC<Props> = React.memo(({
           <div
             ref={surrenderDrag.setTargetRef}
             style={surrenderDrag.dragStyle}
-            className="bg-zinc-950 border-t sm:border border-rose-500/50 rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 pb-safe-modal space-y-4 shadow-2xl text-xs"
+            className="bg-zinc-950 border border-rose-500/50 rounded-2xl max-w-md w-full max-h-[88dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-4 shadow-2xl text-xs"
           >
             <div
               {...surrenderDrag.dragHandleProps}
@@ -2057,6 +2069,7 @@ export const TopBar: React.FC<Props> = React.memo(({
             </div>
           </div>
         </div>
+        </OverlayPortal>
       )}
     </>
   );
