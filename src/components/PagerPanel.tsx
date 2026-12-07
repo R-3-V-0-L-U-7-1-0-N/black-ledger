@@ -194,7 +194,7 @@ export const PagerPanel: React.FC<Props> = ({
                 title={isAr ? 'مغادرة الغرفة' : 'Leave Room'}
                 className="flex items-center gap-1 text-[11px] text-rose-400 hover:text-rose-300 font-semibold cursor-pointer shrink-0 py-1 px-1.5"
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="w-3.5 h-3.5 rtl:scale-x-[-1]" />
                 {isAr ? 'خروج' : 'Leave'}
               </button>
             </div>
@@ -210,7 +210,7 @@ export const PagerPanel: React.FC<Props> = ({
                   : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow'
               }`}
             >
-              <SkipForward className="w-4 h-4" />
+              <SkipForward className="w-4 h-4 rtl:scale-x-[-1]" />
               {mp.myLockedTurn
                 ? isAr
                   ? 'في الطريق / الحجز (جاهز تلقائيًا)'
@@ -243,7 +243,7 @@ export const PagerPanel: React.FC<Props> = ({
               onClick={onAdvanceDay}
               className="min-h-[42px] flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white py-2.5 rounded-xl text-xs font-bold cursor-pointer shadow"
             >
-              <SkipForward className="w-4 h-4" />
+              <SkipForward className="w-4 h-4 rtl:scale-x-[-1]" />
               {isAr ? '+1 يوم' : '+1 Day'}
             </button>
             <button
@@ -251,7 +251,7 @@ export const PagerPanel: React.FC<Props> = ({
               onClick={onAdvanceWeek}
               className="min-h-[42px] flex items-center justify-center gap-1.5 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 text-zinc-100 py-2.5 rounded-xl text-xs font-bold border border-zinc-700 cursor-pointer"
             >
-              <FastForward className="w-4 h-4" />
+              <FastForward className="w-4 h-4 rtl:scale-x-[-1]" />
               {isAr ? '+7 أيام' : '+7 Days'}
             </button>
           </div>
@@ -286,7 +286,7 @@ export const PagerPanel: React.FC<Props> = ({
               value={autoEndDaysTarget}
               onChange={(e) => onChangeAutoEndDaysTarget(Number(e.target.value))}
               title={isAr ? 'عدد الأيام (0 = لا نهائي)' : 'Days count (0 = infinite)'}
-              className="w-16 bg-zinc-950 border border-zinc-700 rounded-md px-2 py-1 text-center font-mono text-xs text-zinc-100"
+              className="w-18 min-h-[38px] lg:min-h-[30px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-center font-mono text-base lg:text-xs text-zinc-100"
             />
             <span className="text-[10px] font-mono text-zinc-400">
               {autoEndDay && autoDaysRemaining !== null
@@ -424,7 +424,7 @@ export const PagerPanel: React.FC<Props> = ({
                     value={pwInput}
                     onChange={(e) => setPwInput(e.target.value)}
                     placeholder={isAr ? 'كلمة سر جديدة (فارغ = إزالة)' : 'New password (empty = clear)'}
-                    className="flex-1 min-w-0 bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-[11px] text-zinc-100 focus:outline-none focus:border-amber-500"
+                    className="flex-1 min-w-0 min-h-[38px] lg:min-h-[30px] bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1 text-base lg:text-xs text-zinc-100 focus:border-amber-500"
                   />
                   <button
                     type="button"
@@ -674,9 +674,9 @@ export const PagerPanel: React.FC<Props> = ({
               type="submit"
               aria-label={isAr ? 'إرسال الرسالة' : 'Send message'}
               disabled={!chatText.trim()}
-              className="min-w-[44px] min-h-[42px] flex items-center justify-center px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white cursor-pointer shrink-0"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 disabled:opacity-30 text-zinc-950 cursor-pointer shrink-0 transition"
             >
-              <Send className="w-4 h-4" />
+              <Send className="w-4 h-4 rtl:scale-x-[-1]" />
             </button>
           </form>
         </div>

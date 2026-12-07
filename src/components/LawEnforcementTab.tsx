@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Flame,
   FolderLock,
@@ -66,6 +66,13 @@ export const LawEnforcementTab: React.FC<Props> = ({
 }) => {
   const isAr = lang === 'ar';
   const [view, setView] = useState<LawSectionView>('agencies');
+  const [confirmLawKey, setConfirmLawKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!confirmLawKey) return;
+    const t = setTimeout(() => setConfirmLawKey(null), 4000);
+    return () => clearTimeout(t);
+  }, [confirmLawKey]);
 
   const wanted = normalizeWantedState(state.wanted);
   const progress = getWantedProgress(wanted.points);
@@ -473,12 +480,30 @@ export const LawEnforcementTab: React.FC<Props> = ({
                     <button
                       type="button"
                       disabled={!threatPrev.eligible}
-                      onClick={() => onDirectThreat(ag.id)}
-                      className="min-h-[40px] flex flex-col items-center justify-center rounded-xl bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-35 text-rose-200 border border-rose-500/35 px-2 py-1.5 font-bold cursor-pointer transition"
+                      onClick={() => {
+                        const k = `threat_${ag.id}`;
+                        if (confirmLawKey === k) {
+                          setConfirmLawKey(null);
+                          onDirectThreat(ag.id);
+                        } else {
+                          setConfirmLawKey(k);
+                        }
+                      }}
+                      className={`min-h-[44px] flex flex-col items-center justify-center rounded-xl disabled:opacity-35 border px-2 py-1.5 font-bold cursor-pointer transition active:scale-[0.98] ${
+                        confirmLawKey === `threat_${ag.id}`
+                          ? 'bg-rose-600 text-white border-rose-300 ring-2 ring-rose-400/50'
+                          : 'bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border-rose-500/35'
+                      }`}
                     >
-                      <span className="flex items-center gap-1 text-[11px]">
+                      <span className="flex items-center gap-1 text-xs">
                         <Skull className="w-3.5 h-3.5" />
-                        {isAr ? 'تهديد مباشر' : 'Direct Threat'}
+                        {confirmLawKey === `threat_${ag.id}`
+                          ? isAr
+                            ? 'تأكيد التهديد؟'
+                            : 'Confirm Threat?'
+                          : isAr
+                          ? 'تهديد مباشر'
+                          : 'Direct Threat'}
                       </span>
                       <span className="text-[10px] font-mono text-rose-300">
                         {(state.heatOps?.layingLowDaysLeft ?? 0) > 0
@@ -632,20 +657,52 @@ export const LawEnforcementTab: React.FC<Props> = ({
                         <button
                           type="button"
                           disabled={!canExpunge}
-                          onClick={() => onBlackmail(file.id, 'expunge')}
-                          className="min-h-[38px] px-2 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-35 text-amber-200 border border-amber-500/40 font-bold text-[10px] cursor-pointer transition"
+                          onClick={() => {
+                            const k = `bm_exp_${file.id}`;
+                            if (confirmLawKey === k) {
+                              setConfirmLawKey(null);
+                              onBlackmail(file.id, 'expunge');
+                            } else {
+                              setConfirmLawKey(k);
+                            }
+                          }}
+                          className={`min-h-[44px] sm:min-h-[38px] px-2.5 py-1.5 rounded-xl disabled:opacity-35 border font-bold text-[11px] cursor-pointer transition active:scale-[0.98] ${
+                            confirmLawKey === `bm_exp_${file.id}`
+                              ? 'bg-amber-500 text-zinc-950 border-amber-200 font-black'
+                              : 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border-amber-500/40'
+                          }`}
                         >
-                          {isAr
+                          {confirmLawKey === `bm_exp_${file.id}`
+                            ? isAr
+                              ? 'تأكيد الشطب؟'
+                              : 'Confirm Expunge?'
+                            : isAr
                             ? `شطب (-${prev.wpReductionExpunge} WP)`
                             : `Expunge (-${prev.wpReductionExpunge} WP)`}
                         </button>
                         <button
                           type="button"
                           disabled={!canUse}
-                          onClick={() => onBlackmail(file.id, 'compromise')}
-                          className="min-h-[38px] px-2 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-35 text-emerald-200 border border-emerald-500/40 font-bold text-[10px] cursor-pointer transition"
+                          onClick={() => {
+                            const k = `bm_mole_${file.id}`;
+                            if (confirmLawKey === k) {
+                              setConfirmLawKey(null);
+                              onBlackmail(file.id, 'compromise');
+                            } else {
+                              setConfirmLawKey(k);
+                            }
+                          }}
+                          className={`min-h-[44px] sm:min-h-[38px] px-2.5 py-1.5 rounded-xl disabled:opacity-35 border font-bold text-[11px] cursor-pointer transition active:scale-[0.98] ${
+                            confirmLawKey === `bm_mole_${file.id}`
+                              ? 'bg-emerald-500 text-zinc-950 border-emerald-200 font-black'
+                              : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border-emerald-500/40'
+                          }`}
                         >
-                          {isAr
+                          {confirmLawKey === `bm_mole_${file.id}`
+                            ? isAr
+                              ? 'تأكيد الاختراق؟'
+                              : 'Confirm Mole?'
+                            : isAr
                             ? `اختراق 15ي (-${prev.compromiseStrengthPct}%)`
                             : `Mole 15d (-${prev.compromiseStrengthPct}%)`}
                         </button>

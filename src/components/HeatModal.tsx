@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
   EyeOff,
@@ -7,13 +7,13 @@ import {
   LogOut,
   Scale,
   UserMinus,
-  X,
 } from 'lucide-react';
 import { getHeatEffects } from '../engine/market';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { HEAT_OPS_CONFIG, getEffectiveGoDarkDailyCool, getHeatOpsStatus } from '../engine/heatOps';
 import { WANTED_CONFIG, getPlayerWantedStars, normalizeWantedState } from '../engine/wanted';
 import { GameState, Lang } from '../engine/types';
+import { ModalShell } from './ui';
 
 interface Props {
   open: boolean;
@@ -41,15 +41,6 @@ export const HeatModal: React.FC<Props> = ({
   onOpenLawSection,
 }) => {
   const [confirmScapegoat, setConfirmScapegoat] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -96,47 +87,30 @@ export const HeatModal: React.FC<Props> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/85 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      variant="dialog"
+      size="md"
+      tone={ops.layingLowDaysLeft > 0 ? 'steel' : state.heat >= 75 ? 'crimson' : 'gold'}
+      closeLabel={isAr ? 'إغلاق' : 'Close'}
+      eyebrow={isAr ? 'عمليات التمويه والتبريد // HEAT OPS' : 'COUNTER-SURVEILLANCE // HEAT OPS'}
+      title={
+        isAr
+          ? 'غرفة التبريد الميداني السريع'
+          : 'Tactical Heat & Counter-Surveillance'
+      }
+      subtitle={
+        <span className={`font-mono font-bold ${tierColor}`}>
+          {isAr ? 'الحرارة:' : 'Heat:'} {Math.round(state.heat)}% • {tierLabel}
+        </span>
+      }
+      icon={ops.layingLowDaysLeft > 0 ? <EyeOff className="w-5 h-5" /> : <Flame className="w-5 h-5" />}
     >
-      <div className="bg-zinc-950 border-t sm:border border-white/[0.1] rounded-t-2xl sm:rounded-2xl max-w-xl w-full max-h-[92dvh] flex flex-col shadow-2xl pb-safe-modal text-xs overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 bg-zinc-900/85 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-400 flex items-center justify-center shrink-0">
-              <Flame className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="font-black text-sm text-zinc-100 truncate">
-                {isAr
-                  ? 'غرفة التبريد الميداني السريع (Tactical Heat)'
-                  : 'Quick Tactical Heat & Counter-Surveillance'}
-              </h2>
-              <p className={`text-[11px] font-mono font-bold truncate ${tierColor}`}>
-                Heat: {Math.round(state.heat)}% • {tierLabel}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            aria-label={isAr ? 'إغلاق' : 'Close'}
-            onClick={onClose}
-            className="w-9 h-9 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Scrollable Content (Pure Tactical Heat Countermeasures — Zero Duplication with Law Tab) */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3.5">
           {/* Live Telemetry Grid */}
           <div className="grid grid-cols-3 gap-2 font-mono text-center">
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5">
-              <div className="text-[10px] text-zinc-500 font-sans">
+              <div className="text-[11px] text-zinc-400 font-sans">
                 {isAr ? 'التبريد الليلي' : 'Daily Cool'}
               </div>
               <div className="text-sm font-black text-emerald-400">
@@ -145,7 +119,7 @@ export const HeatModal: React.FC<Props> = ({
             </div>
 
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5">
-              <div className="text-[10px] text-zinc-500 font-sans">
+              <div className="text-[11px] text-zinc-400 font-sans">
                 {isAr ? 'مداهمة الليلة' : 'Raid Tonight'}
               </div>
               <div
@@ -162,7 +136,7 @@ export const HeatModal: React.FC<Props> = ({
             </div>
 
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5">
-              <div className="text-[10px] text-zinc-500 font-sans">
+              <div className="text-[11px] text-zinc-400 font-sans">
                 {isAr ? 'أرضية ظرفية' : 'Active Floor'}
               </div>
               <div className="text-sm font-black text-sky-300">
@@ -207,7 +181,7 @@ export const HeatModal: React.FC<Props> = ({
                     : 'bg-sky-600 hover:bg-sky-500'
                 }`}
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="w-3.5 h-3.5 rtl:scale-x-[-1]" />
                 {ops.layingLowDaysLeft >= HEAT_OPS_CONFIG.goDarkDays
                   ? isAr
                     ? `إلغاء الاختفاء اليوم (يتراجع عن تبريد -${HEAT_OPS_CONFIG.goDarkImmediateCool}%)`
@@ -442,8 +416,6 @@ export const HeatModal: React.FC<Props> = ({
               </span>
             </button>
           )}
-        </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };

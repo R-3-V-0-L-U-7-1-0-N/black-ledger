@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Gavel, Handshake, Scale, ShieldAlert, ShieldCheck, UserX } from 'lucide-react';
 import { GameState, Lang } from '../engine/types';
+import { ModalShell } from './ui';
 
 interface Props {
   state: GameState;
@@ -35,40 +36,33 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
   const flipShortfall = Math.max(0, flipFine - totalFunds);
 
   return (
-    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div
-        className={`bg-zinc-950 border-t-2 sm:border-2 rounded-t-2xl sm:rounded-2xl max-w-xl w-full p-5 sm:p-6 pb-safe-modal space-y-4 shadow-2xl max-h-[92dvh] overflow-y-auto overscroll-contain ${
-          isFBI ? 'border-rose-600' : 'border-amber-500'
-        }`}
-      >
-        {/* Header */}
-        <div className="flex items-start gap-3">
-          <div
-            className={`p-2.5 rounded-xl shrink-0 ${
-              isFBI ? 'bg-rose-500/20 text-rose-400' : 'bg-amber-500/20 text-amber-400'
-            }`}
-          >
-            {isFBI ? <Gavel className="w-6 h-6" /> : <Scale className="w-6 h-6" />}
-          </div>
-          <div className="space-y-1">
-            <h2
-              className={`text-lg font-black ${
-                isFBI ? 'text-rose-400' : 'text-amber-400'
-              }`}
-            >
-              {isFBI
-                ? isAr
-                  ? 'المحكمة الفيدرالية (FBI Federal Trial)'
-                  : 'FBI FEDERAL TRIAL'
-                : isAr
-                ? 'احتجاز قسم الشرطة (Police Custody)'
-                : 'POLICE PRECINCT CUSTODY'}
-            </h2>
-            <p className="text-xs text-zinc-300">
-              {isAr ? trial.reasonAr : trial.reasonEn}
-            </p>
-          </div>
-        </div>
+    <ModalShell
+      open={true}
+      dismissible={false}
+      variant="dialog"
+      size="md"
+      tone={isFBI ? 'crimson' : 'gold'}
+      eyebrow={
+        isFBI
+          ? isAr
+            ? 'لائحة اتهام فيدرالية // FEDERAL INDICTMENT'
+            : 'FEDERAL COURTROOM // INDICTMENT'
+          : isAr
+          ? 'احتجاز أمني // PRECINCT BOOKING'
+          : 'PRECINCT CUSTODY // LEGAL MOVE'
+      }
+      title={
+        isFBI
+          ? isAr
+            ? 'المحكمة الفيدرالية (FBI Federal Trial)'
+            : 'FBI FEDERAL TRIAL'
+          : isAr
+          ? 'احتجاز قسم الشرطة (Police Custody)'
+          : 'POLICE PRECINCT CUSTODY'
+      }
+      subtitle={isAr ? trial.reasonAr : trial.reasonEn}
+      icon={isFBI ? <Gavel className="w-6 h-6" /> : <Scale className="w-6 h-6" />}
+    >
 
         {/* Evidence & Asset Summary */}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs bg-zinc-900/80 border border-zinc-800 rounded-xl p-3">
@@ -308,7 +302,7 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
                 <select
                   value={effectiveFlipTarget}
                   onChange={(e) => setFlipTarget(e.target.value)}
-                  className="flex-1 min-h-[42px] sm:min-h-0 bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-2 sm:py-1.5 text-sm sm:text-xs text-zinc-200"
+                  className="flex-1 min-h-[44px] sm:min-h-[38px] bg-zinc-950 border border-white/[0.14] rounded-xl px-3 py-2 text-base sm:text-sm text-zinc-100"
                 >
                   {state.rivals.map((r) => (
                     <option key={r.id} value={r.id}>
@@ -345,7 +339,6 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </ModalShell>
   );
 };

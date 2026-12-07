@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
   Factory,
@@ -7,7 +7,6 @@ import {
   ShieldAlert,
   Trash2,
   Warehouse,
-  X,
 } from 'lucide-react';
 import { CITY_MAP } from '../data/cities';
 import { COMMODITY_MAP } from '../data/commodities';
@@ -23,6 +22,7 @@ import { getMonopolyPolicySellMultiplier } from '../engine/monopoly';
 import { isLayingLow } from '../engine/heatOps';
 import { GameState, Lang } from '../engine/types';
 import { formatSignedMoney } from '../utils/format';
+import { ModalShell } from './ui';
 
 interface Props {
   open: boolean;
@@ -53,15 +53,6 @@ export const CargoModal: React.FC<Props> = ({
   const [stashQtyInput, setStashQtyInput] = useState<string>('1');
   const [globalWithdrawId, setGlobalWithdrawId] = useState<string | null>(null);
   const [globalWithdrawInput, setGlobalWithdrawInput] = useState<string>('1');
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -203,73 +194,55 @@ export const CargoModal: React.FC<Props> = ({
     }
   };
 
+  const cargoTabs = (
+    <div className="grid grid-cols-2 gap-1.5 p-2.5">
+      <button
+        type="button"
+        onClick={() => setView('pocket')}
+        className={`min-h-[42px] sm:min-h-[36px] flex items-center justify-center gap-1.5 rounded-xl font-bold text-xs cursor-pointer transition active:scale-[0.98] ${
+          view === 'pocket'
+            ? 'bg-emerald-500 text-zinc-950 font-black'
+            : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
+        }`}
+      >
+        <Package className="w-3.5 h-3.5" />
+        {isAr ? `حمولة الجيب (${pocketItems.length})` : `Pocket Cargo (${pocketItems.length})`}
+      </button>
+      <button
+        type="button"
+        onClick={() => setView('global')}
+        className={`min-h-[42px] sm:min-h-[36px] flex items-center justify-center gap-1.5 rounded-xl font-bold text-xs cursor-pointer transition active:scale-[0.98] ${
+          view === 'global'
+            ? 'bg-amber-500 text-zinc-950 font-black'
+            : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
+        }`}
+      >
+        <Warehouse className="w-3.5 h-3.5" />
+        {isAr ? `المخازن العالمية (${globalCount})` : `Global Stock (${globalCount})`}
+      </button>
+    </div>
+  );
+
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 bg-black/85 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      variant="sheet"
+      size="lg"
+      tone="gold"
+      closeLabel={isAr ? 'إغلاق' : 'Close'}
+      eyebrow={isAr ? 'اللوجستيات والشحن // CARGO MANIFEST' : 'LOGISTICS // CARGO MANIFEST'}
+      title={isAr ? 'بيان الشحنة والمخزون' : 'Cargo Manifest & Global Stock'}
+      subtitle={
+        <span dir="ltr" className="font-mono text-xs text-zinc-400">
+          {cargoUsed} / {cargoCap}w ({fillPct}%) •{' '}
+          {isAr ? `الفارغ: ${freeWeight}w` : `Free: ${freeWeight}w`} •{' '}
+          {isAr ? city?.nameAr : city?.nameEn}
+        </span>
+      }
+      icon={<Package className="w-5 h-5" />}
+      headerExtra={cargoTabs}
     >
-      <div className="bg-zinc-950 border-t sm:border border-zinc-800 rounded-t-2xl sm:rounded-2xl max-w-2xl w-full max-h-[92dvh] flex flex-col shadow-2xl pb-safe-modal text-xs overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 bg-zinc-900/85 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 flex items-center justify-center shrink-0">
-              <Package className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="font-black text-sm text-zinc-100 truncate">
-                {isAr ? 'بيان الشحنة والمخزون (Cargo Manifest)' : 'Cargo Manifest & Global Stock'}
-              </h2>
-              <p className="text-[11px] font-mono text-zinc-400 truncate">
-                {cargoUsed} / {cargoCap}w ({fillPct}%) •{' '}
-                {isAr ? `الفارغ: ${freeWeight}w` : `Free: ${freeWeight}w`} •{' '}
-                {isAr ? city?.nameAr : city?.nameEn}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            aria-label={isAr ? 'إغلاق' : 'Close'}
-            onClick={onClose}
-            className="w-9 h-9 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Sub-Tabs */}
-        <div className="grid grid-cols-2 gap-1.5 p-2 border-b border-zinc-800 bg-zinc-900/40 shrink-0">
-          <button
-            type="button"
-            onClick={() => setView('pocket')}
-            className={`min-h-[38px] flex items-center justify-center gap-1.5 rounded-lg font-bold cursor-pointer transition ${
-              view === 'pocket'
-                ? 'bg-emerald-600 text-white'
-                : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
-            }`}
-          >
-            <Package className="w-3.5 h-3.5" />
-            {isAr ? `حمولة الجيب (${pocketItems.length})` : `Pocket Cargo (${pocketItems.length})`}
-          </button>
-          <button
-            type="button"
-            onClick={() => setView('global')}
-            className={`min-h-[38px] flex items-center justify-center gap-1.5 rounded-lg font-bold cursor-pointer transition ${
-              view === 'global'
-                ? 'bg-amber-600 text-zinc-950'
-                : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
-            }`}
-          >
-            <Warehouse className="w-3.5 h-3.5" />
-            {isAr ? `المخازن العالمية (${globalCount})` : `Global Stock (${globalCount})`}
-          </button>
-        </div>
-
-        {/* Scrollable Content */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3.5">
           {view === 'pocket' && (
             <>
               {/* Capacity & Risk Telemetry Summary */}
@@ -531,7 +504,7 @@ export const CargoModal: React.FC<Props> = ({
                                     onKeyDown={(e) => {
                                       if (e.key === 'Enter') executeStashDeposit(cid, maxDepositHere);
                                     }}
-                                    className="w-20 min-h-[34px] bg-zinc-950 border border-zinc-700 focus:border-purple-500 focus:outline-none rounded-lg px-2 py-1 text-center font-bold text-zinc-100"
+                                    className="w-22 min-h-[42px] sm:min-h-[36px] bg-zinc-950 border border-white/[0.14] focus:border-purple-400 rounded-xl px-2 py-1 text-center font-mono text-base sm:text-sm font-bold text-zinc-100"
                                   />
 
                                   <button
@@ -590,7 +563,7 @@ export const CargoModal: React.FC<Props> = ({
                                     setDumpQtyInput(e.target.value);
                                     setDumpConfirm(false);
                                   }}
-                                  className="w-20 min-h-[34px] bg-zinc-950 border border-zinc-700 focus:border-rose-500 focus:outline-none rounded-lg px-2 py-1 text-center font-bold text-zinc-100"
+                                  className="w-22 min-h-[42px] sm:min-h-[36px] bg-zinc-950 border border-white/[0.14] focus:border-rose-400 rounded-xl px-2 py-1 text-center font-mono text-base sm:text-sm font-bold text-zinc-100"
                                 />
 
                                 <button
@@ -778,7 +751,7 @@ export const CargoModal: React.FC<Props> = ({
                                         onKeyDown={(e) => {
                                           if (e.key === 'Enter') runWithdraw();
                                         }}
-                                        className="w-20 min-h-[32px] bg-zinc-950 border border-zinc-700 focus:border-sky-500 focus:outline-none rounded-lg px-2 py-1 text-center font-bold text-zinc-100"
+                                        className="w-22 min-h-[42px] sm:min-h-[36px] bg-zinc-950 border border-white/[0.14] focus:border-sky-400 rounded-xl px-2 py-1 text-center font-mono text-base sm:text-sm font-bold text-zinc-100"
                                       />
                                       <button
                                         type="button"
@@ -828,7 +801,7 @@ export const CargoModal: React.FC<Props> = ({
                                 {a.storedQty} {isAr ? com?.nameAr : com?.nameEn}
                               </div>
                               <div className="text-[10px] text-zinc-400">
-                                {a.storedPurity.toFixed(2)}x Purity
+                                {a.storedPurity.toFixed(2)}x {isAr ? 'نقاء' : 'Purity'}
                               </div>
                             </div>
                           </div>
@@ -840,8 +813,6 @@ export const CargoModal: React.FC<Props> = ({
               )}
             </div>
           )}
-        </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };

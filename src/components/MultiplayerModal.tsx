@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, FlaskConical, Loader2, Lock, Plus, RefreshCw, ShieldAlert, Users, Wifi, WifiOff, X } from 'lucide-react';
+import { Eye, EyeOff, FlaskConical, Loader2, Lock, Plus, RefreshCw, ShieldAlert, Users, Wifi, WifiOff } from 'lucide-react';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { DifficultyLevel, DurationMode, Lang } from '../engine/types';
 import { SandboxPolicy } from '../engine/sandbox';
 import { getServerUrl } from '../utils/serverConfig';
+import { Button, ModalShell } from './ui';
 
 interface Props {
   open: boolean;
@@ -151,19 +152,14 @@ export const MultiplayerModal: React.FC<Props> = ({
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
     const startTimer = setTimeout(() => {
       pingServer();
     }, 0);
     return () => {
       clearTimeout(startTimer);
-      window.removeEventListener('keydown', onKey);
       cancelPendingPing();
     };
-  }, [open, pingServer, cancelPendingPing, onClose]);
+  }, [open, pingServer, cancelPendingPing]);
 
   if (!open) return null;
 
@@ -207,27 +203,22 @@ export const MultiplayerModal: React.FC<Props> = ({
   const displayError = localError || error;
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      variant="dialog"
+      size="sm"
+      tone="steel"
+      closeLabel={isAr ? 'إغلاق' : 'Close'}
+      eyebrow={isAr ? 'الشبكة الحية // MULTIPLAYER' : 'LIVE SYNDICATE NETWORK // ONLINE'}
+      title={isAr ? 'غرف اللعب الجماعي' : 'Online Multiplayer Rooms'}
+      subtitle={
+        isAr
+          ? 'أنشئ غرفة محمية بكلمة سر أو انضم لأصدقائك بكود الغرفة.'
+          : 'Create a private room or join rivals with a room code.'
+      }
+      icon={<Wifi className="w-5 h-5" />}
     >
-      <div className="bg-zinc-950 border-t sm:border border-zinc-800 rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 pb-safe-modal space-y-4 text-xs max-h-[92dvh] overflow-y-auto overscroll-contain">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-black text-sky-400 flex items-center gap-2">
-            <Wifi className="w-5 h-5" />
-            {isAr ? 'غرف اللعب الجماعي (Online)' : 'Online Multiplayer Rooms'}
-          </h2>
-          <button
-            type="button"
-            aria-label={isAr ? 'إغلاق' : 'Close'}
-            onClick={onClose}
-            className="w-9 h-9 sm:w-auto sm:h-auto flex items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 sm:hover:bg-transparent p-1 cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
 
         {/* Live Backend Server Status (Render Cold-Start Helper) */}
         <div
@@ -345,7 +336,7 @@ export const MultiplayerModal: React.FC<Props> = ({
                 <select
                   value={durationMode}
                   onChange={(e) => setDurationMode(e.target.value as DurationMode)}
-                  className="w-full min-h-[44px] sm:min-h-0 bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-2 text-sm sm:text-xs text-zinc-100"
+                  className="w-full min-h-[44px] sm:min-h-[38px] bg-zinc-950 border border-white/[0.12] rounded-xl px-3 py-2 text-base sm:text-sm text-zinc-100"
                 >
                   {DURATION_OPTIONS.map((opt) => (
                     <option key={opt.id} value={opt.id}>
@@ -365,7 +356,7 @@ export const MultiplayerModal: React.FC<Props> = ({
                   onChange={(e) =>
                     setDifficulty(e.target.value as DifficultyLevel)
                   }
-                  className="w-full min-h-[44px] sm:min-h-0 bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-2 text-sm sm:text-xs text-zinc-100"
+                  className="w-full min-h-[44px] sm:min-h-[38px] bg-zinc-950 border border-white/[0.12] rounded-xl px-3 py-2 text-base sm:text-sm text-zinc-100"
                 >
                   {(Object.keys(DIFFICULTY_CONFIGS) as DifficultyLevel[]).map((d) => (
                     <option key={d} value={d}>
@@ -494,10 +485,12 @@ export const MultiplayerModal: React.FC<Props> = ({
             </div>
           )}
 
-          <button
+          <Button
             type="submit"
+            variant="emerald"
+            size="lg"
+            fullWidth
             disabled={isSubmitting || !trimmedName || (mode === 'join' && !trimmedCode)}
-            className="w-full min-h-[46px] sm:min-h-0 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white py-2.5 rounded-xl font-bold cursor-pointer"
           >
             {mode === 'create'
               ? isAr
@@ -506,9 +499,8 @@ export const MultiplayerModal: React.FC<Props> = ({
               : isAr
               ? 'انضمام للغرفة'
               : 'Join Room'}
-          </button>
+          </Button>
         </form>
-      </div>
-    </div>
+    </ModalShell>
   );
 };

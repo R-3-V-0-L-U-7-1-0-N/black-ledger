@@ -378,7 +378,7 @@ export const BankFrontTab: React.FC<Props> = ({
               type="button"
               disabled={isCrisis || launderAmt <= 0 || launderAmt > state.dirtyCash}
               onClick={() => onLaunder(launderAmt)}
-              className="min-h-[42px] md:min-h-0 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white px-3.5 py-1.5 rounded-lg font-bold cursor-pointer"
+              className="min-h-[44px] md:min-h-[36px] bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-30 text-zinc-950 px-4 py-1.5 rounded-xl font-black cursor-pointer transition"
             >
               {isAr ? 'غسيل' : 'Launder'}
             </button>
@@ -828,7 +828,7 @@ export const BankFrontTab: React.FC<Props> = ({
               <select
                 value={cdTerm}
                 onChange={(e) => setCdTerm(Number(e.target.value))}
-                className="flex-1 min-h-[42px] md:min-h-0 bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-2 md:py-1.5 text-sm md:text-xs text-zinc-100"
+                className="flex-1 min-h-[44px] md:min-h-[36px] bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-2 md:py-1.5 text-base md:text-xs text-zinc-100"
               >
                 {CD_OPTIONS.map((opt) => (
                   <option key={opt.termDays} value={opt.termDays}>
@@ -878,10 +878,10 @@ export const BankFrontTab: React.FC<Props> = ({
                           setConfirmKey(key);
                         }
                       }}
-                      className={`font-semibold cursor-pointer disabled:opacity-35 px-2 py-0.5 rounded transition ${
+                      className={`min-h-[38px] sm:min-h-[30px] px-3 py-1.5 rounded-lg border font-bold cursor-pointer disabled:opacity-35 transition active:scale-95 ${
                         confirmKey === `cd_${cd.id}`
-                          ? 'bg-rose-600 text-white'
-                          : 'text-rose-400 hover:text-rose-300'
+                          ? 'bg-rose-600 text-white border-rose-300'
+                          : 'bg-rose-950/35 border-rose-500/35 text-rose-300 hover:bg-rose-950/60'
                       }`}
                     >
                       {confirmKey === `cd_${cd.id}`
@@ -971,10 +971,10 @@ export const BankFrontTab: React.FC<Props> = ({
                           setConfirmKey(key);
                         }
                       }}
-                      className={`font-semibold cursor-pointer disabled:opacity-35 px-2 py-0.5 rounded transition ${
+                      className={`min-h-[38px] sm:min-h-[30px] px-3 py-1.5 rounded-lg border font-bold cursor-pointer disabled:opacity-35 transition active:scale-95 ${
                         confirmKey === `bond_${b.id}`
-                          ? 'bg-rose-600 text-white'
-                          : 'text-rose-400 hover:text-rose-300'
+                          ? 'bg-rose-600 text-white border-rose-300'
+                          : 'bg-rose-950/35 border-rose-500/35 text-rose-300 hover:bg-rose-950/60'
                       }`}
                     >
                       {confirmKey === `bond_${b.id}`

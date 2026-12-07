@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeGangState } from '../../data/upgrades';
-import { computeOperationalAlerts, diffNewToastAlerts } from '../alerts';
+import { computeOperationalAlerts, diffNewToastAlerts, getHeatAlertTier } from '../alerts';
 import { getAssetMaxStorage } from '../assets';
 import {
   applySandboxAction,
@@ -114,5 +114,26 @@ describe('Wave 4 — Comprehensive Notification Alerts & Pro Sandbox Debugging W
     expect(safeNan).toBe(d);
     const safeRel = applySandboxAction(d, { kind: 'adjust_all_rivals_relation', relation: Number.NaN });
     expect(safeRel).toBe(d);
+  });
+
+  it('4. M3-02 Priority Alert System: exact 3-stage Heat escalation (warn -> high -> critical) matches TopBar color tiers & emits distinct escalating toasts', () => {
+    const leg = createInitialState('90d', 94004, 'legendary');
+    expect(getHeatAlertTier(39, 'legendary')).toBe('safe');
+    expect(getHeatAlertTier(40, 'legendary')).toBe('warn');
+    expect(getHeatAlertTier(75, 'legendary')).toBe('high');
+    expect(getHeatAlertTier(90, 'legendary')).toBe('critical');
+
+    const atWarn = computeOperationalAlerts({ ...leg, heat: 42 }, 'player');
+    const warnAlert = atWarn.find((a) => a.id === 'heat_police');
+    expect(warnAlert?.priority).toBe('medium');
+
+    const atHigh = computeOperationalAlerts({ ...leg, heat: 76 }, 'player');
+    const freshHigh = diffNewToastAlerts(new Set(atWarn.map((a) => a.id)), atHigh);
+    expect(freshHigh.some((a) => a.id === 'heat_fbi' && a.priority === 'high')).toBe(true);
+
+    const atCrit = computeOperationalAlerts({ ...leg, heat: 92 }, 'player');
+    const freshCrit = diffNewToastAlerts(new Set(atHigh.map((a) => a.id)), atCrit);
+    expect(freshCrit.some((a) => a.id === 'heat_critical' && a.priority === 'critical')).toBe(true);
+    expect(atCrit[0].priority).toBe('critical');
   });
 });

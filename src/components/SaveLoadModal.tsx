@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
   Download,
@@ -10,7 +10,6 @@ import {
   Trash2,
   Upload,
   Wifi,
-  X,
 } from 'lucide-react';
 import { CITY_MAP } from '../data/cities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
@@ -33,6 +32,7 @@ import {
 import { GameState, Lang } from '../engine/types';
 import { RankEmblem } from './RankEmblem';
 import { formatMoney } from '../utils/format';
+import { ModalShell } from './ui';
 import { exportSaveFileSmart } from '../utils/nativeBridge';
 
 interface Props {
@@ -68,7 +68,7 @@ function integrityBadge(integrity: RunIntegrity, isAr: boolean) {
   if (integrity === 'sandbox') {
     return {
       cls: 'bg-fuchsia-950/70 text-fuchsia-300 border-fuchsia-500/50',
-      text: 'SANDBOX',
+      text: isAr ? 'مختبر' : 'SANDBOX',
     };
   }
   return {
@@ -107,15 +107,6 @@ export const SaveLoadModal: React.FC<Props> = ({
   );
   const [confirmKey, setConfirmKey] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -292,44 +283,22 @@ export const SaveLoadModal: React.FC<Props> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 bg-black/85 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      variant="sheet"
+      size="lg"
+      tone="steel"
+      closeLabel={isAr ? 'إغلاق' : 'Close'}
+      eyebrow={isAr ? 'خزينة الجولات // SAVE VAULT' : 'CAMPAIGN ARCHIVE // SAVE VAULT'}
+      title={isAr ? 'إدارة الحفظ والتحميل' : 'Save & Load Manager'}
+      subtitle={
+        isAr
+          ? `حفظ تلقائي + ${MAX_MANUAL_SLOTS} خانات يدوية + نقل عبر ملفات .blsave`
+          : `Auto-Save + ${MAX_MANUAL_SLOTS} Manual Slots + Portable .blsave Transfer`
+      }
+      icon={<HardDrive className="w-5 h-5" />}
     >
-      <div className="bg-zinc-950 border-t sm:border border-zinc-800 rounded-t-2xl sm:rounded-2xl max-w-2xl w-full max-h-[92dvh] flex flex-col shadow-2xl pb-safe-modal text-xs overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 bg-zinc-900/80 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/35 text-sky-400 flex items-center justify-center shrink-0">
-              <HardDrive className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="font-black text-sm text-zinc-100">
-                {isAr ? 'إدارة الحفظ والتحميل (Save & Load)' : 'Save & Load Manager'}
-              </h2>
-              <p className="text-[11px] text-zinc-400">
-                {isAr
-                  ? `حفظ تلقائي + ${MAX_MANUAL_SLOTS} خانات يدوية + نقل عبر ملفات .blsave`
-                  : `Auto-Save + ${MAX_MANUAL_SLOTS} Manual Slots + Portable .blsave Transfer`}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-9 h-9 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-4">
           {isOnline ? (
             <div className="bg-sky-950/40 border border-sky-500/40 text-sky-200 rounded-xl p-4 flex items-start gap-2.5">
               <Wifi className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />
@@ -378,7 +347,7 @@ export const SaveLoadModal: React.FC<Props> = ({
                     value={customLabel}
                     onChange={(e) => setCustomLabel(e.target.value)}
                     placeholder={isAr ? 'اسم الحفظ المخصّص...' : 'Custom save label...'}
-                    className="flex-1 min-h-[40px] sm:min-h-0 bg-zinc-950 border border-zinc-700 focus:border-emerald-500 focus:outline-none rounded-lg px-3 py-1.5 text-sm sm:text-xs text-zinc-100"
+                    className="flex-1 min-h-[44px] sm:min-h-[38px] bg-zinc-950 border border-white/[0.12] focus:border-emerald-400 rounded-xl px-3.5 py-2 text-base sm:text-sm text-zinc-100"
                   />
                   <button
                     type="button"
@@ -666,8 +635,6 @@ export const SaveLoadModal: React.FC<Props> = ({
               </div>
             </>
           )}
-        </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };

@@ -6,6 +6,7 @@ import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { getTotalArsenalWeapons, normalizeGangState } from '../data/upgrades';
 import { getNetWorth } from '../engine/market';
 import { formatMoney } from '../utils/format';
+import { ModalShell } from './ui';
 
 interface Props {
   state: GameState;
@@ -49,25 +50,33 @@ export const RaidModal: React.FC<Props> = ({
   const canFight = deployment.totalFighters > 0 && raid.firefightChance > 0;
 
   return (
-    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-zinc-950 border-t-2 sm:border-2 border-rose-600 rounded-t-2xl sm:rounded-2xl max-w-xl w-full p-5 sm:p-6 pb-safe-modal space-y-4 shadow-2xl max-h-[92dvh] overflow-y-auto overscroll-contain">
-        <div className="flex items-center gap-3 text-rose-400">
-          <AlertTriangle className="w-7 h-7 shrink-0 animate-pulse" />
-          <div>
-            <h2 className="text-lg font-black uppercase">
-              {raid.agency === 'fbi'
-                ? isAr
-                  ? 'مداهمة FBI فورية!'
-                  : 'IMMEDIATE FBI RAID!'
-                : isAr
-                ? 'مداهمة شرطة!'
-                : 'POLICE RAID!'}
-            </h2>
-            <p className="text-xs text-zinc-300">
-              {isAr ? raid.reasonAr : raid.reasonEn}
-            </p>
-          </div>
-        </div>
+    <ModalShell
+      open={true}
+      dismissible={false}
+      variant="dialog"
+      size="md"
+      tone="crimson"
+      eyebrow={
+        raid.agency === 'fbi'
+          ? isAr
+            ? 'إنذار فيدرالي أحمر // FEDERAL RAID'
+            : 'CODE RED // FEDERAL INTERVENTION'
+          : isAr
+          ? 'إنذار أمني // PRECINCT RAID'
+          : 'SECURITY BREACH // PRECINCT RAID'
+      }
+      title={
+        raid.agency === 'fbi'
+          ? isAr
+            ? 'مداهمة FBI فورية!'
+            : 'IMMEDIATE FBI RAID!'
+          : isAr
+          ? 'مداهمة شرطة!'
+          : 'POLICE RAID!'
+      }
+      subtitle={isAr ? raid.reasonAr : raid.reasonEn}
+      icon={<AlertTriangle className="w-6 h-6 animate-pulse" />}
+    >
 
         <div className="bg-zinc-900/80 border border-zinc-800 rounded-lg px-3 py-2 space-y-1 text-[11px] font-mono text-zinc-300">
           <div className="flex flex-wrap justify-between gap-2">
@@ -275,7 +284,6 @@ export const RaidModal: React.FC<Props> = ({
             </div>
           </button>
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };

@@ -8,7 +8,6 @@ import {
   Lock,
   ShieldCheck,
   Wallet,
-  X,
 } from 'lucide-react';
 import { BANK_CONSTANTS } from '../data/upgrades';
 import {
@@ -16,6 +15,7 @@ import {
   getEffectiveOffshoreRepatriationRate,
 } from '../engine/worldEvents';
 import { GameState, Lang } from '../engine/types';
+import { Button, ModalShell } from './ui';
 
 export type BankAccountId = 'clean' | 'checking' | 'offshore';
 
@@ -75,18 +75,12 @@ export const BankTransferModal: React.FC<Props> = ({
     return state.bank.offshore;
   };
 
-  // Close on Escape or if a crisis interrupts
+  // Auto-close if a crisis interrupts mid-transfer
   useEffect(() => {
     if (!open) return;
     if (state.gameOver || state.activeRaid || state.activeTrial) {
       onClose();
-      return;
     }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
   }, [open, state.gameOver, state.activeRaid, state.activeTrial, onClose]);
 
   if (!open) return null;
@@ -270,46 +264,40 @@ export const BankTransferModal: React.FC<Props> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/85 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <form
-        onSubmit={handleConfirm}
-        className="bg-zinc-950 border-t sm:border border-zinc-800 rounded-t-2xl sm:rounded-2xl max-w-md w-full max-h-[92dvh] flex flex-col shadow-2xl text-xs overflow-hidden"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 bg-zinc-900 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/35 text-sky-400 flex items-center justify-center shrink-0">
-              <ArrowLeftRight className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="font-black text-sm text-zinc-100">
-                {isAr ? 'تحويل مصرفي (Wire Transfer)' : 'Private Bank Transfer'}
-              </h2>
-              <p className="text-[11px] text-zinc-400">
-                {isAr
-                  ? 'اختر الوجهة والمبلغ لمعاينة الإيصال قبل التنفيذ'
-                  : 'Select destination & amount to preview receipt'}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            aria-label={isAr ? 'إغلاق' : 'Close'}
-            onClick={onClose}
-            className="w-9 h-9 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      variant="dialog"
+      size="sm"
+      tone="steel"
+      closeLabel={isAr ? 'إغلاق' : 'Close'}
+      formOnSubmit={handleConfirm}
+      eyebrow={isAr ? 'البنك الخاص // WIRE TRANSFER' : 'PRIVATE BANKING // WIRE TRANSFER'}
+      title={isAr ? 'تحويل مصرفي' : 'Private Bank Transfer'}
+      subtitle={
+        isAr
+          ? 'اختر الوجهة والمبلغ لمعاينة الإيصال قبل التنفيذ.'
+          : 'Select destination & amount to preview receipt before confirming.'
+      }
+      icon={<ArrowLeftRight className="w-5 h-5" />}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} className="flex-1">
+            {isAr ? 'إلغاء' : 'Cancel'}
+          </Button>
+          <Button
+            type="submit"
+            variant="steel"
+            disabled={!canSubmit}
+            className="flex-[2] font-mono"
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Scrollable Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 pb-safe-modal space-y-3.5">
+            {isAr
+              ? `تحويل $${netAmt.toLocaleString('en-US')}`
+              : `Send $${netAmt.toLocaleString('en-US')}`}
+          </Button>
+        </>
+      }
+    >
           {/* FROM Account Card */}
           <div className="space-y-1.5">
             <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
@@ -552,26 +540,6 @@ export const BankTransferModal: React.FC<Props> = ({
           )}
 
           {/* Crisp Non-Truncated Action Buttons */}
-          <div className="flex gap-2 pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 min-h-[44px] rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold cursor-pointer"
-            >
-              {isAr ? 'إلغاء' : 'Cancel'}
-            </button>
-            <button
-              type="submit"
-              disabled={!canSubmit}
-              className="flex-[2] min-h-[44px] rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-30 disabled:cursor-not-allowed text-white font-black font-mono cursor-pointer shadow transition"
-            >
-              {isAr
-                ? `تحويل $${netAmt.toLocaleString()}`
-                : `Send $${netAmt.toLocaleString()}`}
-            </button>
-          </div>
-        </div>
-      </form>
-    </div>
+    </ModalShell>
   );
 };

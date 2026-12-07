@@ -35,7 +35,7 @@ import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { DURATION_CONFIGS } from '../data/upgrades';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from '../engine/market';
 import { isBankrupt } from '../engine/turnProcessor';
-import { AlertCategory, AlertTargetRoute, computeOperationalAlerts } from '../engine/alerts';
+import { AlertCategory, AlertTargetRoute, computeOperationalAlerts, getHeatAlertTier } from '../engine/alerts';
 import { getReputationEffects } from '../engine/reputation';
 import { getPlayerWantedStars, normalizeWantedState } from '../engine/wanted';
 import {
@@ -164,6 +164,7 @@ export const TopBar: React.FC<Props> = ({
   const filteredAlerts =
     alertCatFilter === 'all' ? alerts : alerts.filter((a) => a.category === alertCatFilter);
   const goalStatus = evaluateVictoryGoalStatus(state, myActorId);
+  const criticalAlertsCount = alerts.filter((a) => a.priority === 'critical').length;
   const dangerAlertsCount = alerts.filter((a) => a.severity === 'danger').length;
 
   const isDebtModalOpen = debtModalOpen && state.debt > 0;
@@ -260,11 +261,14 @@ export const TopBar: React.FC<Props> = ({
       myActorId
     );
 
+  const heatTier = getHeatAlertTier(state.heat, state.difficulty || 'medium');
   const heatBadgeClass =
-    state.heat >= 75
-      ? 'bg-rose-950/70 border-rose-500/70 text-rose-300'
-      : state.heat >= 45
-      ? 'bg-amber-950/60 border-amber-500/70 text-amber-300'
+    heatTier === 'critical'
+      ? 'bg-rose-950/90 border-rose-400 text-rose-100 ring-1 ring-rose-500/50 animate-pulse'
+      : heatTier === 'high'
+      ? 'bg-rose-950/75 border-rose-500/75 text-rose-200'
+      : heatTier === 'warn'
+      ? 'bg-amber-950/65 border-amber-500/70 text-amber-200'
       : 'bg-zinc-900 border-zinc-800 text-zinc-300';
 
   return (
@@ -353,26 +357,29 @@ export const TopBar: React.FC<Props> = ({
               )}
               <button
                 type="button"
+                data-mobile-bell="true"
                 onClick={() => setAlertsOpen((v) => !v)}
                 aria-label={isAr ? `مركز الإشعارات (${alerts.length})` : `Alert Center (${alerts.length})`}
-                className={`relative h-8 px-2 flex items-center justify-center gap-1 rounded-lg border cursor-pointer transition ${
-                  dangerAlertsCount > 0
+                className={`relative min-h-[36px] min-w-[36px] px-2 flex items-center justify-center gap-1 rounded-lg border cursor-pointer transition active:scale-95 ${
+                  criticalAlertsCount > 0
+                    ? 'bg-rose-950/90 border-rose-400 text-rose-100 ring-1 ring-rose-500/40'
+                    : dangerAlertsCount > 0
                     ? 'bg-rose-950/80 border-rose-500/60 text-rose-200'
                     : alerts.length > 0
                     ? 'bg-amber-950/70 border-amber-500/50 text-amber-200'
                     : 'bg-zinc-900 border-zinc-700 text-zinc-400'
                 }`}
               >
-                <Bell className={`w-3.5 h-3.5 ${dangerAlertsCount > 0 ? 'animate-pulse' : ''}`} />
+                <Bell className={`w-3.5 h-3.5 ${criticalAlertsCount > 0 || dangerAlertsCount > 0 ? 'animate-pulse' : ''}`} />
                 {alerts.length > 0 && (
-                  <span className="font-mono font-bold text-[10px]">{alerts.length}</span>
+                  <span className="font-mono font-bold text-[11px]">{alerts.length}</span>
                 )}
               </button>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label={isAr ? 'القائمة والإعدادات' : 'Menu & Settings'}
-                className="w-8 h-8 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-zinc-700 border border-zinc-700 text-zinc-200 cursor-pointer"
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 active:scale-95 border border-zinc-700 text-zinc-200 cursor-pointer transition"
               >
                 <Menu className="w-4 h-4" />
               </button>
@@ -464,22 +471,6 @@ export const TopBar: React.FC<Props> = ({
                 <ShieldAlert className="w-3 h-3 shrink-0" />
                 <span>{Math.round(state.suspicion)}%</span>
               </div>
-            )}
-
-            {alerts.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setAlertsOpen((v) => !v)}
-                title={isAr ? `مركز التنبيهات (${alerts.length})` : `Operational Alerts (${alerts.length})`}
-                className={`flex items-center justify-center gap-1 border rounded-lg px-2 py-1 text-[11px] font-mono font-bold cursor-pointer shrink-0 ${
-                  dangerAlertsCount > 0
-                    ? 'bg-rose-950/80 border-rose-500/65 text-rose-200 animate-pulse'
-                    : 'bg-amber-950/75 border-amber-500/55 text-amber-200'
-                }`}
-              >
-                <Bell className="w-3.5 h-3.5 shrink-0" />
-                <span>{alerts.length}</span>
-              </button>
             )}
 
             <button
@@ -759,7 +750,7 @@ export const TopBar: React.FC<Props> = ({
                           ? 'تبديل نمط اللعب: اقتصادي (Tycoon) أو حروب الكارتيلات'
                           : 'Switch Game Mode: Syndicate Tycoon or Cartel War'
                       }
-                      className={`border rounded-xl px-2.5 py-1.5 text-xs font-bold cursor-pointer transition outline-none ${
+                      className={`border rounded-xl px-2.5 py-1.5 text-xs font-bold cursor-pointer transition ${
                         state.gameMode === 'domination'
                           ? 'bg-rose-950/60 text-rose-200 border-rose-500/45'
                           : 'bg-zinc-900/90 text-emerald-300 border-zinc-800 hover:border-emerald-500/45'
@@ -1109,7 +1100,7 @@ export const TopBar: React.FC<Props> = ({
                   ) : (
                     <Flame className="w-3.5 h-3.5 shrink-0" />
                   )}
-                  <span className="text-[11px] opacity-80">Heat</span>
+                  <span className="text-[11px] opacity-85">{isAr ? 'حرارة' : 'Heat'}</span>
                   <span className="font-mono font-bold">{Math.round(state.heat)}%</span>
                   {layLowDays > 0 && (
                     <span className="text-[10px] font-mono bg-sky-500/25 px-1 rounded">
@@ -1330,13 +1321,17 @@ export const TopBar: React.FC<Props> = ({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-64 overflow-y-auto">
-                  {filteredAlerts.map((al) => (
+                  {filteredAlerts.map((al) => {
+                    const prio = al.priority ?? (al.severity === 'danger' ? 'high' : al.severity === 'warn' ? 'medium' : 'low');
+                    return (
                     <div
                       key={al.id}
-                      className={`rounded-xl border px-3 py-2 text-xs flex items-start justify-between gap-2 ${
-                        al.severity === 'danger'
+                      className={`rounded-xl border px-3 py-2.5 text-xs flex items-start justify-between gap-2 ${
+                        prio === 'critical'
+                          ? 'bg-rose-950/70 border-rose-400/75 text-rose-50 ring-1 ring-rose-500/30'
+                          : prio === 'high'
                           ? 'bg-rose-950/45 border-rose-500/45 text-rose-100'
-                          : al.severity === 'warn'
+                          : prio === 'medium'
                           ? 'bg-amber-950/40 border-amber-500/40 text-amber-100'
                           : 'bg-sky-950/35 border-sky-500/35 text-sky-100'
                       }`}
@@ -1349,8 +1344,29 @@ export const TopBar: React.FC<Props> = ({
                         }}
                         className="text-start flex-1 min-w-0 cursor-pointer hover:opacity-95"
                       >
-                        <div className="font-bold leading-snug">
-                          {isAr ? al.titleAr : al.titleEn}
+                        <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                          <span
+                            className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded border leading-none ${
+                              prio === 'critical'
+                                ? 'bg-rose-500 text-white border-rose-300/60'
+                                : prio === 'high'
+                                ? 'bg-rose-500/25 text-rose-200 border-rose-400/45'
+                                : prio === 'medium'
+                                ? 'bg-amber-500/25 text-amber-200 border-amber-400/45'
+                                : 'bg-sky-500/20 text-sky-200 border-sky-400/40'
+                            }`}
+                          >
+                            {prio === 'critical'
+                              ? isAr ? 'P0 حرج' : 'P0 CRIT'
+                              : prio === 'high'
+                              ? isAr ? 'P1 خطر' : 'P1 HIGH'
+                              : prio === 'medium'
+                              ? isAr ? 'P2 تحذير' : 'P2 WARN'
+                              : isAr ? 'P3 معلومة' : 'P3 INFO'}
+                          </span>
+                          <span className="font-bold leading-snug">
+                            {isAr ? al.titleAr : al.titleEn}
+                          </span>
                         </div>
                         <div className="text-[11px] opacity-85 mt-0.5 leading-snug">
                           {isAr ? al.detailAr : al.detailEn}
@@ -1366,13 +1382,14 @@ export const TopBar: React.FC<Props> = ({
                           type="button"
                           aria-label={isAr ? 'إخفاء التنبيه' : 'Dismiss alert'}
                           onClick={() => onDismissAlert(al.id)}
-                          className="p-1 rounded-md bg-black/25 hover:bg-black/45 opacity-70 hover:opacity-100 shrink-0 cursor-pointer"
+                          className="w-8 h-8 rounded-lg bg-black/25 hover:bg-black/45 opacity-75 hover:opacity-100 flex items-center justify-center shrink-0 cursor-pointer"
                         >
-                          <X className="w-3 h-3" />
+                          <X className="w-3.5 h-3.5" />
                         </button>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1770,7 +1787,9 @@ export const TopBar: React.FC<Props> = ({
       {/* Custom Debt Repayment Modal (Bottom Sheet on Phone, Centered on Desktop) */}
       {isDebtModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
           onClick={(e) => {
             if (e.target === e.currentTarget) setDebtModalOpen(false);
           }}
@@ -1937,7 +1956,9 @@ export const TopBar: React.FC<Props> = ({
       {/* Surrender / Give Up Confirmation Modal (Bottom Sheet on Phone) */}
       {isSurrenderModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
           onClick={(e) => {
             if (e.target === e.currentTarget) setSurrenderModalOpen(false);
           }}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -7,7 +7,6 @@ import {
   Clock,
   ShieldAlert,
   TrendingUp,
-  X,
 } from 'lucide-react';
 import { REPUTATION_RANKS } from '../data/reputation';
 import {
@@ -17,6 +16,7 @@ import {
 import { GameState, Lang } from '../engine/types';
 import { formatMoney } from '../utils/format';
 import { RankEmblem } from './RankEmblem';
+import { ModalShell } from './ui';
 
 interface Props {
   open: boolean;
@@ -43,15 +43,6 @@ export const ReputationModal: React.FC<Props> = ({
 }) => {
   const [view, setView] = useState<'overview' | 'ladder' | 'history'>('overview');
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-
   if (!open) return null;
 
   const isAr = lang === 'ar';
@@ -69,90 +60,67 @@ export const ReputationModal: React.FC<Props> = ({
       )
     : 100;
 
-  return (
-    <div
-      className="fixed inset-0 z-50 bg-black/85 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="bg-zinc-950 border-t sm:border border-zinc-800 rounded-t-2xl sm:rounded-2xl max-w-xl w-full max-h-[90dvh] flex flex-col shadow-2xl pb-safe text-xs overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 bg-zinc-900/80 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 ${
-                fx.isSnitch ? 'bg-rose-950/80 border-rose-500/70' : cur.badgeColor
-              }`}
-            >
-              <RankEmblem rank={cur.level} isSnitch={fx.isSnitch} size={28} />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <h2 className="font-black text-sm text-zinc-100 truncate">
-                  {isAr ? cur.nameAr : cur.nameEn}
-                </h2>
-                <span className="text-[10px] font-mono text-zinc-400">
-                  ({isAr ? `R${cur.level}/10 • ${cur.nameEn}` : `Rank ${cur.level} / 10`})
-                </span>
-                {fx.isSnitch && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-600/25 text-rose-300 border border-rose-500/50">
-                    <AlertTriangle className="w-3 h-3" />
-                    {isAr ? `وشّاي (${fx.snitchDaysLeft}ي)` : `SNITCH (${fx.snitchDaysLeft}d)`}
-                  </span>
-                )}
-              </div>
-              <div className="text-[11px] font-mono text-zinc-400">
-                {rep.rp.toLocaleString()} RP •{' '}
-                {isAr ? `أعلى رتبة: R${rep.peakRank}` : `Peak: R${rep.peakRank}`}
-              </div>
-            </div>
-          </div>
-
+  const subTabsBar = (
+    <div className="grid grid-cols-3 gap-1.5 p-2.5">
+      {(
+        [
+          { id: 'overview', icon: Award, ar: 'الهيبة والمزايا', en: 'Rank & Perks' },
+          { id: 'ladder', icon: TrendingUp, ar: 'سلم الرتب (1–10)', en: 'Ladder (1–10)' },
+          {
+            id: 'history',
+            icon: Clock,
+            ar: `السجل (${rep.history.length})`,
+            en: `Log (${rep.history.length})`,
+          },
+        ] as const
+      ).map((t) => {
+        const Icon = t.icon;
+        return (
           <button
+            key={t.id}
             type="button"
-            onClick={onClose}
-            className="w-9 h-9 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+            onClick={() => setView(t.id)}
+            className={`min-h-[42px] sm:min-h-[36px] flex items-center justify-center gap-1.5 rounded-xl font-bold text-xs cursor-pointer transition active:scale-[0.98] ${
+              view === t.id
+                ? 'bg-emerald-500 text-zinc-950 font-black'
+                : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
+            }`}
           >
-            <X className="w-4 h-4" />
+            <Icon className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{isAr ? t.ar : t.en}</span>
           </button>
-        </div>
+        );
+      })}
+    </div>
+  );
 
-        {/* Sub-Tabs */}
-        <div className="grid grid-cols-3 gap-1 p-2 border-b border-zinc-800 bg-zinc-900/40 shrink-0">
-          {(
-            [
-              { id: 'overview', icon: Award, ar: 'الهيبة والمزايا', en: 'Rank & Perks' },
-              { id: 'ladder', icon: TrendingUp, ar: 'سلم الرتب (1–10)', en: 'Ladder (1–10)' },
-              {
-                id: 'history',
-                icon: Clock,
-                ar: `السجل (${rep.history.length})`,
-                en: `Log (${rep.history.length})`,
-              },
-            ] as const
-          ).map((t) => {
-            const Icon = t.icon;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setView(t.id)}
-                className={`min-h-[38px] flex items-center justify-center gap-1.5 rounded-lg font-bold cursor-pointer transition ${
-                  view === t.id
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{isAr ? t.ar : t.en}</span>
-              </button>
-            );
-          })}
+  return (
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      variant="sheet"
+      size="md"
+      tone={fx.isSnitch ? 'crimson' : 'gold'}
+      closeLabel={isAr ? 'إغلاق' : 'Close'}
+      eyebrow={isAr ? `الرتبة ${cur.level} / 10 • ${cur.nameEn}` : `SYNDICATE RANK ${cur.level} / 10`}
+      title={isAr ? cur.nameAr : cur.nameEn}
+      subtitle={
+        <div className="flex items-center gap-2 flex-wrap font-mono text-xs text-zinc-400">
+          <span>
+            {rep.rp.toLocaleString('en-US')} RP •{' '}
+            {isAr ? `أعلى رتبة: R${rep.peakRank}` : `Peak: R${rep.peakRank}`}
+          </span>
+          {fx.isSnitch && (
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-rose-600/25 text-rose-200 border border-rose-500/50">
+              <AlertTriangle className="w-3 h-3" />
+              {isAr ? `وشّاي (${fx.snitchDaysLeft}ي)` : `SNITCH (${fx.snitchDaysLeft}d)`}
+            </span>
+          )}
         </div>
-
-        {/* Scrollable Content */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-4">
+      }
+      icon={<RankEmblem rank={cur.level} isSnitch={fx.isSnitch} size={28} />}
+      headerExtra={subTabsBar}
+    >
           {view === 'overview' && (
             <>
               {/* Snitch Penalty Alert */}
@@ -383,8 +351,6 @@ export const ReputationModal: React.FC<Props> = ({
               )}
             </div>
           )}
-        </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };

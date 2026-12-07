@@ -157,7 +157,7 @@ import {
 } from './utils/nativeBridge';
 import { TopBar } from './components/TopBar';
 import { ActiveAlertToast, AlertToastStack } from './components/AlertToastStack';
-import { AlertTargetRoute, computeOperationalAlerts, diffNewToastAlerts } from './engine/alerts';
+import { ALERT_PRIORITY_RANK, AlertTargetRoute, computeOperationalAlerts, diffNewToastAlerts, getAlertToastDurationMs, getHeatAlertTier } from './engine/alerts';
 import { MarketTab } from './components/MarketTab';
 import { PagerPanel } from './components/PagerPanel';
 import { RankEmblem } from './components/RankEmblem';
@@ -920,9 +920,13 @@ export default function App() {
 
     if (alertsMuted || state.gameOver || newlyTriggered.length === 0) return;
 
+    // Priority-preemptive batch: P0 Critical & P1 High always sort to the front and replace lower-priority noise!
     const batch = newlyTriggered.slice(0, 3);
-    if (batch.some((a) => a.severity === 'danger')) SFX.danger();
-    else SFX.pager();
+    if (batch.some((a) => a.priority === 'critical' || a.priority === 'high' || a.severity === 'danger')) {
+      SFX.danger();
+    } else {
+      SFX.pager();
+    }
 
     const nowTs = Date.now();
     const created: ActiveAlertToast[] = batch.map((al, idx) => ({
@@ -932,15 +936,24 @@ export default function App() {
 
     const showTimer = window.setTimeout(() => {
       alertToastTimersRef.current.delete(`show-${nowTs}`);
-      setAlertToasts((prev) => [...created, ...prev].slice(0, 3));
+      setAlertToasts((prev) => {
+        const merged = [...created, ...prev];
+        merged.sort(
+          (a, b) =>
+            ALERT_PRIORITY_RANK[a.alert.priority ?? 'medium'] -
+            ALERT_PRIORITY_RANK[b.alert.priority ?? 'medium']
+        );
+        return merged.slice(0, 3);
+      });
     }, 0);
     alertToastTimersRef.current.set(`show-${nowTs}`, showTimer);
 
     for (const item of created) {
+      const durMs = getAlertToastDurationMs(item.alert.priority ?? 'medium');
       const tm = window.setTimeout(() => {
         alertToastTimersRef.current.delete(item.toastKey);
         setAlertToasts((prev) => prev.filter((t) => t.toastKey !== item.toastKey));
-      }, 6500);
+      }, durMs);
       alertToastTimersRef.current.set(item.toastKey, tm);
     }
   }, [liveOperationalAlerts, state.seed, state.gameOver, alertsMuted]);
@@ -1384,11 +1397,26 @@ export default function App() {
     ? mpRoom.leaderboard.filter((p) => !p.gameOver).length
     : 0;
 
+  const ambientHeatTier = getHeatAlertTier(state.heat, state.difficulty || 'medium');
+  const ambientGlowClass =
+    ambientHeatTier === 'critical'
+      ? 'from-rose-600/20 via-rose-950/10 to-transparent'
+      : ambientHeatTier === 'high'
+      ? 'from-rose-700/12 via-transparent to-transparent'
+      : ambientHeatTier === 'warn'
+      ? 'from-amber-600/10 via-transparent to-transparent'
+      : 'from-amber-500/[0.04] via-transparent to-transparent';
+
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className="min-h-screen bg-zinc-950 text-zinc-100 font-sans selection:bg-emerald-500/30"
+      className="relative min-h-screen bg-[var(--bl-surface-0)] text-zinc-100 selection:bg-amber-500/30 bl-noir-grain"
     >
+      {/* Dynamic Noir Atmospheric Threat Vignette (peripheral Heat cue, zero pointer impact) */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none fixed inset-x-0 top-0 h-56 z-0 bg-gradient-to-b ${ambientGlowClass} transition-opacity duration-500`}
+      />
       <TopBar
         state={state}
         lang={lang}
@@ -1506,7 +1534,7 @@ export default function App() {
                     onChange={(e) =>
                       handleChangeDifficulty(e.target.value as DifficultyLevel)
                     }
-                    className="bg-transparent text-xs font-bold text-zinc-200 focus:outline-none cursor-pointer"
+                    className="bg-transparent text-xs font-bold text-zinc-200 rounded cursor-pointer"
                   >
                     {(Object.keys(DIFFICULTY_CONFIGS) as DifficultyLevel[]).map((d) => (
                       <option key={d} value={d} className="bg-zinc-900 text-zinc-100">
@@ -2083,7 +2111,7 @@ export default function App() {
               }}
               className="min-h-[40px] px-3 rounded-xl bg-zinc-900 active:bg-zinc-800 disabled:opacity-35 border border-zinc-700/80 text-zinc-200 text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer"
             >
-              <FastForward className="w-3.5 h-3.5" />
+              <FastForward className="w-3.5 h-3.5 rtl:scale-x-[-1]" />
               <span>+7</span>
             </button>
           )}
@@ -2099,13 +2127,13 @@ export default function App() {
               className={`flex-[1.35] min-h-[40px] px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition disabled:opacity-45 disabled:cursor-not-allowed ${
                 mpRoom.myReady
                   ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50'
-                  : 'bg-emerald-600 active:bg-emerald-500 text-white shadow'
+                  : 'bg-emerald-500 active:bg-emerald-400 text-zinc-950 shadow'
               }`}
             >
               {mpRoom.myPendingCity ? (
                 <Plane className="w-3.5 h-3.5 shrink-0" />
               ) : (
-                <SkipForward className="w-3.5 h-3.5 shrink-0" />
+                <SkipForward className="w-3.5 h-3.5 shrink-0 rtl:scale-x-[-1]" />
               )}
               <span className="truncate">
                 {mpRoom.myInTransitOrCustody
@@ -2130,9 +2158,9 @@ export default function App() {
                 SFX.pager();
                 setLocalState((s) => advanceDays(s, 1));
               }}
-              className="flex-[1.3] min-h-[40px] px-3 rounded-xl bg-emerald-600 active:bg-emerald-500 disabled:opacity-35 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shadow"
+              className="flex-[1.3] min-h-[44px] px-3 rounded-xl bg-emerald-500 active:bg-emerald-400 active:scale-[0.98] disabled:opacity-35 text-zinc-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shadow transition"
             >
-              <SkipForward className="w-4 h-4 shrink-0" />
+              <SkipForward className="w-4 h-4 shrink-0 rtl:scale-x-[-1]" />
               <span>{isAr ? 'اليوم التالي' : '+1 Day'}</span>
             </button>
           )}

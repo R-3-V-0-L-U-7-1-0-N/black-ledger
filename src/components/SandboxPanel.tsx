@@ -498,7 +498,7 @@ export const SandboxPanel: React.FC<Props> = ({
 
                     <div className="space-y-1">
                       <div className="flex items-center justify-between font-mono">
-                        <span>Heat</span>
+                        <span>{isAr ? 'الحرارة (Heat)' : 'Heat'}</span>
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
@@ -741,7 +741,7 @@ export const SandboxPanel: React.FC<Props> = ({
                         value={spawnPurity}
                         onChange={(e) => setSpawnPurity(Number(e.target.value) || 1)}
                         className="min-h-[40px] sm:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono text-base sm:text-xs text-zinc-100"
-                        placeholder="Purity"
+                        placeholder={isAr ? 'النقاء (Purity)' : 'Purity'}
                       />
                     </div>
                     <div className="flex gap-2">

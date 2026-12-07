@@ -418,7 +418,7 @@ export const TutorialOverlay: React.FC<Props> = ({
             onClick={onExitTutorial}
             className="inline-flex items-center gap-1 bg-rose-600/25 hover:bg-rose-600/45 text-rose-200 border border-rose-500/40 rounded-full px-2.5 py-0.5 font-bold cursor-pointer"
           >
-            <LogOut className="w-3 h-3" />
+            <LogOut className="w-3 h-3 rtl:scale-x-[-1]" />
             <span>{isAr ? 'خروج' : 'Exit'}</span>
           </button>
         </div>
@@ -502,7 +502,7 @@ export const TutorialOverlay: React.FC<Props> = ({
                 onClick={onSkipStep}
                 className="min-h-[34px] px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 border border-zinc-800 inline-flex items-center gap-1 font-semibold cursor-pointer"
               >
-                <SkipForward className="w-3.5 h-3.5" />
+                <SkipForward className="w-3.5 h-3.5 rtl:scale-x-[-1]" />
                 <span>{isAr ? 'تخطي' : 'Skip'}</span>
               </button>
             )}

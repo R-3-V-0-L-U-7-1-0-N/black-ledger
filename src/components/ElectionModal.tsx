@@ -12,6 +12,7 @@ import {
 import { AutoVoteMode, GameState, Lang } from '../engine/types';
 import { ELECTION_WINDOW_SECONDS, pickAutoVoteTarget } from '../engine/council';
 import { formatMoney } from '../utils/format';
+import { ModalShell } from './ui';
 
 export interface ElectionStatus {
   pending: boolean;
@@ -151,27 +152,29 @@ export const ElectionModal: React.FC<Props> = ({
   const pct = Math.max(0, Math.min(100, (secondsLeft / ELECTION_WINDOW_SECONDS) * 100));
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-zinc-950 border-t sm:border border-amber-500/50 rounded-t-2xl sm:rounded-2xl max-w-lg w-full p-5 sm:p-6 pb-safe-modal space-y-4 max-h-[92dvh] overflow-y-auto overscroll-contain">
-        <div className="text-center space-y-1">
-          <div className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-amber-500/20 text-amber-400">
-            <Crown className="w-5 h-5" />
-          </div>
-          <h2 className="text-lg font-black text-amber-400">
-            {isSharedMp
-              ? isAr
-                ? 'انتخابات مجلس العرّاب الشهرية (أونلاين)!'
-                : 'Monthly Online Godfather Election!'
-              : isAr
-              ? 'انتخابات مجلس العرّاب الشهرية!'
-              : 'Monthly Godfather Election!'}
-          </h2>
-          <p className="text-xs text-zinc-400">
-            {isAr
-              ? `اليوم ${state.day} — إجمالي الأصوات: ${totalSeats} • أصواتك المضمونة: ${assuredVotes}.`
-              : `Day ${state.day} — ${totalSeats} total voters • Your secured votes: ${assuredVotes}.`}
-          </p>
-        </div>
+    <ModalShell
+      open={true}
+      dismissible={false}
+      variant="dialog"
+      size="md"
+      tone="gold"
+      eyebrow={isAr ? 'مجلس اللجنة // GODFATHER BALLOT' : 'THE COMMISSION // GODFATHER BALLOT'}
+      title={
+        isSharedMp
+          ? isAr
+            ? 'انتخابات مجلس العرّاب الشهرية (أونلاين)'
+            : 'Monthly Online Godfather Election'
+          : isAr
+          ? 'انتخابات مجلس العرّاب الشهرية'
+          : 'Monthly Godfather Election'
+      }
+      subtitle={
+        isAr
+          ? `اليوم ${state.day} — إجمالي الأصوات: ${totalSeats} • أصواتك المضمونة: ${assuredVotes}.`
+          : `Day ${state.day} — ${totalSeats} total voters • Your secured votes: ${assuredVotes}.`
+      }
+      icon={<Crown className="w-5 h-5" />}
+    >
 
         {/* 10-Second Countdown Bar */}
         <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5 space-y-1.5">
@@ -385,7 +388,6 @@ export const ElectionModal: React.FC<Props> = ({
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </ModalShell>
   );
 };

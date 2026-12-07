@@ -560,9 +560,9 @@ export const GangTab: React.FC<Props> = ({
                           data-tour={`gang-hire-${rank.id}`}
                           disabled={isCrisis || layingLow || atCap || totalFunds < effHireCost}
                           onClick={() => onAction(`hire_combat:${rank.id}`)}
-                          className="bg-rose-600 hover:bg-rose-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
+                          className="min-h-[40px] sm:min-h-[34px] bg-rose-600 hover:bg-rose-500 active:scale-95 disabled:opacity-30 text-white px-3 py-1.5 rounded-xl font-mono font-bold cursor-pointer transition"
                         >
-                          {atCap ? 'MAX' : `$${effHireCost.toLocaleString()}`}
+                          {atCap ? (isAr ? 'الحد الأقصى' : 'MAX') : `$${effHireCost.toLocaleString()}`}
                         </button>
                       )}
                     </div>
@@ -666,9 +666,9 @@ export const GangTab: React.FC<Props> = ({
                           type="button"
                           disabled={isCrisis || layingLow || atCap || totalFunds < rank.hireCost}
                           onClick={() => onAction(`hire_runner_rank:${rank.id}`)}
-                          className="bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3 py-1.5 rounded-lg font-mono font-bold cursor-pointer"
+                          className="min-h-[40px] sm:min-h-[34px] bg-sky-400 hover:bg-sky-300 active:scale-95 disabled:opacity-30 text-zinc-950 px-3 py-1.5 rounded-xl font-mono font-black cursor-pointer transition"
                         >
-                          {atCap ? 'MAX' : `$${rank.hireCost.toLocaleString()}`}
+                          {atCap ? (isAr ? 'الحد الأقصى' : 'MAX') : `$${rank.hireCost.toLocaleString()}`}
                         </button>
                       )}
                     </div>

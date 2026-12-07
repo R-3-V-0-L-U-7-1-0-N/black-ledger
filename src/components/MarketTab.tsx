@@ -1518,7 +1518,7 @@ export const MarketTab: React.FC<Props> = ({
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') applyDeposit();
                           }}
-                          className="w-16 min-h-[34px] bg-zinc-900 border border-zinc-700 focus:border-purple-500 focus:outline-none rounded-lg px-2 py-1 text-center font-bold text-zinc-100 text-xs disabled:opacity-35"
+                          className="w-20 min-h-[40px] md:min-h-[34px] bg-zinc-900 border border-zinc-700 focus:border-purple-400 rounded-lg px-2 py-1 text-center font-mono font-bold text-zinc-100 text-base md:text-xs disabled:opacity-35"
                         />
 
                         <button
@@ -1546,10 +1546,22 @@ export const MarketTab: React.FC<Props> = ({
                 {isAr ? 'مخزون المخزن السري الحالي' : 'Stored Goods in This City'}
               </div>
               {Object.keys(localStash.items).length === 0 ? (
-                <div className="text-zinc-500 py-4 text-center">
-                  {isAr
-                    ? 'المخزن فارغ. استخدم زر "تخزين (Hoard)" في السوق أو أودع من شنطتك.'
-                    : 'Stash is empty. Use "Hoard" in Street Market or deposit from pocket cargo.'}
+                <div className="rounded-xl border border-dashed border-white/[0.12] bg-black/30 px-4 py-6 text-center space-y-2.5">
+                  <div className="text-xs font-bold text-zinc-300">
+                    {isAr ? 'المخزن السري نظيف من أي أثر' : 'Safe Stash Clean & Empty'}
+                  </div>
+                  <p className="text-[11px] text-zinc-400 max-w-sm mx-auto leading-relaxed">
+                    {isAr
+                      ? 'استخدم زر «تخزين (Hoard)» من بورصة الشارع لشفط السوق ورفع العطش، أو أودع بضاعة من شنطتك أعلاه.'
+                      : 'Use "Hoard" in the Street Market to absorb local supply and spike Thirst, or deposit pocket cargo above.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSubView('street')}
+                    className="min-h-[40px] px-4 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-amber-200 text-xs font-bold cursor-pointer transition"
+                  >
+                    {isAr ? 'الانتقال إلى بورصة الشارع' : 'Go to Street Market'}
+                  </button>
                 </div>
               ) : (
                 <div className="space-y-2.5">
@@ -1749,7 +1761,7 @@ export const MarketTab: React.FC<Props> = ({
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') executeWithdraw();
                                 }}
-                                className="w-20 min-h-[34px] bg-zinc-950 border border-zinc-700 focus:border-sky-500 focus:outline-none rounded-lg px-2 py-1 text-center font-bold text-zinc-100"
+                                className="w-22 min-h-[40px] md:min-h-[34px] bg-zinc-950 border border-zinc-700 focus:border-sky-400 rounded-lg px-2 py-1 text-center font-mono font-bold text-base md:text-xs text-zinc-100"
                               />
 
                               <button
@@ -1795,7 +1807,7 @@ export const MarketTab: React.FC<Props> = ({
                   <select
                     value={postItem}
                     onChange={(e) => setPostItem(e.target.value)}
-                    className="w-full min-h-[42px] md:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-sm md:text-xs text-zinc-100"
+                    className="w-full min-h-[44px] md:min-h-[36px] bg-zinc-950 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-base md:text-xs text-zinc-100"
                   >
                     {COMMODITIES.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1812,7 +1824,7 @@ export const MarketTab: React.FC<Props> = ({
                   <select
                     value={effectivePostFromStash ? 'stash' : 'cargo'}
                     onChange={(e) => setPostFromStash(e.target.value === 'stash')}
-                    className="w-full min-h-[42px] md:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-sm md:text-xs text-zinc-100"
+                    className="w-full min-h-[44px] md:min-h-[36px] bg-zinc-950 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-base md:text-xs text-zinc-100"
                   >
                     <option value="cargo">{isAr ? 'شنطتك' : 'Pocket Cargo'}</option>
                     <option value="stash" disabled={!localStash}>
@@ -1843,7 +1855,7 @@ export const MarketTab: React.FC<Props> = ({
                   <select
                     value={postTier}
                     onChange={(e) => setPostTier(e.target.value as WholesalePriceTier)}
-                    className="w-full min-h-[42px] md:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-sm md:text-xs text-zinc-100"
+                    className="w-full min-h-[44px] md:min-h-[36px] bg-zinc-950 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-base md:text-xs text-zinc-100"
                   >
                     <option value="undercut">
                       {isAr ? 'تصريف سريع (-10%)' : 'Fast Undercut (-10%)'}
@@ -1891,10 +1903,15 @@ export const MarketTab: React.FC<Props> = ({
             </div>
 
             {localListings.length === 0 ? (
-              <div className="text-zinc-500 py-4 text-center">
-                {isAr
-                  ? 'لا توجد عروض جملة في هذه المدينة اليوم.'
-                  : 'No wholesale lots posted in this city today.'}
+              <div className="rounded-xl border border-dashed border-white/[0.12] bg-black/30 px-4 py-6 text-center space-y-1.5">
+                <div className="text-xs font-bold text-zinc-300">
+                  {isAr ? 'لوحة الجملة هادئة في هذه المدينة اليوم' : 'Wholesale Board Quiet Today'}
+                </div>
+                <p className="text-[11px] text-zinc-400 max-w-sm mx-auto">
+                  {isAr
+                    ? 'اطرح شحنة من بضاعتك بالأعلى ليشتريها السماسرة، أو سافر إلى ميناء نشط لعروض الدونات.'
+                    : 'Post a wholesale lot above for local brokers, or travel to an active port hub for rival syndicate lots.'}
+                </p>
               </div>
             ) : (
               <div className="space-y-2">

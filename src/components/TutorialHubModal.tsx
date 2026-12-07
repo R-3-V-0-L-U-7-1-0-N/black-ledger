@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import {
   Award,
   CheckCircle2,
@@ -7,11 +7,11 @@ import {
   RotateCcw,
   ShieldCheck,
   Sparkles,
-  X,
 } from 'lucide-react';
 import { Lang } from '../engine/types';
 import { TOTAL_TUTORIAL_STEPS, TUTORIAL_CHAPTERS } from '../tutorial/curriculum';
 import { TutorialChapterId, TutorialProgress } from '../tutorial/types';
+import { Badge, Button, ModalShell } from './ui';
 
 interface Props {
   open: boolean;
@@ -69,15 +69,6 @@ export const TutorialHubModal: React.FC<Props> = ({
 }) => {
   const isAr = lang === 'ar';
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-
   if (!open) return null;
 
   const doneSteps = progress.completedStepIds.length;
@@ -88,57 +79,53 @@ export const TutorialHubModal: React.FC<Props> = ({
   const allMastered = progress.completedChapterIds.length >= TUTORIAL_CHAPTERS.length;
 
   return (
-    <div
-      className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={isAr ? 'أكاديمية التدريب التفاعلي' : 'Interactive Command Academy'}
-        className="w-full max-w-3xl max-h-[92dvh] bg-zinc-950 border border-zinc-800 rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden text-xs"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-4 py-3.5 border-b border-zinc-800 bg-zinc-900/95 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-teal-500/15 border border-teal-500/40 text-teal-300 flex items-center justify-center shrink-0">
-              <GraduationCap className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="font-black text-sm sm:text-base text-zinc-100 flex items-center gap-2 flex-wrap">
-                <span>
-                  {isAr
-                    ? 'أكاديمية Black Ledger 2.0 (مبتدئ ← سيادة 2.0)'
-                    : 'Black Ledger 2.0 Academy (Beginner → Sovereign)'}
-                </span>
-                {allMastered && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full">
-                    <Award className="w-3 h-3" />
-                    {isAr ? 'خريج Master' : 'MASTER'}
-                  </span>
-                )}
-              </h2>
-              <p className="text-[11px] text-zinc-400">
-                {isAr
-                  ? 'شرح تفاعلي خطوة بخطوة بنوافذ منبثقة وإضاءة ذكية على كل نظام في اللعبة.'
-                  : 'Hands-on interactive walkthroughs with live popups, spotlights & real mission checks.'}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={isAr ? 'إغلاق الأكاديمية' : 'Close Academy'}
-            className="min-w-[38px] min-h-[38px] rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 flex items-center justify-center cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      variant="dialog"
+      size="lg"
+      tone="emerald"
+      closeLabel={isAr ? 'إغلاق الأكاديمية' : 'Close Academy'}
+      eyebrow={isAr ? 'الأكاديمية التفاعلية // COMMAND ACADEMY' : 'INTERACTIVE TRAINING // COMMAND ACADEMY'}
+      title={
+        isAr
+          ? 'أكاديمية Black Ledger (5 فصول)'
+          : 'Black Ledger Academy (5 Chapters)'
+      }
+      subtitle={
+        <div className="flex items-center gap-2 flex-wrap">
+          <span>
+            {isAr
+              ? 'شرح تفاعلي خطوة بخطوة بنوافذ منبثقة وإضاءة ذكية على كل نظام في اللعبة.'
+              : 'Hands-on interactive walkthroughs with live popups, spotlights & real mission checks.'}
+          </span>
+          {allMastered && (
+            <Badge tone="gold">
+              <Award className="w-3 h-3" />
+              {isAr ? 'خريج Master' : 'MASTER'}
+            </Badge>
+          )}
         </div>
-
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      }
+      icon={<GraduationCap className="w-5 h-5" />}
+      footer={
+        <div className="w-full flex flex-wrap items-center justify-between gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onResetProgress}
+            disabled={doneSteps === 0}
+            className="text-zinc-400 hover:text-rose-300"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>{isAr ? 'تصفير تقدم الأكاديمية' : 'Reset Academy Progress'}</span>
+          </Button>
+          <Button variant="secondary" size="md" onClick={onClose}>
+            {isAr ? 'إغلاق' : 'Close'}
+          </Button>
+        </div>
+      }
+    >
           {/* Save-Safety Banner + Progress Bar */}
           <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -260,29 +247,6 @@ export const TutorialHubModal: React.FC<Props> = ({
               );
             })}
           </div>
-        </div>
-
-        {/* Footer */}
-        <div className="px-4 py-2.5 border-t border-zinc-800 bg-zinc-900/70 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={onResetProgress}
-            disabled={doneSteps === 0}
-            className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400 hover:text-rose-300 disabled:opacity-35 cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>{isAr ? 'تصفير تقدم الأكاديمية' : 'Reset Academy Progress'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-xs cursor-pointer"
-          >
-            {isAr ? 'إغلاق' : 'Close'}
-          </button>
-        </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };

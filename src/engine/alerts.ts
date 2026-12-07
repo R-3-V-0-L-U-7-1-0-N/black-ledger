@@ -15,12 +15,55 @@ import { getAssetPhysicsKind, getPrecursorsPerBatch } from './economy';
 import { HEAT_OPS_CONFIG, isLayingLow } from './heatOps';
 import { normalizeLoanSharkState } from './loanShark';
 import { getCargoCapacity, getCargoUsed } from './market';
-import { GameState } from './types';
+import { DifficultyLevel, GameState } from './types';
 import { evaluateVictoryGoalStatus } from './victory';
 import { isWantedNoFlyActive, normalizeWantedState } from './wanted';
 import { getActiveCityEvent } from './worldEvents';
 
 export type AlertSeverity = 'danger' | 'warn' | 'info';
+
+/**
+ * 4-Tier Operational Priority System:
+ * - critical (P0): Extreme imminent threats (Heat >= 90%, War Ultimatum, Coup, 0d Cash Runway, Collectors Today, Imminent Betrayal)
+ * - high     (P1): Severe active danger (Heat >= 75% FBI Zone, Severe Audit, No-Fly, Site Raid Danger, Low Loyalty, Jammed Guns)
+ * - medium   (P2): Actionable warning (Heat >= Difficulty Police Threshold, Tax Audit Warn, Facility Full, Low Precursors, Expiring Lots)
+ * - low      (P3): Informational milestone/opportunity (Maturing CD/Bond, Facility 85%, Go Dark final night, City Events)
+ */
+export type AlertPriority = 'critical' | 'high' | 'medium' | 'low';
+
+export type HeatAlertTier = 'safe' | 'warn' | 'high' | 'critical';
+
+export const ALERT_PRIORITY_RANK: Record<AlertPriority, number> = {
+  critical: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+};
+
+/**
+ * Single Source of Truth shared by TopBar Heat pill colors AND Operational Alerts engine:
+ * - critical: Heat >= 90% (P0 pulsing crimson alert)
+ * - high:     Heat >= 75% (P1 red FBI zone — exact match with TopBar red transition!)
+ * - warn:     Heat >= diff.raidHeatThreshold (P2 orange/amber Police zone — exact match with TopBar orange transition!)
+ * - safe:     below raid threshold
+ */
+export function getHeatAlertTier(
+  heat: number,
+  difficulty: DifficultyLevel = 'medium'
+): HeatAlertTier {
+  const diff = DIFFICULTY_CONFIGS[difficulty] || DIFFICULTY_CONFIGS.medium;
+  if (heat >= 90) return 'critical';
+  if (heat >= 75) return 'high';
+  if (heat >= diff.raidHeatThreshold) return 'warn';
+  return 'safe';
+}
+
+export function getAlertToastDurationMs(priority: AlertPriority): number {
+  if (priority === 'critical') return 10_500;
+  if (priority === 'high') return 7_500;
+  if (priority === 'medium') return 5_500;
+  return 4_200;
+}
 
 export type AlertCategory =
   | 'security'
@@ -45,6 +88,7 @@ export type AlertTargetRoute =
 export interface OperationalAlert {
   id: string;
   severity: AlertSeverity;
+  priority?: AlertPriority;
   category: AlertCategory;
   route: AlertTargetRoute;
   titleAr: string;
@@ -82,39 +126,48 @@ export function computeOperationalAlerts(
   const wanted = normalizeWantedState(state.wanted);
 
   // ================= 1. SECURITY, HEAT & LAW ENFORCEMENT =================
-  if (state.heat >= 76) {
-    const isCritical = state.heat >= 90;
+  const heatTier = getHeatAlertTier(state.heat, state.difficulty || 'medium');
+  if (heatTier === 'critical') {
+    alerts.push({
+      id: 'heat_critical',
+      severity: 'danger',
+      priority: 'critical',
+      category: 'security',
+      route: 'heat_modal',
+      titleAr: `إنذار حرج! مطاردة FBI قصوى (${Math.round(state.heat)}%)`,
+      titleEn: `CRITICAL! Extreme FBI Manhunt (${Math.round(state.heat)}%)`,
+      detailAr: 'خطر مداهمة فيدرالية وشيك جدًا الليلة — ادخل المخبأ السري (Go Dark) أو اطمس الملفات فورًا!',
+      detailEn: 'Imminent federal raid risk tonight — Go Dark or Burn Dossier immediately!',
+      actionAr: 'فتح غرفة التمويه فورًا',
+      actionEn: 'Open Heat Ops Now',
+      notifyToast: true,
+    });
+  } else if (heatTier === 'high') {
     alerts.push({
       id: 'heat_fbi',
       severity: 'danger',
+      priority: 'high',
       category: 'security',
       route: 'heat_modal',
-      titleAr: isCritical
-        ? `إنذار حرج! مطاردة FBI قصوى (${Math.round(state.heat)}% Heat)`
-        : `مطاردة FBI نشطة (${Math.round(state.heat)}% Heat)`,
-      titleEn: isCritical
-        ? `CRITICAL! Extreme FBI Manhunt (${Math.round(state.heat)}% Heat)`
-        : `FBI Manhunt Zone (${Math.round(state.heat)}% Heat)`,
-      detailAr: isCritical
-        ? 'خطر مداهمة فيدرالية وشيك جدًا الليلة — ادخل المخبأ السري (Go Dark) أو اطمس الملفات فورًا!'
-        : 'خطر مداهمة فيدرالية مرتفع — استخدم غرفة التمويه أو برّد الحرارة فورًا.',
-      detailEn: isCritical
-        ? 'Imminent federal raid risk tonight — Go Dark or Burn Dossier immediately!'
-        : 'High federal raid risk — open Counter-Surveillance or cool down immediately.',
+      titleAr: `منطقة خطر أحمر — مطاردة FBI (${Math.round(state.heat)}%)`,
+      titleEn: `Red Danger Zone — FBI Manhunt (${Math.round(state.heat)}%)`,
+      detailAr: 'تجاوزت 75% حرارة! خطر مداهمة فيدرالية مرتفع — استخدم غرفة التمويه أو برّد الحرارة الآن.',
+      detailEn: 'Crossed 75% Heat! High federal raid risk — open Counter-Surveillance or cool down now.',
       actionAr: 'فتح غرفة التمويه',
       actionEn: 'Open Heat Ops',
       notifyToast: true,
     });
-  } else if (state.heat >= diff.raidHeatThreshold) {
+  } else if (heatTier === 'warn') {
     alerts.push({
       id: 'heat_police',
       severity: 'warn',
+      priority: 'medium',
       category: 'security',
       route: 'heat_modal',
-      titleAr: `منطقة مداهمات الشرطة (${Math.round(state.heat)}% / عتبة ${diff.raidHeatThreshold}%)`,
-      titleEn: `Police Raid Zone (${Math.round(state.heat)}% / ≥${diff.raidHeatThreshold}%)`,
-      detailAr: 'الشرطة تراقب تحركاتك الليلية؛ تجنّب إغراق السوق أو برّد الحرارة.',
-      detailEn: 'Local police raid checks are active tonight; avoid loud bulk dumps.',
+      titleAr: `تحذير حرارة — منطقة مداهمات الشرطة (${Math.round(state.heat)}% / عتبة ${diff.raidHeatThreshold}%)`,
+      titleEn: `Heat Warning — Police Raid Zone (${Math.round(state.heat)}% / ≥${diff.raidHeatThreshold}%)`,
+      detailAr: 'دخلت نطاق مراقبة ومداهمات الشرطة الليلية؛ تجنّب إغراق السوق أو برّد الحرارة.',
+      detailEn: 'Local police raid checks are active tonight; avoid loud dumps or cool down.',
       actionAr: 'إدارة الحرارة',
       actionEn: 'Manage Heat',
       notifyToast: true,
@@ -235,6 +288,7 @@ export function computeOperationalAlerts(
       alerts.push({
         id: 'cash_runway_critical',
         severity: 'danger',
+        priority: runwayDays === 0 ? 'critical' : 'high',
         category: 'finance',
         route: 'ledger',
         titleAr:
@@ -262,6 +316,7 @@ export function computeOperationalAlerts(
       alerts.push({
         id: 'collector_due_soon',
         severity: 'danger',
+        priority: dueIn <= 0 ? 'critical' : 'high',
         category: 'finance',
         route: 'bank',
         titleAr:
@@ -544,6 +599,7 @@ export function computeOperationalAlerts(
       alerts.push({
         id: 'council_coup_risk',
         severity: 'danger',
+        priority: 'critical',
         category: 'mafia',
         route: 'council',
         titleAr: `تحذير انقلاب في المجلس! (شرعية ${leg}%)`,
@@ -562,6 +618,7 @@ export function computeOperationalAlerts(
     alerts.push({
       id: `ultimatum_${ult.id}`,
       severity: 'danger',
+      priority: 'critical',
       category: 'mafia',
       route: 'council',
       titleAr: `إنذار حرب من ${ult.fromNameAr}!`,
@@ -622,6 +679,7 @@ export function computeOperationalAlerts(
       alerts.push({
         id: `vassal_rebel_${v.id}`,
         severity: 'danger',
+        priority: 'critical',
         category: 'mafia',
         route: 'council',
         titleAr: `تحذير انقلاب وشيك: ${v.nameAr}`,
@@ -700,18 +758,37 @@ export function computeOperationalAlerts(
     });
   }
 
-  const order: Record<AlertSeverity, number> = { danger: 0, warn: 1, info: 2 };
-  alerts.sort((a, b) => order[a.severity] - order[b.severity]);
-  return alerts;
+  // Normalize default priority from severity for all alerts without an explicit override
+  const normalized = alerts.map((al) => ({
+    ...al,
+    priority:
+      al.priority ??
+      (al.severity === 'danger'
+        ? ('high' as AlertPriority)
+        : al.severity === 'warn'
+        ? ('medium' as AlertPriority)
+        : ('low' as AlertPriority)),
+  }));
+
+  normalized.sort(
+    (a, b) => ALERT_PRIORITY_RANK[a.priority] - ALERT_PRIORITY_RANK[b.priority]
+  );
+  return normalized;
 }
 
 /**
- * Pure diff helper: returns newly appeared toast-worthy alerts that were NOT present in prevIds.
- * Prevents duplicate spam while guaranteeing instant popups for every new crisis or warning.
+ * Pure diff helper: returns newly appeared toast-worthy alerts sorted by priority (critical -> high -> medium -> low).
+ * Prevents duplicate spam while guaranteeing instant escalating popups for every new crisis or warning.
  */
 export function diffNewToastAlerts(
   prevIds: Set<string>,
   currentAlerts: OperationalAlert[]
 ): OperationalAlert[] {
-  return currentAlerts.filter((al) => al.notifyToast && !prevIds.has(al.id));
+  return currentAlerts
+    .filter((al) => al.notifyToast && !prevIds.has(al.id))
+    .sort(
+      (a, b) =>
+        ALERT_PRIORITY_RANK[a.priority ?? 'medium'] -
+        ALERT_PRIORITY_RANK[b.priority ?? 'medium']
+    );
 }

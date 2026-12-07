@@ -790,7 +790,7 @@ export const CouncilTab: React.FC<Props> = ({
                   <select
                     value={effectiveTargetId}
                     onChange={(e) => setTargetId(e.target.value)}
-                    className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-200 text-[11px]"
+                    className="flex-1 min-h-[40px] sm:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1 text-zinc-100 text-base sm:text-xs"
                   >
                     {state.rivals.map((r) => (
                       <option key={r.id} value={r.id}>
@@ -839,7 +839,7 @@ export const CouncilTab: React.FC<Props> = ({
                       <select
                         value={decreeCityId}
                         onChange={(e) => setDecreeCityId(e.target.value)}
-                        className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-200 text-[10px]"
+                        className="flex-1 min-h-[40px] sm:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100 text-base sm:text-xs"
                       >
                         {CITIES.map((c) => (
                           <option key={c.id} value={c.id}>
@@ -850,7 +850,7 @@ export const CouncilTab: React.FC<Props> = ({
                       <select
                         value={decreeCommId}
                         onChange={(e) => setDecreeCommId(e.target.value)}
-                        className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-200 text-[10px]"
+                        className="flex-1 min-h-[40px] sm:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100 text-base sm:text-xs"
                       >
                         {COMMODITIES.map((c) => (
                           <option key={c.id} value={c.id}>
@@ -886,7 +886,7 @@ export const CouncilTab: React.FC<Props> = ({
                       <select
                         value={decreeCategory}
                         onChange={(e) => setDecreeCategory(e.target.value as CommodityCategory)}
-                        className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-200 text-[10px]"
+                        className="flex-1 min-h-[40px] sm:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100 text-base sm:text-xs"
                       >
                         <option value="cannabis">{isAr ? 'القنب' : 'Cannabis'}</option>
                         <option value="pharma">{isAr ? 'الأدوية' : 'Pharma'}</option>
@@ -934,7 +934,7 @@ export const CouncilTab: React.FC<Props> = ({
                       <select
                         value={decreeCityId}
                         onChange={(e) => setDecreeCityId(e.target.value)}
-                        className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-200 text-[10px]"
+                        className="flex-1 min-h-[40px] sm:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100 text-base sm:text-xs"
                       >
                         {CITIES.map((c) => (
                           <option key={c.id} value={c.id}>
@@ -983,7 +983,7 @@ export const CouncilTab: React.FC<Props> = ({
                           <select
                             value={effectiveTargetId}
                             onChange={(e) => setTargetId(e.target.value)}
-                            className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-200 text-[10px]"
+                            className="flex-1 min-h-[40px] sm:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100 text-base sm:text-xs"
                           >
                             {state.rivals.map((r) => (
                               <option key={r.id} value={r.id}>
@@ -1254,12 +1254,28 @@ export const CouncilTab: React.FC<Props> = ({
                         <button
                           type="button"
                           disabled={isBlocked || layingLow || familyCdLeft > 0 || enforcersCount < 2 || extortPayout <= 0}
-                          onClick={() => onFamilyExtort(r.id)}
-                          className="min-h-[34px] flex items-center justify-center gap-1 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-30 text-amber-300 border border-amber-500/35 px-2 py-1 rounded-lg font-semibold cursor-pointer text-[11px]"
+                          onClick={() => {
+                            const k = `extort_${r.id}`;
+                            if (confirmWarKey === k) {
+                              setConfirmWarKey(null);
+                              onFamilyExtort(r.id);
+                            } else {
+                              setConfirmWarKey(k);
+                            }
+                          }}
+                          className={`min-h-[40px] sm:min-h-[34px] flex items-center justify-center gap-1 disabled:opacity-30 border px-2 py-1 rounded-lg font-semibold cursor-pointer text-[11px] transition active:scale-[0.98] ${
+                            confirmWarKey === `extort_${r.id}`
+                              ? 'bg-amber-500 text-zinc-950 border-amber-200 font-black'
+                              : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-500/35'
+                          }`}
                         >
                           <Skull className="w-3 h-3 shrink-0" />
                           <span className="truncate">
-                            {isAr
+                            {confirmWarKey === `extort_${r.id}`
+                              ? isAr
+                                ? 'تأكيد الخاوة؟'
+                                : 'Confirm Extort?'
+                              : isAr
                               ? `خاوة (+$${extortPayout.toLocaleString()})`
                               : `Extort (+$${extortPayout.toLocaleString()})`}
                           </span>
@@ -1270,12 +1286,28 @@ export const CouncilTab: React.FC<Props> = ({
                         <button
                           type="button"
                           disabled={isBlocked || layingLow || disrupted || totalWithChecking < sabotageCost}
-                          onClick={() => onSabotage(r.id)}
-                          className="min-h-[34px] flex items-center justify-center gap-1 bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-30 text-rose-300 border border-rose-500/35 px-2 py-1 rounded-lg font-semibold cursor-pointer text-[11px]"
+                          onClick={() => {
+                            const k = `sabotage_${r.id}`;
+                            if (confirmWarKey === k) {
+                              setConfirmWarKey(null);
+                              onSabotage(r.id);
+                            } else {
+                              setConfirmWarKey(k);
+                            }
+                          }}
+                          className={`min-h-[40px] sm:min-h-[34px] flex items-center justify-center gap-1 disabled:opacity-30 border px-2 py-1 rounded-lg font-semibold cursor-pointer text-[11px] transition active:scale-[0.98] ${
+                            confirmWarKey === `sabotage_${r.id}`
+                              ? 'bg-rose-600 text-white border-rose-300 font-black'
+                              : 'bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border-rose-500/35'
+                          }`}
                         >
                           <Flame className="w-3 h-3 shrink-0" />
                           <span className="truncate">
-                            {isAr
+                            {confirmWarKey === `sabotage_${r.id}`
+                              ? isAr
+                                ? 'تأكيد التخريب؟'
+                                : 'Confirm Sabotage?'
+                              : isAr
                               ? `تخريب ($${sabotageCost.toLocaleString()})`
                               : `Sabotage ($${sabotageCost.toLocaleString()})`}
                           </span>
@@ -1374,7 +1406,7 @@ export const CouncilTab: React.FC<Props> = ({
                                                 setConfirmWarKey(k);
                                               }
                                             }}
-                                            className={`min-h-[30px] px-2 py-1 rounded disabled:opacity-30 border font-bold text-[10px] cursor-pointer transition ${
+                                            className={`min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg disabled:opacity-30 border font-bold text-[11px] cursor-pointer transition active:scale-[0.98] ${
                                               confirmWarKey === `smash_${site.id}`
                                                 ? 'bg-amber-500 text-zinc-950 border-amber-300'
                                                 : 'bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border-amber-500/40'
@@ -1407,7 +1439,7 @@ export const CouncilTab: React.FC<Props> = ({
                                                 setConfirmWarKey(k);
                                               }
                                             }}
-                                            className={`min-h-[30px] px-2 py-1 rounded disabled:opacity-30 border font-bold text-[10px] cursor-pointer transition ${
+                                            className={`min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg disabled:opacity-30 border font-bold text-[11px] cursor-pointer transition active:scale-[0.98] ${
                                               confirmWarKey === `burn_${site.id}`
                                                 ? 'bg-rose-600 text-white border-rose-300'
                                                 : 'bg-rose-600/25 hover:bg-rose-600/40 text-rose-200 border-rose-500/45'
@@ -1422,6 +1454,13 @@ export const CouncilTab: React.FC<Props> = ({
                                               : 'Loot & Burn'}
                                           </button>
                                         </div>
+                                        {!localReach && (
+                                          <div className="text-[10px] text-amber-300/85 leading-snug">
+                                            {isAr
+                                              ? `مقفل: يتطلب التواجد في ${siteCity?.nameAr} أو فتح مخزن سري هناك.`
+                                              : `Locked: Travel to ${siteCity?.nameEn} or open a local Stash House.`}
+                                          </div>
+                                        )}
                                       </div>
                                     );
                                   })}
@@ -1434,7 +1473,7 @@ export const CouncilTab: React.FC<Props> = ({
                                     type="button"
                                     disabled={isBlocked || totalWithChecking < truceCost}
                                     onClick={() => onNegotiateTruce(r.id)}
-                                    className="flex-1 min-h-[30px] px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 border border-zinc-600 font-bold text-[10px] cursor-pointer"
+                                    className="flex-1 min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 border border-zinc-600 font-bold text-[11px] cursor-pointer transition"
                                   >
                                     {isAr ? `هدنة ($${truceCost.toLocaleString()})` : `Truce ($${truceCost.toLocaleString()})`}
                                   </button>
@@ -1452,7 +1491,7 @@ export const CouncilTab: React.FC<Props> = ({
                                         setConfirmWarKey(k);
                                       }
                                     }}
-                                    className={`flex-1 min-h-[30px] px-2 py-1 rounded disabled:opacity-30 text-white font-bold text-[10px] cursor-pointer transition ${
+                                    className={`flex-1 min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg disabled:opacity-30 text-white font-bold text-[11px] cursor-pointer transition active:scale-[0.98] ${
                                       confirmWarKey === `cap_${r.id}`
                                         ? 'bg-emerald-500 ring-2 ring-emerald-300'
                                         : 'bg-emerald-600 hover:bg-emerald-500'
@@ -1492,7 +1531,7 @@ export const CouncilTab: React.FC<Props> = ({
                                         setConfirmWarKey(k);
                                       }
                                     }}
-                                    className={`flex-1 min-h-[30px] px-2 py-1 rounded disabled:opacity-30 text-white font-bold text-[10px] cursor-pointer transition ${
+                                    className={`flex-1 min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg disabled:opacity-30 text-white font-bold text-[11px] cursor-pointer transition active:scale-[0.98] ${
                                       confirmWarKey === `strong_${r.id}`
                                         ? 'bg-rose-500 ring-2 ring-rose-300'
                                         : 'bg-rose-700 hover:bg-rose-600'

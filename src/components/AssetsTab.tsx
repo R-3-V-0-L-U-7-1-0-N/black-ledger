@@ -200,7 +200,7 @@ export const AssetsTab: React.FC<Props> = ({
               <div className="text-lg font-mono font-black text-emerald-400 mt-0.5">
                 {assets.length} / {maxAssets}
               </div>
-              <div className="text-[10px] text-zinc-500">
+              <div className="text-[11px] text-zinc-400">
                 {isAr ? 'يرتفع مع الواجهة' : 'Scales with Front'}
               </div>
             </div>
@@ -221,7 +221,7 @@ export const AssetsTab: React.FC<Props> = ({
               <div className="text-lg font-mono font-black text-purple-300 mt-0.5">
                 {precursors}
               </div>
-              <div className="text-[10px] text-zinc-500">
+              <div className="text-[11px] text-zinc-400">
                 {isAr ? 'من الموانئ (-25%)' : 'Ports (-25% batch)'}
               </div>
             </div>
@@ -520,7 +520,7 @@ export const AssetsTab: React.FC<Props> = ({
                           style={{ width: `${Math.min(100, asset.assetHeat)}%` }}
                         />
                       </div>
-                      <div className="text-[10px] text-zinc-500">
+                      <div className="text-[11px] text-zinc-400">
                         {asset.retoolDaysLeft > 0
                           ? isAr
                             ? `إعادة تجهيز خط الإنتاج (${asset.retoolDaysLeft} يوم متبقي)`
@@ -546,14 +546,14 @@ export const AssetsTab: React.FC<Props> = ({
                         <button
                           disabled={isCrisis || asset.garrison <= 0}
                           onClick={() => onAssignGarrison(asset.id, -1)}
-                          className="flex-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 py-1 rounded font-bold cursor-pointer"
+                          className="flex-1 min-h-[40px] sm:min-h-[34px] bg-zinc-800 hover:bg-zinc-700 active:scale-95 disabled:opacity-30 text-zinc-200 py-1.5 rounded-lg font-bold cursor-pointer transition"
                         >
                           -1
                         </button>
                         <button
                           disabled={isCrisis || isSealed || freeEnforcers <= 0}
                           onClick={() => onAssignGarrison(asset.id, 1)}
-                          className="flex-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white py-1 rounded font-bold cursor-pointer"
+                          className="flex-1 min-h-[40px] sm:min-h-[34px] bg-sky-400 hover:bg-sky-300 active:scale-95 disabled:opacity-30 text-zinc-950 py-1.5 rounded-lg font-black cursor-pointer transition"
                         >
                           +1 {isAr ? 'حارس' : 'Guard'}
                         </button>
@@ -581,7 +581,7 @@ export const AssetsTab: React.FC<Props> = ({
                         disabled={isCrisis || isSealed || asset.storedQty > 0 || bp.allowedCommodities.length <= 1}
                         value={asset.commodityId}
                         onChange={(e) => onSwitchCommodity(asset.id, e.target.value)}
-                        className="w-full min-h-[42px] md:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-2 md:py-1.5 text-sm md:text-xs text-zinc-200 disabled:opacity-50"
+                        className="w-full min-h-[44px] md:min-h-[36px] bg-zinc-950 border border-zinc-700 rounded-xl px-2.5 py-2 md:py-1.5 text-base md:text-xs text-zinc-100 disabled:opacity-50"
                       >
                         {bp.allowedCommodities.map((cid) => (
                           <option key={cid} value={cid}>
@@ -603,7 +603,7 @@ export const AssetsTab: React.FC<Props> = ({
                         onChange={(e) =>
                           onSetMethod(asset.id, e.target.value as ProductionMethod)
                         }
-                        className="w-full min-h-[42px] md:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-2 md:py-1.5 text-sm md:text-xs text-zinc-200 disabled:opacity-50"
+                        className="w-full min-h-[44px] md:min-h-[36px] bg-zinc-950 border border-zinc-700 rounded-xl px-2.5 py-2 md:py-1.5 text-base md:text-xs text-zinc-100 disabled:opacity-50"
                       >
                         {(Object.keys(PRODUCTION_METHODS) as ProductionMethod[]).map((m) => {
                           const cfg = PRODUCTION_METHODS[m];
@@ -628,7 +628,7 @@ export const AssetsTab: React.FC<Props> = ({
                         onChange={(e) =>
                           onSetContract(asset.id, e.target.value as InputContractType)
                         }
-                        className="w-full min-h-[42px] md:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-2 md:py-1.5 text-sm md:text-xs text-zinc-200"
+                        className="w-full min-h-[44px] md:min-h-[36px] bg-zinc-950 border border-zinc-700 rounded-xl px-2.5 py-2 md:py-1.5 text-base md:text-xs text-zinc-100"
                       >
                         {(Object.keys(INPUT_CONTRACTS) as InputContractType[]).map((cId) => {
                           const cfg = INPUT_CONTRACTS[cId];
@@ -782,7 +782,7 @@ export const AssetsTab: React.FC<Props> = ({
                           [bp.id]: e.target.value,
                         }))
                       }
-                      className="w-full sm:flex-1 min-h-[42px] sm:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-2 sm:py-1.5 text-sm sm:text-xs text-zinc-200"
+                      className="w-full sm:flex-1 min-h-[44px] sm:min-h-[36px] bg-zinc-950 border border-zinc-700 rounded-xl px-2.5 py-2 sm:py-1.5 text-base sm:text-xs text-zinc-100"
                     >
                       {eligibleCities.map((c) => {
                         const isIdeal = bp.idealCities.includes(c.id);
