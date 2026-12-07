@@ -1,5 +1,4 @@
 import { CITY_MAP } from '../data/cities';
-import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { COMMODITY_MAP, getCommodityCityPriceMult } from '../data/commodities';
 import {
   COMBAT_RANKS,
@@ -7,24 +6,38 @@ import {
   WEAPON_CATALOG,
   normalizeGangState,
 } from '../data/upgrades';
+import { getAvailableEnforcers } from './assets';
+import { getStashUsedWeight } from './economy';
+import { isLayingLow } from './heatOps';
+import { recordLedger } from './ledger';
+import { LOCAL_FORCE_CONSTANTS, getWeaponConditionMultiplier } from './localForce';
+import { applyTradeSaturation, getCargoCapacity, getCargoUsed } from './market';
+import {
+  clamp,
+  formatUsd,
+  getDifficultyConfig,
+  isActionCrisisLocked,
+  roundTo,
+  safeDivide,
+  safeNonNeg,
+  safeNonNegInt,
+} from './mathGuards';
+import { applyMarketShareGain } from './monopoly';
+import { nextRand } from './prng';
+import { awardReputation, normalizeReputationState } from './reputation';
 import {
   BulkMarketState,
   BulkTender,
   BulkTenderKind,
+  Commodity,
   GameState,
   PagerMessage,
 } from './types';
-import { nextRand } from './prng';
-import { applyTradeSaturation, getCargoCapacity, getCargoUsed } from './market';
-import { getAvailableEnforcers } from './assets';
-import { getCityMarketEventModifiers } from './worldEvents';
-import { getStashUsedWeight } from './economy';
-import { isLayingLow } from './heatOps';
-import { applyMarketShareGain } from './monopoly';
-import { recordLedger } from './ledger';
-import { awardReputation, normalizeReputationState } from './reputation';
 import { getPlayerUnderworldAlignment, shiftUnderworldRep } from './underworld';
 import { addWantedPoints, getAgencySuppression } from './wanted';
+import { getCityMarketEventModifiers } from './worldEvents';
+
+export type NormalizedBulkMarketState = Required<BulkMarketState>;
 
 export const BULK_MARKET_CONFIG = {
   refreshIntervalDays: 3,
@@ -39,7 +52,51 @@ export const BULK_MARKET_CONFIG = {
   vipMinHonorScore: 875,
   vipFallbackMinRank: 8,
   standardMinRank: 3,
-};
+  vipMinRank: 6,
+  maxStoredTenders: 8,
+  minActiveTendersBeforeRefresh: 3,
+  maxTenderQty: 5_000,
+  minTenderQty: 40,
+  maxTenderUnitPrice: 1_000_000,
+  minTenderUnitPrice: 5,
+  minUnitWeight: 0.05,
+  escortWeaponBonusScale: 0.65,
+  escortMaxMitigation: 0.75,
+  minEffectiveRiskPct: 2,
+  maxEffectiveRiskPct: 65,
+  buySalvageRatioOnAmbush: 0.7,
+  sellPayoutRatioOnAmbush: 0.72,
+  sellMaxPurityBonus: 1.4,
+  buySaturationRatio: 0.6,
+  buyHeatBase: 2.2,
+  buyHeatLogCoeff: 3.0,
+  buyHeatMin: 3,
+  buyHeatMax: 14,
+  buyHeatAmbushMult: 1.9,
+  buyHeatAmbushAdd: 6,
+  buyHeatAmbushMax: 26,
+  buyAmbushWp: 75,
+  buyCleanUpReward: 25,
+  buyCleanRpReward: 25,
+  sellHeatBase: 2.5,
+  sellHeatLogCoeff: 3.2,
+  sellHeatMin: 3.5,
+  sellHeatMax: 15,
+  sellHeatAmbushMult: 1.9,
+  sellHeatAmbushAdd: 6,
+  sellHeatAmbushMax: 28,
+  sellAmbushWp: 95,
+  sellCleanUpVip: 75,
+  sellCleanUpStd: 45,
+  sellCleanRpVip: 65,
+  sellCleanRpStd: 35,
+  sellHeatValueDivisor: 25_000,
+  minItemHeatFactor: 0.7,
+  shareGainDivisor: 14,
+  shareGainMin: 3,
+  shareGainMax: 15,
+  pagerLogCap: 60,
+} as const;
 
 interface BulkHubSpec {
   cityId: string;
@@ -123,7 +180,7 @@ export const BULK_HUB_SPECS: BulkHubSpec[] = [
   },
 ];
 
-export function createInitialBulkMarket(): BulkMarketState {
+export function createInitialBulkMarket(): NormalizedBulkMarketState {
   return {
     tenders: [],
     lastRefreshDay: 0,
@@ -136,12 +193,12 @@ export function createInitialBulkMarket(): BulkMarketState {
 
 export function normalizeBulkMarketState(
   b?: Partial<BulkMarketState> | null
-): BulkMarketState {
+): NormalizedBulkMarketState {
   if (!b || typeof b !== 'object') return createInitialBulkMarket();
   const tenders: BulkTender[] = [];
   if (Array.isArray(b.tenders)) {
     for (const t of b.tenders) {
-      if (tenders.length >= 8) break;
+      if (tenders.length >= BULK_MARKET_CONFIG.maxStoredTenders) break;
       if (!t || typeof t !== 'object' || typeof t.id !== 'string' || !t.id.trim()) continue;
       if (t.kind !== 'buy_container' && t.kind !== 'sell_contract') continue;
       if (typeof t.commodityId !== 'string' || !COMMODITY_MAP[t.commodityId]) continue;
@@ -149,8 +206,8 @@ export function normalizeBulkMarketState(
       const rawQty = Number(t.qty);
       const rawUnit = Number(t.unitPrice);
       if (!Number.isFinite(rawQty) || rawQty < 1 || !Number.isFinite(rawUnit) || rawUnit < 1) continue;
-      const qty = Math.max(1, Math.min(5_000, Math.floor(rawQty)));
-      const unitPrice = Math.max(1, Math.min(1_000_000, Math.round(rawUnit)));
+      const qty = clamp(Math.floor(rawQty), 1, BULK_MARKET_CONFIG.maxTenderQty);
+      const unitPrice = clamp(Math.round(rawUnit), 1, BULK_MARKET_CONFIG.maxTenderUnitPrice);
       const recFp = Number(t.recommendedEscortFp);
       const risk = Number(t.baseRiskPct);
       const minR = Number(t.minRank);
@@ -162,10 +219,10 @@ export function normalizeBulkMarketState(
         qty,
         unitPrice,
         vipOnly: Boolean(t.vipOnly),
-        minRank: Number.isFinite(minR) ? Math.max(1, Math.min(10, Math.floor(minR))) : 3,
-        recommendedEscortFp: Number.isFinite(recFp) ? Math.max(0, Math.min(5_000, Math.round(recFp))) : 150,
-        baseRiskPct: Number.isFinite(risk) ? Math.max(2, Math.min(60, Math.round(risk))) : 18,
-        expiresDay: Math.max(1, Math.floor(Number(t.expiresDay) || 1)),
+        minRank: Number.isFinite(minR) ? clamp(Math.floor(minR), 1, 10) : BULK_MARKET_CONFIG.standardMinRank,
+        recommendedEscortFp: Number.isFinite(recFp) ? clamp(Math.round(recFp), 0, 5_000) : 150,
+        baseRiskPct: Number.isFinite(risk) ? clamp(Math.round(risk), 2, 60) : 18,
+        expiresDay: Math.max(1, safeNonNegInt(t.expiresDay, 1)),
         sponsorNameAr: typeof t.sponsorNameAr === 'string' && t.sponsorNameAr.trim() ? t.sponsorNameAr.slice(0, 120) : 'كارتل شحن',
         sponsorNameEn: typeof t.sponsorNameEn === 'string' && t.sponsorNameEn.trim() ? t.sponsorNameEn.slice(0, 120) : 'Cartel Freight',
       });
@@ -173,50 +230,50 @@ export function normalizeBulkMarketState(
   }
   return {
     tenders,
-    lastRefreshDay: Math.max(0, Math.floor(Number(b.lastRefreshDay) || 0)),
-    completedCount: Math.max(0, Math.floor(Number(b.completedCount) || 0)),
-    manualRefreshCooldownUntil: Math.max(1, Math.floor(Number(b.manualRefreshCooldownUntil) || 1)),
-    dailyExecutedDay: Math.max(0, Math.floor(Number(b.dailyExecutedDay) || 0)),
-    dailyExecutedCount: Math.max(0, Math.floor(Number(b.dailyExecutedCount) || 0)),
+    lastRefreshDay: safeNonNegInt(b.lastRefreshDay),
+    completedCount: safeNonNegInt(b.completedCount),
+    manualRefreshCooldownUntil: Math.max(1, safeNonNegInt(b.manualRefreshCooldownUntil, 1)),
+    dailyExecutedDay: safeNonNegInt(b.dailyExecutedDay),
+    dailyExecutedCount: safeNonNegInt(b.dailyExecutedCount),
   };
 }
 
 /**
  * Estimates free (non-garrisoned) syndicate combat firepower available to escort a Bulk Convoy.
- * Gives endgame armies and heavy weapons a continuous, profitable economic role.
+ * Reuses `getWeaponConditionMultiplier` from `localForce.ts` (zero duplicated condition curves!).
  */
 export function estimateConvoyEscortFp(state: GameState): number {
   const norm = normalizeGangState(state.gang);
   const totalEnf = norm.enforcers;
   if (totalEnf <= 0) return 0;
-  const freeEnf = getAvailableEnforcers(state);
+  const freeEnf = safeNonNegInt(getAvailableEnforcers(state));
   if (freeEnf <= 0) return 0;
 
-  const freeRatio = Math.min(1, freeEnf / totalEnf);
-  const tierIdx = Math.max(0, Math.min(ENFORCER_TIERS.length - 1, (norm.enforcerTier || 1) - 1));
+  const freeRatio = Math.min(1, safeDivide(freeEnf, totalEnf, 0));
+  const tierIdx = clamp(safeNonNegInt(norm.enforcerTier, 1) - 1, 0, ENFORCER_TIERS.length - 1);
   const tierMult = ENFORCER_TIERS[tierIdx].multiplier;
 
   let baseFp = 0;
   for (const r of COMBAT_RANKS) {
-    baseFp += (norm.combatUnits[r.id] || 0) * r.baseFirepower;
+    baseFp += safeNonNegInt(norm.combatUnits[r.id]) * r.baseFirepower;
   }
+
   let weaponFp = 0;
   let slotsLeft = totalEnf;
   const weaponsDesc = [...WEAPON_CATALOG].sort((a, b) => b.firepower - a.firepower);
   for (const w of weaponsDesc) {
     if (slotsLeft <= 0) break;
-    const stock = norm.arsenal?.[w.id];
-    if (!stock || stock.qty <= 0 || (stock.condition ?? 100) <= 10) continue;
-    const ammoSupported = Math.floor(stock.ammo / Math.max(1, w.ammoPerFight));
-    const readyCount = Math.min(stock.qty, ammoSupported, slotsLeft);
+    const stock = norm.arsenal[w.id];
+    const cond = stock?.condition ?? 100;
+    if (!stock || stock.qty <= 0 || cond <= LOCAL_FORCE_CONSTANTS.jammedConditionMax) continue;
+    const ammoSupported = Math.floor(safeNonNeg(stock.ammo) / Math.max(1, w.ammoPerFight));
+    const readyCount = Math.min(safeNonNegInt(stock.qty), ammoSupported, slotsLeft);
     if (readyCount <= 0) continue;
-    const condMult =
-      stock.condition >= 75
-        ? 1.0
-        : stock.condition >= 40
-        ? 0.65 + ((stock.condition - 40) / 35) * 0.35
-        : 0.42;
-    weaponFp += readyCount * w.firepower * condMult * 0.65;
+    weaponFp +=
+      readyCount *
+      w.firepower *
+      getWeaponConditionMultiplier(cond) *
+      BULK_MARKET_CONFIG.escortWeaponBonusScale;
     slotsLeft -= readyCount;
   }
   return Math.round((baseFp + weaponFp) * freeRatio * tierMult);
@@ -224,15 +281,59 @@ export function estimateConvoyEscortFp(state: GameState): number {
 
 /** Counts total available units of a commodity across Pocket + Local Stash + Local Production Assets. */
 export function getLocalBulkAvailableQty(state: GameState, commodityId: string): number {
-  const pocket = state.inventory[commodityId]?.qty ?? 0;
-  const stash = state.stashHouses?.[state.cityId]?.items?.[commodityId]?.qty ?? 0;
-  // P1-05 Anti-Exploit: Exclude units bought off the street in this city today from immediate export flip
-  const boughtToday = Math.max(0, state.streetBoughtToday?.[commodityId] ?? 0);
+  const pocket = safeNonNegInt(state.inventory?.[commodityId]?.qty);
+  const stash = safeNonNegInt(state.stashHouses?.[state.cityId]?.items?.[commodityId]?.qty);
+  const boughtToday = safeNonNegInt(state.streetBoughtToday?.[commodityId]);
   const eligibleStreetStock = Math.max(0, pocket + stash - boughtToday);
   const assetsQty = (state.assets || [])
-    .filter((a) => a.cityId === state.cityId && a.commodityId === commodityId && a.sealedDaysLeft <= 0)
-    .reduce((sum, a) => sum + (a.storedQty || 0), 0);
+    .filter(
+      (a) =>
+        a.cityId === state.cityId &&
+        a.commodityId === commodityId &&
+        safeNonNeg(a.sealedDaysLeft) <= 0
+    )
+    .reduce((sum, a) => sum + safeNonNegInt(a.storedQty), 0);
   return eligibleStreetStock + assetsQty;
+}
+
+function getSafeLiquidTotal(state: GameState): number {
+  return (
+    safeNonNeg(state.dirtyCash) +
+    safeNonNeg(state.cleanCash) +
+    safeNonNeg(state.bank?.checking)
+  );
+}
+
+function deductLiquidFunds(state: GameState, amount: number): GameState {
+  let rem = safeNonNeg(amount);
+  let dirtyCash = safeNonNeg(state.dirtyCash);
+  let cleanCash = safeNonNeg(state.cleanCash);
+  let checking = safeNonNeg(state.bank?.checking);
+  const d = Math.min(dirtyCash, rem);
+  dirtyCash -= d;
+  rem -= d;
+  const c = Math.min(cleanCash, rem);
+  cleanCash -= c;
+  rem -= c;
+  if (rem > 0) checking = Math.max(0, checking - rem);
+  return { ...state, dirtyCash, cleanCash, bank: { ...state.bank, checking } };
+}
+
+function pushBulkLog(
+  state: GameState,
+  type: PagerMessage['type'],
+  textAr: string,
+  textEn: string
+): GameState {
+  const nextSeq = state.logSeq + 1;
+  return {
+    ...state,
+    logSeq: nextSeq,
+    pagerLog: [
+      { id: `bulk-${state.day}-${nextSeq}`, day: state.day, type, textAr, textEn },
+      ...state.pagerLog,
+    ].slice(0, BULK_MARKET_CONFIG.pagerLogCap),
+  };
 }
 
 export function refreshBulkTenders(state: GameState, force: boolean = false): GameState {
@@ -240,7 +341,7 @@ export function refreshBulkTenders(state: GameState, force: boolean = false): Ga
   const active = cur.tenders.filter((t) => t.expiresDay >= state.day);
   const dueForRefresh =
     force ||
-    active.length < 3 ||
+    active.length < BULK_MARKET_CONFIG.minActiveTendersBeforeRefresh ||
     state.day - cur.lastRefreshDay >= BULK_MARKET_CONFIG.refreshIntervalDays;
 
   if (!dueForRefresh) {
@@ -253,8 +354,6 @@ export function refreshBulkTenders(state: GameState, force: boolean = false): Ga
   const generated: BulkTender[] = [];
   const cityHubMatch = BULK_HUB_SPECS.find((h) => h.cityId === state.cityId);
 
-  // Build 4 fresh tenders: 2 in player's current city (for immediate utility) + 2 major global hubs
-  // Includes 1 exclusive VIP Bulk Tender (The Patron +875 / The Untouchable +1300, or Rank 8+)
   const slots: { hub: BulkHubSpec; kind: BulkTenderKind; vipOnly: boolean }[] = [
     {
       hub: cityHubMatch || {
@@ -290,6 +389,7 @@ export function refreshBulkTenders(state: GameState, force: boolean = false): Ga
 
   for (let i = 0; i < slots.length; i++) {
     const sl = slots[i];
+    // Preserve exact deterministic PRNG draw order: r1 -> r2 -> r3
     const r1 = nextRand(rng);
     rng = r1.nextState;
     const r2 = nextRand(rng);
@@ -297,7 +397,6 @@ export function refreshBulkTenders(state: GameState, force: boolean = false): Ga
     const r3 = nextRand(rng);
     rng = r3.nextState;
 
-    // Anti-Exploit: Never pair a buy_container & sell_contract for the exact same commodity in the same city
     const usedOppositeComms = new Set(
       generated
         .filter((g) => g.cityId === sl.hub.cityId && g.kind !== sl.kind)
@@ -312,34 +411,39 @@ export function refreshBulkTenders(state: GameState, force: boolean = false): Ga
     const baseQty = item.basePrice >= 1200 ? 60 : item.basePrice >= 400 ? 110 : 200;
     const qty = Math.round((baseQty * (0.85 + r2.value * 0.75)) / 10) * 10;
 
-    // City-anchored Bulk pricing coupled to live Street Thirst, Saturation & Global Events (bounded)
     const hubCity = CITY_MAP[sl.hub.cityId];
     const localMult = hubCity ? getCommodityCityPriceMult(hubCity, commId) : 1.0;
     const localRef = item.basePrice * localMult;
-    const cityThirst = state.thirst?.[sl.hub.cityId]?.[commId] ?? 0;
-    const citySat = state.saturation?.[sl.hub.cityId]?.[commId] ?? 0;
+    const cityThirst = safeNonNeg(state.thirst?.[sl.hub.cityId]?.[commId]);
+    const citySat = safeNonNeg(state.saturation?.[sl.hub.cityId]?.[commId]);
     const evMod = getCityMarketEventModifiers(state.mapEvents, sl.hub.cityId, commId);
 
     let liveMarketMult = 1.0;
     if (sl.kind === 'sell_contract') {
       if (cityThirst >= 45 || evMod.priceMult > 1.1) {
-        liveMarketMult *= Math.min(1.18, 1 + (cityThirst >= 45 ? 0.12 : 0) + (evMod.priceMult > 1.1 ? 0.08 : 0));
+        liveMarketMult *= Math.min(
+          1.18,
+          1 + (cityThirst >= 45 ? 0.12 : 0) + (evMod.priceMult > 1.1 ? 0.08 : 0)
+        );
       }
-      if (citySat >= 0.35) {
-        liveMarketMult *= 0.85;
-      }
+      if (citySat >= 0.35) liveMarketMult *= 0.85;
     } else {
-      if (evMod.priceMult < 0.85) {
-        liveMarketMult *= 0.88;
-      } else if (cityThirst >= 55) {
-        liveMarketMult *= 1.1;
-      }
+      if (evMod.priceMult < 0.85) liveMarketMult *= 0.88;
+      else if (cityThirst >= 55) liveMarketMult *= 1.1;
     }
 
     const unitPrice =
       sl.kind === 'buy_container'
-        ? Math.max(5, Math.round(localRef * liveMarketMult * (0.82 + r3.value * 0.08))) // -10%..-18% container discount off local market
-        : Math.max(5, Math.round(localRef * liveMarketMult * (sl.vipOnly ? 1.24 + r3.value * 0.1 : 1.1 + r3.value * 0.1))); // +10%..+34% export premium over local market
+        ? Math.max(
+            BULK_MARKET_CONFIG.minTenderUnitPrice,
+            Math.round(localRef * liveMarketMult * (0.82 + r3.value * 0.08))
+          )
+        : Math.max(
+            BULK_MARKET_CONFIG.minTenderUnitPrice,
+            Math.round(
+              localRef * liveMarketMult * (sl.vipOnly ? 1.24 + r3.value * 0.1 : 1.1 + r3.value * 0.1)
+            )
+          );
 
     const recommendedEscortFp = sl.vipOnly
       ? Math.round(280 + r2.value * 240)
@@ -353,10 +457,10 @@ export function refreshBulkTenders(state: GameState, force: boolean = false): Ga
       kind: sl.kind,
       commodityId: commId,
       cityId: sl.hub.cityId,
-      qty: Math.max(40, qty),
+      qty: Math.max(BULK_MARKET_CONFIG.minTenderQty, qty),
       unitPrice,
       vipOnly: sl.vipOnly,
-      minRank: sl.vipOnly ? 6 : BULK_MARKET_CONFIG.standardMinRank,
+      minRank: sl.vipOnly ? BULK_MARKET_CONFIG.vipMinRank : BULK_MARKET_CONFIG.standardMinRank,
       recommendedEscortFp,
       baseRiskPct,
       expiresDay: state.day + BULK_MARKET_CONFIG.tenderLifetimeDays,
@@ -376,29 +480,17 @@ export function refreshBulkTenders(state: GameState, force: boolean = false): Ga
   };
 }
 
-/**
- * Player-triggered manual Bulk Market refresh (Anti-Exploit Hardened):
- * - Free if the board is empty (0 active tenders); otherwise requires $8,000 Broker Retainer Fee
- * - Enforces a strict 2-day manual refresh cooldown to prevent infinite cherry-picking.
- */
 export function manualRefreshBulkTenders(state: GameState): GameState {
-  if (
-    state.gameOver ||
-    state.activeRaid ||
-    state.activeTrial ||
-    state.council?.electionPending ||
-    isLayingLow(state)
-  ) {
+  if (isActionCrisisLocked(state) || isLayingLow(state)) {
     return state;
   }
   const bm = normalizeBulkMarketState(state.bulkMarket);
   const activeCount = bm.tenders.filter((t) => t.expiresDay >= state.day).length;
-  if (activeCount > 0 && state.day < (bm.manualRefreshCooldownUntil ?? 1)) {
+  if (activeCount > 0 && state.day < bm.manualRefreshCooldownUntil) {
     return state;
   }
   const fee = activeCount === 0 ? 0 : BULK_MARKET_CONFIG.manualRefreshFee;
-  const totalLiquid = state.dirtyCash + state.cleanCash + state.bank.checking;
-  if (fee > 0 && totalLiquid < fee) {
+  if (fee > 0 && getSafeLiquidTotal(state) < fee) {
     return state;
   }
 
@@ -420,8 +512,8 @@ export function manualRefreshBulkTenders(state: GameState): GameState {
         kind: 'bulk_manual_refresh',
         cityId: state.cityId,
         cashDelta: -fee,
-        titleAr: `تحديث عقود الكارتيل (-$${fee.toLocaleString()})`,
-        titleEn: `Refreshed Cartel Bulk Board (-$${fee.toLocaleString()})`,
+        titleAr: `تحديث عقود الكارتيل (-$${formatUsd(fee)})`,
+        titleEn: `Refreshed Cartel Bulk Board (-$${formatUsd(fee)})`,
         detailAr: 'عمولة سماسرة الحاويات (انتظار يومين)',
         detailEn: 'Container broker retainer fee (2d cooldown)',
         severity: 'neutral',
@@ -454,15 +546,9 @@ export function getBulkTenderPreview(
   const rep = normalizeReputationState(state.reputation);
   const uw = getPlayerUnderworldAlignment(state);
   const escortFp = estimateConvoyEscortFp(state);
-  const isBlocked = Boolean(
-    state.gameOver ||
-      state.activeRaid ||
-      state.activeTrial ||
-      state.council?.electionPending ||
-      isLayingLow(state)
-  );
+  const isBlocked = isActionCrisisLocked(state) || isLayingLow(state);
 
-  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+  const diff = getDifficultyConfig(state.difficulty);
   const escortFee = useEscort
     ? Math.round(
         BULK_MARKET_CONFIG.baseEscortFee *
@@ -475,40 +561,43 @@ export function getBulkTenderPreview(
     tender.kind === 'sell_contract' && uw.isApexHonor
       ? 1 + BULK_MARKET_CONFIG.honorApexPayoutBonus
       : 1;
-  const totalValue = Math.round(tender.qty * tender.unitPrice * bonusMult);
+  const totalValue = Math.round(safeNonNeg(tender.qty) * safeNonNeg(tender.unitPrice) * bonusMult);
 
-  // Convoy Escort Risk Mitigation (up to -75% from Escort FP, plus Infamous deterrence & DEA mole cover)
   const escortCoverage =
     useEscort && tender.recommendedEscortFp > 0
-      ? Math.min(1, escortFp / tender.recommendedEscortFp)
+      ? Math.min(1, safeDivide(escortFp, tender.recommendedEscortFp, 0))
       : 0;
-  const escortMitigation = escortCoverage * 0.75;
+  const escortMitigation = escortCoverage * BULK_MARKET_CONFIG.escortMaxMitigation;
   const infamousMitigation =
     uw.isApexInfamy ? BULK_MARKET_CONFIG.infamousAmbushDeterrence : 0;
   const deaMoleSupp = getAgencySuppression(state, 'customs_dea');
 
   const rawRisk =
-    tender.baseRiskPct *
+    safeNonNeg(tender.baseRiskPct) *
     diff.warAggressionMult *
     (1 - escortMitigation) *
     (1 - infamousMitigation) *
     (1 - deaMoleSupp);
-  const effectiveRiskPct = Math.max(2, Math.min(65, Math.round(rawRisk)));
+  const effectiveRiskPct = clamp(
+    Math.round(rawRisk),
+    BULK_MARKET_CONFIG.minEffectiveRiskPct,
+    BULK_MARKET_CONFIG.maxEffectiveRiskPct
+  );
 
   const localAvailableQty = getLocalBulkAvailableQty(state, tender.commodityId);
   const localStash = state.stashHouses?.[state.cityId];
-  const unitWeight = Math.max(0.05, item?.weight ?? 1);
+  const unitWeight = Math.max(BULK_MARKET_CONFIG.minUnitWeight, item?.weight ?? 1);
   const stashFreeW = localStash
-    ? Math.max(0, localStash.capacity - getStashUsedWeight(localStash))
+    ? Math.max(0, safeNonNeg(localStash.capacity) - getStashUsedWeight(localStash))
     : 0;
   const pocketFreeW = Math.max(0, getCargoCapacity(state) - getCargoUsed(state.inventory));
   const maxUnitFit = Math.floor(stashFreeW / unitWeight) + Math.floor(pocketFreeW / unitWeight);
-  const freeStorageWeight = Math.round(maxUnitFit * unitWeight * 10) / 10;
-  const requiredWeight = Math.round(tender.qty * unitWeight * 10) / 10;
+  const freeStorageWeight = roundTo(maxUnitFit * unitWeight, 1);
+  const requiredWeight = roundTo(safeNonNeg(tender.qty) * unitWeight, 1);
 
-  const totalLiquid = state.dirtyCash + state.cleanCash + state.bank.checking;
+  const totalLiquid = getSafeLiquidTotal(state);
   const bm = normalizeBulkMarketState(state.bulkMarket);
-  const todayDone = bm.dailyExecutedDay === state.day ? (bm.dailyExecutedCount ?? 0) : 0;
+  const todayDone = bm.dailyExecutedDay === state.day ? bm.dailyExecutedCount : 0;
   const vipEligible =
     uw.vipContractsUnlocked || rep.rank >= BULK_MARKET_CONFIG.vipFallbackMinRank;
 
@@ -518,6 +607,9 @@ export function getBulkTenderPreview(
   if (isBlocked) {
     lockReasonAr = 'غير متاح أثناء الأزمات أو الاختفاء.';
     lockReasonEn = 'Unavailable during crises or Go Dark.';
+  } else if (tender.expiresDay < state.day) {
+    lockReasonAr = 'انتهت صلاحية هذا العقد — حدّث لوحة الحاويات.';
+    lockReasonEn = 'This tender has expired — refresh the Bulk Board.';
   } else if (todayDone >= BULK_MARKET_CONFIG.maxDailyContracts) {
     lockReasonAr = `بلغت الحد اليومي لعقود الحاويات (${BULK_MARKET_CONFIG.maxDailyContracts}/يوم).`;
     lockReasonEn = `Daily container contract quota reached (${BULK_MARKET_CONFIG.maxDailyContracts}/day).`;
@@ -525,7 +617,7 @@ export function getBulkTenderPreview(
     const c = CITY_MAP[tender.cityId];
     lockReasonAr = `سافر إلى ${c?.nameAr || tender.cityId} لتنفيذ العقد.`;
     lockReasonEn = `Travel to ${c?.nameEn || tender.cityId} to execute.`;
-  } else if (tender.vipOnly && state.day < (state.warfare?.sanctionedUntilDay ?? 0)) {
+  } else if (tender.vipOnly && state.day < safeNonNeg(state.warfare?.sanctionedUntilDay)) {
     lockReasonAr = `محظور من عقود VIP بسبب عقوبة المجلس حتى اليوم ${state.warfare?.sanctionedUntilDay}.`;
     lockReasonEn = `Blocked from VIP contracts under Commission Sanction until Day ${state.warfare?.sanctionedUntilDay}.`;
   } else if (tender.vipOnly && !vipEligible) {
@@ -539,8 +631,8 @@ export function getBulkTenderPreview(
     lockReasonEn = 'No free combat enforcers available for Convoy Escort.';
   } else if (tender.kind === 'buy_container') {
     if (totalLiquid < totalValue + escortFee) {
-      lockReasonAr = `رصيد غير كافٍ ($${(totalValue + escortFee).toLocaleString()}).`;
-      lockReasonEn = `Insufficient funds ($${(totalValue + escortFee).toLocaleString()}).`;
+      lockReasonAr = `رصيد غير كافٍ ($${formatUsd(totalValue + escortFee)}).`;
+      lockReasonEn = `Insufficient funds ($${formatUsd(totalValue + escortFee)}).`;
     } else if (maxUnitFit < tender.qty) {
       lockReasonAr = `المساحة غير كافية (${freeStorageWeight}/${requiredWeight}w — افتح مخزنًا محليًا).`;
       lockReasonEn = `Insufficient space (${freeStorageWeight}/${requiredWeight}w — open a local Stash).`;
@@ -550,8 +642,8 @@ export function getBulkTenderPreview(
       lockReasonAr = `الكمية المحلية غير كافية (${localAvailableQty}/${tender.qty} بين المصانع والمخزن والشنطة).`;
       lockReasonEn = `Insufficient local stock (${localAvailableQty}/${tender.qty} across Assets/Stash/Cargo).`;
     } else if (escortFee > 0 && totalLiquid < escortFee) {
-      lockReasonAr = `تحتاج $${escortFee.toLocaleString()} لتمويل القافلة.`;
-      lockReasonEn = `Need $${escortFee.toLocaleString()} to fund Convoy Escort.`;
+      lockReasonAr = `تحتاج $${formatUsd(escortFee)} لتمويل القافلة.`;
+      lockReasonEn = `Need $${formatUsd(escortFee)} to fund Convoy Escort.`;
     }
   }
 
@@ -569,36 +661,368 @@ export function getBulkTenderPreview(
   };
 }
 
-function pushBulkLog(
+/** Pure helper: routes imported container goods into Local Stash first, overflow into Pocket Cargo. */
+function placeContainerCargo(
   state: GameState,
-  type: PagerMessage['type'],
-  textAr: string,
-  textEn: string
-): GameState {
-  const nextSeq = state.logSeq + 1;
-  return {
-    ...state,
-    logSeq: nextSeq,
-    pagerLog: [
-      { id: `bulk-${state.day}-${nextSeq}`, day: state.day, type, textAr, textEn },
-      ...state.pagerLog,
-    ].slice(0, 60),
-  };
+  commodityId: string,
+  unitPrice: number,
+  unitWeightRaw: number,
+  deliveredQty: number
+): {
+  nextStashHouses: GameState['stashHouses'];
+  nextInv: GameState['inventory'];
+} {
+  const unitWeight = Math.max(BULK_MARKET_CONFIG.minUnitWeight, unitWeightRaw);
+  let toPlace = safeNonNegInt(deliveredQty);
+  const nextStashHouses = { ...(state.stashHouses || {}) };
+  const localStash = nextStashHouses[state.cityId];
+
+  if (localStash && toPlace > 0) {
+    const freeW = Math.max(0, safeNonNeg(localStash.capacity) - getStashUsedWeight(localStash));
+    const fitStash = Math.min(toPlace, Math.floor(freeW / unitWeight));
+    if (fitStash > 0) {
+      const prevSt = localStash.items[commodityId] || {
+        qty: 0,
+        avgCost: unitPrice,
+        purity: 1,
+        dripEnabled: false,
+      };
+      const prevQty = safeNonNegInt(prevSt.qty);
+      const newQty = prevQty + fitStash;
+      const newAvg = Math.round((prevQty * safeNonNeg(prevSt.avgCost) + fitStash * unitPrice) / newQty);
+      const newPur = Number(
+        ((prevQty * (safeNonNeg(prevSt.purity, 1) || 1) + fitStash) / newQty).toFixed(3)
+      );
+      nextStashHouses[state.cityId] = {
+        ...localStash,
+        items: {
+          ...localStash.items,
+          [commodityId]: { ...prevSt, qty: newQty, avgCost: newAvg, purity: newPur },
+        },
+      };
+      toPlace -= fitStash;
+    }
+  }
+
+  const nextInv = { ...state.inventory };
+  if (toPlace > 0) {
+    const pocketFreeW = Math.max(0, getCargoCapacity(state) - getCargoUsed(nextInv));
+    const safePocketUnits = Math.min(toPlace, Math.floor(pocketFreeW / unitWeight));
+    if (safePocketUnits > 0) {
+      const prevInv = nextInv[commodityId] || { qty: 0, avgCost: unitPrice, purity: 1 };
+      const prevQty = safeNonNegInt(prevInv.qty);
+      const newQty = prevQty + safePocketUnits;
+      const newAvg = Math.round(
+        (prevQty * safeNonNeg(prevInv.avgCost) + safePocketUnits * unitPrice) / newQty
+      );
+      const newPur = Number(
+        ((prevQty * (safeNonNeg(prevInv.purity, 1) || 1) + safePocketUnits) / newQty).toFixed(3)
+      );
+      nextInv[commodityId] = { qty: newQty, avgCost: newAvg, purity: newPur };
+    }
+  }
+
+  return { nextStashHouses, nextInv };
 }
 
-function deductLiquidFunds(state: GameState, amount: number): GameState {
-  let rem = Math.max(0, amount);
-  let dirtyCash = state.dirtyCash;
-  let cleanCash = state.cleanCash;
-  let checking = state.bank.checking;
-  const d = Math.min(dirtyCash, rem);
-  dirtyCash -= d;
-  rem -= d;
-  const c = Math.min(cleanCash, rem);
-  cleanCash -= c;
-  rem -= c;
-  if (rem > 0) checking = Math.max(0, checking - rem);
-  return { ...state, dirtyCash, cleanCash, bank: { ...state.bank, checking } };
+/** Pure helper: pulls export contract units seamlessly across Local Assets -> Local Stash -> Pocket Cargo. */
+function pullExportContractStock(
+  state: GameState,
+  commodityId: string,
+  basePrice: number,
+  qty: number
+): {
+  nextAssets: GameState['assets'];
+  nextStashHouses: GameState['stashHouses'];
+  nextInv: GameState['inventory'];
+  pulledQty: number;
+  weightedPuritySum: number;
+  weightedCostSum: number;
+} {
+  let needed = safeNonNegInt(qty);
+  let pulledQty = 0;
+  let weightedPuritySum = 0;
+  let weightedCostSum = 0;
+
+  const nextAssets = (state.assets || []).map((a) => {
+    const stored = safeNonNegInt(a.storedQty);
+    if (
+      needed <= 0 ||
+      a.cityId !== state.cityId ||
+      a.commodityId !== commodityId ||
+      safeNonNeg(a.sealedDaysLeft) > 0 ||
+      stored <= 0
+    ) {
+      return a;
+    }
+    const take = Math.min(needed, stored);
+    needed -= take;
+    pulledQty += take;
+    weightedPuritySum += take * (safeNonNeg(a.storedPurity, 1) || 1);
+    weightedCostSum += take * (safeNonNeg(a.storedAvgCost) || basePrice);
+    return { ...a, storedQty: stored - take };
+  });
+
+  const nextStashHouses = { ...(state.stashHouses || {}) };
+  const localStash = nextStashHouses[state.cityId];
+  const stItem = localStash?.items?.[commodityId];
+  const stQty = safeNonNegInt(stItem?.qty);
+  if (needed > 0 && localStash && stItem && stQty > 0) {
+    const take = Math.min(needed, stQty);
+    needed -= take;
+    pulledQty += take;
+    weightedPuritySum += take * (safeNonNeg(stItem.purity, 1) || 1);
+    weightedCostSum += take * (safeNonNeg(stItem.avgCost) || basePrice);
+    const nextItems = { ...localStash.items };
+    if (stQty - take <= 0) delete nextItems[commodityId];
+    else nextItems[commodityId] = { ...stItem, qty: stQty - take };
+    nextStashHouses[state.cityId] = { ...localStash, items: nextItems };
+  }
+
+  const nextInv = { ...state.inventory };
+  const invItem = nextInv[commodityId];
+  const invQty = safeNonNegInt(invItem?.qty);
+  if (needed > 0 && invItem && invQty > 0) {
+    const take = Math.min(needed, invQty);
+    needed -= take;
+    pulledQty += take;
+    weightedPuritySum += take * (safeNonNeg(invItem.purity, 1) || 1);
+    weightedCostSum += take * (safeNonNeg(invItem.avgCost) || basePrice);
+    if (invQty - take <= 0) delete nextInv[commodityId];
+    else nextInv[commodityId] = { ...invItem, qty: invQty - take };
+  }
+
+  return { nextAssets, nextStashHouses, nextInv, pulledQty, weightedPuritySum, weightedCostSum };
+}
+
+function executeBulkBuyContainer(
+  origState: GameState,
+  baseNext: GameState,
+  tender: BulkTender,
+  preview: BulkTenderPreview,
+  item: Commodity,
+  intercepted: boolean,
+  useEscort: boolean,
+  actorId: string
+): GameState {
+  const cfg = BULK_MARKET_CONFIG;
+  const totalOutlay = preview.totalValue + preview.escortFee;
+  let next = deductLiquidFunds(baseNext, totalOutlay);
+  const deliveredQty = intercepted
+    ? Math.max(1, Math.round(tender.qty * cfg.buySalvageRatioOnAmbush))
+    : tender.qty;
+  const lostQty = Math.max(0, tender.qty - deliveredQty);
+
+  const { nextStashHouses, nextInv } = placeContainerCargo(
+    next,
+    tender.commodityId,
+    tender.unitPrice,
+    item.weight,
+    deliveredQty
+  );
+
+  const bulkDiff = getDifficultyConfig(origState.difficulty);
+  const cleanBuyHeat = clamp(
+    roundTo(
+      (cfg.buyHeatBase + Math.log10(1 + totalOutlay / cfg.sellHeatValueDivisor) * cfg.buyHeatLogCoeff) *
+        Math.max(cfg.minItemHeatFactor, item.heatFactor) *
+        bulkDiff.heatGainMult,
+      1
+    ),
+    cfg.buyHeatMin,
+    cfg.buyHeatMax
+  );
+  const heatGain = intercepted
+    ? Math.min(cfg.buyHeatAmbushMax, roundTo(cleanBuyHeat * cfg.buyHeatAmbushMult + cfg.buyHeatAmbushAdd, 1))
+    : cleanBuyHeat;
+
+  const nextBuyPrices = next.prices[tender.commodityId]
+    ? { ...next.prices, [tender.commodityId]: { ...next.prices[tender.commodityId], demand: 0 } }
+    : next.prices;
+  const nextBuySat = applyTradeSaturation(
+    next.saturation,
+    origState.cityId,
+    tender.commodityId,
+    Math.round(deliveredQty * cfg.buySaturationRatio)
+  );
+  next = {
+    ...next,
+    stashHouses: nextStashHouses,
+    inventory: nextInv,
+    prices: nextBuyPrices,
+    saturation: nextBuySat,
+    heat: clamp(roundTo(safeNonNeg(next.heat) + heatGain, 1), 0, 100),
+  };
+
+  const prevWpBuy = safeNonNeg(next.wanted?.points);
+  if (intercepted) {
+    next = addWantedPoints(next, Math.round(cfg.buyAmbushWp * bulkDiff.wantedGainMult), {
+      frontCoverApplies: true,
+      godfatherApplies: true,
+      actorId,
+      agency: 'customs_dea',
+    });
+  } else {
+    next = shiftUnderworldRep(
+      next,
+      cfg.buyCleanUpReward,
+      `استلام حاوية كارتيل نظيفة (${deliveredQty} ${item.nameAr})`,
+      `Clean Cartel container import (${deliveredQty}x ${item.nameEn})`
+    );
+    next = awardReputation(
+      next,
+      cfg.buyCleanRpReward,
+      `صفقة حاوية كارتيل (${deliveredQty} ${item.nameAr})`,
+      `Cartel Container Import (${deliveredQty}x ${item.nameEn})`,
+      { actorId }
+    );
+  }
+  const wpAddedBuy = Math.max(0, safeNonNeg(next.wanted?.points) - prevWpBuy);
+
+  next = pushBulkLog(
+    next,
+    intercepted ? 'warn' : 'success',
+    intercepted
+      ? `كمين على القافلة! تم إنقاذ ${deliveredQty} ${item.nameAr} وفقدان ${lostQty} (+${heatGain}% Heat${wpAddedBuy > 0 ? ` / +${wpAddedBuy} WP` : ''}).`
+      : `نجحت شحنة الحاوية! استلمت ${deliveredQty} ${item.nameAr} بسعر $${formatUsd(tender.unitPrice)}/وحدة.`,
+    intercepted
+      ? `Convoy Ambush! Salvaged ${deliveredQty}x ${item.nameEn}, lost ${lostQty} (+${heatGain}% Heat${wpAddedBuy > 0 ? ` / +${wpAddedBuy} WP` : ''}).`
+      : `Container Delivered! Received ${deliveredQty}x ${item.nameEn} @ $${formatUsd(tender.unitPrice)}/u.`
+  );
+  return recordLedger(
+    next,
+    {
+      category: 'trade',
+      kind: 'bulk_container_buy',
+      cityId: origState.cityId,
+      itemId: tender.commodityId,
+      qty: deliveredQty,
+      unitPrice: tender.unitPrice,
+      cashDelta: -totalOutlay,
+      heatDelta: heatGain,
+      titleAr: `حاوية توريد كارتيل: +${deliveredQty} ${item.nameAr}`,
+      titleEn: `Cartel Container Buy: +${deliveredQty}x ${item.nameEn}`,
+      detailAr: intercepted
+        ? `كمين جزئي (خسارة ${lostQty}) • تأمين: ${useEscort ? 'مفعّل' : 'بدون'}`
+        : `تسليم نظيف • تأمين القافلة: ${useEscort ? 'مفعّل' : 'بدون'}`,
+      detailEn: intercepted
+        ? `Partial ambush (lost ${lostQty}) • Escort: ${useEscort ? 'Armed' : 'None'}`
+        : `Clean delivery • Escort: ${useEscort ? 'Armed' : 'None'}`,
+      severity: intercepted ? 'warn' : 'positive',
+    },
+    { totalTradeCost: totalOutlay }
+  );
+}
+
+function executeBulkSellContract(
+  origState: GameState,
+  baseNext: GameState,
+  tender: BulkTender,
+  preview: BulkTenderPreview,
+  item: Commodity,
+  intercepted: boolean,
+  actorId: string
+): GameState {
+  const cfg = BULK_MARKET_CONFIG;
+  let next = preview.escortFee > 0 ? deductLiquidFunds(baseNext, preview.escortFee) : baseNext;
+
+  const pull = pullExportContractStock(next, tender.commodityId, item.basePrice, tender.qty);
+  const avgPurity = Math.max(1, safeDivide(pull.weightedPuritySum, Math.max(1, pull.pulledQty), 1));
+  const grossPayout = Math.round(preview.totalValue * Math.min(cfg.sellMaxPurityBonus, avgPurity));
+  const finalPayout = intercepted ? Math.round(grossPayout * cfg.sellPayoutRatioOnAmbush) : grossPayout;
+  const realizedProfit = finalPayout - Math.round(pull.weightedCostSum) - preview.escortFee;
+
+  const sellBulkDiff = getDifficultyConfig(origState.difficulty);
+  const cleanSellHeat = clamp(
+    roundTo(
+      (cfg.sellHeatBase + Math.log10(1 + finalPayout / cfg.sellHeatValueDivisor) * cfg.sellHeatLogCoeff) *
+        Math.max(cfg.minItemHeatFactor, item.heatFactor) *
+        sellBulkDiff.heatGainMult,
+      1
+    ),
+    cfg.sellHeatMin,
+    cfg.sellHeatMax
+  );
+  const heatGain = intercepted
+    ? Math.min(cfg.sellHeatAmbushMax, roundTo(cleanSellHeat * cfg.sellHeatAmbushMult + cfg.sellHeatAmbushAdd, 1))
+    : cleanSellHeat;
+
+  const bulkShareGain = clamp(
+    Math.round(tender.qty / cfg.shareGainDivisor),
+    cfg.shareGainMin,
+    cfg.shareGainMax
+  );
+  next = {
+    ...next,
+    assets: pull.nextAssets,
+    stashHouses: pull.nextStashHouses,
+    inventory: pull.nextInv,
+    marketControl: applyMarketShareGain(
+      next.marketControl,
+      origState.cityId,
+      tender.commodityId,
+      actorId,
+      bulkShareGain
+    ),
+    dirtyCash: safeNonNeg(next.dirtyCash) + finalPayout,
+    heat: clamp(roundTo(safeNonNeg(next.heat) + heatGain, 1), 0, 100),
+  };
+
+  const prevWpSell = safeNonNeg(next.wanted?.points);
+  if (intercepted) {
+    next = addWantedPoints(next, Math.round(cfg.sellAmbushWp * sellBulkDiff.wantedGainMult), {
+      frontCoverApplies: true,
+      godfatherApplies: true,
+      actorId,
+      agency: 'customs_dea',
+    });
+  } else {
+    next = shiftUnderworldRep(
+      next,
+      tender.vipOnly ? cfg.sellCleanUpVip : cfg.sellCleanUpStd,
+      `تنفيذ عقد تصدير حاويات (${tender.qty} ${item.nameAr})`,
+      `Fulfilled Cartel Export Contract (${tender.qty}x ${item.nameEn})`
+    );
+    next = awardReputation(
+      next,
+      tender.vipOnly ? cfg.sellCleanRpVip : cfg.sellCleanRpStd,
+      `إتمام عقد كميات كارتيل (${tender.qty} ${item.nameAr})`,
+      `Completed Cartel Bulk Contract (${tender.qty}x ${item.nameEn})`,
+      { actorId }
+    );
+  }
+  const wpAddedSell = Math.max(0, safeNonNeg(next.wanted?.points) - prevWpSell);
+
+  next = pushBulkLog(
+    next,
+    intercepted ? 'warn' : 'success',
+    intercepted
+      ? `تم اعتراض جزء من قافلة التصدير! استلمت $${formatUsd(finalPayout)} فقط (+${heatGain}% Heat${wpAddedSell > 0 ? ` / +${wpAddedSell} WP` : ''}).`
+      : `عقد تصدير ناجح! شحنت ${tender.qty} ${item.nameAr} (نقاء ${avgPurity.toFixed(2)}×) وحققت $${formatUsd(finalPayout)}.`,
+    intercepted
+      ? `Export Convoy Partially Intercepted! Collected $${formatUsd(finalPayout)} (+${heatGain}% Heat${wpAddedSell > 0 ? ` / +${wpAddedSell} WP` : ''}).`
+      : `Bulk Contract Fulfilled! Shipped ${tender.qty}x ${item.nameEn} (${avgPurity.toFixed(2)}× purity) for $${formatUsd(finalPayout)}.`
+  );
+  return recordLedger(
+    next,
+    {
+      category: 'trade',
+      kind: 'bulk_contract_sell',
+      cityId: origState.cityId,
+      itemId: tender.commodityId,
+      qty: tender.qty,
+      unitPrice: tender.unitPrice,
+      cashDelta: finalPayout - preview.escortFee,
+      profit: realizedProfit,
+      heatDelta: heatGain,
+      titleAr: `عقد تصدير حاويات: ${tender.qty} ${item.nameAr}`,
+      titleEn: `Cartel Bulk Export: ${tender.qty}x ${item.nameEn}`,
+      detailAr: `عائد $${formatUsd(finalPayout)} • نقاء ${avgPurity.toFixed(2)}× • ${intercepted ? 'اعتراض جزئي' : 'تسليم نظيف'}`,
+      detailEn: `Payout $${formatUsd(finalPayout)} • ${avgPurity.toFixed(2)}× purity • ${intercepted ? 'Partial ambush' : 'Clean delivery'}`,
+      severity: intercepted ? 'warn' : 'positive',
+    },
+    { totalTradeRevenue: finalPayout, totalRealizedProfit: realizedProfit }
+  );
 }
 
 export function executeBulkTender(
@@ -621,7 +1045,7 @@ export function executeBulkTender(
   const intercepted = r.value * 100 < preview.effectiveRiskPct;
   const remainingTenders = bm.tenders.filter((t) => t.id !== tenderId);
 
-  let next: GameState = {
+  const baseNext: GameState = {
     ...state,
     prngState: r.nextState,
     bulkMarket: {
@@ -629,312 +1053,11 @@ export function executeBulkTender(
       tenders: remainingTenders,
       completedCount: bm.completedCount + 1,
       dailyExecutedDay: state.day,
-      dailyExecutedCount:
-        (bm.dailyExecutedDay === state.day ? (bm.dailyExecutedCount ?? 0) : 0) + 1,
+      dailyExecutedCount: (bm.dailyExecutedDay === state.day ? bm.dailyExecutedCount : 0) + 1,
     },
   };
 
-  if (tender.kind === 'buy_container') {
-    const totalOutlay = preview.totalValue + preview.escortFee;
-    next = deductLiquidFunds(next, totalOutlay);
-    const deliveredQty = intercepted ? Math.max(1, Math.round(tender.qty * 0.7)) : tender.qty;
-    const lostQty = tender.qty - deliveredQty;
-
-    // Route container into local Stash House first, overflow into pocket cargo
-    let toPlace = deliveredQty;
-    const nextStashHouses = { ...(next.stashHouses || {}) };
-    const localStash = nextStashHouses[state.cityId];
-    if (localStash && toPlace > 0) {
-      const freeW = Math.max(0, localStash.capacity - getStashUsedWeight(localStash));
-      const fitStash = Math.min(toPlace, Math.floor(freeW / item.weight));
-      if (fitStash > 0) {
-        const prevSt = localStash.items[tender.commodityId] || {
-          qty: 0,
-          avgCost: tender.unitPrice,
-          purity: 1,
-          dripEnabled: false,
-        };
-        const newQty = prevSt.qty + fitStash;
-        const newAvg = Math.round(
-          (prevSt.qty * prevSt.avgCost + fitStash * tender.unitPrice) / newQty
-        );
-        const newPur = Number(
-          ((prevSt.qty * (prevSt.purity ?? 1) + fitStash * 1) / newQty).toFixed(3)
-        );
-        nextStashHouses[state.cityId] = {
-          ...localStash,
-          items: {
-            ...localStash.items,
-            [tender.commodityId]: {
-              ...prevSt,
-              qty: newQty,
-              avgCost: newAvg,
-              purity: newPur,
-            },
-          },
-        };
-        toPlace -= fitStash;
-      }
-    }
-
-    const nextInv = { ...next.inventory };
-    if (toPlace > 0) {
-      const pocketFreeW = Math.max(0, getCargoCapacity(next) - getCargoUsed(nextInv));
-      const safePocketUnits = Math.min(toPlace, Math.floor(pocketFreeW / Math.max(0.05, item.weight)));
-      if (safePocketUnits > 0) {
-        const prevInv = nextInv[tender.commodityId] || {
-          qty: 0,
-          avgCost: tender.unitPrice,
-          purity: 1,
-        };
-        const newQty = prevInv.qty + safePocketUnits;
-        const newAvg = Math.round(
-          (prevInv.qty * prevInv.avgCost + safePocketUnits * tender.unitPrice) / newQty
-        );
-        const newPur = Number(
-          ((prevInv.qty * (prevInv.purity ?? 1) + safePocketUnits * 1) / newQty).toFixed(3)
-        );
-        nextInv[tender.commodityId] = { qty: newQty, avgCost: newAvg, purity: newPur };
-      }
-    }
-
-
-    const bulkDiff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
-    const cleanBuyHeat = Math.min(
-      14,
-      Math.max(
-        3,
-        Math.round(
-          (2.2 + Math.log10(1 + totalOutlay / 25_000) * 3.0) *
-            Math.max(0.7, item.heatFactor) *
-            bulkDiff.heatGainMult *
-            10
-        ) / 10
-      )
-    );
-    const heatGain = intercepted ? Math.min(26, Math.round((cleanBuyHeat * 1.9 + 6) * 10) / 10) : cleanBuyHeat;
-    // P1-05 Anti-Exploit: Container import floods local street buyers (demand -> 0 + saturation) so you cannot immediately flip -18% containers on local street!
-    const nextBuyPrices = next.prices[tender.commodityId]
-      ? {
-          ...next.prices,
-          [tender.commodityId]: {
-            ...next.prices[tender.commodityId],
-            demand: 0,
-          },
-        }
-      : next.prices;
-    const nextBuySat = applyTradeSaturation(
-      next.saturation,
-      state.cityId,
-      tender.commodityId,
-      Math.round(deliveredQty * 0.6)
-    );
-    next = {
-      ...next,
-      stashHouses: nextStashHouses,
-      inventory: nextInv,
-      prices: nextBuyPrices,
-      saturation: nextBuySat,
-      heat: Math.min(100, Math.round((next.heat + heatGain) * 10) / 10),
-    };
-    const prevWpBuy = next.wanted?.points ?? 0;
-    if (intercepted) {
-      next = addWantedPoints(next, Math.round(75 * bulkDiff.wantedGainMult), {
-        frontCoverApplies: true,
-        godfatherApplies: true,
-        actorId,
-        agency: 'customs_dea',
-      });
-    } else {
-      next = shiftUnderworldRep(
-        next,
-        25,
-        `استلام حاوية كارتيل نظيفة (${deliveredQty} ${item.nameAr})`,
-        `Clean Cartel container import (${deliveredQty}x ${item.nameEn})`
-      );
-      next = awardReputation(
-        next,
-        25,
-        `صفقة حاوية كارتيل (${deliveredQty} ${item.nameAr})`,
-        `Cartel Container Import (${deliveredQty}x ${item.nameEn})`,
-        { actorId }
-      );
-    }
-    const wpAddedBuy = Math.max(0, (next.wanted?.points ?? 0) - prevWpBuy);
-
-    next = pushBulkLog(
-      next,
-      intercepted ? 'warn' : 'success',
-      intercepted
-        ? `كمين على القافلة! تم إنقاذ ${deliveredQty} ${item.nameAr} وفقدان ${lostQty} (+${heatGain}% Heat${wpAddedBuy > 0 ? ` / +${wpAddedBuy} WP` : ''}).`
-        : `نجحت شحنة الحاوية! استلمت ${deliveredQty} ${item.nameAr} بسعر $${tender.unitPrice.toLocaleString()}/وحدة.`,
-      intercepted
-        ? `Convoy Ambush! Salvaged ${deliveredQty}x ${item.nameEn}, lost ${lostQty} (+${heatGain}% Heat${wpAddedBuy > 0 ? ` / +${wpAddedBuy} WP` : ''}).`
-        : `Container Delivered! Received ${deliveredQty}x ${item.nameEn} @ $${tender.unitPrice.toLocaleString()}/u.`
-    );
-    next = recordLedger(
-      next,
-      {
-        category: 'trade',
-        kind: 'bulk_container_buy',
-        cityId: state.cityId,
-        itemId: tender.commodityId,
-        qty: deliveredQty,
-        unitPrice: tender.unitPrice,
-        cashDelta: -totalOutlay,
-        heatDelta: heatGain,
-        titleAr: `حاوية توريد كارتيل: +${deliveredQty} ${item.nameAr}`,
-        titleEn: `Cartel Container Buy: +${deliveredQty}x ${item.nameEn}`,
-        detailAr: intercepted
-          ? `كمين جزئي (خسارة ${lostQty}) • تأمين: ${useEscort ? 'مفعّل' : 'بدون'}`
-          : `تسليم نظيف • تأمين القافلة: ${useEscort ? 'مفعّل' : 'بدون'}`,
-        detailEn: intercepted
-          ? `Partial ambush (lost ${lostQty}) • Escort: ${useEscort ? 'Armed' : 'None'}`
-          : `Clean delivery • Escort: ${useEscort ? 'Armed' : 'None'}`,
-        severity: intercepted ? 'warn' : 'positive',
-      },
-      { totalTradeCost: totalOutlay }
-    );
-    return next;
-  }
-
-  // sell_contract: Pull seamlessly from Local Assets -> Local Stash -> Pocket Cargo
-  if (preview.escortFee > 0) {
-    next = deductLiquidFunds(next, preview.escortFee);
-  }
-  let needed = tender.qty;
-  let weightedPuritySum = 0;
-  let weightedCostSum = 0;
-
-  // 1) Pull from local Production Assets first (direct factory-to-container exit!)
-  const nextAssets = (next.assets || []).map((a) => {
-    if (
-      needed <= 0 ||
-      a.cityId !== state.cityId ||
-      a.commodityId !== tender.commodityId ||
-      a.sealedDaysLeft > 0 ||
-      a.storedQty <= 0
-    ) {
-      return a;
-    }
-    const take = Math.min(needed, a.storedQty);
-    needed -= take;
-    weightedPuritySum += take * (a.storedPurity || 1);
-    weightedCostSum += take * (a.storedAvgCost || item.basePrice);
-    return { ...a, storedQty: a.storedQty - take };
-  });
-
-  // 2) Pull from local Stash House
-  const nextStashHouses = { ...(next.stashHouses || {}) };
-  const localStash = nextStashHouses[state.cityId];
-  if (needed > 0 && localStash && localStash.items[tender.commodityId]?.qty > 0) {
-    const stItem = localStash.items[tender.commodityId];
-    const take = Math.min(needed, stItem.qty);
-    needed -= take;
-    weightedPuritySum += take * (stItem.purity ?? 1);
-    weightedCostSum += take * (stItem.avgCost || item.basePrice);
-    const nextItems = { ...localStash.items };
-    if (stItem.qty - take <= 0) delete nextItems[tender.commodityId];
-    else nextItems[tender.commodityId] = { ...stItem, qty: stItem.qty - take };
-    nextStashHouses[state.cityId] = { ...localStash, items: nextItems };
-  }
-
-  // 3) Pull remaining from Pocket Cargo
-  const nextInv = { ...next.inventory };
-  if (needed > 0 && nextInv[tender.commodityId]?.qty > 0) {
-    const invItem = nextInv[tender.commodityId];
-    const take = Math.min(needed, invItem.qty);
-    needed -= take;
-    weightedPuritySum += take * (invItem.purity ?? 1);
-    weightedCostSum += take * (invItem.avgCost || item.basePrice);
-    if (invItem.qty - take <= 0) delete nextInv[tender.commodityId];
-    else nextInv[tender.commodityId] = { ...invItem, qty: invItem.qty - take };
-  }
-
-  const avgPurity = Math.max(1, weightedPuritySum / Math.max(1, tender.qty));
-  const grossPayout = Math.round(preview.totalValue * Math.min(1.4, avgPurity));
-  const finalPayout = intercepted ? Math.round(grossPayout * 0.72) : grossPayout;
-  const realizedProfit = finalPayout - Math.round(weightedCostSum) - preview.escortFee;
-  const sellBulkDiff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
-  const cleanSellHeat = Math.min(
-    15,
-    Math.max(
-      3.5,
-      Math.round(
-        (2.5 + Math.log10(1 + finalPayout / 25_000) * 3.2) *
-          Math.max(0.7, item.heatFactor) *
-          sellBulkDiff.heatGainMult *
-          10
-      ) / 10
-    )
-  );
-  const heatGain = intercepted ? Math.min(28, Math.round((cleanSellHeat * 1.9 + 6) * 10) / 10) : cleanSellHeat;
-
-  const bulkShareGain = Math.min(15, Math.max(3, Math.round(tender.qty / 14)));
-  next = {
-    ...next,
-    assets: nextAssets,
-    stashHouses: nextStashHouses,
-    inventory: nextInv,
-    marketControl: applyMarketShareGain(next.marketControl, state.cityId, tender.commodityId, actorId, bulkShareGain),
-    dirtyCash: next.dirtyCash + finalPayout,
-    heat: Math.min(100, Math.round((next.heat + heatGain) * 10) / 10),
-  };
-
-  const prevWpSell = next.wanted?.points ?? 0;
-  if (intercepted) {
-    next = addWantedPoints(next, Math.round(95 * DIFFICULTY_CONFIGS[state.difficulty || 'medium'].wantedGainMult), {
-      frontCoverApplies: true,
-      godfatherApplies: true,
-      actorId,
-      agency: 'customs_dea',
-    });
-  } else {
-    next = shiftUnderworldRep(
-      next,
-      tender.vipOnly ? 75 : 45,
-      `تنفيذ عقد تصدير حاويات (${tender.qty} ${item.nameAr})`,
-      `Fulfilled Cartel Export Contract (${tender.qty}x ${item.nameEn})`
-    );
-    next = awardReputation(
-      next,
-      tender.vipOnly ? 65 : 35,
-      `إتمام عقد كميات كارتيل (${tender.qty} ${item.nameAr})`,
-      `Completed Cartel Bulk Contract (${tender.qty}x ${item.nameEn})`,
-      { actorId }
-    );
-  }
-  const wpAddedSell = Math.max(0, (next.wanted?.points ?? 0) - prevWpSell);
-
-  next = pushBulkLog(
-    next,
-    intercepted ? 'warn' : 'success',
-    intercepted
-      ? `تم اعتراض جزء من قافلة التصدير! استلمت $${finalPayout.toLocaleString()} فقط (+${heatGain}% Heat${wpAddedSell > 0 ? ` / +${wpAddedSell} WP` : ''}).`
-      : `عقد تصدير ناجح! شحنت ${tender.qty} ${item.nameAr} (نقاء ${avgPurity.toFixed(2)}×) وحققت $${finalPayout.toLocaleString()}.`,
-    intercepted
-      ? `Export Convoy Partially Intercepted! Collected $${finalPayout.toLocaleString()} (+${heatGain}% Heat${wpAddedSell > 0 ? ` / +${wpAddedSell} WP` : ''}).`
-      : `Bulk Contract Fulfilled! Shipped ${tender.qty}x ${item.nameEn} (${avgPurity.toFixed(2)}× purity) for $${finalPayout.toLocaleString()}.`
-  );
-  next = recordLedger(
-    next,
-    {
-      category: 'trade',
-      kind: 'bulk_contract_sell',
-      cityId: state.cityId,
-      itemId: tender.commodityId,
-      qty: tender.qty,
-      unitPrice: tender.unitPrice,
-      cashDelta: finalPayout - preview.escortFee,
-      profit: realizedProfit,
-      heatDelta: heatGain,
-      titleAr: `عقد تصدير حاويات: ${tender.qty} ${item.nameAr}`,
-      titleEn: `Cartel Bulk Export: ${tender.qty}x ${item.nameEn}`,
-      detailAr: `عائد $${finalPayout.toLocaleString()} • نقاء ${avgPurity.toFixed(2)}× • ${intercepted ? 'اعتراض جزئي' : 'تسليم نظيف'}`,
-      detailEn: `Payout $${finalPayout.toLocaleString()} • ${avgPurity.toFixed(2)}× purity • ${intercepted ? 'Partial ambush' : 'Clean delivery'}`,
-      severity: intercepted ? 'warn' : 'positive',
-    },
-    { totalTradeRevenue: finalPayout, totalRealizedProfit: realizedProfit }
-  );
-  return next;
+  return tender.kind === 'buy_container'
+    ? executeBulkBuyContainer(state, baseNext, tender, preview, item, intercepted, useEscort, actorId)
+    : executeBulkSellContract(state, baseNext, tender, preview, item, intercepted, actorId);
 }

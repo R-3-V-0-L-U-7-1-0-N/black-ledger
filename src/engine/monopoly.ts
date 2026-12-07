@@ -1,16 +1,26 @@
 import { ASSET_BLUEPRINT_MAP } from '../data/assets';
 import { CITY_MAP } from '../data/cities';
 import { COMMODITIES, COMMODITY_MAP } from '../data/commodities';
-import { DIFFICULTY_CONFIGS } from '../data/difficulty';
+import { DifficultyConfig } from '../data/difficulty';
 import { getModeConfig } from '../data/modes';
 import {
+  clamp,
+  getDifficultyConfig,
+  isActionCrisisLocked,
+  roundTo,
+  safeDivide,
+  safeFinite,
+  safeNonNeg,
+} from './mathGuards';
+import {
   CartelPricingPolicy,
+  City,
   CommodityCategory,
   CouncilRival,
+  CouncilState,
   GameState,
   MarketControlEntry,
   PagerMessage,
-  CouncilState,
   PhysicalSupplyProfile,
   ProductionAsset,
 } from './types';
@@ -18,13 +28,42 @@ import {
 export const MONOPOLY_CONFIG = {
   dominantThreshold: 50,
   monopolyThreshold: 75,
+  categoryLockMinMonopolies: 2,
+  minTrackedShare: 0.5,
+  initialPrimaryShare: 46,
+  initialSecondaryShare: 38,
+  initialShareCap: 48,
   artisanalBaselineFloor: 0.25,
+  industrialWeightShare: 0.75,
+  assetTierBasePower: 0.8,
+  assetTierStepPower: 0.45,
+  baselineRefMin: 1.25,
+  baselineRefScale: 0.85,
+  maxSupplyIndex: 1.45,
+  minStockMult: 0.35,
+  maxStockMult: 1.35,
+  deficitPriceSlope: 0.36,
+  maxDeficitPriceMult: 1.28,
+  surplusPriceSlope: 0.24,
+  minSurplusPriceMult: 0.88,
   sourceBottleneckPriceBonus: 0.1,
+  undercutSellMult: 0.9,
   monopolySqueezeMult: 1.22,
   categoryLockSqueezeBonus: 0.08,
+  thirstSqueezeMin: 40,
+  thirstSqueezeBaseMult: 1.15,
+  thirstSqueezeLockedMult: 1.2,
   undercutShareMult: 1.75,
   dailyMaintainedBoost: 2,
   dailyIdleDecay: 3,
+  counterDumpHostileRelationCutoff: 40,
+  counterDumpBaseDrop: 5,
+  counterDumpMinDrop: 3,
+  counterDumpBaseGain: 4,
+  counterDumpMinGain: 2,
+  skimBaseFactor: 0.42,
+  skimMinPerMonopoly: 400,
+  skimCatLockMult: 1.25,
   dailyMaxSkimPerMonopoly: 6_500,
   dailyMaxTotalSkim: 25_000,
   squeezeScrutinyHeatPerSite: 1.5,
@@ -34,6 +73,16 @@ export const MONOPOLY_CONFIG = {
   sabotageVictimDrop: 22,
   sabotageAttackerGain: 14,
 } as const;
+
+const ALL_COMMODITY_CATEGORIES: readonly CommodityCategory[] = [
+  'cannabis',
+  'pharma',
+  'hallucinogens',
+  'stimulants',
+  'depressants',
+];
+
+const VALID_CARTEL_POLICIES = new Set<string>(['undercut', 'balanced', 'squeeze']);
 
 export interface WorldMarketContext {
   physicalSupply?: Record<string, PhysicalSupplyProfile>;
@@ -61,8 +110,12 @@ export function createInitialMarketControl(
       if (!COMMODITY_MAP[cid]) continue;
       if (!map[home]) map[home] = {};
       const existing = map[home][cid]?.shares ? { ...map[home][cid].shares } : {};
-      const startShare = i === 0 ? 46 : 38;
-      existing[r.id] = Math.min(48, (existing[r.id] ?? 0) + startShare);
+      const startShare =
+        i === 0 ? MONOPOLY_CONFIG.initialPrimaryShare : MONOPOLY_CONFIG.initialSecondaryShare;
+      existing[r.id] = Math.min(
+        MONOPOLY_CONFIG.initialShareCap,
+        safeNonNeg(existing[r.id]) + startShare
+      );
       map[home][cid] = finalizeControlEntry(existing);
     }
   }
@@ -73,9 +126,9 @@ function finalizeControlEntry(rawShares: Record<string, number>): MarketControlE
   const cleaned: Record<string, number> = {};
   let total = 0;
   for (const [aid, val] of Object.entries(rawShares || {})) {
-    if (!aid || !Number.isFinite(val) || val < 0.5) continue;
-    const clamped = Math.max(0, Math.min(100, Math.round(val * 10) / 10));
-    if (clamped >= 0.5) {
+    if (!aid || !Number.isFinite(val) || val < MONOPOLY_CONFIG.minTrackedShare) continue;
+    const clamped = clamp(roundTo(val, 1), 0, 100);
+    if (clamped >= MONOPOLY_CONFIG.minTrackedShare) {
       cleaned[aid] = clamped;
       total += clamped;
     }
@@ -130,10 +183,11 @@ export function getEffectiveCartelPolicy(
   cityId: string = state.cityId
 ): CartelPricingPolicy {
   const override = state.cityCartelPolicies?.[cityId];
-  if (override === 'undercut' || override === 'balanced' || override === 'squeeze') {
+  if (override && VALID_CARTEL_POLICIES.has(override)) {
     return override;
   }
-  return state.cartelPolicy || 'balanced';
+  const globalPolicy = state.cartelPolicy;
+  return globalPolicy && VALID_CARTEL_POLICIES.has(globalPolicy) ? globalPolicy : 'balanced';
 }
 
 export function setCityCartelPolicy(
@@ -142,11 +196,9 @@ export function setCityCartelPolicy(
   policy: CartelPricingPolicy
 ): GameState {
   if (
-    state.gameOver ||
-    state.activeRaid ||
-    state.activeTrial ||
-    state.council?.electionPending ||
-    !CITY_MAP[cityId]
+    isActionCrisisLocked(state) ||
+    !CITY_MAP[cityId] ||
+    !VALID_CARTEL_POLICIES.has(policy)
   ) {
     return state;
   }
@@ -165,7 +217,7 @@ export function getActorMarketShare(
   commodityId: string,
   actorId: string = 'player'
 ): number {
-  return Math.round((state.marketControl?.[cityId]?.[commodityId]?.shares?.[actorId] ?? 0) * 10) / 10;
+  return roundTo(safeNonNeg(state.marketControl?.[cityId]?.[commodityId]?.shares?.[actorId]), 1);
 }
 
 export function getMarketController(
@@ -182,13 +234,36 @@ export function getMarketController(
   if (!entry || !entry.controllerId) {
     return { controllerId: null, share: 0, isDominant: false, isMonopoly: false };
   }
-  const share = entry.shares[entry.controllerId] ?? 0;
+  const share = safeNonNeg(entry.shares?.[entry.controllerId]);
   return {
     controllerId: entry.controllerId,
     share,
     isDominant: share >= MONOPOLY_CONFIG.dominantThreshold,
     isMonopoly: share >= MONOPOLY_CONFIG.monopolyThreshold,
   };
+}
+
+/** Pure helper: evaluates Category Lock directly on a city's MarketControlEntry map. */
+function isCategoryLockedInCityEntries(
+  cityEntries: Record<string, MarketControlEntry> | undefined,
+  category: CommodityCategory,
+  actorId?: string
+): boolean {
+  if (!cityEntries) return false;
+  const countsByActor: Record<string, number> = {};
+  for (const c of COMMODITIES) {
+    if (c.category !== category) continue;
+    const entry = cityEntries[c.id];
+    if (!entry) continue;
+    for (const [aid, sh] of Object.entries(entry.shares || {})) {
+      if (actorId && aid !== actorId) continue;
+      if (safeNonNeg(sh) >= MONOPOLY_CONFIG.monopolyThreshold) {
+        countsByActor[aid] = (countsByActor[aid] ?? 0) + 1;
+        if (countsByActor[aid] >= MONOPOLY_CONFIG.categoryLockMinMonopolies) return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**
@@ -202,22 +277,7 @@ export function isCategoryLockedInCity(
   category: CommodityCategory,
   actorId?: string
 ): boolean {
-  const cityEntries = state.marketControl?.[cityId];
-  if (!cityEntries) return false;
-  const countsByActor: Record<string, number> = {};
-  for (const c of COMMODITIES) {
-    if (c.category !== category) continue;
-    const entry = cityEntries[c.id];
-    if (!entry) continue;
-    for (const [aid, sh] of Object.entries(entry.shares)) {
-      if (actorId && aid !== actorId) continue;
-      if (sh >= MONOPOLY_CONFIG.monopolyThreshold) {
-        countsByActor[aid] = (countsByActor[aid] ?? 0) + 1;
-        if (countsByActor[aid] >= 2) return true;
-      }
-    }
-  }
-  return false;
+  return isCategoryLockedInCityEntries(state.marketControl?.[cityId], category, actorId);
 }
 
 export function getLockedCategoriesInCity(
@@ -225,14 +285,7 @@ export function getLockedCategoriesInCity(
   cityId: string
 ): Set<string> {
   const locked = new Set<string>();
-  const cats: CommodityCategory[] = [
-    'cannabis',
-    'pharma',
-    'hallucinogens',
-    'stimulants',
-    'depressants',
-  ];
-  for (const cat of cats) {
+  for (const cat of ALL_COMMODITY_CATEGORIES) {
     if (isCategoryLockedInCity(state, cityId, cat)) {
       locked.add(cat);
     }
@@ -254,7 +307,7 @@ export function getSourceBottleneckCommodities(
     for (const [cid, entry] of Object.entries(entries || {})) {
       if (
         entry.controllerId &&
-        (entry.shares[entry.controllerId] ?? 0) >= MONOPOLY_CONFIG.monopolyThreshold
+        safeNonNeg(entry.shares?.[entry.controllerId]) >= MONOPOLY_CONFIG.monopolyThreshold
       ) {
         bottlenecks[cid] = entry.controllerId;
       }
@@ -277,9 +330,10 @@ export function getMonopolyPolicySellMultiplier(
   const categoryLocked = Boolean(
     item && isCategoryLockedInCity(state, cityId, item.category, actorId)
   );
+  const safeThirst = safeNonNeg(thirstVal);
 
   if (policy === 'undercut') {
-    return { mult: 0.9, policy, isMonopoly, categoryLocked };
+    return { mult: MONOPOLY_CONFIG.undercutSellMult, policy, isMonopoly, categoryLocked };
   }
   if (policy === 'squeeze') {
     if (isMonopoly) {
@@ -291,8 +345,11 @@ export function getMonopolyPolicySellMultiplier(
       );
       return { mult, policy, isMonopoly, categoryLocked };
     }
-    if (thirstVal >= 40) {
-      return { mult: categoryLocked ? 1.2 : 1.15, policy, isMonopoly, categoryLocked };
+    if (safeThirst >= MONOPOLY_CONFIG.thirstSqueezeMin) {
+      const mult = categoryLocked
+        ? MONOPOLY_CONFIG.thirstSqueezeLockedMult
+        : MONOPOLY_CONFIG.thirstSqueezeBaseMult;
+      return { mult, policy, isMonopoly, categoryLocked };
     }
   }
   return { mult: 1.0, policy, isMonopoly, categoryLocked };
@@ -322,8 +379,10 @@ export function computeGlobalPhysicalSupply(
     const bp = ASSET_BLUEPRINT_MAP[a.typeId];
     if (!bp) return;
     const cid = a.commodityId;
-    const tierPower = 0.8 + a.tier * 0.45;
-    const isActive = !a.mothballed && a.sealedDaysLeft <= 0 && !ownerDisrupted;
+    const tier = Math.max(1, safeNonNeg(a.tier, 1));
+    const tierPower =
+      MONOPOLY_CONFIG.assetTierBasePower + tier * MONOPOLY_CONFIG.assetTierStepPower;
+    const isActive = !a.mothballed && safeNonNeg(a.sealedDaysLeft) <= 0 && !ownerDisrupted;
     totalWeight[cid] = (totalWeight[cid] ?? 0) + tierPower;
     if (isActive) {
       activeWeight[cid] = (activeWeight[cid] ?? 0) + tierPower;
@@ -337,13 +396,13 @@ export function computeGlobalPhysicalSupply(
     ingestAsset(a, false);
   }
   for (const don of Object.values(state.syndicateWorld.dons || {})) {
-    const isDisrupted = (don.disruptedDaysLeft ?? 0) > 0;
+    const isDisrupted = safeNonNeg(don.disruptedDaysLeft) > 0;
     for (const a of don.assets || []) {
       ingestAsset(a, isDisrupted);
     }
   }
   for (const crew of Object.values(state.syndicateWorld.risingCrews || {})) {
-    const isDisrupted = (crew.disruptedDaysLeft ?? 0) > 0;
+    const isDisrupted = safeNonNeg(crew.disruptedDaysLeft) > 0;
     for (const a of crew.assets || []) {
       ingestAsset(a, isDisrupted);
     }
@@ -366,18 +425,42 @@ export function computeGlobalPhysicalSupply(
       continue;
     }
 
-    const baselineRef = Math.max(1.25, tw * 0.85);
-    const industrialRatio = aw / baselineRef;
-    const supplyIndex = Math.max(
+    const baselineRef = Math.max(
+      MONOPOLY_CONFIG.baselineRefMin,
+      tw * MONOPOLY_CONFIG.baselineRefScale
+    );
+    const industrialRatio = safeDivide(aw, baselineRef, 0);
+    const supplyIndex = clamp(
+      Number(
+        (
+          MONOPOLY_CONFIG.artisanalBaselineFloor +
+          MONOPOLY_CONFIG.industrialWeightShare * industrialRatio
+        ).toFixed(2)
+      ),
       MONOPOLY_CONFIG.artisanalBaselineFloor,
-      Math.min(1.45, Number((0.25 + 0.75 * industrialRatio).toFixed(2)))
+      MONOPOLY_CONFIG.maxSupplyIndex
     );
 
-    const stockMult = Math.max(0.35, Math.min(1.35, Number((0.25 + supplyIndex * 0.75).toFixed(2))));
+    const stockMult = clamp(
+      Number(
+        (
+          MONOPOLY_CONFIG.artisanalBaselineFloor +
+          supplyIndex * MONOPOLY_CONFIG.industrialWeightShare
+        ).toFixed(2)
+      ),
+      MONOPOLY_CONFIG.minStockMult,
+      MONOPOLY_CONFIG.maxStockMult
+    );
     const priceMult =
       supplyIndex < 1.0
-        ? Math.min(1.28, Number((1 + (1 - supplyIndex) * 0.36).toFixed(3)))
-        : Math.max(0.88, Number((1 - (supplyIndex - 1) * 0.24).toFixed(3)));
+        ? Math.min(
+            MONOPOLY_CONFIG.maxDeficitPriceMult,
+            Number((1 + (1 - supplyIndex) * MONOPOLY_CONFIG.deficitPriceSlope).toFixed(3))
+          )
+        : Math.max(
+            MONOPOLY_CONFIG.minSurplusPriceMult,
+            Number((1 - (supplyIndex - 1) * MONOPOLY_CONFIG.surplusPriceSlope).toFixed(3))
+          );
 
     profiles[com.id] = {
       supplyIndex,
@@ -403,7 +486,7 @@ export function buildWorldMarketContext(
   for (const [cid, entry] of Object.entries(cityEntries)) {
     if (
       entry.controllerId &&
-      (entry.shares[entry.controllerId] ?? 0) >= MONOPOLY_CONFIG.dominantThreshold
+      safeNonNeg(entry.shares?.[entry.controllerId]) >= MONOPOLY_CONFIG.dominantThreshold
     ) {
       dominantCommodities.add(cid);
     }
@@ -425,12 +508,24 @@ export function applyMarketShareGain(
   actorId: string,
   rawGain: number
 ): Record<string, Record<string, MarketControlEntry>> {
-  if (!CITY_MAP[cityId] || !COMMODITY_MAP[commodityId] || !Number.isFinite(rawGain) || rawGain <= 0) {
+  if (
+    !actorId ||
+    !CITY_MAP[cityId] ||
+    !COMMODITY_MAP[commodityId] ||
+    !Number.isFinite(rawGain) ||
+    rawGain <= 0
+  ) {
     return marketControl || {};
   }
   const prevCity = marketControl?.[cityId] || {};
-  const prevShares = { ...(prevCity[commodityId]?.shares || {}) };
-  const curVal = prevShares[actorId] ?? 0;
+  const rawPrev = prevCity[commodityId]?.shares || {};
+  const prevShares: Record<string, number> = {};
+  for (const [aid, sh] of Object.entries(rawPrev)) {
+    const clean = safeNonNeg(sh);
+    if (clean > 0) prevShares[aid] = clean;
+  }
+
+  const curVal = safeNonNeg(prevShares[actorId]);
   const nextVal = Math.min(100, curVal + rawGain);
   const actualDelta = Math.max(0, nextVal - curVal);
 
@@ -489,7 +584,9 @@ export function applySabotageMarketShareHit(
   victimId: string,
   attackerId: string
 ): Record<string, Record<string, MarketControlEntry>> {
-  if (!CITY_MAP[cityId]) return marketControl || {};
+  if (!CITY_MAP[cityId] || !victimId || !attackerId || victimId === attackerId) {
+    return marketControl || {};
+  }
   const nextMap: Record<string, Record<string, MarketControlEntry>> = {
     ...(marketControl || {}),
   };
@@ -500,15 +597,155 @@ export function applySabotageMarketShareHit(
   for (const cid of commodities) {
     if (!COMMODITY_MAP[cid]) continue;
     const shares = { ...(nextCity[cid]?.shares || {}) };
-    if (shares[victimId]) {
-      shares[victimId] = Math.max(0, shares[victimId] - MONOPOLY_CONFIG.sabotageVictimDrop);
+    const victimShare = safeNonNeg(shares[victimId]);
+    if (victimShare > 0) {
+      shares[victimId] = Math.max(0, victimShare - MONOPOLY_CONFIG.sabotageVictimDrop);
     }
-    shares[attackerId] = Math.min(100, (shares[attackerId] ?? 0) + MONOPOLY_CONFIG.sabotageAttackerGain);
+    shares[attackerId] = Math.min(
+      100,
+      safeNonNeg(shares[attackerId]) + MONOPOLY_CONFIG.sabotageAttackerGain
+    );
     nextCity[cid] = finalizeControlEntry(shares);
   }
 
   nextMap[cityId] = nextCity;
   return nextMap;
+}
+
+function buildPlayerPresenceSet(state: GameState): Set<string> {
+  const presence = new Set<string>();
+  for (const a of state.assets || []) {
+    if (!a.mothballed && safeNonNeg(a.sealedDaysLeft) <= 0) {
+      presence.add(`${a.cityId}:${a.commodityId}`);
+    }
+  }
+  for (const [cityId, house] of Object.entries(state.stashHouses || {})) {
+    for (const [cid, item] of Object.entries(house?.items || {})) {
+      if (item && safeNonNeg(item.qty) > 0) {
+        presence.add(`${cityId}:${cid}`);
+      }
+    }
+  }
+  return presence;
+}
+
+function buildTurfDonMap(rivals: CouncilRival[] | undefined): Map<string, CouncilRival> {
+  const map = new Map<string, CouncilRival>();
+  for (const r of rivals || []) {
+    const home = r.homeCityId || r.cityId;
+    for (const cid of r.specialtyCommodities || []) {
+      map.set(`${home}:${cid}`, r);
+    }
+  }
+  return map;
+}
+
+/** Pass 1 per city: updates & finalizes all shares + applies hostile rival counter-dumping. */
+function advanceCityMarketShares(params: {
+  city: City;
+  items: Record<string, MarketControlEntry>;
+  cityPolicy: CartelPricingPolicy;
+  diff: DifficultyConfig;
+  actorId: string;
+  playerPresence: Set<string>;
+  donByHomeComm: Map<string, CouncilRival>;
+  counterDumpLogged: boolean;
+}): {
+  nextCity: Record<string, MarketControlEntry>;
+  counterDumpLog: { type: PagerMessage['type']; ar: string; en: string } | null;
+} {
+  const { city, items, cityPolicy, diff, actorId, playerPresence, donByHomeComm } = params;
+  const nextCity: Record<string, MarketControlEntry> = {};
+  let counterDumpLog: { type: PagerMessage['type']; ar: string; en: string } | null = null;
+  let alreadyLogged = params.counterDumpLogged;
+
+  for (const [cid, entry] of Object.entries(items)) {
+    const com = COMMODITY_MAP[cid];
+    if (!com) continue;
+    const shares = { ...entry.shares };
+    const myShare = safeNonNeg(shares[actorId]);
+
+    if (myShare > 0) {
+      const hasLocalPresence = playerPresence.has(`${city.id}:${cid}`);
+      shares[actorId] = hasLocalPresence
+        ? Math.min(100, myShare + MONOPOLY_CONFIG.dailyMaintainedBoost)
+        : Math.max(0, myShare - MONOPOLY_CONFIG.dailyIdleDecay);
+
+      const turfDon = donByHomeComm.get(`${city.id}:${cid}`);
+      if (
+        turfDon &&
+        turfDon.id !== actorId &&
+        safeNonNeg(turfDon.disruptedDaysLeft) <= 0 &&
+        safeFinite(turfDon.relation, 0) < MONOPOLY_CONFIG.counterDumpHostileRelationCutoff &&
+        cityPolicy === 'squeeze' &&
+        shares[actorId] >= MONOPOLY_CONFIG.dominantThreshold
+      ) {
+        const pushDrop = Math.max(
+          MONOPOLY_CONFIG.counterDumpMinDrop,
+          Math.round(MONOPOLY_CONFIG.counterDumpBaseDrop * diff.warAggressionMult)
+        );
+        const pushGain = Math.max(
+          MONOPOLY_CONFIG.counterDumpMinGain,
+          Math.round(MONOPOLY_CONFIG.counterDumpBaseGain * diff.warAggressionMult)
+        );
+        shares[actorId] = Math.max(0, shares[actorId] - pushDrop);
+        shares[turfDon.id] = Math.min(100, safeNonNeg(shares[turfDon.id]) + pushGain);
+        if (!alreadyLogged) {
+          alreadyLogged = true;
+          counterDumpLog = {
+            type: 'rival',
+            ar: `حرب أسعار مضادة! قام ${turfDon.nameAr} بإغراق ${city.nameAr} لكسر ضغطك الاحتكاري على ${com.nameAr} (-${pushDrop}% حصة).`,
+            en: `Rival Counter-Dumping! ${turfDon.nameEn} flooded ${city.nameEn} to push back your ${com.nameEn} squeeze (-${pushDrop}% share).`,
+          };
+        }
+      }
+    }
+
+    const finalized = finalizeControlEntry(shares);
+    if (Object.keys(finalized.shares).length > 0) {
+      nextCity[cid] = finalized;
+    }
+  }
+
+  return { nextCity, counterDumpLog };
+}
+
+/** Pass 2 per city: computes street skim & squeeze scrutiny from finalized city shares (zero stale state). */
+function computeCityMonopolyYield(
+  city: City,
+  nextCity: Record<string, MarketControlEntry>,
+  cityPolicy: CartelPricingPolicy,
+  diff: DifficultyConfig,
+  actorId: string
+): { skimCash: number; heatDelta: number; wpDelta: number } {
+  let skimCash = 0;
+  let heatDelta = 0;
+  let wpDelta = 0;
+
+  for (const [cid, finalized] of Object.entries(nextCity)) {
+    const com = COMMODITY_MAP[cid];
+    if (!com) continue;
+    const finalMyShare = safeNonNeg(finalized.shares[actorId]);
+    if (finalMyShare < MONOPOLY_CONFIG.monopolyThreshold) continue;
+
+    const catLock = isCategoryLockedInCityEntries(nextCity, com.category, actorId);
+    const baseSkim = Math.round(
+      city.marketCapacity * Math.sqrt(com.basePrice) * MONOPOLY_CONFIG.skimBaseFactor
+    );
+    const skim = clamp(
+      Math.round(baseSkim * (catLock ? MONOPOLY_CONFIG.skimCatLockMult : 1.0)),
+      MONOPOLY_CONFIG.skimMinPerMonopoly,
+      MONOPOLY_CONFIG.dailyMaxSkimPerMonopoly
+    );
+    skimCash += skim;
+
+    if (cityPolicy === 'squeeze') {
+      heatDelta = roundTo(heatDelta + MONOPOLY_CONFIG.squeezeScrutinyHeatPerSite * diff.heatGainMult, 1);
+      wpDelta += Math.round(MONOPOLY_CONFIG.squeezeScrutinyWpPerSite * diff.wantedGainMult);
+    }
+  }
+
+  return { skimCash, heatDelta, wpDelta };
 }
 
 export function processDailyMonopolyTick(
@@ -522,7 +759,7 @@ export function processDailyMonopolyTick(
   logs: { type: PagerMessage['type']; ar: string; en: string }[];
 } {
   const mc = normalizeMarketControl(state.marketControl, state.rivals);
-  const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
+  const diff = getDifficultyConfig(state.difficulty);
   const nextMap: Record<string, Record<string, MarketControlEntry>> = {};
   const logs: { type: PagerMessage['type']; ar: string; en: string }[] = [];
 
@@ -531,106 +768,41 @@ export function processDailyMonopolyTick(
   let scrutinyWpDelta = 0;
   let counterDumpLogged = false;
 
-  const playerPresence = new Set<string>();
-  for (const a of state.assets || []) {
-    if (!a.mothballed && a.sealedDaysLeft <= 0) {
-      playerPresence.add(`${a.cityId}:${a.commodityId}`);
-    }
-  }
-  for (const [cityId, house] of Object.entries(state.stashHouses || {})) {
-    for (const [cid, item] of Object.entries(house?.items || {})) {
-      if (item && item.qty > 0) {
-        playerPresence.add(`${cityId}:${cid}`);
-      }
-    }
-  }
-
-  const donByHomeComm = new Map<string, CouncilRival>();
-  for (const r of state.rivals || []) {
-    const home = r.homeCityId || r.cityId;
-    for (const cid of r.specialtyCommodities || []) {
-      donByHomeComm.set(`${home}:${cid}`, r);
-    }
-  }
+  const playerPresence = buildPlayerPresenceSet(state);
+  const donByHomeComm = buildTurfDonMap(state.rivals);
+  const maxHeatCap = roundTo(MONOPOLY_CONFIG.squeezeScrutinyHeatCap * diff.heatGainMult, 1);
+  const maxWpCap = Math.round(MONOPOLY_CONFIG.squeezeScrutinyWpCap * diff.wantedGainMult);
 
   for (const [cityId, items] of Object.entries(mc)) {
     const city = CITY_MAP[cityId];
     if (!city) continue;
     const cityPolicy = getEffectiveCartelPolicy(state, cityId);
-    const nextCity: Record<string, MarketControlEntry> = {};
 
-    for (const [cid, entry] of Object.entries(items)) {
-      const com = COMMODITY_MAP[cid];
-      if (!com) continue;
-      const shares = { ...entry.shares };
-
-      const myShare = shares[actorId] ?? 0;
-      if (myShare > 0) {
-        const hasLocalPresence = playerPresence.has(`${cityId}:${cid}`);
-        if (hasLocalPresence) {
-          shares[actorId] = Math.min(100, myShare + MONOPOLY_CONFIG.dailyMaintainedBoost);
-        } else {
-          shares[actorId] = Math.max(0, myShare - MONOPOLY_CONFIG.dailyIdleDecay);
-        }
-
-        const turfDon = donByHomeComm.get(`${cityId}:${cid}`);
-        if (
-          turfDon &&
-          turfDon.id !== actorId &&
-          (turfDon.disruptedDaysLeft ?? 0) <= 0 &&
-          turfDon.relation < 40 &&
-          cityPolicy === 'squeeze' &&
-          shares[actorId] >= MONOPOLY_CONFIG.dominantThreshold
-        ) {
-          const pushDrop = Math.max(3, Math.round(5 * diff.warAggressionMult));
-          const pushGain = Math.max(2, Math.round(4 * diff.warAggressionMult));
-          shares[actorId] = Math.max(0, shares[actorId] - pushDrop);
-          shares[turfDon.id] = Math.min(100, (shares[turfDon.id] ?? 0) + pushGain);
-          if (!counterDumpLogged) {
-            counterDumpLogged = true;
-            logs.push({
-              type: 'rival',
-              ar: `حرب أسعار مضادة! قام ${turfDon.nameAr} بإغراق ${city.nameAr} لكسر ضغطك الاحتكاري على ${com.nameAr} (-5% حصة).`,
-              en: `Rival Counter-Dumping! ${turfDon.nameEn} flooded ${city.nameEn} to push back your ${com.nameEn} squeeze (-5% share).`,
-            });
-          }
-        }
-      }
-
-      const finalized = finalizeControlEntry(shares);
-      if (Object.keys(finalized.shares).length > 0) {
-        nextCity[cid] = finalized;
-      }
-
-      const finalMyShare = finalized.shares[actorId] ?? 0;
-      if (finalMyShare >= MONOPOLY_CONFIG.monopolyThreshold) {
-        const catLock = isCategoryLockedInCity(state, cityId, com.category, actorId);
-        const baseSkim = Math.round(city.marketCapacity * Math.sqrt(com.basePrice) * 0.42);
-        const skim = Math.min(
-          MONOPOLY_CONFIG.dailyMaxSkimPerMonopoly,
-          Math.max(400, Math.round(baseSkim * (catLock ? 1.25 : 1.0)))
-        );
-        streetSkimDirtyCash = Math.min(
-          MONOPOLY_CONFIG.dailyMaxTotalSkim,
-          streetSkimDirtyCash + skim
-        );
-
-        if (cityPolicy === 'squeeze') {
-          scrutinyHeatDelta = Math.min(
-            Math.round(MONOPOLY_CONFIG.squeezeScrutinyHeatCap * diff.heatGainMult * 10) / 10,
-            Math.round((scrutinyHeatDelta + MONOPOLY_CONFIG.squeezeScrutinyHeatPerSite * diff.heatGainMult) * 10) / 10
-          );
-          scrutinyWpDelta = Math.min(
-            Math.round(MONOPOLY_CONFIG.squeezeScrutinyWpCap * diff.wantedGainMult),
-            scrutinyWpDelta + Math.round(MONOPOLY_CONFIG.squeezeScrutinyWpPerSite * diff.wantedGainMult)
-          );
-        }
-      }
+    const { nextCity, counterDumpLog } = advanceCityMarketShares({
+      city,
+      items,
+      cityPolicy,
+      diff,
+      actorId,
+      playerPresence,
+      donByHomeComm,
+      counterDumpLogged,
+    });
+    if (counterDumpLog) {
+      counterDumpLogged = true;
+      logs.push(counterDumpLog);
     }
-
     if (Object.keys(nextCity).length > 0) {
       nextMap[cityId] = nextCity;
     }
+
+    const yieldRes = computeCityMonopolyYield(city, nextCity, cityPolicy, diff, actorId);
+    streetSkimDirtyCash = Math.min(
+      MONOPOLY_CONFIG.dailyMaxTotalSkim,
+      streetSkimDirtyCash + yieldRes.skimCash
+    );
+    scrutinyHeatDelta = Math.min(maxHeatCap, roundTo(scrutinyHeatDelta + yieldRes.heatDelta, 1));
+    scrutinyWpDelta = Math.min(maxWpCap, scrutinyWpDelta + yieldRes.wpDelta);
   }
 
   return {
