@@ -1,4 +1,41 @@
+const MUTE_STORAGE_KEY = 'black_ledger_sfx_muted';
+
 let audioCtx: AudioContext | null = null;
+let mutedState: boolean | null = null;
+
+function readStoredMute(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    return localStorage.getItem(MUTE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function isSfxMuted(): boolean {
+  if (mutedState === null) {
+    mutedState = readStoredMute();
+  }
+  return mutedState;
+}
+
+export function setSfxMuted(muted: boolean): void {
+  mutedState = Boolean(muted);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (mutedState) localStorage.setItem(MUTE_STORAGE_KEY, '1');
+      else localStorage.removeItem(MUTE_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage quota/privacy restrictions
+  }
+}
+
+export function toggleSfxMuted(): boolean {
+  const next = !isSfxMuted();
+  setSfxMuted(next);
+  return next;
+}
 
 function getCtx(): AudioContext | null {
   try {
@@ -26,7 +63,8 @@ function playTone(
   type: OscillatorType = 'sine',
   volume: number = 0.08,
   delaySec: number = 0
-) {
+): void {
+  if (isSfxMuted()) return;
   const ctx = getCtx();
   if (!ctx) return;
   try {
@@ -42,6 +80,14 @@ function playTone(
 
     osc.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch {
+        // ignore already-disconnected nodes
+      }
+    };
     osc.start(start);
     osc.stop(start + durationSec + 0.02);
   } catch {
@@ -50,23 +96,22 @@ function playTone(
 }
 
 export const SFX = {
-  cash() {
+  cash(): void {
     playTone(880, 0.07, 'triangle', 0.07, 0);
     playTone(1320, 0.1, 'triangle', 0.07, 0.06);
   },
-  travel() {
+  travel(): void {
     playTone(320, 0.12, 'sine', 0.07, 0);
     playTone(480, 0.16, 'sine', 0.07, 0.09);
   },
-  pager() {
+  pager(): void {
     playTone(1046, 0.08, 'square', 0.04, 0);
   },
-  danger() {
+  danger(): void {
     playTone(220, 0.18, 'sawtooth', 0.08, 0);
     playTone(165, 0.24, 'sawtooth', 0.08, 0.16);
   },
-  chat() {
-    // Crisp two-note notification beep for incoming chat messages
+  chat(): void {
     playTone(784, 0.075, 'sine', 0.09, 0);
     playTone(1175, 0.11, 'sine', 0.09, 0.07);
   },

@@ -9,34 +9,49 @@ import {
   FRONT_UPGRADES,
   normalizeGangState,
 } from '../data/upgrades';
+import { normalizeProductionAssets } from '../engine/assets';
+import { normalizeBulkMarketState } from '../engine/bulkMarket';
 import {
   ELECTION_CYCLE_DAYS,
   ELECTION_WINDOW_SECONDS,
   createInitialCouncil,
   createInitialRivals,
 } from '../engine/council';
-import { generateCityPrices, getNetWorth } from '../engine/market';
-import {
-  getReputationEffects,
-  normalizeReputationState,
-} from '../engine/reputation';
+import { getCouncilLegitimacy, sanitizeActiveDecrees } from '../engine/councilDecrees';
+import { normalizeHeatOpsState } from '../engine/heatOps';
 import { normalizeLedgerState } from '../engine/ledger';
 import { normalizeLoanSharkState } from '../engine/loanShark';
-import { normalizeHeatOpsState } from '../engine/heatOps';
-import { normalizeWantedState } from '../engine/wanted';
-import { normalizeUnderworldRepState } from '../engine/underworld';
-import { normalizeBulkMarketState } from '../engine/bulkMarket';
+import { generateCityPrices, getNetWorth } from '../engine/market';
+import { clamp, safeNonNeg } from '../engine/mathGuards';
 import { normalizeMarketControl } from '../engine/monopoly';
+import { getReputationEffects, normalizeReputationState } from '../engine/reputation';
 import { normalizeSyndicateWorldState } from '../engine/syndicates';
-import { getCouncilLegitimacy, sanitizeActiveDecrees } from '../engine/councilDecrees';
+import {
+  BankState,
+  BondHolding,
+  CDAccount,
+  CartelPricingPolicy,
+  DifficultyLevel,
+  DurationMode,
+  GameMode,
+  GameState,
+  LegalCase,
+  PagerMessage,
+  RaidEncounter,
+  WholesaleListing,
+  WholesalePriceTier,
+} from '../engine/types';
+import { normalizeUnderworldRepState } from '../engine/underworld';
+import { normalizeWantedState } from '../engine/wanted';
 import { normalizeWarfareState } from '../engine/warfare';
-import { normalizeProductionAssets } from '../engine/assets';
 import { normalizeMapEvents } from '../engine/worldEvents';
-import { CartelPricingPolicy, DifficultyLevel, DurationMode, GameMode, GameState, LegalCase, RaidEncounter } from '../engine/types';
 
 export const SAVE_SCHEMA_VERSION = 1;
 export const SAVE_MAGIC = 'BLACK_LEDGER_SAVE' as const;
 export const MAX_MANUAL_SLOTS = 5;
+const MAX_IMPORT_BYTES = 2_000_000;
+const MAX_PAGER_LOG_ITEMS = 80;
+const MAX_WHOLESALE_LISTINGS = 60;
 
 export const LEGACY_AUTOSAVE_KEY = 'black_ledger_v03_save';
 export const AUTOSAVE_KEY = 'black_ledger_autosave_v1';
@@ -70,8 +85,33 @@ export interface SaveEnvelope {
   state: GameState;
 }
 
-function isPlainRecord(val: unknown): val is Record<string, any> {
+export interface SaveOpResult {
+  ok: boolean;
+  errorAr?: string;
+  errorEn?: string;
+  slots?: (SaveEnvelope | null)[];
+  envelope?: SaveEnvelope;
+}
+
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
   return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+}
+
+function safeNum(v: unknown, fallback: number = 0): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
+function clampInt(v: unknown, min: number, max: number, fb: number): number {
+  return typeof v === 'number' && Number.isFinite(v)
+    ? Math.max(min, Math.min(max, Math.round(v)))
+    : fb;
+}
+
+/** Prototype-pollution-safe JSON parser shared across AutoSave, Manual Slots & .blsave Import. */
+function safeJsonParse(rawText: string): unknown {
+  return JSON.parse(rawText, (key, value: unknown) =>
+    key === '__proto__' || key === 'constructor' || key === 'prototype' ? undefined : value
+  );
 }
 
 /** P3-06 Security: Strictly sanitize activeRaid from imported saves so negative bribeCost can never mint cash! */
@@ -79,8 +119,6 @@ function sanitizeRaidEncounter(raw: unknown): RaidEncounter | null {
   if (!isPlainRecord(raw)) return null;
   const agency = raw.agency === 'fbi' ? 'fbi' : raw.agency === 'police' ? 'police' : null;
   if (!agency) return null;
-  const clampInt = (v: unknown, min: number, max: number, fb: number) =>
-    typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : fb;
   return {
     agency,
     severity: clampInt(raw.severity, 1, 10, agency === 'fbi' ? 6 : 3),
@@ -100,13 +138,11 @@ function sanitizeRaidEncounter(raw: unknown): RaidEncounter | null {
   };
 }
 
-/** P3-06 Security: Strictly sanitize activeTrial from imported saves */
+/** P3-06 Security: Strictly sanitize activeTrial from imported saves. */
 function sanitizeLegalCase(raw: unknown): LegalCase | null {
   if (!isPlainRecord(raw)) return null;
   const agency = raw.agency === 'fbi' ? 'fbi' : raw.agency === 'police' ? 'police' : null;
   if (!agency) return null;
-  const clampInt = (v: unknown, min: number, max: number, fb: number) =>
-    typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : fb;
   return {
     agency,
     caseStrength: clampInt(raw.caseStrength, 0, 100, 50),
@@ -120,6 +156,208 @@ function sanitizeLegalCase(raw: unknown): LegalCase | null {
     reasonAr: typeof raw.reasonAr === 'string' ? raw.reasonAr.slice(0, 200) : 'قضية قانونية',
     reasonEn: typeof raw.reasonEn === 'string' ? raw.reasonEn.slice(0, 200) : 'Legal case',
   };
+}
+
+function sanitizeInventoryMap(raw: unknown): GameState['inventory'] {
+  const out: GameState['inventory'] = {};
+  if (!isPlainRecord(raw)) return out;
+  for (const [cid, slot] of Object.entries(raw)) {
+    if (!COMMODITY_MAP[cid] || !isPlainRecord(slot)) continue;
+    const qty = Math.floor(safeNum(slot.qty, 0));
+    if (qty <= 0) continue;
+    out[cid] = {
+      qty,
+      avgCost: Math.max(1, Math.round(safeNum(slot.avgCost, COMMODITY_MAP[cid].basePrice))),
+      purity: clamp(safeNum(slot.purity, 1), 0.5, 2.0),
+    };
+  }
+  return out;
+}
+
+function sanitizeStashHousesMap(raw: unknown): NonNullable<GameState['stashHouses']> {
+  const out: NonNullable<GameState['stashHouses']> = {};
+  if (!isPlainRecord(raw)) return out;
+  for (const [shCity, house] of Object.entries(raw)) {
+    if (!CITY_MAP[shCity] || !isPlainRecord(house)) continue;
+    const level = clampInt(house.level, 1, 3, 1);
+    const items: NonNullable<GameState['stashHouses']>[string]['items'] = {};
+    if (isPlainRecord(house.items)) {
+      for (const [cid, st] of Object.entries(house.items)) {
+        if (!COMMODITY_MAP[cid] || !isPlainRecord(st)) continue;
+        const qty = Math.floor(safeNum(st.qty, 0));
+        if (qty <= 0) continue;
+        items[cid] = {
+          qty,
+          avgCost: Math.max(1, Math.round(safeNum(st.avgCost, COMMODITY_MAP[cid].basePrice))),
+          purity: clamp(safeNum(st.purity, 1), 0.5, 2.0),
+          dripEnabled: Boolean(st.dripEnabled),
+        };
+      }
+    }
+    out[shCity] = {
+      cityId: shCity,
+      level,
+      capacity: Math.max(100, Math.round(safeNum(house.capacity, 350))),
+      dailyUpkeep: Math.max(0, Math.round(safeNum(house.dailyUpkeep, 160))),
+      items,
+      ownerId:
+        typeof house.ownerId === 'string' && house.ownerId.trim()
+          ? house.ownerId.slice(0, 80)
+          : 'player',
+    };
+  }
+  return out;
+}
+
+/** Deep-sanitizes BankState including every numeric field of CDs & Bonds so tampered saves cannot poison `bank.ts`. */
+function sanitizeBankState(raw: unknown, hydratedDay: number): BankState {
+  const src = isPlainRecord(raw) ? raw : {};
+  const cds: CDAccount[] = [];
+  if (Array.isArray(src.cds)) {
+    for (const cd of src.cds) {
+      if (!isPlainRecord(cd) || typeof cd.id !== 'string' || !cd.id.trim()) continue;
+      const principal = Math.round(safeNum(cd.principal, 0));
+      if (principal <= 0) continue;
+      const startDay = clampInt(cd.startDay, 1, 100_000, hydratedDay);
+      const termDays = clampInt(cd.termDays, 7, 730, 30);
+      const maturityDay = clampInt(cd.maturityDay, startDay + 1, 100_730, startDay + termDays);
+      cds.push({
+        id: cd.id.slice(0, 64),
+        principal,
+        rate: clamp(safeNum(cd.rate, 0.04), 0, 1.0),
+        termDays,
+        startDay,
+        maturityDay,
+      });
+    }
+  }
+
+  const bonds: BondHolding[] = [];
+  if (Array.isArray(src.bonds)) {
+    for (const b of src.bonds) {
+      if (!isPlainRecord(b) || typeof b.id !== 'string' || !b.id.trim()) continue;
+      const principal = Math.round(safeNum(b.principal, 0));
+      if (principal <= 0) continue;
+      const startDay = clampInt(b.startDay, 1, 100_000, hydratedDay);
+      const maturityDay = clampInt(b.maturityDay, startDay + 1, 101_000, startDay + 90);
+      bonds.push({
+        id: b.id.slice(0, 64),
+        kind: b.kind === 'corp' ? 'corp' : 'gov',
+        principal,
+        monthlyCouponRate: clamp(safeNum(b.monthlyCouponRate, 0.02), 0, 0.5),
+        startDay,
+        maturityDay,
+        lastCouponDay: clampInt(b.lastCouponDay, startDay, maturityDay, startDay),
+      });
+    }
+  }
+
+  return {
+    checking: Math.max(0, Math.round(safeNum(src.checking, 0))),
+    offshore: Math.max(0, Math.round(safeNum(src.offshore, 0))),
+    offshoreUnlocked: Boolean(src.offshoreUnlocked),
+    lastOffshoreInterestDay: Math.max(0, Math.floor(safeNum(src.lastOffshoreInterestDay, 0))),
+    cds,
+    bonds,
+  };
+}
+
+function sanitizeWholesaleListings(raw: unknown, hydratedDay: number): WholesaleListing[] {
+  if (!Array.isArray(raw)) return [];
+  const out: WholesaleListing[] = [];
+  for (const l of raw) {
+    if (out.length >= MAX_WHOLESALE_LISTINGS) break;
+    if (!isPlainRecord(l) || typeof l.id !== 'string' || !l.id.trim()) continue;
+    const commodityId = typeof l.commodityId === 'string' ? l.commodityId : '';
+    const cityId = typeof l.cityId === 'string' ? l.cityId : '';
+    if (!COMMODITY_MAP[commodityId] || !CITY_MAP[cityId]) continue;
+    const qty = Math.floor(safeNum(l.qty, 0));
+    if (qty <= 0) continue;
+    const tier: WholesalePriceTier =
+      l.priceTier === 'undercut' || l.priceTier === 'premium' ? l.priceTier : 'market';
+    const baseRef = COMMODITY_MAP[commodityId].basePrice;
+    const unitPrice = clampInt(l.unitPrice, 1, 10_000_000, baseRef);
+    out.push({
+      id: l.id.slice(0, 80),
+      cityId,
+      commodityId,
+      sellerId: typeof l.sellerId === 'string' && l.sellerId.trim() ? l.sellerId.slice(0, 64) : 'rival',
+      sellerNameAr: typeof l.sellerNameAr === 'string' ? l.sellerNameAr.slice(0, 80) : 'سمسار',
+      sellerNameEn: typeof l.sellerNameEn === 'string' ? l.sellerNameEn.slice(0, 80) : 'Broker',
+      isHuman: Boolean(l.isHuman),
+      qty,
+      unitPrice,
+      ...(l.origAvgCost !== undefined
+        ? { origAvgCost: clampInt(l.origAvgCost, 1, 10_000_000, unitPrice) }
+        : {}),
+      priceTier: tier,
+      purity: clamp(safeNum(l.purity, 1), 0.5, 2.0),
+      createdDay: clampInt(l.createdDay, 1, 100_000, hydratedDay),
+      expiresDay: clampInt(l.expiresDay, 1, 100_100, hydratedDay + 4),
+    });
+  }
+  return out;
+}
+
+function sanitizeStreetBoughtToday(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!isPlainRecord(raw)) return out;
+  for (const [cid, val] of Object.entries(raw)) {
+    if (!COMMODITY_MAP[cid]) continue;
+    const clean = Math.max(0, Math.floor(safeNum(val, 0)));
+    if (clean > 0) out[cid] = clean;
+  }
+  return out;
+}
+
+const VALID_PAGER_TYPES = new Set<string>(['info', 'warn', 'danger', 'success', 'rival']);
+
+function sanitizePagerLog(raw: unknown): PagerMessage[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PagerMessage[] = [];
+  for (const entry of raw) {
+    if (out.length >= MAX_PAGER_LOG_ITEMS) break;
+    if (!isPlainRecord(entry) || typeof entry.id !== 'string' || !entry.id.trim()) continue;
+    const rawType = typeof entry.type === 'string' && VALID_PAGER_TYPES.has(entry.type)
+      ? (entry.type as PagerMessage['type'])
+      : 'info';
+    out.push({
+      id: entry.id.slice(0, 80),
+      day: Math.max(1, Math.floor(safeNum(entry.day, 1))),
+      type: rawType,
+      textAr: typeof entry.textAr === 'string' ? entry.textAr.slice(0, 400) : '',
+      textEn: typeof entry.textEn === 'string' ? entry.textEn.slice(0, 400) : '',
+    });
+  }
+  return out;
+}
+
+function sanitizeNestedNumberMap(raw: unknown): Record<string, Record<string, number>> {
+  const out: Record<string, Record<string, number>> = {};
+  if (!isPlainRecord(raw)) return out;
+  for (const [cityId, inner] of Object.entries(raw)) {
+    if (!CITY_MAP[cityId] || !isPlainRecord(inner)) continue;
+    const cleanInner: Record<string, number> = {};
+    for (const [cid, val] of Object.entries(inner)) {
+      if (!COMMODITY_MAP[cid]) continue;
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        cleanInner[cid] = val;
+      }
+    }
+    if (Object.keys(cleanInner).length > 0) out[cityId] = cleanInner;
+  }
+  return out;
+}
+
+function sanitizeRouteHeatMap(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!isPlainRecord(raw)) return out;
+  for (const [key, val] of Object.entries(raw)) {
+    if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+      out[key.slice(0, 80)] = clamp(val, 0, 100);
+    }
+  }
+  return out;
 }
 
 /**
@@ -143,32 +381,18 @@ export function computeIntegritySeal(
   return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
-export interface SaveOpResult {
-  ok: boolean;
-  errorAr?: string;
-  errorEn?: string;
-  slots?: (SaveEnvelope | null)[];
-  envelope?: SaveEnvelope;
-}
-
 /**
  * Single source of truth for hydrating any saved GameState (legacy or v1).
- * Safely backfills newer fields and refreshes expired election timers on load.
+ * Safely backfills newer fields, deep-sanitizes all nested collections, and refreshes expired election timers.
  */
 export function hydrateSavedState(parsed: GameState): GameState {
-  const safeNum = (v: unknown, fallback: number = 0) =>
-    typeof v === 'number' && Number.isFinite(v) ? v : fallback;
-
-  // DATA-01: Validate difficulty, durationMode & maxDays against strict allowlists
-  const rawDiff = parsed.difficulty;
   const diff: DifficultyLevel =
-    typeof rawDiff === 'string' && rawDiff in DIFFICULTY_CONFIGS
-      ? (rawDiff as DifficultyLevel)
+    typeof parsed.difficulty === 'string' && parsed.difficulty in DIFFICULTY_CONFIGS
+      ? (parsed.difficulty as DifficultyLevel)
       : 'medium';
-  const rawDur = parsed.durationMode;
   const durationMode: DurationMode =
-    typeof rawDur === 'string' && rawDur in DURATION_CONFIGS
-      ? (rawDur as DurationMode)
+    typeof parsed.durationMode === 'string' && parsed.durationMode in DURATION_CONFIGS
+      ? (parsed.durationMode as DurationMode)
       : '90d';
   const defaultMaxDays = DURATION_CONFIGS[durationMode].days;
   const maxDays =
@@ -178,12 +402,12 @@ export function hydrateSavedState(parsed: GameState): GameState {
       ? Math.floor(parsed.maxDays)
       : defaultMaxDays;
 
-  const cityId = typeof parsed.cityId === 'string' && CITY_MAP[parsed.cityId] ? parsed.cityId : 'bronx';
-  const cleanSaturation = isPlainRecord(parsed.saturation) ? parsed.saturation : {};
-  const cleanRouteHeat = isPlainRecord(parsed.routeHeat) ? parsed.routeHeat : {};
-  const cleanThirst = isPlainRecord(parsed.thirst) ? parsed.thirst : {};
+  const cityId =
+    typeof parsed.cityId === 'string' && CITY_MAP[parsed.cityId] ? parsed.cityId : 'bronx';
+  const cleanSaturation = sanitizeNestedNumberMap(parsed.saturation);
+  const cleanRouteHeat = sanitizeRouteHeatMap(parsed.routeHeat);
+  const cleanThirst = sanitizeNestedNumberMap(parsed.thirst);
 
-  // DATA-01: Verify ALL 20 commodities exist in prices with valid finite stock/price
   const rawPrices = isPlainRecord(parsed.prices) ? parsed.prices : null;
   const pricesComplete =
     rawPrices !== null &&
@@ -215,55 +439,6 @@ export function hydrateSavedState(parsed: GameState): GameState {
     prngState = gen.nextPrng;
   }
 
-  // DATA-01: Deep-sanitize inventory map (reject non-objects, invalid commodity IDs, NaN/<=0 qty)
-  const cleanInventory: GameState['inventory'] = {};
-  if (isPlainRecord(parsed.inventory)) {
-    for (const [cid, slot] of Object.entries(parsed.inventory)) {
-      if (!COMMODITY_MAP[cid] || !isPlainRecord(slot)) continue;
-      const qty = Math.floor(safeNum(slot.qty, 0));
-      if (qty <= 0) continue;
-      cleanInventory[cid] = {
-        qty,
-        avgCost: Math.max(1, Math.round(safeNum(slot.avgCost, COMMODITY_MAP[cid].basePrice))),
-        purity: Math.max(0.5, Math.min(2.0, safeNum(slot.purity, 1))),
-      };
-    }
-  }
-
-  // DATA-01: Deep-sanitize stashHouses map
-  const cleanStashHouses: NonNullable<GameState['stashHouses']> = {};
-  if (isPlainRecord(parsed.stashHouses)) {
-    for (const [shCity, house] of Object.entries(parsed.stashHouses)) {
-      if (!CITY_MAP[shCity] || !isPlainRecord(house)) continue;
-      const level = Math.max(1, Math.min(3, Math.floor(safeNum(house.level, 1))));
-      const items: NonNullable<GameState['stashHouses']>[string]['items'] = {};
-      if (isPlainRecord(house.items)) {
-        for (const [cid, st] of Object.entries(house.items)) {
-          if (!COMMODITY_MAP[cid] || !isPlainRecord(st)) continue;
-          const qty = Math.floor(safeNum(st.qty, 0));
-          if (qty <= 0) continue;
-          items[cid] = {
-            qty,
-            avgCost: Math.max(1, Math.round(safeNum(st.avgCost, COMMODITY_MAP[cid].basePrice))),
-            purity: Math.max(0.5, Math.min(2.0, safeNum(st.purity, 1))),
-            dripEnabled: Boolean(st.dripEnabled),
-          };
-        }
-      }
-      cleanStashHouses[shCity] = {
-        cityId: shCity,
-        level,
-        capacity: Math.max(100, Math.round(safeNum(house.capacity, 350))),
-        dailyUpkeep: Math.max(0, Math.round(safeNum(house.dailyUpkeep, 160))),
-        items,
-        ownerId:
-          typeof house.ownerId === 'string' && house.ownerId.trim()
-            ? house.ownerId.slice(0, 80)
-            : 'player',
-      };
-    }
-  }
-
   const hydratedDay = Math.max(1, Math.floor(safeNum(parsed.day, 1)));
   const councilBase = isPlainRecord(parsed.council)
     ? {
@@ -275,53 +450,10 @@ export function hydrateSavedState(parsed: GameState): GameState {
       }
     : createInitialCouncil();
 
-  // Refresh countdown window so an old wall-clock timestamp never auto-closes the vote immediately on load.
   if (councilBase.electionPending) {
     councilBase.electionDeadlineTs = Date.now() + ELECTION_WINDOW_SECONDS * 1000;
   }
 
-  const safeBank = isPlainRecord(parsed.bank)
-    ? parsed.bank
-    : {
-        checking: 0,
-        offshore: 0,
-        offshoreUnlocked: false,
-        cds: [],
-        bonds: [],
-      };
-  const cleanCds = Array.isArray(safeBank.cds)
-    ? safeBank.cds.filter(
-        (cd) =>
-          isPlainRecord(cd) &&
-          typeof cd.id === 'string' &&
-          typeof cd.principal === 'number' &&
-          Number.isFinite(cd.principal) &&
-          cd.principal > 0
-      )
-    : [];
-  const cleanBonds = Array.isArray(safeBank.bonds)
-    ? safeBank.bonds.filter(
-        (b) =>
-          isPlainRecord(b) &&
-          typeof b.id === 'string' &&
-          typeof b.principal === 'number' &&
-          Number.isFinite(b.principal) &&
-          b.principal > 0
-      )
-    : [];
-  const cleanAssets = normalizeProductionAssets(parsed.assets);
-  const cleanListings = Array.isArray(parsed.wholesaleListings)
-    ? parsed.wholesaleListings.filter(
-        (l) =>
-          isPlainRecord(l) &&
-          typeof l.id === 'string' &&
-          COMMODITY_MAP[l.commodityId] &&
-          CITY_MAP[l.cityId] &&
-          typeof l.qty === 'number' &&
-          Number.isFinite(l.qty) &&
-          l.qty > 0
-      )
-    : [];
   const cleanCityPolicies: Record<string, CartelPricingPolicy> = {};
   if (isPlainRecord(parsed.cityCartelPolicies)) {
     for (const [cid, pol] of Object.entries(parsed.cityCartelPolicies)) {
@@ -330,8 +462,7 @@ export function hydrateSavedState(parsed: GameState): GameState {
       }
     }
   }
-  // Audit Bug #4 Fix: Allow empty rivals[] in Domination mode after eliminating all Dons (Continue Endless)
-  // so dead Dons NEVER resurrect from the grave on page reload!
+
   const hasEliminatedDons = Boolean(
     (isPlainRecord(parsed.warfare) && Number(parsed.warfare.eliminatedCount) > 0) ||
       (isPlainRecord(parsed.syndicateWorld) &&
@@ -340,7 +471,9 @@ export function hydrateSavedState(parsed: GameState): GameState {
   );
   const validRivalsArray =
     Array.isArray(parsed.rivals) &&
-    parsed.rivals.every((r) => isPlainRecord(r) && typeof r.id === 'string' && Number.isFinite(r.netWorth));
+    parsed.rivals.every(
+      (r) => isPlainRecord(r) && typeof r.id === 'string' && Number.isFinite(r.netWorth)
+    );
   const cleanRivals =
     validRivalsArray && (parsed.rivals.length > 0 || hasEliminatedDons)
       ? parsed.rivals
@@ -349,7 +482,7 @@ export function hydrateSavedState(parsed: GameState): GameState {
 
   return {
     ...parsed,
-    day: Math.max(1, Math.floor(safeNum(parsed.day, 1))),
+    day: hydratedDay,
     maxDays,
     durationMode,
     cityId,
@@ -362,45 +495,41 @@ export function hydrateSavedState(parsed: GameState): GameState {
     dirtyCash: Math.max(0, Math.round(safeNum(parsed.dirtyCash, 0))),
     cleanCash: Math.max(0, Math.round(safeNum(parsed.cleanCash, 0))),
     debt: Math.max(0, Math.round(safeNum(parsed.debt, 0))),
-    debtInterestRate: Math.max(0, Math.min(0.25, safeNum(parsed.debtInterestRate, 0.025))),
-    heat: Math.max(0, Math.min(100, safeNum(parsed.heat, 0))),
-    suspicion: Math.max(0, Math.min(100, safeNum(parsed.suspicion, 0))),
+    debtInterestRate: clamp(safeNum(parsed.debtInterestRate, 0.025), 0, 0.25),
+    heat: clamp(safeNum(parsed.heat, 0), 0, 100),
+    suspicion: clamp(safeNum(parsed.suspicion, 0), 0, 100),
     launderedToday: Math.max(0, Math.round(safeNum(parsed.launderedToday, 0))),
     bankDepositedToday: Math.max(0, Math.round(safeNum(parsed.bankDepositedToday, 0))),
     bankWithdrawnToday: Math.max(0, Math.round(safeNum(parsed.bankWithdrawnToday, 0))),
     offshoreWithdrawnToday: Math.max(0, Math.round(safeNum(parsed.offshoreWithdrawnToday, 0))),
-    streetBoughtToday: isPlainRecord(parsed.streetBoughtToday) ? parsed.streetBoughtToday : {},
-    frontLevel: Math.max(0, Math.min(FRONT_UPGRADES.length - 1, Math.floor(safeNum(parsed.frontLevel, 0)))),
-    cargoLevel: Math.max(0, Math.min(CARGO_UPGRADES.length - 1, Math.floor(safeNum(parsed.cargoLevel, 0)))),
+    streetBoughtToday: sanitizeStreetBoughtToday(parsed.streetBoughtToday),
+    frontLevel: clamp(Math.floor(safeNum(parsed.frontLevel, 0)), 0, FRONT_UPGRADES.length - 1),
+    cargoLevel: clamp(Math.floor(safeNum(parsed.cargoLevel, 0)), 0, CARGO_UPGRADES.length - 1),
     hustledToday: Boolean(parsed.hustledToday),
     raidImmunityUntilDay: Math.max(0, Math.floor(safeNum(parsed.raidImmunityUntilDay, 0))),
     policeRaidImmunityUntilDay: Math.max(0, Math.floor(safeNum(parsed.policeRaidImmunityUntilDay, 0))),
-    inventory: cleanInventory,
+    inventory: sanitizeInventoryMap(parsed.inventory),
     saturation: cleanSaturation,
     routeHeat: cleanRouteHeat,
     thirst: cleanThirst,
-    stashHouses: cleanStashHouses,
-    wholesaleListings: cleanListings,
+    stashHouses: sanitizeStashHousesMap(parsed.stashHouses),
+    wholesaleListings: sanitizeWholesaleListings(parsed.wholesaleListings, hydratedDay),
     cartelPolicy:
       parsed.cartelPolicy === 'undercut' || parsed.cartelPolicy === 'squeeze'
         ? parsed.cartelPolicy
         : 'balanced',
     cityCartelPolicies: cleanCityPolicies,
     marketControl: normalizeMarketControl(parsed.marketControl, cleanRivals),
-    precursors: Math.max(0, Math.min(500, Math.floor(safeNum(parsed.precursors, 0)))),
-    bank: {
-      checking: Math.max(0, Math.round(safeNum(safeBank.checking, 0))),
-      offshore: Math.max(0, Math.round(safeNum(safeBank.offshore, 0))),
-      offshoreUnlocked: Boolean(safeBank.offshoreUnlocked),
-      lastOffshoreInterestDay: Math.max(0, Math.floor(safeNum(safeBank.lastOffshoreInterestDay, 0))),
-      cds: cleanCds,
-      bonds: cleanBonds,
-    },
-    assets: cleanAssets,
+    precursors: clamp(Math.floor(safeNum(parsed.precursors, 0)), 0, 500),
+    bank: sanitizeBankState(parsed.bank, hydratedDay),
+    assets: normalizeProductionAssets(parsed.assets),
     activeTrial: sanitizeLegalCase(parsed.activeTrial),
     activeRaid: sanitizeRaidEncounter(parsed.activeRaid),
-    pagerLog: Array.isArray(parsed.pagerLog) ? parsed.pagerLog : [],
-    gang: normalizeGangState(isPlainRecord(parsed.gang) ? parsed.gang : ({} as GameState['gang'])),
+    pagerLog: sanitizePagerLog(parsed.pagerLog),
+    logSeq: Math.max(0, Math.floor(safeNonNeg(parsed.logSeq))),
+    gang: normalizeGangState(
+      isPlainRecord(parsed.gang) ? (parsed.gang as unknown as GameState['gang']) : ({} as GameState['gang'])
+    ),
     rivals: cleanRivals,
     syndicateWorld: normalizeSyndicateWorldState(parsed.syndicateWorld, cleanRivals, diff),
     warfare: normalizeWarfareState(parsed.warfare),
@@ -514,22 +643,26 @@ export function readAutoSave(): SaveEnvelope | null {
   try {
     const raw = storage.getItem(AUTOSAVE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as SaveEnvelope;
-      if (parsed?.magic === SAVE_MAGIC && isPlainRecord(parsed.state)) {
-        const hydrated = hydrateSavedState(parsed.state);
+      const parsed = safeJsonParse(raw);
+      if (isPlainRecord(parsed) && parsed.magic === SAVE_MAGIC && isPlainRecord(parsed.state)) {
+        const hydrated = hydrateSavedState(parsed.state as unknown as GameState);
+        const metaRec = isPlainRecord(parsed.meta) ? parsed.meta : null;
         const hasValidMeta =
-          isPlainRecord(parsed.meta) &&
-          typeof parsed.meta.day === 'number' &&
-          typeof parsed.meta.netWorth === 'number' &&
-          typeof parsed.meta.rank === 'number';
+          metaRec !== null &&
+          typeof metaRec.day === 'number' &&
+          Number.isFinite(metaRec.day) &&
+          typeof metaRec.netWorth === 'number' &&
+          Number.isFinite(metaRec.netWorth) &&
+          typeof metaRec.rank === 'number' &&
+          Number.isFinite(metaRec.rank);
         if (hasValidMeta) {
-          return { ...parsed, state: hydrated };
+          return { ...(parsed as unknown as SaveEnvelope), state: hydrated };
         }
         return buildSaveEnvelope(
           hydrated,
           'autosave',
           'Auto-Save',
-          parsed?.meta?.integrity === 'sandbox'
+          metaRec?.integrity === 'sandbox'
         );
       }
     }
@@ -537,12 +670,14 @@ export function readAutoSave(): SaveEnvelope | null {
     // fall through to legacy save
   }
 
-  // Backward-compatible fallback to legacy black_ledger_v03_save
   try {
     const legacyRaw = storage.getItem(LEGACY_AUTOSAVE_KEY);
     if (legacyRaw) {
-      const legacyState = hydrateSavedState(JSON.parse(legacyRaw) as GameState);
-      return buildSaveEnvelope(legacyState, 'autosave', 'Auto-Save', false);
+      const legacyParsed = safeJsonParse(legacyRaw);
+      if (isPlainRecord(legacyParsed)) {
+        const legacyState = hydrateSavedState(legacyParsed as unknown as GameState);
+        return buildSaveEnvelope(legacyState, 'autosave', 'Auto-Save', false);
+      }
     }
   } catch {
     // ignore corrupted legacy save
@@ -552,36 +687,37 @@ export function readAutoSave(): SaveEnvelope | null {
 }
 
 export function readManualSlots(): (SaveEnvelope | null)[] {
-  const empty: (SaveEnvelope | null)[] = Array.from(
-    { length: MAX_MANUAL_SLOTS },
-    () => null
-  );
+  const empty: (SaveEnvelope | null)[] = Array.from({ length: MAX_MANUAL_SLOTS }, () => null);
   const storage = getStorage();
   if (!storage) return empty;
 
   try {
     const raw = storage.getItem(MANUAL_SLOTS_KEY);
     if (!raw) return empty;
-    const arr = JSON.parse(raw);
+    const arr = safeJsonParse(raw);
     if (!Array.isArray(arr)) return empty;
 
     return empty.map((_, idx) => {
-      const entry = arr[idx];
+      const entry: unknown = arr[idx];
       if (!isPlainRecord(entry) || entry.magic !== SAVE_MAGIC || !isPlainRecord(entry.state)) {
         return null;
       }
+      const metaRec = isPlainRecord(entry.meta) ? entry.meta : null;
       const hasValidMeta =
-        isPlainRecord(entry.meta) &&
-        typeof entry.meta.day === 'number' &&
-        typeof entry.meta.netWorth === 'number' &&
-        typeof entry.meta.rank === 'number';
-      if (hasValidMeta) return entry as SaveEnvelope;
-      const hydrated = hydrateSavedState(entry.state as GameState);
+        metaRec !== null &&
+        typeof metaRec.day === 'number' &&
+        Number.isFinite(metaRec.day) &&
+        typeof metaRec.netWorth === 'number' &&
+        Number.isFinite(metaRec.netWorth) &&
+        typeof metaRec.rank === 'number' &&
+        Number.isFinite(metaRec.rank);
+      if (hasValidMeta) return entry as unknown as SaveEnvelope;
+      const hydrated = hydrateSavedState(entry.state as unknown as GameState);
       return buildSaveEnvelope(
         hydrated,
         `slot-${idx + 1}`,
-        typeof entry.meta?.label === 'string' ? entry.meta.label : `Slot ${idx + 1}`,
-        entry.meta?.integrity === 'sandbox'
+        typeof metaRec?.label === 'string' ? metaRec.label : `Slot ${idx + 1}`,
+        metaRec?.integrity === 'sandbox'
       );
     });
   } catch {
@@ -638,12 +774,7 @@ export function saveToManualSlot(
     };
   }
 
-  const envelope = buildSaveEnvelope(
-    state,
-    `slot-${slotIndex + 1}`,
-    label,
-    sandboxUsed
-  );
+  const envelope = buildSaveEnvelope(state, `slot-${slotIndex + 1}`, label, sandboxUsed);
   const nextSlots = [...slots];
   nextSlots[slotIndex] = envelope;
 
@@ -673,10 +804,7 @@ export function loadFromManualSlot(slotIndex: number): SaveOpResult {
 
   return {
     ok: true,
-    envelope: {
-      ...entry,
-      state: hydrateSavedState(entry.state),
-    },
+    envelope: { ...entry, state: hydrateSavedState(entry.state) },
     slots,
   };
 }
@@ -700,7 +828,7 @@ export function buildExportFilename(meta: SaveMetadata): string {
 }
 
 export function parseAndValidateSaveFile(rawText: string): SaveOpResult {
-  if (!rawText || rawText.length > 2_000_000) {
+  if (!rawText || rawText.length > MAX_IMPORT_BYTES) {
     return {
       ok: false,
       errorAr: 'حجم الملف غير صالح أو فارغ.',
@@ -709,11 +837,8 @@ export function parseAndValidateSaveFile(rawText: string): SaveOpResult {
   }
 
   try {
-    // Security: Strip prototype-pollution keys (__proto__, constructor, prototype) during JSON parse
-    const parsed = JSON.parse(rawText, (key, value) =>
-      key === '__proto__' || key === 'constructor' || key === 'prototype' ? undefined : value
-    );
-    if (!parsed || typeof parsed !== 'object') {
+    const parsed = safeJsonParse(rawText);
+    if (!isPlainRecord(parsed)) {
       return {
         ok: false,
         errorAr: 'ملف الحفظ تالف (صيغة غير صالحة).',
@@ -721,20 +846,21 @@ export function parseAndValidateSaveFile(rawText: string): SaveOpResult {
       };
     }
 
-    // Support both wrapped SaveEnvelope and raw legacy GameState JSON
-    const rawState: GameState | undefined =
-      parsed.magic === SAVE_MAGIC && parsed.state ? parsed.state : parsed.day ? parsed : undefined;
+    const rawStateCandidate: unknown =
+      parsed.magic === SAVE_MAGIC && isPlainRecord(parsed.state)
+        ? parsed.state
+        : parsed.day !== undefined
+        ? parsed
+        : undefined;
 
     if (
-      !rawState ||
-      typeof rawState.day !== 'number' ||
-      !Number.isFinite(rawState.day) ||
-      rawState.day < 1 ||
-      typeof rawState.cityId !== 'string' ||
-      !rawState.bank ||
-      typeof rawState.bank !== 'object' ||
-      !rawState.gang ||
-      typeof rawState.gang !== 'object'
+      !isPlainRecord(rawStateCandidate) ||
+      typeof rawStateCandidate.day !== 'number' ||
+      !Number.isFinite(rawStateCandidate.day) ||
+      rawStateCandidate.day < 1 ||
+      typeof rawStateCandidate.cityId !== 'string' ||
+      !isPlainRecord(rawStateCandidate.bank) ||
+      !isPlainRecord(rawStateCandidate.gang)
     ) {
       return {
         ok: false,
@@ -743,13 +869,16 @@ export function parseAndValidateSaveFile(rawText: string): SaveOpResult {
       };
     }
 
+    const rawState = rawStateCandidate as unknown as GameState;
     const hydrated = hydrateSavedState(rawState);
-    let sandboxUsed = parsed?.meta?.integrity === 'sandbox';
-    if (!sandboxUsed && parsed.magic === SAVE_MAGIC && isPlainRecord(parsed.meta)) {
+    const metaRec = isPlainRecord(parsed.meta) ? parsed.meta : null;
+    let sandboxUsed = metaRec?.integrity === 'sandbox';
+
+    if (!sandboxUsed && parsed.magic === SAVE_MAGIC && metaRec) {
       const claimedIntegrity: RunIntegrity =
-        parsed.meta.integrity === 'ironman'
+        metaRec.integrity === 'ironman'
           ? 'ironman'
-          : parsed.meta.integrity === 'standard'
+          : metaRec.integrity === 'standard'
           ? 'standard'
           : 'sandbox';
       if (typeof parsed.integritySeal === 'string') {
@@ -761,12 +890,12 @@ export function parseAndValidateSaveFile(rawText: string): SaveOpResult {
         sandboxUsed = true;
       }
     } else if (!sandboxUsed && hydrated.difficulty === 'legendary') {
-      // P3-06 Security: Stripping SAVE_MAGIC/meta/integritySeal from a Legendary save can NEVER forge a clean Ironman seal!
       sandboxUsed = true;
     }
+
     const label =
-      typeof parsed?.meta?.label === 'string' && parsed.meta.label.trim()
-        ? parsed.meta.label.trim()
+      typeof metaRec?.label === 'string' && metaRec.label.trim()
+        ? metaRec.label.trim()
         : `Imported D${hydrated.day}`;
 
     const envelope = buildSaveEnvelope(hydrated, 'imported', label, sandboxUsed);
