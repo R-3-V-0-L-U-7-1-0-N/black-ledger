@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   GraduationCap,
+  GripHorizontal,
   Lightbulb,
   LogOut,
   RotateCcw,
@@ -12,6 +13,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Lang } from '../engine/types';
+import { useDraggable } from '../hooks/useDraggable';
 import {
   TutorialChapter,
   TutorialChapterId,
@@ -112,6 +114,10 @@ export const TutorialOverlay: React.FC<Props> = ({
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
     h: typeof window !== 'undefined' ? window.innerHeight : 800,
   });
+  const overlayDrag = useDraggable({
+    enabled: true,
+    resetKey: `${chapter.id}:${phase}:${stepIndex}`,
+  });
 
   // Determine effective highlight target: auto-redirect to required tab or modal opener if not yet open
   const needsTabSwitch = Boolean(
@@ -191,11 +197,17 @@ export const TutorialOverlay: React.FC<Props> = ({
     return (
       <div className="fixed inset-0 z-[65] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
         <div
+          ref={overlayDrag.setTargetRef}
+          style={overlayDrag.dragStyle}
           role="dialog"
           aria-modal="true"
           className="w-full max-w-lg bg-zinc-950 border border-teal-500/50 rounded-2xl shadow-2xl p-5 sm:p-6 space-y-4 text-xs"
         >
-          <div className="flex items-start justify-between gap-3">
+          <div
+            {...overlayDrag.dragHandleProps}
+            title={isAr ? 'اسحب للتحريك' : 'Drag to move (double-click to recenter)'}
+            className="flex items-start justify-between gap-3 md:cursor-grab md:active:cursor-grabbing md:select-none"
+          >
             <div className="flex items-center gap-2.5">
               <div className="w-10 h-10 rounded-xl bg-teal-500/15 border border-teal-500/40 text-teal-300 flex items-center justify-center shrink-0">
                 <GraduationCap className="w-5 h-5" />
@@ -256,11 +268,17 @@ export const TutorialOverlay: React.FC<Props> = ({
     return (
       <div className="fixed inset-0 z-[65] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
         <div
+          ref={overlayDrag.setTargetRef}
+          style={overlayDrag.dragStyle}
           role="dialog"
           aria-modal="true"
           className="w-full max-w-lg bg-zinc-950 border border-emerald-500/50 rounded-2xl shadow-2xl p-5 sm:p-6 space-y-4 text-xs"
         >
-          <div className="flex items-center gap-3">
+          <div
+            {...overlayDrag.dragHandleProps}
+            title={isAr ? 'اسحب للتحريك' : 'Drag to move (double-click to recenter)'}
+            className="flex items-center gap-3 md:cursor-grab md:active:cursor-grabbing md:select-none"
+          >
             <div className="w-11 h-11 rounded-xl bg-emerald-500/20 border border-emerald-500/45 text-emerald-300 flex items-center justify-center shrink-0">
               <Award className="w-6 h-6" />
             </div>
@@ -440,17 +458,25 @@ export const TutorialOverlay: React.FC<Props> = ({
         />
       )}
 
-      {/* Interactive Coachmark Popover Card */}
+      {/* Interactive Coachmark Popover Card (PC Draggable so it never blocks target UI!) */}
       <div
+        ref={overlayDrag.setTargetRef}
         role="dialog"
         aria-label={isAr ? step.titleAr : step.titleEn}
-        style={cardStyle}
+        style={{ ...cardStyle, ...overlayDrag.dragStyle }}
         className="pointer-events-auto z-[63] bg-zinc-950/98 border border-teal-500/60 rounded-2xl shadow-2xl p-3.5 sm:p-4 space-y-2.5 text-xs backdrop-blur-md"
       >
-        <div className="flex items-start justify-between gap-2">
-          <h3 className="font-black text-sm text-teal-200 leading-snug">
-            {isAr ? step.titleAr : step.titleEn}
-          </h3>
+        <div
+          {...overlayDrag.dragHandleProps}
+          title={isAr ? 'اسحب لتحريك الشرح (نقر مزدوج لإعادة الضبط)' : 'Drag to move guide (double-click to reset)'}
+          className="flex items-start justify-between gap-2 md:cursor-grab md:active:cursor-grabbing md:select-none"
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <GripHorizontal className="hidden md:block w-3.5 h-3.5 text-teal-400/70 shrink-0" aria-hidden="true" />
+            <h3 className="font-black text-sm text-teal-200 leading-snug">
+              {isAr ? step.titleAr : step.titleEn}
+            </h3>
+          </div>
           <span className="font-mono text-[10px] font-bold bg-teal-500/15 text-teal-300 border border-teal-500/35 px-2 py-0.5 rounded-md shrink-0">
             {stepIndex + 1} / {chapter.steps.length}
           </span>

@@ -11,6 +11,7 @@ import {
   FlaskConical,
   Globe,
   GraduationCap,
+  GripHorizontal,
   Menu,
   Package,
   RefreshCw,
@@ -44,6 +45,7 @@ import {
 } from '../engine/underworld';
 import { RankEmblem } from './RankEmblem';
 import { formatMoney } from '../utils/format';
+import { useDraggable } from '../hooks/useDraggable';
 import { subscribeNestedBack } from '../utils/nativeBridge';
 
 interface Props {
@@ -152,6 +154,8 @@ export const TopBar: React.FC<Props> = React.memo(({
   const [debtModalOpen, setDebtModalOpen] = useState(false);
   const [customDebtAmt, setCustomDebtAmt] = useState<string>('');
   const [surrenderModalOpen, setSurrenderModalOpen] = useState(false);
+  const debtDrag = useDraggable({ enabled: debtModalOpen, resetKey: debtModalOpen });
+  const surrenderDrag = useDraggable({ enabled: surrenderModalOpen, resetKey: surrenderModalOpen });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [desktopMenuOpen, setDesktopMenuOpen] = useState(false);
   const [confirmRestart, setConfirmRestart] = useState(false);
@@ -1811,11 +1815,18 @@ export const TopBar: React.FC<Props> = React.memo(({
           }}
         >
           <form
+            ref={debtDrag.setTargetRef}
+            style={debtDrag.dragStyle}
             onSubmit={handleConfirmPayDebt}
             className="bg-zinc-950 border-t sm:border border-rose-500/40 rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 pb-safe-modal space-y-4 shadow-2xl text-xs"
           >
-            <div className="flex items-center justify-between">
+            <div
+              {...debtDrag.dragHandleProps}
+              title={isAr ? 'اسحب لتحريك النافذة' : 'Drag to move (double-click to recenter)'}
+              className="flex items-center justify-between md:cursor-grab md:active:cursor-grabbing md:select-none"
+            >
               <div className="flex items-center gap-2">
+                <GripHorizontal className="hidden md:block w-4 h-4 text-zinc-500 shrink-0" aria-hidden="true" />
                 <div className="w-8 h-8 rounded-lg bg-rose-500/20 text-rose-400 flex items-center justify-center">
                   <DollarSign className="w-4 h-4" />
                 </div>
@@ -1979,9 +1990,18 @@ export const TopBar: React.FC<Props> = React.memo(({
             if (e.target === e.currentTarget) setSurrenderModalOpen(false);
           }}
         >
-          <div className="bg-zinc-950 border-t sm:border border-rose-500/50 rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 pb-safe-modal space-y-4 shadow-2xl text-xs">
-            <div className="flex items-center justify-between">
+          <div
+            ref={surrenderDrag.setTargetRef}
+            style={surrenderDrag.dragStyle}
+            className="bg-zinc-950 border-t sm:border border-rose-500/50 rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 pb-safe-modal space-y-4 shadow-2xl text-xs"
+          >
+            <div
+              {...surrenderDrag.dragHandleProps}
+              title={isAr ? 'اسحب لتحريك النافذة' : 'Drag to move (double-click to recenter)'}
+              className="flex items-center justify-between md:cursor-grab md:active:cursor-grabbing md:select-none"
+            >
               <div className="flex items-center gap-2">
+                <GripHorizontal className="hidden md:block w-4 h-4 text-zinc-500 shrink-0" aria-hidden="true" />
                 <div className="w-8 h-8 rounded-lg bg-rose-500/20 text-rose-400 flex items-center justify-center">
                   <Flag className="w-4 h-4" />
                 </div>

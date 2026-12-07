@@ -11,6 +11,7 @@ import {
   Download,
   Factory,
   FlaskConical,
+  GripHorizontal,
   Plane,
   Play,
   RotateCcw,
@@ -30,6 +31,7 @@ import { getPlayerWantedStars } from '../engine/wanted';
 import { normalizeUnderworldRepState } from '../engine/underworld';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { computeOperationalAlerts } from '../engine/alerts';
+import { useDraggable } from '../hooks/useDraggable';
 import { AssetTypeId, DifficultyLevel, GameState, Lang, MapEventKind, MarketItemStatus } from '../engine/types';
 import {
   SandboxAction,
@@ -127,6 +129,7 @@ export const SandboxPanel: React.FC<Props> = ({
   const [actionTrace, setActionTrace] = useState<{ ts: string; kind: string; summary: string }[]>([]);
   const [copyMsg, setCopyMsg] = useState<string>('');
   const copyTimerRef = useRef<number | null>(null);
+  const { setTargetRef, dragHandleProps, dragStyle } = useDraggable({ enabled: isOpen, resetKey: isOpen });
 
   useEffect(() => {
     return () => {
@@ -251,10 +254,11 @@ export const SandboxPanel: React.FC<Props> = ({
             if (e.target === e.currentTarget) setIsOpen(false);
           }}
         >
-          <div className="bg-zinc-950 border-s border-fuchsia-500/40 w-full max-w-xl h-[100dvh] flex flex-col shadow-2xl text-xs pt-safe pb-safe">
+          <div ref={setTargetRef} style={dragStyle} className="bg-zinc-950 border-s md:border border-fuchsia-500/40 md:rounded-2xl w-full max-w-xl h-[100dvh] md:h-[94dvh] md:me-3 flex flex-col shadow-2xl text-xs pt-safe pb-safe overflow-hidden">
             {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 bg-fuchsia-950/30">
+            <div {...dragHandleProps} title="Drag header to move (double-click to recenter)" className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 bg-fuchsia-950/30 md:cursor-grab md:active:cursor-grabbing md:select-none">
               <div className="flex items-center gap-2">
+                <GripHorizontal className="hidden md:block w-4 h-4 text-fuchsia-300/60 shrink-0" aria-hidden="true" />
                 <FlaskConical className="w-5 h-5 text-fuchsia-400" />
                 <div>
                   <div className="font-black text-sm text-fuchsia-300">
@@ -699,7 +703,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <select
                         value={teleportCity}
                         onChange={(e) => setTeleportCity(e.target.value)}
-                        className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-100"
+                        className="flex-1 min-w-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-100"
                       >
                         {CITIES.map((c) => (
                           <option key={c.id} value={c.id}>
@@ -1083,7 +1087,7 @@ export const SandboxPanel: React.FC<Props> = ({
                       <select
                         value={assetType}
                         onChange={(e) => setAssetType(e.target.value as AssetTypeId)}
-                        className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-100"
+                        className="flex-1 min-w-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-100"
                       >
                         {ASSET_BLUEPRINTS.map((bp) => (
                           <option key={bp.id} value={bp.id}>

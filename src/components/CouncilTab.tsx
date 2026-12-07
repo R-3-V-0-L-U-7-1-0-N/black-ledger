@@ -781,16 +781,16 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                 </div>
               </button>
 
-              <div className="bg-zinc-900/70 border border-white/[0.07] rounded-xl p-3 space-y-2">
+              <div className="bg-zinc-900/70 border border-white/[0.07] rounded-xl p-3 space-y-2 min-w-0 overflow-hidden">
                 <div className="font-bold text-rose-400 flex items-center gap-1">
                   <Siren className="w-3.5 h-3.5" />
                   {isAr ? '4. بلاغ FBI ضد منافس ($10,000)' : '4. FBI Tip-Off Strike ($10,000)'}
                 </div>
-                <div className="flex gap-1.5">
+                <div className="flex flex-col sm:flex-row gap-1.5 min-w-0">
                   <select
                     value={effectiveTargetId}
                     onChange={(e) => setTargetId(e.target.value)}
-                    className="flex-1 min-h-[40px] sm:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1 text-zinc-100 text-base sm:text-xs"
+                    className="w-full sm:flex-1 min-w-0 min-h-[40px] sm:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1 text-zinc-100 text-base sm:text-xs"
                   >
                     {state.rivals.map((r) => (
                       <option key={r.id} value={r.id}>
@@ -799,9 +799,10 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                     ))}
                   </select>
                   <button
+                    type="button"
                     disabled={isBlocked || !isGodfather || cooldownLeft > 0 || totalWithChecking < 10000 || !effectiveTargetId}
                     onClick={() => onDecree('fbi_tipoff', effectiveTargetId)}
-                    className="bg-rose-600 hover:bg-rose-500 disabled:opacity-35 text-white px-3 py-1 rounded-lg font-bold cursor-pointer"
+                    className="w-full sm:w-auto shrink-0 min-h-[40px] sm:min-h-[32px] bg-rose-600 hover:bg-rose-500 disabled:opacity-35 text-white px-3 py-1 rounded-lg font-bold cursor-pointer"
                   >
                     {isAr ? 'اضرب' : 'Strike'}
                   </button>
@@ -828,36 +829,38 @@ export const CouncilTab: React.FC<Props> = React.memo(({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {/* 5. Market Embargo */}
-                  <div className="bg-zinc-900/70 border border-white/[0.07] rounded-xl p-3 space-y-2">
+                  <div className="bg-zinc-900/70 border border-white/[0.07] rounded-xl p-3 space-y-2 min-w-0 overflow-hidden">
                     <div className="font-bold text-amber-300 text-xs">
                       {isAr ? '5. حظر سوق (Embargo • $12,000)' : '5. Market Embargo ($12,000)'}
                     </div>
                     <div className="text-[10px] text-zinc-400">
                       {isAr ? '-55% معروض منافس • +22% سعر • +20 عطش (6 أيام • -12 شرعية)' : '-55% stock • +22% price • +20 Thirst (6d • -12 Legitimacy)'}
                     </div>
-                    <div className="flex gap-1.5">
-                      <select
-                        value={decreeCityId}
-                        onChange={(e) => setDecreeCityId(e.target.value)}
-                        className="flex-1 min-h-[40px] sm:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100 text-base sm:text-xs"
-                      >
-                        {CITIES.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {isAr ? c.nameAr : c.nameEn}
-                          </option>
-                        ))}
-                      </select>
-                      <select
-                        value={decreeCommId}
-                        onChange={(e) => setDecreeCommId(e.target.value)}
-                        className="flex-1 min-h-[40px] sm:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100 text-base sm:text-xs"
-                      >
-                        {COMMODITIES.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {isAr ? c.nameAr : c.nameEn}
-                          </option>
-                        ))}
-                      </select>
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 min-w-0">
+                        <select
+                          value={decreeCityId}
+                          onChange={(e) => setDecreeCityId(e.target.value)}
+                          className="w-full min-w-0 min-h-[40px] sm:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100 text-base sm:text-xs"
+                        >
+                          {CITIES.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {isAr ? c.nameAr : c.nameEn}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={decreeCommId}
+                          onChange={(e) => setDecreeCommId(e.target.value)}
+                          className="w-full min-w-0 min-h-[40px] sm:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100 text-base sm:text-xs"
+                        >
+                          {COMMODITIES.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {isAr ? c.nameAr : c.nameEn}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                       <button
                         type="button"
                         disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalWithChecking < 12000}
@@ -867,7 +870,7 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                             commodityId: decreeCommId,
                           })
                         }
-                        className="bg-amber-600 hover:bg-amber-500 disabled:opacity-35 text-white px-2.5 py-1 rounded-lg font-bold text-[10px] cursor-pointer"
+                        className="w-full min-h-[40px] sm:min-h-[32px] bg-amber-600 hover:bg-amber-500 disabled:opacity-35 text-white px-3 py-1 rounded-lg font-bold text-xs cursor-pointer"
                       >
                         {isAr ? 'حظر' : 'Enact'}
                       </button>
@@ -875,18 +878,18 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                   </div>
 
                   {/* 6. Cartel Price Floor */}
-                  <div className="bg-zinc-900/70 border border-white/[0.07] rounded-xl p-3 space-y-2">
+                  <div className="bg-zinc-900/70 border border-white/[0.07] rounded-xl p-3 space-y-2 min-w-0 overflow-hidden">
                     <div className="font-bold text-emerald-300 text-xs">
                       {isAr ? '6. تثبيت سعر الفئة ($10,000)' : '6. Cartel Price Floor ($10,000)'}
                     </div>
                     <div className="text-[10px] text-zinc-400">
                       {isAr ? '+15% سعر في الفاخرة والمواني لمدة 6 أيام (+6 شرعية)' : '+15% price in Luxury/Hubs for 6d (+6 Legitimacy)'}
                     </div>
-                    <div className="flex gap-1.5">
+                    <div className="flex flex-col sm:flex-row gap-1.5 min-w-0">
                       <select
                         value={decreeCategory}
                         onChange={(e) => setDecreeCategory(e.target.value as CommodityCategory)}
-                        className="flex-1 min-h-[40px] sm:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100 text-base sm:text-xs"
+                        className="w-full sm:flex-1 min-w-0 min-h-[40px] sm:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100 text-base sm:text-xs"
                       >
                         <option value="cannabis">{isAr ? 'القنب' : 'Cannabis'}</option>
                         <option value="pharma">{isAr ? 'الأدوية' : 'Pharma'}</option>
@@ -898,7 +901,7 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                         type="button"
                         disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalWithChecking < 10000}
                         onClick={() => onExpandedDecree('price_floor', { category: decreeCategory })}
-                        className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white px-2.5 py-1 rounded-lg font-bold text-[10px] cursor-pointer"
+                        className="w-full sm:w-auto shrink-0 min-h-[40px] sm:min-h-[32px] bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white px-3 py-1 rounded-lg font-bold text-xs cursor-pointer"
                       >
                         {isAr ? 'تثبيت' : 'Enact'}
                       </button>
@@ -923,18 +926,18 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                   </button>
 
                   {/* 8. Syndicate Customs Corridor */}
-                  <div className="bg-zinc-900/70 border border-white/[0.07] rounded-xl p-3 space-y-2">
+                  <div className="bg-zinc-900/70 border border-white/[0.07] rounded-xl p-3 space-y-2 min-w-0 overflow-hidden">
                     <div className="font-bold text-sky-300 text-xs">
                       {isAr ? '8. فتح ممر جمركي ($14,000)' : '8. Customs Corridor ($14,000)'}
                     </div>
                     <div className="text-[10px] text-zinc-400">
                       {isAr ? '-30% خطر جمارك و-20% رشوة لمدة 5 أيام (+8 شرعية)' : '-30% customs risk & -20% bribe for 5d (+8 Legitimacy)'}
                     </div>
-                    <div className="flex gap-1.5">
+                    <div className="flex flex-col sm:flex-row gap-1.5 min-w-0">
                       <select
                         value={decreeCityId}
                         onChange={(e) => setDecreeCityId(e.target.value)}
-                        className="flex-1 min-h-[40px] sm:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100 text-base sm:text-xs"
+                        className="w-full sm:flex-1 min-w-0 min-h-[40px] sm:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100 text-base sm:text-xs"
                       >
                         {CITIES.map((c) => (
                           <option key={c.id} value={c.id}>
@@ -946,7 +949,7 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                         type="button"
                         disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalWithChecking < 14000}
                         onClick={() => onExpandedDecree('customs_corridor', { cityId: decreeCityId })}
-                        className="bg-sky-600 hover:bg-sky-500 disabled:opacity-35 text-white px-2.5 py-1 rounded-lg font-bold text-[10px] cursor-pointer"
+                        className="w-full sm:w-auto shrink-0 min-h-[40px] sm:min-h-[32px] bg-sky-600 hover:bg-sky-500 disabled:opacity-35 text-white px-3 py-1 rounded-lg font-bold text-xs cursor-pointer"
                       >
                         {isAr ? 'فتح' : 'Open'}
                       </button>
@@ -972,18 +975,18 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                         </div>
                       </button>
 
-                      <div className="bg-rose-950/30 border border-rose-500/35 rounded-xl p-3 space-y-2">
+                      <div className="bg-rose-950/30 border border-rose-500/35 rounded-xl p-3 space-y-2 min-w-0 overflow-hidden">
                         <div className="font-bold text-rose-300 text-xs">
                           {isAr ? '10. عقوبة مجلس ورفع حماية ($12,000)' : '10. Commission Sanction ($12,000)'}
                         </div>
                         <div className="text-[10px] text-zinc-300">
                           {isAr ? 'تمسح عروضه وتمنحك Casus Belli شريف 10 أيام (-18 شرعية)' : 'Wipes listings & grants 10d Casus Belli (-18 Legitimacy)'}
                         </div>
-                        <div className="flex gap-1.5">
+                        <div className="flex flex-col sm:flex-row gap-1.5 min-w-0">
                           <select
                             value={effectiveTargetId}
                             onChange={(e) => setTargetId(e.target.value)}
-                            className="flex-1 min-h-[40px] sm:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100 text-base sm:text-xs"
+                            className="w-full sm:flex-1 min-w-0 min-h-[40px] sm:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100 text-base sm:text-xs"
                           >
                             {state.rivals.map((r) => (
                               <option key={r.id} value={r.id}>
@@ -995,7 +998,7 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                             type="button"
                             disabled={isBlocked || !isGodfather || cooldownLeft > 0 || atDecreeCap || totalWithChecking < 12000 || !effectiveTargetId}
                             onClick={() => onExpandedDecree('council_sanction', { targetRivalId: effectiveTargetId })}
-                            className="bg-rose-600 hover:bg-rose-500 disabled:opacity-35 text-white px-2.5 py-1 rounded-lg font-bold text-[10px] cursor-pointer"
+                            className="w-full sm:w-auto shrink-0 min-h-[40px] sm:min-h-[32px] bg-rose-600 hover:bg-rose-500 disabled:opacity-35 text-white px-3 py-1 rounded-lg font-bold text-xs cursor-pointer"
                           >
                             {isAr ? 'معاقبة' : 'Sanction'}
                           </button>

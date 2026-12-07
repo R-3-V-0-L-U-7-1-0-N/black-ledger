@@ -6,6 +6,7 @@ import {
   DollarSign,
   Factory,
   Flame,
+  GripHorizontal,
   ShoppingBag,
   Swords,
   X,
@@ -17,6 +18,7 @@ import {
   getAlertToastDurationMs,
 } from '../engine/alerts';
 import { Lang } from '../engine/types';
+import { useDraggable } from '../hooks/useDraggable';
 
 export interface ActiveAlertToast {
   toastKey: string;
@@ -98,6 +100,135 @@ function priorityMeta(alert: OperationalAlert, isAr: boolean) {
   };
 }
 
+interface ToastCardProps {
+  toastKey: string;
+  alert: OperationalAlert;
+  idx: number;
+  totalCount: number;
+  isAr: boolean;
+  onNavigate: (route: AlertTargetRoute) => void;
+  onDismiss: (toastKey: string) => void;
+  onMuteAll: () => void;
+}
+
+const DraggableAlertToastCard: React.FC<ToastCardProps> = ({
+  toastKey,
+  alert,
+  idx,
+  totalCount,
+  isAr,
+  onNavigate,
+  onDismiss,
+  onMuteAll,
+}) => {
+  const meta = priorityMeta(alert, isAr);
+  const durMs = getAlertToastDurationMs(meta.priority);
+  const { setTargetRef, dragHandleProps, dragStyle, isDragging, hasMoved } = useDraggable({
+    enabled: true,
+    resetKey: toastKey,
+  });
+
+  return (
+    <div
+      ref={setTargetRef}
+      style={dragStyle}
+      className={`${idx > 0 ? 'hidden lg:flex' : 'flex'} flex-col relative overflow-hidden ${
+        isDragging || hasMoved ? '' : 'bl-slide-up'
+      } pointer-events-auto w-full max-w-sm rounded-2xl border backdrop-blur-xl ${meta.cardCls}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`absolute inset-y-0 start-0 w-1 ${meta.stripeCls}`}
+      />
+
+      <div
+        {...dragHandleProps}
+        title={isAr ? 'اسحب لتحريك الإشعار (نقر مزدوج لإعادة الضبط)' : 'Drag to move (double-click to reset)'}
+        className="hidden md:flex items-center justify-center gap-1.5 py-1 bg-black/30 border-b border-white/[0.08] text-[10px] font-mono text-white/60 hover:text-white/95 cursor-grab active:cursor-grabbing select-none"
+      >
+        <GripHorizontal className="w-3.5 h-3.5" />
+        <span>{isAr ? 'اسحب للتحريك' : 'Drag to move'}</span>
+      </div>
+
+      <div className="ps-4 pe-3 py-3 flex items-start gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate(alert.route);
+            onDismiss(toastKey);
+          }}
+          className="flex items-start gap-3 text-start min-w-0 flex-1 cursor-pointer group active:scale-[0.99] transition-transform"
+        >
+          <div
+            className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${meta.iconCls}`}
+          >
+            {meta.priority === 'critical' || meta.priority === 'high' ? (
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+            ) : (
+              categoryIcon(alert.category)
+            )}
+          </div>
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span
+                className={`text-[10px] font-mono font-black px-1.5 py-0.5 rounded border leading-none ${meta.badgeCls}`}
+              >
+                {meta.badge}
+              </span>
+              {idx === 0 && totalCount > 1 && (
+                <span className="lg:hidden text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-black/35 text-zinc-200 border border-white/15">
+                  +{totalCount - 1}
+                </span>
+              )}
+            </div>
+            <div className="font-black text-xs sm:text-[13px] leading-snug">
+              {isAr ? alert.titleAr : alert.titleEn}
+            </div>
+            <div className="text-[11px] opacity-90 leading-snug line-clamp-2">
+              {isAr ? alert.detailAr : alert.detailEn}
+            </div>
+            {(alert.actionAr || alert.actionEn) && (
+              <div className="inline-flex items-center gap-1 text-[11px] font-bold underline decoration-white/40 underline-offset-2 pt-0.5 opacity-95 group-hover:opacity-100">
+                <span>{isAr ? alert.actionAr : alert.actionEn}</span>
+              </div>
+            )}
+          </div>
+        </button>
+
+        <div className="flex flex-col items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            aria-label={isAr ? 'إغلاق الإشعار' : 'Dismiss alert'}
+            onClick={() => onDismiss(toastKey)}
+            className="w-9 h-9 rounded-xl bg-black/30 hover:bg-black/50 active:scale-95 flex items-center justify-center cursor-pointer transition"
+          >
+            <X className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            title={isAr ? 'كتم الإشعارات المنبثقة' : 'Mute live popups'}
+            aria-label={isAr ? 'كتم الإشعارات المنبثقة' : 'Mute live popups'}
+            onClick={onMuteAll}
+            className="w-9 h-9 rounded-xl bg-black/20 hover:bg-black/45 active:scale-95 flex items-center justify-center opacity-75 hover:opacity-100 cursor-pointer transition"
+          >
+            <Bell className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      <div
+        aria-hidden="true"
+        className="absolute bottom-0 inset-x-0 h-[2px] bg-white/[0.06]"
+      >
+        <div
+          className={`h-full bl-toast-drain ${meta.barCls}`}
+          style={{ animationDuration: `${durMs}ms` }}
+        />
+      </div>
+    </div>
+  );
+};
+
 export const AlertToastStack: React.FC<Props> = React.memo(({
   toasts,
   lang,
@@ -118,100 +249,19 @@ export const AlertToastStack: React.FC<Props> = React.memo(({
         offsetForMilestone ? 'top-44 lg:top-44' : 'top-[126px] lg:top-28'
       } inset-x-3 lg:inset-x-auto lg:end-5 z-[72] flex flex-col gap-2.5 items-center lg:items-end pointer-events-none`}
     >
-      {toasts.slice(0, 2).map(({ toastKey, alert }, idx) => {
-        const meta = priorityMeta(alert, isAr);
-        const durMs = getAlertToastDurationMs(meta.priority);
-
-        return (
-          <div
-            key={toastKey}
-            className={`${
-              idx > 0 ? 'hidden lg:flex' : 'flex'
-            } relative overflow-hidden bl-slide-up pointer-events-auto w-full max-w-sm rounded-2xl border backdrop-blur-xl ps-4 pe-3 py-3 items-start gap-3 ${meta.cardCls}`}
-          >
-            {/* Semantic vertical priority stripe */}
-            <span
-              aria-hidden="true"
-              className={`absolute inset-y-0 start-0 w-1 ${meta.stripeCls}`}
-            />
-
-            <button
-              type="button"
-              onClick={() => {
-                onNavigate(alert.route);
-                onDismiss(toastKey);
-              }}
-              className="flex items-start gap-3 text-start min-w-0 flex-1 cursor-pointer group active:scale-[0.99] transition-transform"
-            >
-              <div
-                className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${meta.iconCls}`}
-              >
-                {meta.priority === 'critical' || meta.priority === 'high' ? (
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                ) : (
-                  categoryIcon(alert.category)
-                )}
-              </div>
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span
-                    className={`text-[10px] font-mono font-black px-1.5 py-0.5 rounded border leading-none ${meta.badgeCls}`}
-                  >
-                    {meta.badge}
-                  </span>
-                  {idx === 0 && toasts.length > 1 && (
-                    <span className="lg:hidden text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-black/35 text-zinc-200 border border-white/15">
-                      +{toasts.length - 1}
-                    </span>
-                  )}
-                </div>
-                <div className="font-black text-xs sm:text-[13px] leading-snug">
-                  {isAr ? alert.titleAr : alert.titleEn}
-                </div>
-                <div className="text-[11px] opacity-90 leading-snug line-clamp-2">
-                  {isAr ? alert.detailAr : alert.detailEn}
-                </div>
-                {(alert.actionAr || alert.actionEn) && (
-                  <div className="inline-flex items-center gap-1 text-[11px] font-bold underline decoration-white/40 underline-offset-2 pt-0.5 opacity-95 group-hover:opacity-100">
-                    <span>{isAr ? alert.actionAr : alert.actionEn}</span>
-                  </div>
-                )}
-              </div>
-            </button>
-
-            <div className="flex flex-col items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                aria-label={isAr ? 'إغلاق الإشعار' : 'Dismiss alert'}
-                onClick={() => onDismiss(toastKey)}
-                className="w-9 h-9 rounded-xl bg-black/30 hover:bg-black/50 active:scale-95 flex items-center justify-center cursor-pointer transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                title={isAr ? 'كتم الإشعارات المنبثقة' : 'Mute live popups'}
-                aria-label={isAr ? 'كتم الإشعارات المنبثقة' : 'Mute live popups'}
-                onClick={onMuteAll}
-                className="w-9 h-9 rounded-xl bg-black/20 hover:bg-black/45 active:scale-95 flex items-center justify-center opacity-75 hover:opacity-100 cursor-pointer transition"
-              >
-                <Bell className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* Subtle countdown drain bar */}
-            <div
-              aria-hidden="true"
-              className="absolute bottom-0 inset-x-0 h-[2px] bg-white/[0.06]"
-            >
-              <div
-                className={`h-full bl-toast-drain ${meta.barCls}`}
-                style={{ animationDuration: `${durMs}ms` }}
-              />
-            </div>
-          </div>
-        );
-      })}
+      {toasts.slice(0, 2).map(({ toastKey, alert }, idx) => (
+        <DraggableAlertToastCard
+          key={toastKey}
+          toastKey={toastKey}
+          alert={alert}
+          idx={idx}
+          totalCount={toasts.length}
+          isAr={isAr}
+          onNavigate={onNavigate}
+          onDismiss={onDismiss}
+          onMuteAll={onMuteAll}
+        />
+      ))}
     </div>
   );
 });

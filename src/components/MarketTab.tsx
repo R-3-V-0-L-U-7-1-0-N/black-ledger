@@ -593,7 +593,7 @@ export const MarketTab: React.FC<Props> = React.memo(({
         <div data-tour="market-street-panel" className="space-y-3">
           {/* Filters, View Switcher (Classic | Matrix) & Trade Quantity Bar */}
           <div className="flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-2 bg-zinc-950/90 border border-white/[0.08] p-2.5 md:p-3 rounded-2xl">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar md:flex-wrap pb-0.5 md:pb-0">
+            <div className="flex items-center gap-1.5 overflow-x-auto bl-pill-rail md:flex-wrap pb-3 md:pb-0">
               {CATEGORIES.map((cat) => (
                 <button
                   key={cat.id}

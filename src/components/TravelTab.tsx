@@ -246,56 +246,12 @@ export const TravelTab: React.FC<Props> = React.memo(({
             </label>
           </div>
 
-          {/* Live Global Map Events Ticker Inside Hero */}
-          {activeEvents.length > 0 && (
-            <div className="pt-3 border-t border-white/[0.06] space-y-2">
-              <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider font-bold text-amber-300">
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {isAr
-                    ? `أحداث الخريطة العالمية النشطة (${activeEvents.length})`
-                    : `Active Global Map Events (${activeEvents.length})`}
-                </span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                {activeEvents.map((ev) => {
-                  const daysLeft = Math.max(1, ev.expiresDay - state.day);
-                  const isDanger = ev.kind === 'dea_crackdown';
-                  return (
-                    <div
-                      key={ev.id}
-                      className={`rounded-xl border px-3 py-2 space-y-0.5 ${
-                        isDanger
-                          ? 'bg-rose-950/35 border-rose-500/40'
-                          : 'bg-black/40 border-white/[0.07]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className={`font-bold truncate ${
-                            isDanger ? 'text-rose-300' : 'text-amber-300'
-                          }`}
-                        >
-                          {isAr ? ev.titleAr : ev.titleEn}
-                        </span>
-                        <span className="font-mono text-[10px] text-zinc-400 shrink-0">
-                          {daysLeft}d
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-zinc-300 leading-snug">
-                        {isAr ? ev.effectAr : ev.effectEn}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+
         </div>
       </div>
 
       {/* 6-Category Region Filter Pills */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+      <div className="flex items-center gap-1.5 overflow-x-auto bl-pill-rail pb-3 md:pb-1">
         <button
           type="button"
           onClick={() => setGroupFilter('all')}

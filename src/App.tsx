@@ -1,17 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp,
-  Crown,
   ShieldAlert,
-  ShieldCheck,
-  Skull,
-  Star,
   Wifi,
-  X,
-  Zap,
 } from 'lucide-react';
 import { AlertToastStack } from './components/AlertToastStack';
 import { GameOverModal, NewGameConfirmModal } from './components/GameOverModal';
+import { GlobalNewsCard } from './components/GlobalNewsCard';
+import { TacticalMilestoneBanner } from './components/TacticalMilestoneBanner';
 import { MarketTab } from './components/MarketTab';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { NAV_TABS, TabId } from './components/navTabs';
@@ -839,6 +835,16 @@ export default function App() {
             />
           )}
 
+          {/* Independent Global World News Card (Separate Entity Across All Tabs) */}
+          {!state.gameOver && (
+            <GlobalNewsCard
+              mapEvents={state.mapEvents}
+              day={state.day}
+              currentCityId={state.cityId}
+              lang={lang}
+            />
+          )}
+
           {/* Desktop Top Tab Bar */}
           <div
             ref={desktopTabsRef}
@@ -1323,65 +1329,13 @@ export default function App() {
         />
       )}
 
-      {tacticalToast && !state.gameOver && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed top-[126px] lg:top-24 inset-x-3 lg:inset-x-auto lg:end-5 z-[75] flex justify-center lg:justify-end pointer-events-none"
-        >
-          <div
-            className={`bl-slide-up pointer-events-auto max-w-sm w-full lg:w-auto rounded-2xl border backdrop-blur-xl px-3.5 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.7)] flex items-center gap-3 ${
-              tacticalToast.tone === 'rose'
-                ? 'bg-rose-950/90 border-rose-500/50 text-rose-100'
-                : tacticalToast.tone === 'emerald'
-                ? 'bg-emerald-950/90 border-emerald-500/50 text-emerald-100'
-                : tacticalToast.tone === 'fuchsia'
-                ? 'bg-fuchsia-950/90 border-fuchsia-500/50 text-fuchsia-100'
-                : 'bg-amber-950/90 border-amber-500/50 text-amber-100'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                if (tacticalToast.targetTab) {
-                  handleSelectTab(tacticalToast.targetTab, true);
-                }
-                dismissTacticalToast();
-              }}
-              className="flex items-center gap-2.5 text-start min-w-0 flex-1 cursor-pointer"
-            >
-              <div className="w-8 h-8 rounded-xl bg-black/35 border border-white/15 flex items-center justify-center shrink-0">
-                {tacticalToast.icon === 'star' ? (
-                  <Star className="w-4 h-4 fill-current" />
-                ) : tacticalToast.icon === 'skull' ? (
-                  <Skull className="w-4 h-4" />
-                ) : tacticalToast.icon === 'shield' ? (
-                  <ShieldCheck className="w-4 h-4" />
-                ) : tacticalToast.icon === 'zap' ? (
-                  <Zap className="w-4 h-4" />
-                ) : (
-                  <Crown className="w-4 h-4" />
-                )}
-              </div>
-              <div className="min-w-0">
-                <div className="font-black text-xs leading-snug truncate">
-                  {isAr ? tacticalToast.titleAr : tacticalToast.titleEn}
-                </div>
-                <div className="text-[10px] opacity-80 truncate">
-                  {isAr ? tacticalToast.subAr : tacticalToast.subEn}
-                </div>
-              </div>
-            </button>
-            <button
-              type="button"
-              aria-label={isAr ? 'إغلاق الإشعار' : 'Dismiss notification'}
-              onClick={dismissTacticalToast}
-              className="w-6 h-6 rounded-lg bg-black/25 hover:bg-black/45 flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
+      {!state.gameOver && (
+        <TacticalMilestoneBanner
+          toast={tacticalToast}
+          lang={lang}
+          onNavigateTab={(targetTab) => handleSelectTab(targetTab, true)}
+          onDismiss={dismissTacticalToast}
+        />
       )}
 
       {exitPromptVisible && (

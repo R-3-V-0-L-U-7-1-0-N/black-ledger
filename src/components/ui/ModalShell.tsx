@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef } from 'react';
+import { GripHorizontal, X } from 'lucide-react';
+import { useDraggable } from '../../hooks/useDraggable';
 import { subscribeNestedBack } from '../../utils/nativeBridge';
 
 export type ModalTone = 'gold' | 'crimson' | 'emerald' | 'slate' | 'fuchsia' | 'steel';
@@ -100,6 +101,18 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   children,
 }) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const { setTargetRef, dragHandleProps, dragStyle, isDragging, hasMoved } = useDraggable({
+    enabled: open,
+    resetKey: open,
+  });
+
+  const assignPanelRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      panelRef.current = node;
+      setTargetRef(node);
+    },
+    [setTargetRef]
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -181,7 +194,11 @@ export const ModalShell: React.FC<ModalShellProps> = ({
         </div>
       )}
 
-      <div className="relative z-10 flex items-start justify-between gap-3.5 px-5 py-4 border-b border-white/[0.08] shrink-0">
+      <div
+        {...dragHandleProps}
+        title="Drag header to move (double-click to recenter)"
+        className="relative z-10 flex items-start justify-between gap-3.5 px-5 py-4 border-b border-white/[0.08] shrink-0 md:cursor-grab md:active:cursor-grabbing md:select-none"
+      >
         <div className="flex items-start gap-3.5 min-w-0">
           {icon && (
             <div
@@ -209,6 +226,13 @@ export const ModalShell: React.FC<ModalShellProps> = ({
           </div>
         </div>
 
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span
+            aria-hidden="true"
+            className="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-lg text-zinc-500 hover:text-zinc-300 transition"
+          >
+            <GripHorizontal className="w-4 h-4" />
+          </span>
         {dismissible && onClose && (
           <button
             type="button"
@@ -219,6 +243,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
             <X className="w-4 h-4" />
           </button>
         )}
+        </div>
       </div>
 
       {headerExtra && (
@@ -247,10 +272,11 @@ export const ModalShell: React.FC<ModalShellProps> = ({
     </>
   );
 
+  const animCls = isDragging || hasMoved ? '' : isSheet ? 'bl-sheet-in' : 'bl-modal-in';
   const panelClasses = `relative w-full ${SIZE_CLASSES[size]} max-h-[88dvh] sm:max-h-[90dvh] bl-modal-elev ${
     isSheet
-      ? `border-t sm:border ${t.border} rounded-t-3xl sm:rounded-2xl bl-sheet-in`
-      : `border ${t.border} rounded-2xl bl-modal-in`
+      ? `border-t sm:border ${t.border} rounded-t-3xl sm:rounded-2xl ${animCls}`
+      : `border ${t.border} rounded-2xl ${animCls}`
   } flex flex-col overflow-hidden text-xs`;
 
   return (
@@ -265,7 +291,8 @@ export const ModalShell: React.FC<ModalShellProps> = ({
       }}
     >
       <div
-        ref={panelRef}
+        ref={assignPanelRef}
+        style={dragStyle}
         role="dialog"
         aria-modal="true"
         aria-label={title}

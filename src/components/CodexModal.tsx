@@ -5,6 +5,7 @@ import {
   Calculator,
   ChevronLeft,
   ChevronRight,
+  GripHorizontal,
   Lightbulb,
   Search,
   Table2,
@@ -63,6 +64,7 @@ import {
 } from '../engine/underworld';
 import { RankEmblem } from './RankEmblem';
 import { CartelPricingPolicy, Lang, LawPerkId } from '../engine/types';
+import { useDraggable } from '../hooks/useDraggable';
 
 interface Props {
   open: boolean;
@@ -1605,6 +1607,7 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
 export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
   const [pageIdx, setPageIdx] = useState(0);
   const [search, setSearch] = useState('');
+  const { setTargetRef, dragHandleProps, dragStyle, isDragging, hasMoved } = useDraggable({ enabled: open, resetKey: open });
   const [mobileChaptersOpen, setMobileChaptersOpen] = useState(false);
   const contentRef = useRef<HTMLDivElement | null>(null);
 
@@ -1659,10 +1662,11 @@ export const CodexModal: React.FC<Props> = ({ open, lang, onClose }) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bl-slide-up bg-zinc-950 md:border border-white/[0.1] rounded-none md:rounded-2xl max-w-6xl w-full h-[100dvh] md:h-[90vh] flex flex-col overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.85)] pt-safe pb-safe">
+      <div ref={setTargetRef} style={dragStyle} className={`${isDragging || hasMoved ? "" : "bl-slide-up"} bg-zinc-950 md:border border-white/[0.1] rounded-none md:rounded-2xl max-w-6xl w-full h-[100dvh] md:h-[90vh] flex flex-col overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.85)] pt-safe pb-safe`}>
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 md:gap-3 px-3.5 md:px-5 py-3 md:py-3.5 border-b border-zinc-800 bg-zinc-900/90 shrink-0">
+        <div {...dragHandleProps} title="Drag header to move (double-click to recenter)" className="flex flex-wrap items-center justify-between gap-2.5 md:gap-3 px-3.5 md:px-5 py-3 md:py-3.5 border-b border-zinc-800 bg-zinc-900/90 shrink-0 md:cursor-grab md:active:cursor-grabbing md:select-none">
           <div className="flex items-center gap-2.5">
+            <GripHorizontal className="hidden md:block w-4 h-4 text-zinc-500 shrink-0" aria-hidden="true" />
             <div className="p-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30">
               <BookOpen className="w-5 h-5 text-emerald-400" />
             </div>

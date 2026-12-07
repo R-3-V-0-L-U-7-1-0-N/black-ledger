@@ -302,7 +302,7 @@ export const TrialModal: React.FC<Props> = ({ state, lang, onChoice }) => {
                 <select
                   value={effectiveFlipTarget}
                   onChange={(e) => setFlipTarget(e.target.value)}
-                  className="flex-1 min-h-[44px] sm:min-h-[38px] bg-zinc-950 border border-white/[0.14] rounded-xl px-3 py-2 text-base sm:text-sm text-zinc-100"
+                  className="w-full sm:flex-1 min-w-0 min-h-[44px] sm:min-h-[38px] bg-zinc-950 border border-white/[0.14] rounded-xl px-3 py-2 text-base sm:text-sm text-zinc-100"
                 >
                   {state.rivals.map((r) => (
                     <option key={r.id} value={r.id}>

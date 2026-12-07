@@ -828,7 +828,7 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
               <select
                 value={cdTerm}
                 onChange={(e) => setCdTerm(Number(e.target.value))}
-                className="flex-1 min-h-[44px] md:min-h-[36px] bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-2 md:py-1.5 text-base md:text-xs text-zinc-100"
+                className="w-full sm:flex-1 min-w-0 min-h-[44px] md:min-h-[36px] bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-2 md:py-1.5 text-base md:text-xs text-zinc-100"
               >
                 {CD_OPTIONS.map((opt) => (
                   <option key={opt.termDays} value={opt.termDays}>

@@ -14,6 +14,7 @@ import {
   Eye,
   FileText,
   Flame,
+  GripHorizontal,
   Lightbulb,
   MapPin,
   ScrollText,
@@ -56,6 +57,7 @@ import {
   LedgerFactor,
 } from '../engine/types';
 import { formatMoney, formatSignedMoney } from '../utils/format';
+import { useDraggable } from '../hooks/useDraggable';
 
 interface Props {
   open: boolean;
@@ -336,6 +338,7 @@ export const LedgerModal: React.FC<Props> = ({
   const [expandedDay, setExpandedDay] = useState<number | null>(state.day);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [exportNotice, setExportNotice] = useState<string>('');
+  const { setTargetRef, dragHandleProps, dragStyle } = useDraggable({ enabled: open, resetKey: open });
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -932,6 +935,8 @@ export const LedgerModal: React.FC<Props> = ({
       onClick={onClose}
     >
       <div
+        ref={setTargetRef}
+        style={dragStyle}
         role="dialog"
         aria-modal="true"
         aria-label={isAr ? 'السجل الأسود — المستشار المالي والتحليل الاستراتيجي' : 'Black Ledger — CFO & Strategy Dossier'}
@@ -939,8 +944,9 @@ export const LedgerModal: React.FC<Props> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-zinc-800 bg-zinc-900/95 shrink-0">
+        <div {...dragHandleProps} title="Drag header to move (double-click to recenter)" className="flex items-center justify-between gap-3 px-4 py-3 border-b border-zinc-800 bg-zinc-900/95 shrink-0 md:cursor-grab md:active:cursor-grabbing md:select-none">
           <div className="flex items-center gap-2.5 min-w-0">
+            <GripHorizontal className="hidden md:block w-4 h-4 text-zinc-500 shrink-0" aria-hidden="true" />
             <div className="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-500/40 text-indigo-300 flex items-center justify-center shrink-0">
               <ScrollText className="w-5 h-5" />
             </div>
