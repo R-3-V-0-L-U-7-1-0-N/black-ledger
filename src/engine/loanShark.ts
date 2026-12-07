@@ -1,23 +1,31 @@
 import { COMMODITY_MAP } from '../data/commodities';
-import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { deductCombatUnits, normalizeGangState } from '../data/upgrades';
 import { clampAssetGarrisons } from './assets';
-import { DifficultyLevel, GameState, LoanSharkState } from './types';
 import { recordLedger } from './ledger';
+import {
+  clamp,
+  formatUsd,
+  getDifficultyConfig,
+  isActionCrisisLocked,
+  roundTo,
+  safeNonNeg,
+  safeNonNegInt,
+} from './mathGuards';
+import { DifficultyLevel, GameState, LoanSharkState } from './types';
 import { shiftUnderworldRep } from './underworld';
 
 export interface LoanSharkDifficultyRules {
   enabled: boolean;
   loanAmount: number;
-  maxDebt: number;            // Hard credit cap
-  maxLiquid: number;          // Liquidity gate (Dirty + Clean + Checking must be < maxLiquid)
-  cooldownDays: number;       // Minimum days between loans
-  graceDays: number;          // Days before Debt Collectors strike if unpaid
-  cashSeizeRatio: number;     // Dirty cash share seized by collectors
-  cargoSeizeRatio: number;    // Fallback pocket cargo share seized if cash is low
+  maxDebt: number;
+  maxLiquid: number;
+  cooldownDays: number;
+  graceDays: number;
+  cashSeizeRatio: number;
+  cargoSeizeRatio: number;
   loyaltyPenalty: number;
   heatPenalty: number;
-  canHurtEnforcer: boolean;   // Hard difficulty penalty if player has neither cash nor cargo
+  canHurtEnforcer: boolean;
 }
 
 export const LOAN_SHARK_RULES: Record<DifficultyLevel, LoanSharkDifficultyRules> = {
@@ -77,6 +85,20 @@ export const LOAN_SHARK_RULES: Record<DifficultyLevel, LoanSharkDifficultyRules>
 
 export const LOAN_SHARK_MIN_RELIEF_PAYMENT = 1000;
 
+export const LOAN_SHARK_CONSTANTS = {
+  feeTier0: 0.15,
+  feeTier1: 0.22,
+  feeTier2Plus: 0.3,
+  minCashSeizeFloor: 200,
+  seizureDebtCreditRatio: 0.5,
+  minLoyaltyFloor: 5,
+  defaultUnderworldPenalty: -35,
+} as const;
+
+export function getLoanSharkRules(difficulty?: DifficultyLevel | null): LoanSharkDifficultyRules {
+  return LOAN_SHARK_RULES[difficulty || 'medium'] || LOAN_SHARK_RULES.medium;
+}
+
 export function createInitialLoanShark(): LoanSharkState {
   return {
     loansTaken: 0,
@@ -86,22 +108,21 @@ export function createInitialLoanShark(): LoanSharkState {
   };
 }
 
-export function normalizeLoanSharkState(
-  ls?: LoanSharkState | null
-): LoanSharkState {
+export function normalizeLoanSharkState(ls?: LoanSharkState | null): LoanSharkState {
   if (!ls || typeof ls !== 'object') return createInitialLoanShark();
   return {
-    loansTaken: Math.max(0, Math.floor(Number(ls.loansTaken) || 0)),
-    lastLoanDay: Math.max(0, Math.floor(Number(ls.lastLoanDay) || 0)),
-    collectorDueDay: Math.max(0, Math.floor(Number(ls.collectorDueDay) || 0)),
-    timesCollected: Math.max(0, Math.floor(Number(ls.timesCollected) || 0)),
+    loansTaken: safeNonNegInt(ls.loansTaken),
+    lastLoanDay: safeNonNegInt(ls.lastLoanDay),
+    collectorDueDay: safeNonNegInt(ls.collectorDueDay),
+    timesCollected: safeNonNegInt(ls.timesCollected),
   };
 }
 
 export function getEscalatedFeeRate(loansTaken: number): number {
-  if (loansTaken <= 0) return 0.15;
-  if (loansTaken === 1) return 0.22;
-  return 0.3;
+  const count = safeNonNegInt(loansTaken);
+  if (count <= 0) return LOAN_SHARK_CONSTANTS.feeTier0;
+  if (count === 1) return LOAN_SHARK_CONSTANTS.feeTier1;
+  return LOAN_SHARK_CONSTANTS.feeTier2Plus;
 }
 
 export interface LoanSharkStatus {
@@ -123,20 +144,23 @@ export interface LoanSharkStatus {
 }
 
 export function getLoanSharkStatus(state: GameState): LoanSharkStatus {
-  const diffId = state.difficulty || 'medium';
-  const diff = DIFFICULTY_CONFIGS[diffId] || DIFFICULTY_CONFIGS.medium;
-  const rules = LOAN_SHARK_RULES[diffId] || LOAN_SHARK_RULES.medium;
+  const diff = getDifficultyConfig(state.difficulty);
+  const rules = getLoanSharkRules(state.difficulty);
   const ls = normalizeLoanSharkState(state.loanShark);
 
   const allowed = Boolean(diff.allowLoanShark && rules.enabled);
   const feeRate = getEscalatedFeeRate(ls.loansTaken);
   const debtAdded = Math.round(rules.loanAmount * (1 + feeRate));
-  const currentLiquid = state.dirtyCash + state.cleanCash + state.bank.checking;
+  const currentLiquid =
+    safeNonNeg(state.dirtyCash) +
+    safeNonNeg(state.cleanCash) +
+    safeNonNeg(state.bank?.checking);
+  const currentDebt = safeNonNeg(state.debt);
   const cooldownLeft =
     ls.lastLoanDay > 0
       ? Math.max(0, ls.lastLoanDay + rules.cooldownDays - state.day)
       : 0;
-  const collectorActive = state.debt > 0 && ls.collectorDueDay > 0;
+  const collectorActive = currentDebt > 0 && ls.collectorDueDay > 0;
   const collectorDaysLeft = collectorActive
     ? Math.max(0, ls.collectorDueDay - state.day)
     : 0;
@@ -147,20 +171,15 @@ export function getLoanSharkStatus(state: GameState): LoanSharkStatus {
   if (!allowed) {
     lockReasonAr = 'المرابي ممنوع تمامًا في مستوى Legendary.';
     lockReasonEn = 'Loan Shark is disabled on Legendary difficulty.';
-  } else if (
-    state.gameOver ||
-    state.activeRaid ||
-    state.activeTrial ||
-    state.council?.electionPending
-  ) {
+  } else if (isActionCrisisLocked(state)) {
     lockReasonAr = 'غير متاح أثناء المداهمات أو المحاكمات أو الانتخابات.';
     lockReasonEn = 'Unavailable during active raids, trials, or elections.';
-  } else if (state.debt >= rules.maxDebt) {
-    lockReasonAr = `وصلت للسقف الائتماني للمرابي ($${rules.maxDebt.toLocaleString()}). سدد جزءًا من دينك أولاً.`;
-    lockReasonEn = `Reached Loan Shark credit cap ($${rules.maxDebt.toLocaleString()}). Repay some debt first.`;
+  } else if (currentDebt >= rules.maxDebt) {
+    lockReasonAr = `وصلت للسقف الائتماني للمرابي ($${formatUsd(rules.maxDebt)}). سدد جزءًا من دينك أولاً.`;
+    lockReasonEn = `Reached Loan Shark credit cap ($${formatUsd(rules.maxDebt)}). Repay some debt first.`;
   } else if (currentLiquid >= rules.maxLiquid) {
-    lockReasonAr = `المرابي للطوارئ فقط: يجب أن تقل سيولتك (كاش + جاري) عن $${rules.maxLiquid.toLocaleString()}.`;
-    lockReasonEn = `Emergency only: liquid funds (Cash + Checking) must be below $${rules.maxLiquid.toLocaleString()}.`;
+    lockReasonAr = `المرابي للطوارئ فقط: يجب أن تقل سيولتك (كاش + جاري) عن $${formatUsd(rules.maxLiquid)}.`;
+    lockReasonEn = `Emergency only: liquid funds (Cash + Checking) must be below $${formatUsd(rules.maxLiquid)}.`;
   } else if (cooldownLeft > 0) {
     lockReasonAr = `مهلة الانتظار بين القروض: متاح بعد ${cooldownLeft} يوم.`;
     lockReasonEn = `Loan cooldown active: available in ${cooldownLeft}d.`;
@@ -187,8 +206,8 @@ export function getLoanSharkStatus(state: GameState): LoanSharkStatus {
 
 /**
  * Updates Loan Shark governance clocks whenever the player repays debt.
- * - Full payoff (debt === 0) clears escalation tier and collector clock completely.
- * - Partial payment >= $1,000 resets the collector grace window.
+ * - Full payoff (`remainingDebt <= 0`) clears escalation tier and collector clock completely.
+ * - Partial payment >= `$1,000` resets the collector grace window.
  */
 export function onDebtRepaidLoanShark(
   state: GameState,
@@ -196,30 +215,117 @@ export function onDebtRepaidLoanShark(
   remainingDebt: number
 ): LoanSharkState {
   const ls = normalizeLoanSharkState(state.loanShark);
-  const rules = LOAN_SHARK_RULES[state.difficulty || 'medium'];
+  const rules = getLoanSharkRules(state.difficulty);
+  const safePaid = safeNonNeg(amountPaid);
+  const safeRemaining = safeNonNeg(remainingDebt);
 
-  if (remainingDebt <= 0) {
-    return {
-      ...ls,
-      loansTaken: 0,
-      collectorDueDay: 0,
-    };
+  if (safeRemaining <= 0) {
+    return { ...ls, loansTaken: 0, collectorDueDay: 0 };
   }
-
-  if (ls.collectorDueDay > 0 && amountPaid >= LOAN_SHARK_MIN_RELIEF_PAYMENT) {
-    return {
-      ...ls,
-      collectorDueDay: state.day + rules.graceDays,
-    };
+  if (ls.collectorDueDay > 0 && safePaid >= LOAN_SHARK_MIN_RELIEF_PAYMENT) {
+    return { ...ls, collectorDueDay: state.day + rules.graceDays };
   }
-
   return ls;
+}
+
+/** Pure helper: waterfall seizure across Dirty -> Clean -> Bank Checking. */
+function seizeLiquidFunds(
+  dirtyCashIn: number,
+  cleanCashIn: number,
+  checkingIn: number,
+  seizeRatio: number
+): { dirtyCash: number; cleanCash: number; checking: number; seizedCash: number } {
+  let dirtyCash = safeNonNeg(dirtyCashIn);
+  let cleanCash = safeNonNeg(cleanCashIn);
+  let checking = safeNonNeg(checkingIn);
+  const accessibleLiquid = dirtyCash + cleanCash + checking;
+
+  if (accessibleLiquid < LOAN_SHARK_CONSTANTS.minCashSeizeFloor) {
+    return { dirtyCash, cleanCash, checking, seizedCash: 0 };
+  }
+
+  const targetSeize = Math.min(
+    accessibleLiquid,
+    Math.max(
+      LOAN_SHARK_CONSTANTS.minCashSeizeFloor,
+      Math.round(accessibleLiquid * clamp(seizeRatio, 0, 1))
+    )
+  );
+  let rem = targetSeize;
+  const takeDirty = Math.min(dirtyCash, rem);
+  dirtyCash -= takeDirty;
+  rem -= takeDirty;
+  const takeClean = Math.min(cleanCash, rem);
+  cleanCash -= takeClean;
+  rem -= takeClean;
+  const takeChecking = Math.min(checking, rem);
+  checking -= takeChecking;
+
+  return { dirtyCash, cleanCash, checking, seizedCash: takeDirty + takeClean + takeChecking };
+}
+
+/** Pure helper: confiscates a difficulty-scaled share of pocket cargo when liquid cash is below floor. */
+function seizePocketCargo(
+  inventoryIn: GameState['inventory'],
+  cargoSeizeRatio: number
+): { inventory: GameState['inventory']; seizedUnits: number; seizedCargoVal: number } {
+  const inventory = { ...inventoryIn };
+  const ratio = clamp(cargoSeizeRatio, 0, 1);
+  let seizedUnits = 0;
+  let seizedCargoVal = 0;
+
+  const entries = Object.entries(inventory).filter(([, it]) => it && safeNonNeg(it.qty) > 0);
+  for (const [cid, item] of entries) {
+    const qty = safeNonNegInt(item.qty);
+    if (qty <= 0) continue;
+    const take = Math.max(1, Math.floor(qty * ratio));
+    const unitRef = safeNonNeg(COMMODITY_MAP[cid]?.basePrice ?? item.avgCost);
+    seizedUnits += take;
+    seizedCargoVal += Math.round(take * unitRef);
+    const rem = qty - take;
+    if (rem <= 0) delete inventory[cid];
+    else inventory[cid] = { ...item, qty: rem };
+  }
+
+  return { inventory, seizedUnits, seizedCargoVal };
+}
+
+function buildCollectorSummaryParts(
+  seizedCash: number,
+  seizedUnits: number,
+  seizedCargoVal: number,
+  debtReduction: number,
+  enforcerLost: number
+): { partsAr: string[]; partsEn: string[] } {
+  const partsAr: string[] = [];
+  const partsEn: string[] = [];
+
+  if (seizedCash > 0) {
+    partsAr.push(`صادروا $${formatUsd(seizedCash)} (خُصم $${formatUsd(debtReduction)} من الدين)`);
+    partsEn.push(`seized $${formatUsd(seizedCash)} ($${formatUsd(debtReduction)} applied to debt)`);
+  }
+  if (seizedUnits > 0) {
+    partsAr.push(
+      `صادروا ${seizedUnits} وحدة بضاعة (~$${formatUsd(seizedCargoVal)} • خُصم $${formatUsd(debtReduction)} من الدين)`
+    );
+    partsEn.push(
+      `confiscated ${seizedUnits} cargo unit(s) (~$${formatUsd(seizedCargoVal)} • $${formatUsd(debtReduction)} applied to debt)`
+    );
+  }
+  if (enforcerLost > 0) {
+    partsAr.push('أصابوا وأخرجوا مقاتلاً واحدًا من عصابتك');
+    partsEn.push('took out 1 of your fighters');
+  }
+  if (partsAr.length === 0) {
+    partsAr.push('هددوا شبكتك في الشارع');
+    partsEn.push('intimidated your street crew');
+  }
+
+  return { partsAr, partsEn };
 }
 
 /**
  * Daily Debt Collector enforcement tick (called inside advanceDays).
- * Only triggers when the player actually borrowed from the Loan Shark and
- * missed the difficulty-scaled grace period without repaying.
  */
 export function processDebtCollectorTick(state: GameState): {
   nextState: GameState;
@@ -227,72 +333,44 @@ export function processDebtCollectorTick(state: GameState): {
   logAr: string;
   logEn: string;
 } {
-  const rules = LOAN_SHARK_RULES[state.difficulty || 'medium'];
+  const rules = getLoanSharkRules(state.difficulty);
   const ls = normalizeLoanSharkState(state.loanShark);
+  const currentDebt = safeNonNeg(state.debt);
 
-  if (!rules.enabled || state.debt <= 0 || ls.collectorDueDay <= 0) {
+  if (!rules.enabled || currentDebt <= 0 || ls.collectorDueDay <= 0 || state.day < ls.collectorDueDay) {
     return { nextState: state, triggered: false, logAr: '', logEn: '' };
   }
 
-  if (state.day < ls.collectorDueDay) {
-    return { nextState: state, triggered: false, logAr: '', logEn: '' };
-  }
-
-  let dirtyCash = state.dirtyCash;
-  let cleanCash = state.cleanCash;
-  let checking = state.bank.checking;
+  const cashRes = seizeLiquidFunds(
+    state.dirtyCash,
+    state.cleanCash,
+    state.bank?.checking ?? 0,
+    rules.cashSeizeRatio
+  );
   let inventory = { ...state.inventory };
   let gang = normalizeGangState(state.gang);
-
-  let seizedCash = 0;
   let seizedUnits = 0;
   let seizedCargoVal = 0;
   let enforcerLost = 0;
 
-  // ENG-02: Collectors track liquid cash across Dirty, Clean, and Checking so laundering cannot dodge collection
-  const accessibleLiquid = dirtyCash + cleanCash + checking;
-  if (accessibleLiquid >= 200) {
-    const targetSeize = Math.min(
-      accessibleLiquid,
-      Math.max(200, Math.round(accessibleLiquid * rules.cashSeizeRatio))
-    );
-    let rem = targetSeize;
-    const takeDirty = Math.min(dirtyCash, rem);
-    dirtyCash -= takeDirty;
-    rem -= takeDirty;
-    const takeClean = Math.min(cleanCash, rem);
-    cleanCash -= takeClean;
-    rem -= takeClean;
-    const takeChecking = Math.min(checking, rem);
-    checking -= takeChecking;
-    rem -= takeChecking;
-    seizedCash = takeDirty + takeClean + takeChecking;
-  } else {
-    // Seize share of pocket cargo if player has no liquid funds
-    const entries = Object.entries(inventory).filter(([, it]) => it.qty > 0);
-    for (const [cid, item] of entries) {
-      const take = Math.max(1, Math.floor(item.qty * rules.cargoSeizeRatio));
-      seizedUnits += take;
-      seizedCargoVal += Math.round(take * (COMMODITY_MAP[cid]?.basePrice ?? item.avgCost));
-      const rem = item.qty - take;
-      if (rem <= 0) delete inventory[cid];
-      else inventory[cid] = { ...item, qty: rem };
-    }
+  if (cashRes.seizedCash === 0) {
+    const cargoRes = seizePocketCargo(state.inventory, rules.cargoSeizeRatio);
+    inventory = cargoRes.inventory;
+    seizedUnits = cargoRes.seizedUnits;
+    seizedCargoVal = cargoRes.seizedCargoVal;
     if (seizedUnits === 0 && rules.canHurtEnforcer && gang.enforcers > 0) {
       gang = deductCombatUnits(gang, 1);
       enforcerLost = 1;
     }
   }
 
-  // ENG-03: Apply 50% of seized cash OR seized cargo value toward reducing debt principal
   const debtReduction = Math.min(
-    state.debt,
-    Math.round((seizedCash + seizedCargoVal) * 0.5)
+    currentDebt,
+    Math.round((cashRes.seizedCash + seizedCargoVal) * LOAN_SHARK_CONSTANTS.seizureDebtCreditRatio)
   );
-  const nextDebt = Math.max(0, state.debt - debtReduction);
-  const nextHeat = Math.min(100, Math.round((state.heat + rules.heatPenalty) * 10) / 10);
-  const nextLoyalty = Math.max(5, gang.loyalty - rules.loyaltyPenalty);
-
+  const nextDebt = Math.max(0, currentDebt - debtReduction);
+  const nextHeat = clamp(roundTo(safeNonNeg(state.heat) + rules.heatPenalty, 1), 0, 100);
+  const nextLoyalty = Math.max(LOAN_SHARK_CONSTANTS.minLoyaltyFloor, gang.loyalty - rules.loyaltyPenalty);
   gang = normalizeGangState({ ...gang, loyalty: nextLoyalty });
 
   const nextLs: LoanSharkState = {
@@ -302,37 +380,21 @@ export function processDebtCollectorTick(state: GameState): {
     loansTaken: nextDebt > 0 ? ls.loansTaken : 0,
   };
 
-  const partsAr: string[] = [];
-  const partsEn: string[] = [];
-  if (seizedCash > 0) {
-    partsAr.push(`صادروا $${seizedCash.toLocaleString()} (خُصم $${debtReduction.toLocaleString()} من الدين)`);
-    partsEn.push(`seized $${seizedCash.toLocaleString()} ($${debtReduction.toLocaleString()} applied to debt)`);
-  }
-  if (seizedUnits > 0) {
-    partsAr.push(
-      `صادروا ${seizedUnits} وحدة بضاعة (~$${seizedCargoVal.toLocaleString()} • خُصم $${debtReduction.toLocaleString()} من الدين)`
-    );
-    partsEn.push(
-      `confiscated ${seizedUnits} cargo unit(s) (~$${seizedCargoVal.toLocaleString()} • $${debtReduction.toLocaleString()} applied to debt)`
-    );
-  }
-  if (enforcerLost > 0) {
-    partsAr.push(`أصابوا وأخرجوا مقاتلاً واحدًا من عصابتك`);
-    partsEn.push(`took out 1 of your fighters`);
-  }
-  if (partsAr.length === 0) {
-    partsAr.push(`هددوا شبكتك في الشارع`);
-    partsEn.push(`intimidated your street crew`);
-  }
-
+  const { partsAr, partsEn } = buildCollectorSummaryParts(
+    cashRes.seizedCash,
+    seizedUnits,
+    seizedCargoVal,
+    debtReduction,
+    enforcerLost
+  );
   const logAr = `محصّلو المرابي داهموك لتأخرك عن السداد! ${partsAr.join(' و')} (-${rules.loyaltyPenalty} ولاء، +${rules.heatPenalty}% Heat).`;
   const logEn = `Loan Shark Debt Collectors hit you for overdue debt! They ${partsEn.join(' and ')} (-${rules.loyaltyPenalty} Loyalty, +${rules.heatPenalty}% Heat).`;
 
   let nextState: GameState = {
     ...state,
-    dirtyCash,
-    cleanCash,
-    bank: { ...state.bank, checking },
+    dirtyCash: cashRes.dirtyCash,
+    cleanCash: cashRes.cleanCash,
+    bank: { ...state.bank, checking: cashRes.checking },
     debt: nextDebt,
     inventory,
     gang,
@@ -343,7 +405,7 @@ export function processDebtCollectorTick(state: GameState): {
 
   nextState = shiftUnderworldRep(
     nextState,
-    -35,
+    LOAN_SHARK_CONSTANTS.defaultUnderworldPenalty,
     'تعثّر عن سداد دين المرابي ومداهمة المحصّلين',
     'Defaulted on Loan Shark debt (Collector strike)'
   );
@@ -357,12 +419,12 @@ export function processDebtCollectorTick(state: GameState): {
       titleEn: 'Loan Shark Debt Collector Strike',
       detailAr: `${partsAr.join(' • ')} • -${rules.loyaltyPenalty} ولاء • +${rules.heatPenalty}% Heat`,
       detailEn: `${partsEn.join(' • ')} • -${rules.loyaltyPenalty} Loyalty • +${rules.heatPenalty}% Heat`,
-      cashDelta: seizedCash > 0 ? -seizedCash : undefined,
+      cashDelta: cashRes.seizedCash > 0 ? -cashRes.seizedCash : undefined,
       debtDelta: debtReduction > 0 ? -debtReduction : undefined,
       severity: 'danger',
     },
     {
-      totalFinesAndBribes: Math.max(0, seizedCash - debtReduction),
+      totalFinesAndBribes: Math.max(0, cashRes.seizedCash - debtReduction),
       totalDebtPaid: debtReduction,
       totalFightersLost: enforcerLost,
     }

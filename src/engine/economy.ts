@@ -7,7 +7,8 @@ import {
   getEffectiveItemMarketCap,
 } from '../data/commodities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
-import { getDistributionStealthReduction } from '../data/upgrades';
+import { STASH_HOUSE_TIERS, getDistributionStealthReduction } from '../data/upgrades';
+export { STASH_HOUSE_TIERS };
 import { getCityCustomsEventModifiers, getCityMarketEventModifiers } from './worldEvents';
 import {
   AssetTypeId,
@@ -67,12 +68,6 @@ export const PRECURSOR_HUB_PRICES: Record<string, number> = {
   local_docks: 460,
   schiphol: 480,
 };
-
-export const STASH_HOUSE_TIERS = [
-  { level: 1, capacity: 350, localCost: 8000, intlCost: 16000, upkeep: 160 },
-  { level: 2, capacity: 750, localCost: 24000, intlCost: 42000, upkeep: 380 },
-  { level: 3, capacity: 1400, localCost: 65000, intlCost: 95000, upkeep: 820 },
-];
 
 export const DIFFICULTY_MARKET_MAKER_MULT: Record<DifficultyLevel, number> = {
   easy: 0.65,

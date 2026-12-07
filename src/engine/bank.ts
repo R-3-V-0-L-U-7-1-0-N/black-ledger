@@ -1,23 +1,49 @@
-import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { BANK_CONSTANTS, CD_OPTIONS } from '../data/upgrades';
-import { GameState } from './types';
-import { nextRand } from './prng';
-import { LedgerEntryInput, recordLedger } from './ledger';
-import { reconcileReputationRank } from './reputation';
 import { isLayingLow } from './heatOps';
+import { LedgerEntryInput, recordLedger } from './ledger';
+import {
+  clamp,
+  formatUsd,
+  getDifficultyConfig,
+  isActionCrisisLocked,
+  roundTo,
+  safeCappedFloor,
+  safeNonNeg,
+} from './mathGuards';
+import { nextRand } from './prng';
+import { reconcileReputationRank } from './reputation';
+import { BondHolding, CDAccount, GameState } from './types';
 import {
   getEffectiveCityOffshoreFeeRate,
   getEffectiveOffshoreRepatriationRate,
 } from './worldEvents';
 
-/**
- * Realistic Offshore wire structuring fee:
- * Scales down as your Legal Front shell corporate network matures:
- * Front Lv.1-2 (idx 0-1): 8% | Lv.3-4 (idx 2-3): 6% | Lv.5-6 (idx 4-5): 4%
- */
+/** Named banking policy constants — zero inline magic numbers across bank.ts. */
+export const BANK_ENGINE_RULES = {
+  offshoreTier2FrontLevel: 2,
+  offshoreTier2FeeRate: 0.06,
+  offshoreTier3FrontLevel: 4,
+  offshoreTier3FeeRate: 0.04,
+  highHeatWithdrawMinHeat: 80,
+  highHeatWithdrawMaxSuspicion: 25,
+  minCdAmount: 1_000,
+  minBondAmount: 2_500,
+  bondMaturityDays: 180,
+  minOffshoreDeposit: 1_000,
+  monthlyCycleDays: 30,
+  offshoreSnipeDayOfCycle: 20,
+  offshoreSafeWireBaseCap: 250_000,
+  offshoreSafeWirePerFront: 150_000,
+  offshoreWireMinSuspicion: 2,
+  offshoreWireMaxSuspicion: 22,
+  offshoreWireSuspicionScale: 6,
+  corpBondRecoveryRatio: 0.55,
+} as const;
+
 export function getOffshoreWireFeeRate(frontLevel: number): number {
-  if (frontLevel >= 4) return 0.04;
-  if (frontLevel >= 2) return 0.06;
+  const lvl = safeNonNeg(frontLevel);
+  if (lvl >= BANK_ENGINE_RULES.offshoreTier3FrontLevel) return BANK_ENGINE_RULES.offshoreTier3FeeRate;
+  if (lvl >= BANK_ENGINE_RULES.offshoreTier2FrontLevel) return BANK_ENGINE_RULES.offshoreTier2FeeRate;
   return BANK_CONSTANTS.offshoreDepositFee;
 }
 
@@ -26,17 +52,40 @@ export function getOffshoreRepatriationFeeRate(): number {
 }
 
 /**
- * Helper: spends Clean Cash first, then falls back to Bank Checking.
- * Prevents UX friction now that matured CDs/Bonds deposit safely into Checking.
+ * Pure Anti-Exploit helper (E1-03): computes weighted-average Offshore interest clock
+ * so $1K seed-deposit Day 29->30 sniping and Day 20-29 fresh snipes cannot harvest unearned yield.
  */
+export function computeWeightedOffshoreInterestClock(
+  prevOffshore: number,
+  prevClock: number | undefined,
+  netAdded: number,
+  currentDay: number
+): number {
+  const cycle = BANK_ENGINE_RULES.monthlyCycleDays;
+  const day = Math.max(0, Math.floor(safeNonNeg(currentDay)));
+  const prevBal = safeNonNeg(prevOffshore);
+  const added = safeNonNeg(netAdded);
+
+  if (prevBal <= 0) {
+    return day % cycle >= BANK_ENGINE_RULES.offshoreSnipeDayOfCycle
+      ? day
+      : Math.floor(day / cycle) * cycle;
+  }
+  const baseClock =
+    typeof prevClock === 'number' && Number.isFinite(prevClock)
+      ? prevClock
+      : Math.floor(day / cycle) * cycle;
+  return Math.round((prevBal * baseClock + added * day) / Math.max(1, prevBal + added));
+}
+
 function spendCleanOrChecking(
   state: GameState,
   amount: number
 ): { cleanCash: number; checking: number } | null {
-  const available = state.cleanCash + state.bank.checking;
-  if (available < amount) return null;
-  let cleanCash = state.cleanCash;
-  let checking = state.bank.checking;
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  let cleanCash = safeNonNeg(state.cleanCash);
+  let checking = safeNonNeg(state.bank.checking);
+  if (cleanCash + checking < amount) return null;
   if (cleanCash >= amount) {
     cleanCash -= amount;
   } else {
@@ -48,32 +97,37 @@ function spendCleanOrChecking(
 }
 
 export function depositChecking(state: GameState, amount: number): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || isLayingLow(state)) return state;
-  if (!Number.isFinite(amount) || amount <= 0) return state;
-  const amt = Math.floor(Math.min(amount, state.cleanCash));
+  if (isActionCrisisLocked(state) || isLayingLow(state)) return state;
+  const amt = safeCappedFloor(amount, state.cleanCash);
   if (amt <= 0) return state;
-  const prevDeposited = Math.max(0, state.bankDepositedToday ?? 0);
+
+  const prevDeposited = safeNonNeg(state.bankDepositedToday);
   const nextDeposited = prevDeposited + amt;
-  const prevBrackets = Math.floor(prevDeposited / BANK_CONSTANTS.ctrDepositThreshold);
-  const nextBrackets = Math.floor(nextDeposited / BANK_CONSTANTS.ctrDepositThreshold);
-  const crossedBrackets = Math.max(0, nextBrackets - prevBrackets);
-  const diffSuspMult = DIFFICULTY_CONFIGS[state.difficulty || 'medium'].suspicionMult;
-  const ctrBump = crossedBrackets > 0 ? Math.max(1, Math.round(crossedBrackets * BANK_CONSTANTS.ctrSuspicionBump * diffSuspMult)) : 0;
+  const threshold = BANK_CONSTANTS.ctrDepositThreshold;
+  const crossedBrackets = Math.max(
+    0,
+    Math.floor(nextDeposited / threshold) - Math.floor(prevDeposited / threshold)
+  );
+  const diffSuspMult = getDifficultyConfig(state.difficulty).suspicionMult;
+  const ctrBump =
+    crossedBrackets > 0
+      ? Math.max(1, Math.round(crossedBrackets * BANK_CONSTANTS.ctrSuspicionBump * diffSuspMult))
+      : 0;
 
   return recordLedger(
     {
       ...state,
-      cleanCash: state.cleanCash - amt,
+      cleanCash: safeNonNeg(state.cleanCash) - amt,
       bankDepositedToday: nextDeposited,
-      suspicion: Math.min(100, state.suspicion + ctrBump),
-      bank: { ...state.bank, checking: state.bank.checking + amt },
+      suspicion: clamp(safeNonNeg(state.suspicion) + ctrBump, 0, 100),
+      bank: { ...state.bank, checking: safeNonNeg(state.bank.checking) + amt },
     },
     {
       category: 'finance',
       kind: 'bank_deposit',
       cityId: state.cityId,
-      titleAr: `إيداع في الحساب الجاري ($${amt.toLocaleString()})`,
-      titleEn: `Deposited $${amt.toLocaleString()} into Checking`,
+      titleAr: `إيداع في الحساب الجاري ($${formatUsd(amt)})`,
+      titleEn: `Deposited $${formatUsd(amt)} into Checking`,
       detailAr:
         ctrBump > 0
           ? `إيداع نقدي ضخم ($25K+) أثار تقرير CTR (+${ctrBump}% شك مالي)`
@@ -89,32 +143,41 @@ export function depositChecking(state: GameState, amount: number): GameState {
 }
 
 export function withdrawChecking(state: GameState, amount: number): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending || isLayingLow(state)) return state;
-  if (!Number.isFinite(amount) || amount <= 0) return state;
-  const amt = Math.floor(Math.min(amount, state.bank.checking));
+  if (isActionCrisisLocked(state) || isLayingLow(state)) return state;
+  const amt = safeCappedFloor(amount, state.bank.checking);
   if (amt <= 0) return state;
-  // Anti-Smurfing (Sector C Fix #1): Track cumulative daily withdrawals under high Heat (>=80%)
-  const prevWithdrawn = Math.max(0, state.bankWithdrawnToday ?? 0);
+
+  const prevWithdrawn = safeNonNeg(state.bankWithdrawnToday);
   const nextWithdrawn = prevWithdrawn + amt;
-  const prevBr = Math.floor(prevWithdrawn / 10_000);
-  const nextBr = Math.floor(nextWithdrawn / 10_000);
-  const crossed = Math.max(0, nextBr - prevBr);
-  const diffSuspMult = DIFFICULTY_CONFIGS[state.difficulty || 'medium'].suspicionMult;
-  const suspicionBump = state.heat >= 80 && crossed > 0 ? Math.min(25, Math.max(1, Math.round(crossed * 4 * diffSuspMult))) : 0;
+  const bracket = BANK_CONSTANTS.highHeatWithdrawThreshold;
+  const crossed = Math.max(
+    0,
+    Math.floor(nextWithdrawn / bracket) - Math.floor(prevWithdrawn / bracket)
+  );
+  const diffSuspMult = getDifficultyConfig(state.difficulty).suspicionMult;
+  const suspicionBump =
+    safeNonNeg(state.heat) >= BANK_ENGINE_RULES.highHeatWithdrawMinHeat && crossed > 0
+      ? clamp(
+          Math.max(1, Math.round(crossed * BANK_CONSTANTS.highHeatWithdrawSuspicion * diffSuspMult)),
+          1,
+          BANK_ENGINE_RULES.highHeatWithdrawMaxSuspicion
+        )
+      : 0;
+
   return recordLedger(
     {
       ...state,
-      cleanCash: state.cleanCash + amt,
+      cleanCash: safeNonNeg(state.cleanCash) + amt,
       bankWithdrawnToday: nextWithdrawn,
-      suspicion: Math.min(100, state.suspicion + suspicionBump),
-      bank: { ...state.bank, checking: state.bank.checking - amt },
+      suspicion: clamp(safeNonNeg(state.suspicion) + suspicionBump, 0, 100),
+      bank: { ...state.bank, checking: safeNonNeg(state.bank.checking) - amt },
     },
     {
       category: 'finance',
       kind: 'bank_withdraw',
       cityId: state.cityId,
-      titleAr: `سحب من الحساب الجاري ($${amt.toLocaleString()})`,
-      titleEn: `Withdrew $${amt.toLocaleString()} from Checking`,
+      titleAr: `سحب من الحساب الجاري ($${formatUsd(amt)})`,
+      titleEn: `Withdrew $${formatUsd(amt)} from Checking`,
       detailAr: suspicionBump > 0 ? `سحب كبير أثناء حرارة عالية (+${suspicionBump}% شك)` : 'سحب إلى الكاش النظيف',
       detailEn: suspicionBump > 0 ? `Large high-Heat withdrawal (+${suspicionBump}% Suspicion)` : 'Withdrawn to Clean Cash',
       cashDelta: 0,
@@ -123,22 +186,18 @@ export function withdrawChecking(state: GameState, amount: number): GameState {
   );
 }
 
-export function openCD(
-  state: GameState,
-  amount: number,
-  termDays: number
-): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
-  if (!Number.isFinite(amount) || amount <= 0) return state;
+export function openCD(state: GameState, amount: number, termDays: number): GameState {
+  if (isActionCrisisLocked(state)) return state;
   const opt = CD_OPTIONS.find((o) => o.termDays === termDays);
-  const available = state.cleanCash + state.bank.checking;
-  const amt = Math.floor(Math.min(amount, available));
-  if (!opt || amt < 1000) return state;
+  const available = safeNonNeg(state.cleanCash) + safeNonNeg(state.bank.checking);
+  const amt = safeCappedFloor(amount, available);
+  if (!opt || amt < BANK_ENGINE_RULES.minCdAmount) return state;
 
   const paid = spendCleanOrChecking(state, amt);
   if (!paid) return state;
 
   const id = `cd-${state.day}-${state.logSeq + 1}`;
+  const maturityDay = state.day + opt.termDays;
   return recordLedger(
     {
       ...state,
@@ -149,14 +208,7 @@ export function openCD(
         checking: paid.checking,
         cds: [
           ...state.bank.cds,
-          {
-            id,
-            principal: amt,
-            rate: opt.rate,
-            termDays: opt.termDays,
-            startDay: state.day,
-            maturityDay: state.day + opt.termDays,
-          },
+          { id, principal: amt, rate: opt.rate, termDays: opt.termDays, startDay: state.day, maturityDay },
         ],
       },
     },
@@ -164,10 +216,10 @@ export function openCD(
       category: 'finance',
       kind: 'open_cd',
       cityId: state.cityId,
-      titleAr: `ربط شهادة بنكية (${opt.termDays} يوم) — $${amt.toLocaleString()}`,
-      titleEn: `Opened ${opt.termDays}d Term CD — $${amt.toLocaleString()}`,
-      detailAr: `العائد المتوقع: +${Math.round(opt.rate * 100)}% (الاستحقاق يوم ${state.day + opt.termDays})`,
-      detailEn: `Return: +${Math.round(opt.rate * 100)}% (Matures Day ${state.day + opt.termDays})`,
+      titleAr: `ربط شهادة بنكية (${opt.termDays} يوم) — $${formatUsd(amt)}`,
+      titleEn: `Opened ${opt.termDays}d Term CD — $${formatUsd(amt)}`,
+      detailAr: `العائد المتوقع: +${Math.round(opt.rate * 100)}% (الاستحقاق يوم ${maturityDay})`,
+      detailEn: `Return: +${Math.round(opt.rate * 100)}% (Matures Day ${maturityDay})`,
       cashDelta: -amt,
       severity: 'neutral',
     }
@@ -175,18 +227,19 @@ export function openCD(
 }
 
 export function breakCD(state: GameState, cdId: string): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
+  if (isActionCrisisLocked(state)) return state;
   const cd = state.bank.cds.find((c) => c.id === cdId);
   if (!cd) return state;
 
-  const returned = Math.round(cd.principal * (1 - BANK_CONSTANTS.cdEarlyPenalty));
-  const penalty = cd.principal - returned;
+  const principal = safeNonNeg(cd.principal);
+  const returned = Math.round(principal * (1 - BANK_CONSTANTS.cdEarlyPenalty));
+  const penalty = Math.max(0, principal - returned);
   return recordLedger(
     {
       ...state,
       bank: {
         ...state.bank,
-        checking: state.bank.checking + returned,
+        checking: safeNonNeg(state.bank.checking) + returned,
         cds: state.bank.cds.filter((c) => c.id !== cdId),
       },
     },
@@ -194,26 +247,21 @@ export function breakCD(state: GameState, cdId: string): GameState {
       category: 'finance',
       kind: 'break_cd',
       cityId: state.cityId,
-      titleAr: `كسر شهادة مبكرًا (+$${returned.toLocaleString()})`,
-      titleEn: `Broke CD Early (+$${returned.toLocaleString()})`,
-      detailAr: `غرامة كسر مبكر: -$${penalty.toLocaleString()}`,
-      detailEn: `Early break penalty: -$${penalty.toLocaleString()}`,
+      titleAr: `كسر شهادة مبكرًا (+$${formatUsd(returned)})`,
+      titleEn: `Broke CD Early (+$${formatUsd(returned)})`,
+      detailAr: `غرامة كسر مبكر: -$${formatUsd(penalty)}`,
+      detailEn: `Early break penalty: -$${formatUsd(penalty)}`,
       cashDelta: returned,
       severity: 'warn',
     }
   );
 }
 
-export function buyBond(
-  state: GameState,
-  kind: 'gov' | 'corp',
-  amount: number
-): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
-  if (!Number.isFinite(amount) || amount <= 0) return state;
-  const available = state.cleanCash + state.bank.checking;
-  const amt = Math.floor(Math.min(amount, available));
-  if (amt < 2500) return state;
+export function buyBond(state: GameState, kind: 'gov' | 'corp', amount: number): GameState {
+  if (isActionCrisisLocked(state)) return state;
+  const available = safeNonNeg(state.cleanCash) + safeNonNeg(state.bank.checking);
+  const amt = safeCappedFloor(amount, available);
+  if (amt < BANK_ENGINE_RULES.minBondAmount) return state;
 
   const paid = spendCleanOrChecking(state, amt);
   if (!paid) return state;
@@ -223,6 +271,7 @@ export function buyBond(
     kind === 'gov'
       ? BANK_CONSTANTS.govBondMonthlyCoupon
       : BANK_CONSTANTS.corpBondMonthlyCoupon;
+  const maturityDays = BANK_ENGINE_RULES.bondMaturityDays;
 
   return recordLedger(
     {
@@ -240,7 +289,7 @@ export function buyBond(
             principal: amt,
             monthlyCouponRate: rate,
             startDay: state.day,
-            maturityDay: state.day + 180,
+            maturityDay: state.day + maturityDays,
             lastCouponDay: state.day,
           },
         ],
@@ -250,10 +299,10 @@ export function buyBond(
       category: 'finance',
       kind: 'buy_bond',
       cityId: state.cityId,
-      titleAr: `شراء سندات ${kind === 'gov' ? 'حكومية' : 'شركات'} — $${amt.toLocaleString()}`,
-      titleEn: `Bought ${kind === 'gov' ? 'Gov' : 'Corp'} Bond — $${amt.toLocaleString()}`,
-      detailAr: `كوبون شهري ${(rate * 100).toFixed(1)}% لمدة 180 يومًا`,
-      detailEn: `${(rate * 100).toFixed(1)}% monthly coupon for 180 days`,
+      titleAr: `شراء سندات ${kind === 'gov' ? 'حكومية' : 'شركات'} — $${formatUsd(amt)}`,
+      titleEn: `Bought ${kind === 'gov' ? 'Gov' : 'Corp'} Bond — $${formatUsd(amt)}`,
+      detailAr: `كوبون شهري ${(rate * 100).toFixed(1)}% لمدة ${maturityDays} يومًا`,
+      detailEn: `${(rate * 100).toFixed(1)}% monthly coupon for ${maturityDays} days`,
       cashDelta: -amt,
       severity: 'neutral',
     }
@@ -261,20 +310,19 @@ export function buyBond(
 }
 
 export function sellBondEarly(state: GameState, bondId: string): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
+  if (isActionCrisisLocked(state)) return state;
   const bond = state.bank.bonds.find((b) => b.id === bondId);
   if (!bond) return state;
 
-  const returned = Math.round(
-    bond.principal * (1 - BANK_CONSTANTS.bondEarlyPenalty)
-  );
-  const penalty = bond.principal - returned;
+  const principal = safeNonNeg(bond.principal);
+  const returned = Math.round(principal * (1 - BANK_CONSTANTS.bondEarlyPenalty));
+  const penalty = Math.max(0, principal - returned);
   return recordLedger(
     {
       ...state,
       bank: {
         ...state.bank,
-        checking: state.bank.checking + returned,
+        checking: safeNonNeg(state.bank.checking) + returned,
         bonds: state.bank.bonds.filter((b) => b.id !== bondId),
       },
     },
@@ -282,10 +330,10 @@ export function sellBondEarly(state: GameState, bondId: string): GameState {
       category: 'finance',
       kind: 'sell_bond',
       cityId: state.cityId,
-      titleAr: `بيع سندات مبكرًا (+$${returned.toLocaleString()})`,
-      titleEn: `Sold Bond Early (+$${returned.toLocaleString()})`,
-      detailAr: `غرامة بيع مبكر: -$${penalty.toLocaleString()}`,
-      detailEn: `Early sale penalty: -$${penalty.toLocaleString()}`,
+      titleAr: `بيع سندات مبكرًا (+$${formatUsd(returned)})`,
+      titleEn: `Sold Bond Early (+$${formatUsd(returned)})`,
+      detailAr: `غرامة بيع مبكر: -$${formatUsd(penalty)}`,
+      detailEn: `Early sale penalty: -$${formatUsd(penalty)}`,
       cashDelta: returned,
       severity: 'warn',
     }
@@ -293,10 +341,10 @@ export function sellBondEarly(state: GameState, bondId: string): GameState {
 }
 
 export function unlockOffshore(state: GameState): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
-  if (state.bank.offshoreUnlocked) return state;
+  if (isActionCrisisLocked(state) || state.bank.offshoreUnlocked) return state;
   const paid = spendCleanOrChecking(state, BANK_CONSTANTS.offshoreUnlockCost);
   if (!paid) return state;
+
   return recordLedger(
     {
       ...state,
@@ -307,8 +355,8 @@ export function unlockOffshore(state: GameState): GameState {
       category: 'finance',
       kind: 'unlock_offshore',
       cityId: state.cityId,
-      titleAr: `فتح حساب الأوفشور السري ($${BANK_CONSTANTS.offshoreUnlockCost.toLocaleString()})`,
-      titleEn: `Unlocked Offshore Account ($${BANK_CONSTANTS.offshoreUnlockCost.toLocaleString()})`,
+      titleAr: `فتح حساب الأوفشور السري ($${formatUsd(BANK_CONSTANTS.offshoreUnlockCost)})`,
+      titleEn: `Unlocked Offshore Account ($${formatUsd(BANK_CONSTANTS.offshoreUnlockCost)})`,
       detailAr: 'درع محصّن 100% ضد تجميد الـ FBI',
       detailEn: '100% FBI-proof survival shield unlocked',
       cashDelta: -BANK_CONSTANTS.offshoreUnlockCost,
@@ -322,42 +370,39 @@ export function depositOffshore(
   amount: number,
   actorId: string = 'player'
 ): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
-  if (!state.bank.offshoreUnlocked || !Number.isFinite(amount) || amount <= 0) return state;
-  const amt = Math.floor(Math.min(amount, state.bank.checking));
-  if (amt < 1000) return state;
+  if (isActionCrisisLocked(state) || !state.bank.offshoreUnlocked) return state;
+  const amt = safeCappedFloor(amount, state.bank.checking);
+  if (amt < BANK_ENGINE_RULES.minOffshoreDeposit) return state;
 
   const feeRate = getEffectiveCityOffshoreFeeRate(state);
   const fee = Math.round(amt * feeRate);
   const net = amt - fee;
   const feePct = Math.round(feeRate * 100);
+  const nextInterestClock = computeWeightedOffshoreInterestClock(
+    state.bank.offshore,
+    state.bank.lastOffshoreInterestDay,
+    net,
+    state.day
+  );
 
   const logged = recordLedger(
     {
       ...state,
       bank: {
         ...state.bank,
-        checking: state.bank.checking - amt,
-        offshore: state.bank.offshore + net,
-        // E1-03 [P1] Anti-Exploit: Weighted-average interest clock blocks $1K seed-deposit Day 29->30 sniping AND Day 20-29 fresh snipes!
-        lastOffshoreInterestDay: (() => {
-          const prevBal = Math.max(0, state.bank.offshore);
-          if (prevBal <= 0) {
-            return state.day % 30 >= 20 ? state.day : Math.floor(state.day / 30) * 30;
-          }
-          const prevClock = state.bank.lastOffshoreInterestDay ?? Math.floor(state.day / 30) * 30;
-          return Math.round((prevBal * prevClock + net * state.day) / Math.max(1, prevBal + net));
-        })(),
+        checking: safeNonNeg(state.bank.checking) - amt,
+        offshore: safeNonNeg(state.bank.offshore) + net,
+        lastOffshoreInterestDay: nextInterestClock,
       },
     },
     {
       category: 'finance',
       kind: 'offshore_deposit',
       cityId: state.cityId,
-      titleAr: `حوالة للأوفشور (+$${net.toLocaleString()})`,
-      titleEn: `Offshore Wire (+$${net.toLocaleString()})`,
-      detailAr: `من الحساب الجاري ($${amt.toLocaleString()}) • رسوم هيكلة ${feePct}%: -$${fee.toLocaleString()}`,
-      detailEn: `From Checking ($${amt.toLocaleString()}) • ${feePct}% shell wire fee: -$${fee.toLocaleString()}`,
+      titleAr: `حوالة للأوفشور (+$${formatUsd(net)})`,
+      titleEn: `Offshore Wire (+$${formatUsd(net)})`,
+      detailAr: `من الحساب الجاري ($${formatUsd(amt)}) • رسوم هيكلة ${feePct}%: -$${formatUsd(fee)}`,
+      detailEn: `From Checking ($${formatUsd(amt)}) • ${feePct}% shell wire fee: -$${formatUsd(fee)}`,
       cashDelta: -fee,
       severity: 'neutral',
     },
@@ -367,9 +412,8 @@ export function depositOffshore(
 }
 
 export function withdrawOffshore(state: GameState, amount: number): GameState {
-  if (state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending) return state;
-  if (!state.bank.offshoreUnlocked || !Number.isFinite(amount) || amount <= 0) return state;
-  const amt = Math.floor(Math.min(amount, state.bank.offshore));
+  if (isActionCrisisLocked(state) || !state.bank.offshoreUnlocked) return state;
+  const amt = safeCappedFloor(amount, state.bank.offshore);
   if (amt <= 0) return state;
 
   const feeRate = getEffectiveOffshoreRepatriationRate(state);
@@ -377,17 +421,26 @@ export function withdrawOffshore(state: GameState, amount: number): GameState {
   const net = amt - fee;
   const feePct = Math.round(feeRate * 100);
 
-  // Anti-Smurfing (Sector C Fix #1): Enforce daily cumulative Offshore repatriation safe wire cap
-  const safeWireCap = 250_000 + Math.max(0, state.frontLevel || 0) * 150_000;
-  const prevOffOut = Math.max(0, state.offshoreWithdrawnToday ?? 0);
+  const safeWireCap =
+    BANK_ENGINE_RULES.offshoreSafeWireBaseCap +
+    safeNonNeg(state.frontLevel) * BANK_ENGINE_RULES.offshoreSafeWirePerFront;
+  const prevOffOut = safeNonNeg(state.offshoreWithdrawnToday);
   const nextOffOut = prevOffOut + amt;
-  const prevExcess = Math.max(0, prevOffOut - safeWireCap);
-  const nextExcess = Math.max(0, nextOffOut - safeWireCap);
-  const newExcess = Math.max(0, nextExcess - prevExcess);
-  const diffSuspMult = DIFFICULTY_CONFIGS[state.difficulty || 'medium'].suspicionMult;
+  const newExcess = Math.max(
+    0,
+    Math.max(0, nextOffOut - safeWireCap) - Math.max(0, prevOffOut - safeWireCap)
+  );
+  const diffSuspMult = getDifficultyConfig(state.difficulty).suspicionMult;
   const wireSuspGain =
     newExcess > 0
-      ? Math.min(22, Math.max(2, Math.round((newExcess / safeWireCap) * 6 * diffSuspMult * 10) / 10))
+      ? clamp(
+          roundTo(
+            (newExcess / safeWireCap) * BANK_ENGINE_RULES.offshoreWireSuspicionScale * diffSuspMult,
+            1
+          ),
+          BANK_ENGINE_RULES.offshoreWireMinSuspicion,
+          BANK_ENGINE_RULES.offshoreWireMaxSuspicion
+        )
       : 0;
 
   return recordLedger(
@@ -396,28 +449,28 @@ export function withdrawOffshore(state: GameState, amount: number): GameState {
       offshoreWithdrawnToday: nextOffOut,
       suspicion:
         wireSuspGain > 0
-          ? Math.min(100, Math.round((state.suspicion + wireSuspGain) * 10) / 10)
+          ? clamp(roundTo(safeNonNeg(state.suspicion) + wireSuspGain, 1), 0, 100)
           : state.suspicion,
       bank: {
         ...state.bank,
-        checking: state.bank.checking + net,
-        offshore: state.bank.offshore - amt,
+        checking: safeNonNeg(state.bank.checking) + net,
+        offshore: safeNonNeg(state.bank.offshore) - amt,
       },
     },
     {
       category: 'finance',
       kind: 'offshore_withdraw',
       cityId: state.cityId,
-      titleAr: `إعادة توطين من الأوفشور (+$${net.toLocaleString()} للجاري)`,
-      titleEn: `Offshore Repatriation (+$${net.toLocaleString()} to Checking)`,
+      titleAr: `إعادة توطين من الأوفشور (+$${formatUsd(net)} للجاري)`,
+      titleEn: `Offshore Repatriation (+$${formatUsd(net)} to Checking)`,
       detailAr:
         fee > 0
-          ? `إجمالي مسحوب $${amt.toLocaleString()} • رسوم إعادة توطين ${feePct}%: -$${fee.toLocaleString()}`
-          : `إجمالي مسحوب $${amt.toLocaleString()} • رسوم إعادة توطين 0% ($0)`,
+          ? `إجمالي مسحوب $${formatUsd(amt)} • رسوم إعادة توطين ${feePct}%: -$${formatUsd(fee)}`
+          : `إجمالي مسحوب $${formatUsd(amt)} • رسوم إعادة توطين 0% ($0)`,
       detailEn:
         fee > 0
-          ? `Gross $${amt.toLocaleString()} • ${feePct}% repatriation fee: -$${fee.toLocaleString()}`
-          : `Gross $${amt.toLocaleString()} • 0% repatriation fee ($0)`,
+          ? `Gross $${formatUsd(amt)} • ${feePct}% repatriation fee: -$${formatUsd(fee)}`
+          : `Gross $${formatUsd(amt)} • 0% repatriation fee ($0)`,
       cashDelta: fee > 0 ? -fee : undefined,
       severity: 'neutral',
     },
@@ -425,47 +478,48 @@ export function withdrawOffshore(state: GameState, amount: number): GameState {
   );
 }
 
-export function processDailyBankTick(
-  state: GameState
+type BankLog = { type: 'success' | 'warn'; ar: string; en: string };
+
+/** Pure settlement helper #1: Matured Term CDs -> Bank Checking. */
+function settleMaturedCDs(
+  cds: CDAccount[],
+  day: number,
+  cityId: string
 ): {
-  nextBank: GameState['bank'];
-  cleanCashAdded: number;
-  bankYieldEarned: number;
-  bondDefaultLoss: number;
-  nextPrng: number;
-  logs: { type: 'success' | 'warn'; ar: string; en: string }[];
+  remainingCDs: CDAccount[];
+  checkingAdded: number;
+  yieldEarned: number;
+  logs: BankLog[];
   ledgerEntries: LedgerEntryInput[];
 } {
-  let checkingAdded = 0;
-  let bankYieldEarned = 0;
-  let bondDefaultLoss = 0;
-  let rng = state.prngState;
-  const logs: { type: 'success' | 'warn'; ar: string; en: string }[] = [];
+  const remainingCDs: CDAccount[] = [];
+  const logs: BankLog[] = [];
   const ledgerEntries: LedgerEntryInput[] = [];
+  let checkingAdded = 0;
+  let yieldEarned = 0;
 
-  // 1. Matured CDs -> deposited safely into Bank Checking
-  const remainingCDs = [];
-  for (const cd of state.bank.cds) {
-    if (state.day >= cd.maturityDay) {
-      const payout = Math.round(cd.principal * (1 + cd.rate));
-      const profit = Math.max(0, payout - cd.principal);
+  for (const cd of cds) {
+    if (day >= cd.maturityDay) {
+      const principal = safeNonNeg(cd.principal);
+      const payout = Math.round(principal * (1 + safeNonNeg(cd.rate)));
+      const profit = Math.max(0, payout - principal);
       checkingAdded += payout;
-      bankYieldEarned += profit;
+      yieldEarned += profit;
       logs.push({
         type: 'success',
-        ar: `استحقت وديعة بنكية! تم إيداع $${payout.toLocaleString()} في حسابك الجاري بالبنك.`,
-        en: `CD matured! $${payout.toLocaleString()} deposited safely into your Checking account.`,
+        ar: `استحقت وديعة بنكية! تم إيداع $${formatUsd(payout)} في حسابك الجاري بالبنك.`,
+        en: `CD matured! $${formatUsd(payout)} deposited safely into your Checking account.`,
       });
       ledgerEntries.push({
         category: 'finance',
         kind: 'cd_mature',
-        cityId: state.cityId,
+        cityId,
         cashDelta: profit > 0 ? profit : undefined,
         profit: profit > 0 ? profit : undefined,
-        titleAr: `استحقاق وديعة بنكية ($${payout.toLocaleString()})`,
-        titleEn: `Term CD Matured ($${payout.toLocaleString()})`,
-        detailAr: `أصل $${cd.principal.toLocaleString()} + عائد $${profit.toLocaleString()} → الحساب الجاري`,
-        detailEn: `Principal $${cd.principal.toLocaleString()} + yield $${profit.toLocaleString()} → Checking`,
+        titleAr: `استحقاق وديعة بنكية ($${formatUsd(payout)})`,
+        titleEn: `Term CD Matured ($${formatUsd(payout)})`,
+        detailAr: `أصل $${formatUsd(principal)} + عائد $${formatUsd(profit)} → الحساب الجاري`,
+        detailEn: `Principal $${formatUsd(principal)} + yield $${formatUsd(profit)} → Checking`,
         severity: 'positive',
       });
     } else {
@@ -473,80 +527,105 @@ export function processDailyBankTick(
     }
   }
 
-  // 2. Bonds -> coupons & maturities deposited into Bank Checking
-  const remainingBonds = [];
-  for (const bond of state.bank.bonds) {
-    let updated = { ...bond };
+  return { remainingCDs, checkingAdded, yieldEarned, logs, ledgerEntries };
+}
+
+/** Pure settlement helper #2: Monthly bond coupons, corporate defaults & principal maturities. */
+function settleBondsDaily(
+  bonds: BondHolding[],
+  day: number,
+  cityId: string,
+  prngState: number
+): {
+  remainingBonds: BondHolding[];
+  checkingAdded: number;
+  yieldEarned: number;
+  defaultLoss: number;
+  nextPrng: number;
+  logs: BankLog[];
+  ledgerEntries: LedgerEntryInput[];
+} {
+  const remainingBonds: BondHolding[] = [];
+  const logs: BankLog[] = [];
+  const ledgerEntries: LedgerEntryInput[] = [];
+  let checkingAdded = 0;
+  let yieldEarned = 0;
+  let defaultLoss = 0;
+  let rng = prngState;
+
+  for (const bond of bonds) {
+    const updated = { ...bond };
+    const principal = safeNonNeg(updated.principal);
     let defaulted = false;
 
-    if (state.day - updated.lastCouponDay >= 30) {
+    if (day - updated.lastCouponDay >= BANK_ENGINE_RULES.monthlyCycleDays) {
       if (updated.kind === 'corp') {
         const r = nextRand(rng);
         rng = r.nextState;
         if (r.value < BANK_CONSTANTS.corpBondDefaultChance) {
           defaulted = true;
-          const recovery = Math.round(updated.principal * 0.55);
-          const loss = Math.max(0, updated.principal - recovery);
+          const recovery = Math.round(principal * BANK_ENGINE_RULES.corpBondRecoveryRatio);
+          const loss = Math.max(0, principal - recovery);
           checkingAdded += recovery;
-          bondDefaultLoss += loss;
+          defaultLoss += loss;
           logs.push({
             type: 'warn',
-            ar: `تعثرت شركة سندات! تم استرداد $${recovery.toLocaleString()} وإيداعها في حسابك الجاري (من أصل $${updated.principal.toLocaleString()}).`,
-            en: `Corporate bond defaulted! Recovered $${recovery.toLocaleString()} into Checking (of $${updated.principal.toLocaleString()}).`,
+            ar: `تعثرت شركة سندات! تم استرداد $${formatUsd(recovery)} وإيداعها في حسابك الجاري (من أصل $${formatUsd(principal)}).`,
+            en: `Corporate bond defaulted! Recovered $${formatUsd(recovery)} into Checking (of $${formatUsd(principal)}).`,
           });
           ledgerEntries.push({
             category: 'finance',
             kind: 'bond_default',
-            cityId: state.cityId,
+            cityId,
             profit: -loss,
-            titleAr: `تعثر سند شركات (-$${loss.toLocaleString()})`,
-            titleEn: `Corporate Bond Default (-$${loss.toLocaleString()})`,
-            detailAr: `تم استرداد $${recovery.toLocaleString()} (55%) إلى الجاري من أصل $${updated.principal.toLocaleString()}`,
-            detailEn: `Recovered $${recovery.toLocaleString()} (55%) to Checking of $${updated.principal.toLocaleString()} principal`,
+            titleAr: `تعثر سند شركات (-$${formatUsd(loss)})`,
+            titleEn: `Corporate Bond Default (-$${formatUsd(loss)})`,
+            detailAr: `تم استرداد $${formatUsd(recovery)} (55%) إلى الجاري من أصل $${formatUsd(principal)}`,
+            detailEn: `Recovered $${formatUsd(recovery)} (55%) to Checking of $${formatUsd(principal)} principal`,
             severity: 'danger',
           });
         }
       }
 
       if (!defaulted) {
-        const coupon = Math.round(updated.principal * updated.monthlyCouponRate);
+        const coupon = Math.round(principal * safeNonNeg(updated.monthlyCouponRate));
         checkingAdded += coupon;
-        bankYieldEarned += coupon;
-        updated.lastCouponDay = state.day;
+        yieldEarned += coupon;
+        updated.lastCouponDay = day;
         logs.push({
           type: 'success',
-          ar: `صُرف عائد سندات شهري ($${coupon.toLocaleString()}) في حسابك الجاري بالبنك.`,
-          en: `Monthly bond coupon ($${coupon.toLocaleString()}) deposited into Checking.`,
+          ar: `صُرف عائد سندات شهري ($${formatUsd(coupon)}) في حسابك الجاري بالبنك.`,
+          en: `Monthly bond coupon ($${formatUsd(coupon)}) deposited into Checking.`,
         });
         ledgerEntries.push({
           category: 'finance',
           kind: 'bond_coupon',
-          cityId: state.cityId,
+          cityId,
           cashDelta: coupon,
           profit: coupon,
-          titleAr: `كوبون سندات شهري (+$${coupon.toLocaleString()})`,
-          titleEn: `Monthly Bond Coupon (+$${coupon.toLocaleString()})`,
-          detailAr: `${updated.kind === 'gov' ? 'سندات حكومية' : 'سندات شركات'} (أصل $${updated.principal.toLocaleString()}) → الحساب الجاري`,
-          detailEn: `${updated.kind === 'gov' ? 'Gov Bond' : 'Corp Bond'} ($${updated.principal.toLocaleString()} principal) → Checking`,
+          titleAr: `كوبون سندات شهري (+$${formatUsd(coupon)})`,
+          titleEn: `Monthly Bond Coupon (+$${formatUsd(coupon)})`,
+          detailAr: `${updated.kind === 'gov' ? 'سندات حكومية' : 'سندات شركات'} (أصل $${formatUsd(principal)}) → الحساب الجاري`,
+          detailEn: `${updated.kind === 'gov' ? 'Gov Bond' : 'Corp Bond'} ($${formatUsd(principal)} principal) → Checking`,
           severity: 'positive',
         });
       }
     }
 
     if (!defaulted) {
-      if (state.day >= updated.maturityDay) {
-        checkingAdded += updated.principal;
+      if (day >= updated.maturityDay) {
+        checkingAdded += principal;
         logs.push({
           type: 'success',
-          ar: `استحق أصل سند بقيمة $${updated.principal.toLocaleString()} وتم إيداعه في حسابك الجاري.`,
-          en: `Bond matured: $${updated.principal.toLocaleString()} principal deposited into Checking.`,
+          ar: `استحق أصل سند بقيمة $${formatUsd(principal)} وتم إيداعه في حسابك الجاري.`,
+          en: `Bond matured: $${formatUsd(principal)} principal deposited into Checking.`,
         });
         ledgerEntries.push({
           category: 'finance',
           kind: 'bond_mature',
-          cityId: state.cityId,
-          titleAr: `استحقاق أصل سند ($${updated.principal.toLocaleString()})`,
-          titleEn: `Bond Principal Matured ($${updated.principal.toLocaleString()})`,
+          cityId,
+          titleAr: `استحقاق أصل سند ($${formatUsd(principal)})`,
+          titleEn: `Bond Principal Matured ($${formatUsd(principal)})`,
           detailAr: 'تمت إعادة أصل السند بالكامل إلى الحساب الجاري',
           detailEn: 'Full bond principal returned to Checking',
           severity: 'positive',
@@ -557,66 +636,102 @@ export function processDailyBankTick(
     }
   }
 
-  // 3. ENG-10: Offshore monthly interest (catches up missed 30-day cycles if prison jumped past day % 30 === 0)
-  let offshore = state.bank.offshore;
+  return { remainingBonds, checkingAdded, yieldEarned, defaultLoss, nextPrng: rng, logs, ledgerEntries };
+}
+
+/** Pure settlement helper #3: Monthly Offshore compounding catch-up (ENG-10). */
+function settleOffshoreMonthlyInterest(
+  bank: GameState['bank'],
+  day: number,
+  cityId: string
+): {
+  offshore: number;
+  lastOffshoreInterestDay: number;
+  yieldEarned: number;
+  logs: BankLog[];
+  ledgerEntries: LedgerEntryInput[];
+} {
+  const cycle = BANK_ENGINE_RULES.monthlyCycleDays;
+  let offshore = safeNonNeg(bank.offshore);
   let lastOffshoreInterestDay =
     offshore <= 0
-      ? Math.floor(state.day / 30) * 30
-      : state.bank.lastOffshoreInterestDay ??
-        Math.floor(Math.max(0, state.day - 1) / 30) * 30;
-  if (offshore > 0 && state.day - lastOffshoreInterestDay >= 30) {
-    const monthsDue = Math.floor((state.day - lastOffshoreInterestDay) / 30);
-    let totalInterest = 0;
+      ? Math.floor(day / cycle) * cycle
+      : typeof bank.lastOffshoreInterestDay === 'number' && Number.isFinite(bank.lastOffshoreInterestDay)
+      ? bank.lastOffshoreInterestDay
+      : Math.floor(Math.max(0, day - 1) / cycle) * cycle;
+
+  const logs: BankLog[] = [];
+  const ledgerEntries: LedgerEntryInput[] = [];
+  let yieldEarned = 0;
+
+  if (offshore > 0 && day - lastOffshoreInterestDay >= cycle) {
+    const monthsDue = Math.floor((day - lastOffshoreInterestDay) / cycle);
     for (let m = 0; m < monthsDue; m++) {
       const interest = Math.round(offshore * BANK_CONSTANTS.offshoreMonthlyRate);
       if (interest > 0) {
         offshore += interest;
-        totalInterest += interest;
+        yieldEarned += interest;
       }
     }
-    lastOffshoreInterestDay += monthsDue * 30;
-    if (totalInterest > 0) {
-      bankYieldEarned += totalInterest;
+    lastOffshoreInterestDay += monthsDue * cycle;
+
+    if (yieldEarned > 0) {
       logs.push({
         type: 'success',
-        ar: `أرباح حساب الأوفشور الشهرية: +$${totalInterest.toLocaleString()}.`,
-        en: `Monthly Offshore account interest: +$${totalInterest.toLocaleString()}.`,
+        ar: `أرباح حساب الأوفشور الشهرية: +$${formatUsd(yieldEarned)}.`,
+        en: `Monthly Offshore account interest: +$${formatUsd(yieldEarned)}.`,
       });
       ledgerEntries.push({
         category: 'finance',
         kind: 'offshore_interest',
-        cityId: state.cityId,
-        cashDelta: totalInterest,
-        profit: totalInterest,
-        titleAr: `فائدة الأوفشور الشهرية (+$${totalInterest.toLocaleString()})`,
-        titleEn: `Offshore Monthly Interest (+$${totalInterest.toLocaleString()})`,
+        cityId,
+        cashDelta: yieldEarned,
+        profit: yieldEarned,
+        titleAr: `فائدة الأوفشور الشهرية (+$${formatUsd(yieldEarned)})`,
+        titleEn: `Offshore Monthly Interest (+$${formatUsd(yieldEarned)})`,
         detailAr:
           monthsDue > 1
-            ? `تسوية ${monthsDue} أشهر • الرصيد الجديد $${offshore.toLocaleString()}`
-            : `الرصيد الجديد في الأوفشور $${offshore.toLocaleString()}`,
+            ? `تسوية ${monthsDue} أشهر • الرصيد الجديد $${formatUsd(offshore)}`
+            : `الرصيد الجديد في الأوفشور $${formatUsd(offshore)}`,
         detailEn:
           monthsDue > 1
-            ? `${monthsDue} cycles settled • New Offshore balance $${offshore.toLocaleString()}`
-            : `New Offshore balance $${offshore.toLocaleString()}`,
+            ? `${monthsDue} cycles settled • New Offshore balance $${formatUsd(offshore)}`
+            : `New Offshore balance $${formatUsd(offshore)}`,
         severity: 'positive',
       });
     }
   }
 
+  return { offshore, lastOffshoreInterestDay, yieldEarned, logs, ledgerEntries };
+}
+
+export function processDailyBankTick(state: GameState): {
+  nextBank: GameState['bank'];
+  cleanCashAdded: number;
+  bankYieldEarned: number;
+  bondDefaultLoss: number;
+  nextPrng: number;
+  logs: BankLog[];
+  ledgerEntries: LedgerEntryInput[];
+} {
+  const cdRes = settleMaturedCDs(state.bank.cds, state.day, state.cityId);
+  const bondRes = settleBondsDaily(state.bank.bonds, state.day, state.cityId, state.prngState);
+  const offRes = settleOffshoreMonthlyInterest(state.bank, state.day, state.cityId);
+
   return {
     nextBank: {
       ...state.bank,
-      checking: state.bank.checking + checkingAdded,
-      offshore,
-      lastOffshoreInterestDay,
-      cds: remainingCDs,
-      bonds: remainingBonds,
+      checking: safeNonNeg(state.bank.checking) + cdRes.checkingAdded + bondRes.checkingAdded,
+      offshore: offRes.offshore,
+      lastOffshoreInterestDay: offRes.lastOffshoreInterestDay,
+      cds: cdRes.remainingCDs,
+      bonds: bondRes.remainingBonds,
     },
     cleanCashAdded: 0,
-    bankYieldEarned,
-    bondDefaultLoss,
-    nextPrng: rng,
-    logs,
-    ledgerEntries,
+    bankYieldEarned: cdRes.yieldEarned + bondRes.yieldEarned + offRes.yieldEarned,
+    bondDefaultLoss: bondRes.defaultLoss,
+    nextPrng: bondRes.nextPrng,
+    logs: [...cdRes.logs, ...bondRes.logs, ...offRes.logs],
+    ledgerEntries: [...cdRes.ledgerEntries, ...bondRes.ledgerEntries, ...offRes.ledgerEntries],
   };
 }

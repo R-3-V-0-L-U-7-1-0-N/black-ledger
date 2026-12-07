@@ -249,6 +249,21 @@ export const BANK_CONSTANTS = {
   highHeatWithdrawSuspicion: 4,
 };
 
+export interface StashHouseTier {
+  level: number;
+  capacity: number;
+  localCost: number;
+  intlCost: number;
+  upkeep: number;
+}
+
+/** Single Source of Truth for Stash House upgrade tiers (shared by economy.ts, market.ts & CodexModal). */
+export const STASH_HOUSE_TIERS: readonly StashHouseTier[] = [
+  { level: 1, capacity: 350, localCost: 8000, intlCost: 16000, upkeep: 160 },
+  { level: 2, capacity: 750, localCost: 24000, intlCost: 42000, upkeep: 380 },
+  { level: 3, capacity: 1400, localCost: 65000, intlCost: 95000, upkeep: 820 },
+];
+
 /** @deprecated Legacy price map — prefer COMBAT_RANKS, RUNNER_RANKS, and WEAPON_CATALOG for rank/weapon costs. */
 export const GANG_PRICES = {
   runnerHire: 2500,
