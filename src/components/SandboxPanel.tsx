@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -126,6 +126,16 @@ export const SandboxPanel: React.FC<Props> = ({
   const [dryRunResult, setDryRunResult] = useState<SandboxDryRunResult | null>(null);
   const [actionTrace, setActionTrace] = useState<{ ts: string; kind: string; summary: string }[]>([]);
   const [copyMsg, setCopyMsg] = useState<string>('');
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const dispatchAction = (action: SandboxAction) => {
     const nowStr = new Date().toLocaleTimeString('en-US', { hour12: false });
@@ -1715,7 +1725,13 @@ export const SandboxPanel: React.FC<Props> = ({
                         );
                         navigator.clipboard?.writeText(bundle).catch(() => {});
                         setCopyMsg(isAr ? 'تم نسخ تقرير الفحص الكامل للحافظة!' : 'Copied full QA Bug Report JSON to clipboard!');
-                        setTimeout(() => setCopyMsg(''), 3000);
+                        if (copyTimerRef.current !== null) {
+                          window.clearTimeout(copyTimerRef.current);
+                        }
+                        copyTimerRef.current = window.setTimeout(() => {
+                          setCopyMsg('');
+                          copyTimerRef.current = null;
+                        }, 3000);
                       }}
                       className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg bg-indigo-600/25 hover:bg-indigo-600/40 text-indigo-200 border border-indigo-500/40 font-bold cursor-pointer"
                     >

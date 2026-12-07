@@ -62,7 +62,7 @@ interface Props {
 
 type GangSubTab = 'crew' | 'arsenal' | 'specialists';
 
-export const GangTab: React.FC<Props> = ({
+export const GangTab: React.FC<Props> = React.memo(({
   state,
   lang,
   myActorId = 'player',
@@ -1326,4 +1326,4 @@ export const GangTab: React.FC<Props> = ({
       )}
     </div>
   );
-};
+});

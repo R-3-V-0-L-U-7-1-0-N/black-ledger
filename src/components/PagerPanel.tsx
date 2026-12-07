@@ -85,7 +85,7 @@ interface Props {
 
 type SheetSubTab = 'log' | 'chat' | 'players';
 
-export const PagerPanel: React.FC<Props> = ({
+export const PagerPanel: React.FC<Props> = React.memo(({
   state,
   lang,
   mode = 'sidebar',
@@ -131,11 +131,27 @@ export const PagerPanel: React.FC<Props> = ({
     });
   }, [mp?.chatMessages.length, activeSheetTab]);
 
+  const copyTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const handleCopyCode = () => {
     if (!mp) return;
     navigator.clipboard?.writeText(mp.code).catch(() => {});
     setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopied(false);
+      copyTimerRef.current = null;
+    }, 1500);
   };
 
   const handleChatSubmit = (e: React.FormEvent) => {
@@ -724,4 +740,4 @@ export const PagerPanel: React.FC<Props> = ({
       )}
     </aside>
   );
-};
+});

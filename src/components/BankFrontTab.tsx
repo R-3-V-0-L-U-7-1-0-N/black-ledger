@@ -58,7 +58,7 @@ const MIN_CD_AMOUNT = 1000;
 const MIN_BOND_AMOUNT = 2500;
 const OFFSHORE_UNLOCK_COST = BANK_CONSTANTS.offshoreUnlockCost;
 
-export const BankFrontTab: React.FC<Props> = ({
+export const BankFrontTab: React.FC<Props> = React.memo(({
   state,
   lang,
   onLaunder,
@@ -1010,4 +1010,4 @@ export const BankFrontTab: React.FC<Props> = ({
       )}
     </div>
   );
-};
+});

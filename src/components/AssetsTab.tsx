@@ -68,7 +68,7 @@ interface Props {
   onOpenHeat?: () => void;
 }
 
-export const AssetsTab: React.FC<Props> = ({
+export const AssetsTab: React.FC<Props> = React.memo(({
   state,
   lang,
   myActorId = 'player',
@@ -822,4 +822,4 @@ export const AssetsTab: React.FC<Props> = ({
       </div>
     </div>
   );
-};
+});

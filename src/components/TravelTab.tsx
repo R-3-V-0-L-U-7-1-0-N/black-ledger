@@ -93,7 +93,7 @@ const GROUPS: {
   },
 ];
 
-export const TravelTab: React.FC<Props> = ({
+export const TravelTab: React.FC<Props> = React.memo(({
   state,
   lang,
   myActorId = 'player',
@@ -610,4 +610,4 @@ export const TravelTab: React.FC<Props> = ({
       })}
     </div>
   );
-};
+});

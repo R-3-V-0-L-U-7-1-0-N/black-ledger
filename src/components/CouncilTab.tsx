@@ -94,7 +94,7 @@ interface Props {
 
 type MafiaView = 'overview' | 'families' | 'rising' | 'council';
 
-export const CouncilTab: React.FC<Props> = ({
+export const CouncilTab: React.FC<Props> = React.memo(({
   state,
   lang,
   myActorId = 'player',
@@ -1810,4 +1810,4 @@ export const CouncilTab: React.FC<Props> = ({
       )}
     </div>
   );
-};
+});

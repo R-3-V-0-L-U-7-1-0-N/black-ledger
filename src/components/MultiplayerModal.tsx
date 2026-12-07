@@ -56,6 +56,16 @@ export const MultiplayerModal: React.FC<Props> = ({
   const pingSessionRef = useRef<number>(0);
   const activeControllerRef = useRef<AbortController | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const submitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (submitTimerRef.current !== null) {
+        clearTimeout(submitTimerRef.current);
+        submitTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const cancelPendingPing = useCallback(() => {
     pingSessionRef.current += 1;
@@ -184,7 +194,13 @@ export const MultiplayerModal: React.FC<Props> = ({
     setLocalError('');
     setErrorAtSubmit(error);
     setSubmitting(true);
-    setTimeout(() => setSubmitting(false), 3000);
+    if (submitTimerRef.current !== null) {
+      clearTimeout(submitTimerRef.current);
+    }
+    submitTimerRef.current = setTimeout(() => {
+      setSubmitting(false);
+      submitTimerRef.current = null;
+    }, 3000);
     const trimmedPassword = roomPassword.trim();
     if (mode === 'create') {
       onCreateRoom(

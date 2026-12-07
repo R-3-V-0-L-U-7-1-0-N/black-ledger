@@ -92,7 +92,7 @@ function formatCompactMoney(amount: number): string {
   return `${neg}$${Math.round(abs).toLocaleString('en-US')}`;
 }
 
-export const TopBar: React.FC<Props> = ({
+export const TopBar: React.FC<Props> = React.memo(({
   state,
   lang,
   myActorId = 'player',
@@ -2040,4 +2040,4 @@ export const TopBar: React.FC<Props> = ({
       )}
     </>
   );
-};
+});

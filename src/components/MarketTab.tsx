@@ -115,7 +115,7 @@ function readInitialLayout(): StreetLayout {
   return 'classic';
 }
 
-export const MarketTab: React.FC<Props> = ({
+export const MarketTab: React.FC<Props> = React.memo(({
   state,
   lang,
   myActorId = 'player',
@@ -2273,4 +2273,4 @@ export const MarketTab: React.FC<Props> = ({
       )}
     </div>
   );
-};
+});

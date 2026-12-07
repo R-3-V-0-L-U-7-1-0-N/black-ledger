@@ -80,7 +80,7 @@ function wireToneStyle(al: OperationalAlert | null) {
  * Keeps important ongoing intel, Yellow Heat caution, market events, maturities & active alerts
  * visible right on the main screen (PC + Mobile) with ZERO popup spam.
  */
-export const SyndicateWire: React.FC<Props> = ({
+export const SyndicateWire: React.FC<Props> = React.memo(({
   alerts,
   cityId,
   day,
@@ -215,4 +215,4 @@ export const SyndicateWire: React.FC<Props> = ({
       )}
     </div>
   );
-};
+});

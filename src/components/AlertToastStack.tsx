@@ -98,7 +98,7 @@ function priorityMeta(alert: OperationalAlert, isAr: boolean) {
   };
 }
 
-export const AlertToastStack: React.FC<Props> = ({
+export const AlertToastStack: React.FC<Props> = React.memo(({
   toasts,
   lang,
   offsetForMilestone = false,
@@ -214,4 +214,4 @@ export const AlertToastStack: React.FC<Props> = ({
       })}
     </div>
   );
-};
+});

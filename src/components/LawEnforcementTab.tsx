@@ -54,7 +54,7 @@ const AGENCY_STAR_BADGE: Record<LawAgencyId, string> = {
   interpol: '5★',
 };
 
-export const LawEnforcementTab: React.FC<Props> = ({
+export const LawEnforcementTab: React.FC<Props> = React.memo(({
   state,
   lang,
   myActorId = 'player',
@@ -717,4 +717,4 @@ export const LawEnforcementTab: React.FC<Props> = ({
       )}
     </div>
   );
-};
+});
