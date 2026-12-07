@@ -226,6 +226,15 @@ export function parseTrialChoice(
     : null;
 }
 
+export function parseBondKind(val: unknown): 'gov' | 'corp' | null {
+  return val === 'gov' || val === 'corp' ? val : null;
+}
+
+export function parseWashDirection(val: unknown): 'honor' | 'revered' | 'infamous' | null {
+  const s = cleanStr(val, 24);
+  return s === 'honor' || s === 'revered' || s === 'infamous' ? s : null;
+}
+
 export function parseCityId(val: unknown): string | null {
   const s = cleanStr(val, 32);
   return s && Boolean(CITY_MAP[s]) ? s : null;
@@ -398,6 +407,7 @@ export interface PlayerActionEnvelope {
   authToken: string;
   type: string;
   payload: UnknownRecord;
+  hasActionSeq: boolean;
   actionSeq: number | null;
 }
 
@@ -409,6 +419,7 @@ export function parsePlayerActionEnvelope(raw: unknown): ParseResult<PlayerActio
     return { ok: false, error: 'Missing room code or action type' };
   }
   const rawSeq = r.actionSeq;
+  const hasActionSeq = rawSeq !== undefined;
   const actionSeq =
     typeof rawSeq === 'number' && Number.isSafeInteger(rawSeq) && rawSeq > 0 ? rawSeq : null;
   return {
@@ -419,6 +430,7 @@ export function parsePlayerActionEnvelope(raw: unknown): ParseResult<PlayerActio
       authToken: cleanStr(r.authToken, 128),
       type,
       payload: asUnknownRecord(r.payload),
+      hasActionSeq,
       actionSeq,
     },
   };
