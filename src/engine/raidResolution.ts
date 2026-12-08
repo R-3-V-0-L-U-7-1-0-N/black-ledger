@@ -157,7 +157,7 @@ function resolveRaidFirefight(
   const rd = COMBAT_CONSTANTS.raid;
   const won = roll <= raid.firefightChance;
   const attr = applyFirefightAttrition(state, raid, won, rng);
-  const clampedAssets = clampGarrisonAllocations(state.assets, attr.nextGang.enforcers);
+  const clampedAssets = clampGarrisonAllocations(state.assets, attr.nextGang.enforcers, attr.nextGang.combatUnits);
 
   if (won) {
     const safeHeat = safeNonNeg(state.heat);
@@ -345,7 +345,7 @@ function resolveRaidFallGuy(
       heat: Math.max(heatFloorFg, Math.max(fg.heatMin, safeNonNeg(state.heat) - fg.heatRelief)),
       heatOps: clearLayingLowState(state),
       gang: syncedGang,
-      assets: clampGarrisonAllocations(state.assets, syncedGang.enforcers),
+      assets: clampGarrisonAllocations(state.assets, syncedGang.enforcers, syncedGang.combatUnits),
       activeRaid: null,
     },
     {

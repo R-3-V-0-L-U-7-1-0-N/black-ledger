@@ -1061,3 +1061,84 @@ export function executeBulkTender(
     ? executeBulkBuyContainer(state, baseNext, tender, preview, item, intercepted, useEscort, actorId)
     : executeBulkSellContract(state, baseNext, tender, preview, item, intercepted, actorId);
 }
+/**
+ * Builds a player-chartered Bulk Export Contract for any commodity with >= 40 local units
+ * so players can actively participate in Cartel Bulk without waiting for RNG tenders (BULK-01).
+ */
+export function buildPlayerBulkExportTender(
+  state: GameState,
+  commodityId: string,
+  requestedQty: number
+): BulkTender | null {
+  const item = COMMODITY_MAP[commodityId];
+  if (!item) return null;
+  const cfg = BULK_MARKET_CONFIG;
+  const qty = clamp(Math.floor(Number.isFinite(requestedQty) ? requestedQty : 0), cfg.minTenderQty, 350);
+  const priceEntry = state.prices?.[commodityId];
+  const refPrice = Math.max(cfg.minTenderUnitPrice, safeNonNeg(priceEntry?.price, item.basePrice));
+  const unitPrice = clamp(Math.round(refPrice * 0.95), cfg.minTenderUnitPrice, cfg.maxTenderUnitPrice);
+  const recommendedEscortFp = Math.max(80, Math.round(90 + qty * Math.max(0.4, item.heatFactor) * 1.1));
+  const baseRiskPct = clamp(Math.round(16 + item.heatFactor * 14), 14, 42);
+
+  return {
+    id: `player_bulk_${state.cityId}_${commodityId}_${state.day}`,
+    cityId: state.cityId,
+    commodityId,
+    kind: 'sell_contract',
+    qty,
+    unitPrice,
+    expiresDay: state.day,
+    minRank: cfg.standardMinRank,
+    vipOnly: false,
+    baseRiskPct,
+    recommendedEscortFp,
+    sponsorNameAr: 'شحنة تصدير مباشرة من شبكتك',
+    sponsorNameEn: 'Direct Syndicate Export Charter',
+  };
+}
+
+export function getPlayerBulkExportPreview(
+  state: GameState,
+  commodityId: string,
+  requestedQty: number,
+  useEscort: boolean
+): (BulkTenderPreview & { tender: BulkTender }) | null {
+  const tender = buildPlayerBulkExportTender(state, commodityId, requestedQty);
+  if (!tender) return null;
+  return {
+    ...getBulkTenderPreview(state, tender, useEscort),
+    tender,
+  };
+}
+
+export function dispatchPlayerBulkExport(
+  state: GameState,
+  commodityId: string,
+  requestedQty: number,
+  useEscort: boolean,
+  actorId: string = 'player'
+): GameState {
+  const tender = buildPlayerBulkExportTender(state, commodityId, requestedQty);
+  if (!tender) return state;
+  const preview = getBulkTenderPreview(state, tender, useEscort);
+  if (!preview.canExecute) return state;
+  const item = COMMODITY_MAP[commodityId];
+  if (!item) return state;
+
+  const bm = normalizeBulkMarketState(state.bulkMarket);
+  const r = nextRand(state.prngState);
+  const intercepted = r.value * 100 < preview.effectiveRiskPct;
+
+  const baseNext: GameState = {
+    ...state,
+    prngState: r.nextState,
+    bulkMarket: {
+      ...bm,
+      completedCount: bm.completedCount + 1,
+      dailyExecutedDay: state.day,
+      dailyExecutedCount: (bm.dailyExecutedDay === state.day ? bm.dailyExecutedCount : 0) + 1,
+    },
+  };
+
+  return executeBulkSellContract(state, baseNext, tender, preview, item, intercepted, actorId);
+}

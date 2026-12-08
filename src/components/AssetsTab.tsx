@@ -1,18 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowUpCircle,
+  Crosshair,
   EyeOff,
   Factory,
   Flame,
   FlaskConical,
   Lock,
+  Minus,
   PackageCheck,
   Pause,
   Play,
+  Plus,
   Shield,
+  ShieldAlert,
   Sprout,
+  Star,
   Stethoscope,
   Trash2,
+  Users,
 } from 'lucide-react';
 import {
   ASSET_BLUEPRINTS,
@@ -24,8 +30,10 @@ import {
 } from '../data/assets';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { COMMODITY_MAP } from '../data/commodities';
+import { COMBAT_RANKS } from '../data/upgrades';
 import {
   AssetTypeId,
+  CombatRankId,
   GameState,
   InputContractType,
   Lang,
@@ -43,6 +51,7 @@ import {
   getAssetTierConfig,
   getAssetUnitCostEstimate,
   getAssetUpgradeCost,
+  getAvailableCombatUnitsByRank,
   getAvailableEnforcers,
   getTotalAssetEquity,
   isAssetStorageStandby,
@@ -62,7 +71,7 @@ interface Props {
   onSetMethod: (assetId: string, method: ProductionMethod) => void;
   onSetContract: (assetId: string, contract: InputContractType) => void;
   onToggleMothball: (assetId: string) => void;
-  onAssignGarrison: (assetId: string, delta: number) => void;
+  onAssignGarrison: (assetId: string, delta: number, rankId?: CombatRankId) => void;
   onCollect: (assetId: string) => void;
   onLiquidate: (assetId: string) => void;
   onOpenHeat?: () => void;
@@ -89,6 +98,7 @@ export const AssetsTab: React.FC<Props> = React.memo(({
   const netWorth = getNetWorth(state, myActorId);
   const totalFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
   const freeEnforcers = getAvailableEnforcers(state);
+  const freeByRank = getAvailableCombatUnitsByRank(state);
   const totalDailyOpEx = assets.reduce(
     (sum, a) => sum + (a.sealedDaysLeft > 0 ? 0 : getAssetDailyOpEx(a, assets)),
     0
@@ -531,45 +541,169 @@ export const AssetsTab: React.FC<Props> = React.memo(({
                       </div>
                     </div>
 
-                    {/* Site Garrison */}
-                    <div className="space-y-1.5">
-                      <div className="flex justify-between text-[11px]">
-                        <span className="text-zinc-400 flex items-center gap-1">
-                          <Shield className="w-3.5 h-3.5 text-sky-400" />
-                          {isAr ? 'حامية الموقع (Enforcers)' : 'Site Garrison'}
-                        </span>
-                        <span className="font-mono font-bold text-zinc-100">
-                          {asset.garrison}
-                        </span>
-                      </div>
-                      <div className="flex gap-1.5">
-                        <button
-                          disabled={isCrisis || asset.garrison <= 0}
-                          onClick={() => onAssignGarrison(asset.id, -1)}
-                          className="flex-1 min-h-[40px] sm:min-h-[34px] bg-zinc-800 hover:bg-zinc-700 active:scale-95 disabled:opacity-30 text-zinc-200 py-1.5 rounded-lg font-bold cursor-pointer transition"
-                        >
-                          -1
-                        </button>
-                        <button
-                          disabled={isCrisis || isSealed || freeEnforcers <= 0}
-                          onClick={() => onAssignGarrison(asset.id, 1)}
-                          className="flex-1 min-h-[40px] sm:min-h-[34px] bg-sky-400 hover:bg-sky-300 active:scale-95 disabled:opacity-30 text-zinc-950 py-1.5 rounded-lg font-black cursor-pointer transition"
-                        >
-                          +1 {isAr ? 'حارس' : 'Guard'}
-                        </button>
-                      </div>
-                      {(() => {
-                        const gEval = computeGarrisonDefenseScore(asset, state);
-                        return (
-                          <div className="text-[10px] font-mono text-zinc-400">
-                            {isAr
-                              ? `قوة الحامية: ${gEval.defenseScore}/${gEval.requiredDefense} • صدّ المداهمة: ${gEval.defendOddsPct}%`
-                              : `Power: ${gEval.defenseScore}/${gEval.requiredDefense} • Defend: ${gEval.defendOddsPct}%`}
+                    {/* Site Garrison Summary */}
+                    {(() => {
+                      const gEval = computeGarrisonDefenseScore(asset, state);
+                      return (
+                        <div className="space-y-1.5">
+                          <div className="flex justify-between text-[11px]">
+                            <span className="text-zinc-400 flex items-center gap-1">
+                              <Shield className="w-3.5 h-3.5 text-sky-400" />
+                              {isAr ? 'حامية الموقع' : 'Site Garrison'}
+                            </span>
+                            <span className="font-mono font-bold text-zinc-100">
+                              {asset.garrison}{' '}
+                              <span className="text-zinc-500 font-normal">
+                                ({gEval.defendOddsPct}%)
+                              </span>
+                            </span>
                           </div>
-                        );
-                      })()}
-                    </div>
+                          <div className="h-2 rounded-full bg-zinc-800 overflow-hidden">
+                            <div
+                              className={`h-full transition-all ${
+                                gEval.defendOddsPct >= 75
+                                  ? 'bg-emerald-500'
+                                  : gEval.defendOddsPct >= 40
+                                  ? 'bg-amber-400'
+                                  : 'bg-sky-500'
+                              }`}
+                              style={{ width: `${Math.min(100, gEval.defendOddsPct)}%` }}
+                            />
+                          </div>
+                          <div className="text-[10px] font-mono text-zinc-400 flex flex-wrap items-center justify-between gap-1">
+                            <span>
+                              {isAr
+                                ? `القوة: ${gEval.defenseScore}/${gEval.requiredDefense}`
+                                : `Power: ${gEval.defenseScore}/${gEval.requiredDefense}`}
+                            </span>
+                            {asset.garrison > 0 && (
+                              <span className="text-emerald-300/90">
+                                {isAr ? `نجاة ${gEval.avgSurvivability.toFixed(1)}×` : `Surv ${gEval.avgSurvivability.toFixed(1)}×`}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
+
+                  {/* Per-Rank Garrison Assignment Grid (4 Fighter Ranks • Distinct Symbols • Side-by-Side − / +) */}
+                  {(() => {
+                    const gEval = computeGarrisonDefenseScore(asset, state);
+                    const rankMeta: Record<
+                      CombatRankId,
+                      {
+                        icon: typeof Users;
+                        shortAr: string;
+                        shortEn: string;
+                        badgeCls: string;
+                        plusCls: string;
+                      }
+                    > = {
+                      soldiers: {
+                        icon: Users,
+                        shortAr: 'جنود',
+                        shortEn: 'Soldiers',
+                        badgeCls: 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30',
+                        plusCls: 'bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-200 border-emerald-500/45',
+                      },
+                      sicarios: {
+                        icon: Crosshair,
+                        shortAr: 'سيكاريو',
+                        shortEn: 'Sicarios',
+                        badgeCls: 'text-amber-300 bg-amber-500/15 border-amber-500/30',
+                        plusCls: 'bg-amber-500/25 hover:bg-amber-500/40 text-amber-200 border-amber-500/45',
+                      },
+                      militia: {
+                        icon: ShieldAlert,
+                        shortAr: 'ميليشيا',
+                        shortEn: 'Militia',
+                        badgeCls: 'text-sky-300 bg-sky-500/15 border-sky-500/30',
+                        plusCls: 'bg-sky-500/25 hover:bg-sky-500/40 text-sky-200 border-sky-500/45',
+                      },
+                      specops: {
+                        icon: Star,
+                        shortAr: 'قوات خاصة',
+                        shortEn: 'SpecOps',
+                        badgeCls: 'text-rose-300 bg-rose-500/15 border-rose-500/30',
+                        plusCls: 'bg-rose-500/25 hover:bg-rose-500/40 text-rose-200 border-rose-500/45',
+                      },
+                    };
+                    return (
+                      <div
+                        data-garrison-ranks="true"
+                        className="bg-zinc-950/75 border border-white/[0.06] rounded-xl p-2.5 space-y-2 min-w-0 overflow-hidden"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-mono">
+                          <span className="font-bold text-zinc-300 flex items-center gap-1">
+                            <Shield className="w-3 h-3 text-sky-400 shrink-0" />
+                            {isAr ? 'تخصيص حراسة الموقع حسب نوع المقاتل' : 'Assign Site Garrison by Fighter Type'}
+                          </span>
+                          <span className="text-zinc-400">
+                            {isAr ? `متاح بالاحتياط: ${freeEnforcers}` : `Reserve Free: ${freeEnforcers}`}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 min-w-0">
+                          {COMBAT_RANKS.map((rk) => {
+                            const meta = rankMeta[rk.id];
+                            const Icon = meta.icon;
+                            const assigned = gEval.units[rk.id];
+                            const avail = freeByRank[rk.id];
+                            return (
+                              <div
+                                key={rk.id}
+                                data-garrison-rank={rk.id}
+                                className={`rounded-lg border p-2 space-y-1.5 min-w-0 ${
+                                  assigned > 0
+                                    ? 'bg-zinc-900/95 border-white/[0.14]'
+                                    : 'bg-zinc-950/70 border-white/[0.06]'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-1 min-w-0">
+                                  <span
+                                    title={isAr ? `${rk.nameAr} (${rk.baseFirepower} FP • نجاة ${rk.survivability}×)` : `${rk.nameEn} (${rk.baseFirepower} FP • Surv ${rk.survivability}×)`}
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-bold truncate ${meta.badgeCls}`}
+                                  >
+                                    <Icon className="w-3 h-3 shrink-0" />
+                                    <span className="truncate">{isAr ? meta.shortAr : meta.shortEn}</span>
+                                  </span>
+                                  <span className="font-mono font-black text-xs text-zinc-100 shrink-0">
+                                    {assigned}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between text-[9px] font-mono text-zinc-400">
+                                  <span>{rk.baseFirepower} FP</span>
+                                  <span className={avail > 0 ? 'text-emerald-400' : 'text-zinc-600'}>
+                                    {isAr ? `متاح ${avail}` : `Free ${avail}`}
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-2 gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={isCrisis || assigned <= 0}
+                                    aria-label={isAr ? `سحب 1 ${meta.shortAr}` : `Remove 1 ${meta.shortEn}`}
+                                    onClick={() => onAssignGarrison(asset.id, -1, rk.id)}
+                                    className="min-h-[34px] rounded-md bg-zinc-800 hover:bg-zinc-700 active:scale-95 disabled:opacity-25 border border-white/[0.08] text-zinc-200 flex items-center justify-center cursor-pointer transition"
+                                  >
+                                    <Minus className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isCrisis || isSealed || avail <= 0}
+                                    aria-label={isAr ? `تعيين 1 ${meta.shortAr}` : `Assign 1 ${meta.shortEn}`}
+                                    onClick={() => onAssignGarrison(asset.id, 1, rk.id)}
+                                    className={`min-h-[34px] rounded-md active:scale-95 disabled:opacity-25 border flex items-center justify-center cursor-pointer transition ${meta.plusCls}`}
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Line, Production Method & Input Contract Selectors */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-2">

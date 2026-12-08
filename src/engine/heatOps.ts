@@ -795,7 +795,7 @@ export function executePreemptiveScapegoat(
     nextGang,
     status.scapegoatPocketVal
   );
-  const clampedAssets = clampGarrisonAllocations(state.assets, nextGang.enforcers);
+  const clampedAssets = clampGarrisonAllocations(state.assets, nextGang.enforcers, nextGang.combatUnits);
 
   const ops = normalizeHeatOpsState(state.heatOps);
   const currentHeat = safeNonNeg(state.heat);

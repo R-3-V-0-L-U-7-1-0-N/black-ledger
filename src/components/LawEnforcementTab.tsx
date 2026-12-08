@@ -43,6 +43,7 @@ interface Props {
   onGatherIntel: (agency: LawAgencyId) => void;
   onBlackmail: (fileId: string, mode: BlackmailMode) => void;
   onDirectThreat: (agency: LawAgencyId) => void;
+  navIntent?: { seq: number; subView?: string; focusEntityId?: string };
 }
 
 type LawSectionView = 'agencies' | 'vault';
@@ -68,8 +69,8 @@ const MOLE_EFFECT_LABEL: Record<LawAgencyId, { ar: string; en: string }> = {
     en: 'Cuts Federal FBI raid odds & FBI Wanted gain',
   },
   interpol: {
-    ar: 'يخفض نقاط مطلوبِيّة الإنتربول الدولية (3★–5★)',
-    en: 'Cuts international Interpol Wanted Points gain (3★–5★)',
+    ar: 'يتجاوز حظر الطيران الدولي، ويخفض مخاطر ورشاوى الجمارك -45%، ويُضعف المحاكمات الفيدرالية',
+    en: 'Bypasses No-Fly Watchlist, cuts intl customs & bribes up to -45%, and weakens Federal Trials',
   },
 };
 
@@ -82,10 +83,20 @@ export const LawEnforcementTab: React.FC<Props> = React.memo(({
   onGatherIntel,
   onBlackmail,
   onDirectThreat,
+  navIntent,
 }) => {
   const isAr = lang === 'ar';
   const [view, setView] = useState<LawSectionView>('agencies');
   const [confirmLawKey, setConfirmLawKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!navIntent?.subView) return;
+    if (navIntent.subView === 'agencies' || navIntent.subView === 'vault') {
+      const target = navIntent.subView;
+      const t = window.setTimeout(() => setView(target), 0);
+      return () => window.clearTimeout(t);
+    }
+  }, [navIntent]);
 
   useEffect(() => {
     if (!confirmLawKey) return;
@@ -542,10 +553,14 @@ export const LawEnforcementTab: React.FC<Props> = React.memo(({
                             : 'Locked (Go Dark)'
                           : threatPrev.enforcersCount < 1
                           ? isAr
-                            ? 'يتطلب مقاتل 1+'
-                            : 'Need 1+ Fighter'
+                            ? 'يتطلب مقاتل 1+ بالمدينة'
+                            : 'Need 1+ Local Fighter'
                           : threatCdLeft > 0
                           ? `CD ${threatCdLeft}d`
+                          : wanted.points <= 0
+                          ? isAr
+                            ? `${threatPrev.successChancePct}% • غير مستفز (+8% Heat / 7ي)`
+                            : `${threatPrev.successChancePct}% • Unprovoked (+8% Heat / 7d)`
                           : `${threatPrev.successChancePct}% • -${threatPrev.wpReduction} WP`}
                       </span>
                     </button>

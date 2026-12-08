@@ -1,7 +1,7 @@
-import { FRONT_UPGRADES, normalizeGangState } from '../data/upgrades';
+import { FRONT_UPGRADES } from '../data/upgrades';
 import { getPlayerHeatFloor } from './heatOps';
 import { recordLedger } from './ledger';
-import { computeSyndicateThreatPower } from './localForce';
+import { computeLocalCombatUnits, computeSyndicateThreatPower } from './localForce';
 import {
   clamp,
   formatUsd,
@@ -56,10 +56,10 @@ export const WANTED_CONFIG = {
   scapegoatWantedReduction: 260,
   intelCooldownDays: 3,
   intelWiretapCooldownDays: 2,
-  blackmailCooldownDays: 5,
-  threatCooldownDays: 4,
-  threatUnprovokedExtraCd: 3,
-  compromiseDurationDays: 15,
+  blackmailCooldownDays: 3,
+  threatCooldownDays: 3,
+  threatUnprovokedExtraCd: 4,
+  compromiseDurationDays: 18,
   maxLeverageFiles: 12,
   maxCompromisedOfficials: 8,
   minAgencySuppression: 0.05,
@@ -85,7 +85,7 @@ export const WANTED_CONFIG = {
     tier2CompromisePct: 45,
     tier1CompromisePct: 35,
     compromiseWpCut: 85,
-    expungeHeatCut: 10,
+    expungeHeatCut: 16,
     expungeMinHeatCutoff: 5,
     fixerSuspicionGain: 3,
     baseSuspicionGain: 6,
@@ -109,9 +109,13 @@ export const WANTED_CONFIG = {
     defaultWpCut: 90,
     unprovokedHeatGain: 8,
     normalHeatGain: 4,
-    baseFailHeatGain: 28,
-    baseFailWpGain: 180,
+    baseFailHeatGain: 20,
+    baseFailWpGain: 120,
     localPdImmunityDays: 2,
+    agencyThreatSuppressionDays: 3,
+    customsThreatSuppressionPct: 30,
+    fbiThreatSuppressionPct: 35,
+    interpolThreatSuppressionPct: 35,
     successUnderworldPenalty: -95,
     failUnderworldPenalty: -45,
   },
@@ -130,7 +134,7 @@ export interface LawPerkConfig {
 export const LAW_PERKS: Record<LawPerkId, LawPerkConfig> = {
   wiretap: {
     id: 'wiretap',
-    cost: 45_000,
+    cost: 35_000,
     nameAr: 'شبكة تنصّت ومخبرون',
     nameEn: 'Wiretap & Informant Network',
     descAr: 'يفتح ملفات ابتزاز Tier 2–3 الثقيلة، يخفض كلفة جمع المعلومات -25%، ويقلّص الانتظار إلى يومين.',
@@ -138,7 +142,7 @@ export const LAW_PERKS: Record<LawPerkId, LawPerkConfig> = {
   },
   fixer: {
     id: 'fixer',
-    cost: 75_000,
+    cost: 55_000,
     nameAr: 'قناة تسريب ووسيط إعلامي',
     nameEn: 'Fixer & Media Leak Channel',
     descAr: '+20% نسبة نجاح الابتزاز ويخفض الشك المالي الناتج عن الضغط إلى النصف.',
@@ -146,7 +150,7 @@ export const LAW_PERKS: Record<LawPerkId, LawPerkConfig> = {
   },
   iron_nerve: {
     id: 'iron_nerve',
-    cost: 55_000,
+    cost: 40_000,
     nameAr: 'سطوة الترهيب (Iron Nerve)',
     nameEn: 'Iron Nerve & Syndicate Clout',
     descAr: '+15% نجاح التهديد المباشر ويخفّف ارتداد الحرارة والمطلوبية عند الفشل بنسبة 35%.',
@@ -175,10 +179,10 @@ export const LAW_AGENCIES: LawAgencyConfig[] = [
     jurisdictionAr: 'المداهمات المحلية ودوريات الشوارع (1★)',
     jurisdictionEn: 'Street patrols & local precinct raids (1★)',
     gatherCost: 8_000,
-    baseBlackmailChance: 65,
-    baseThreatChance: 58,
-    threatMaxChance: 92,
-    threatWpCut: 110,
+    baseBlackmailChance: 72,
+    baseThreatChance: 62,
+    threatMaxChance: 94,
+    threatWpCut: 120,
   },
   {
     id: 'customs_dea',
@@ -187,34 +191,34 @@ export const LAW_AGENCIES: LawAgencyConfig[] = [
     jurisdictionAr: 'المنافذ والحدود الدولية وتفتيش الشحنات (2★)',
     jurisdictionEn: 'Borders, ports & cargo inspections (2★)',
     gatherCost: 15_000,
-    baseBlackmailChance: 58,
-    baseThreatChance: 48,
-    threatMaxChance: 88,
-    threatWpCut: 150,
+    baseBlackmailChance: 66,
+    baseThreatChance: 54,
+    threatMaxChance: 90,
+    threatWpCut: 160,
   },
   {
     id: 'fbi',
     nameAr: 'الشرطة الفيدرالية (FBI)',
     nameEn: 'FBI Federal Task Force',
-    jurisdictionAr: 'مداهمات الـ FBI وقوائم مراقبة المطارات (3★–4★)',
-    jurisdictionEn: 'Federal raids, indictments & watchlists (3★–4★)',
-    gatherCost: 28_000,
-    baseBlackmailChance: 46,
-    baseThreatChance: 22,
+    jurisdictionAr: 'مداهمات الـ FBI وقوائم مراقبة المطارات والمحاكمات الفيدرالية (3★–4★)',
+    jurisdictionEn: 'Federal raids, trial case strength & watchlists (3★–4★)',
+    gatherCost: 24_000,
+    baseBlackmailChance: 56,
+    baseThreatChance: 34,
     threatMaxChance: 65,
-    threatWpCut: 220,
+    threatWpCut: 260,
   },
   {
     id: 'interpol',
     nameAr: 'الإنتربول (Interpol)',
     nameEn: 'Interpol Red Notice',
-    jurisdictionAr: 'الملاحقة العابرة للقارات والنشرات الحمراء (5★)',
-    jurisdictionEn: 'Global Red Notice & cross-border manhunts (5★)',
-    gatherCost: 42_000,
-    baseBlackmailChance: 38,
-    baseThreatChance: 15,
-    threatMaxChance: 58,
-    threatWpCut: 280,
+    jurisdictionAr: 'تجاوز حظر الطيران الدولي، خصم رشاوى الجمارك، وإضعاف المحاكمات الفيدرالية (4★–5★)',
+    jurisdictionEn: 'Bypasses No-Fly Watchlist, cuts international customs/bribes & weakens Federal Trials (4★–5★)',
+    gatherCost: 34_000,
+    baseBlackmailChance: 50,
+    baseThreatChance: 28,
+    threatMaxChance: 60,
+    threatWpCut: 320,
   },
 ];
 
@@ -422,7 +426,10 @@ export function getWantedCustomsBonus(stars: WantedStars): number {
 }
 
 export function isWantedNoFlyActive(state: GameState): boolean {
-  return getPlayerWantedStars(state) >= WANTED_CONFIG.noFlyMinStars && !state.gang.hasFakePassport;
+  if (state.gang.hasFakePassport) return false;
+  // LAW-01 Fix: Active Interpol mole clears international red notices & bypasses No-Fly Watchlist!
+  if (getAgencySuppression(state, 'interpol') > 0) return false;
+  return getPlayerWantedStars(state) >= WANTED_CONFIG.noFlyMinStars;
 }
 
 function pushLawLog(
@@ -490,7 +497,11 @@ export function addWantedPoints(
     Boolean(opts?.godfatherApplies) &&
     state.council?.godfatherId === (opts?.actorId ?? 'player');
   const gfMult = isGodfather ? 1 - WANTED_CONFIG.godfatherWpShieldPct : 1;
-  const agencySupp = opts?.agency ? getAgencySuppression(state, opts.agency) : 0;
+  const directAgencySupp = opts?.agency ? getAgencySuppression(state, opts.agency) : 0;
+  // LAW-01 Fix: Active Interpol mole also dampens incoming Wanted gain at 4★–5★ international manhunt tiers
+  const interpolFallbackSupp =
+    w.points >= WANTED_STAR_THRESHOLDS[4] ? getAgencySuppression(state, 'interpol') * 0.75 : 0;
+  const agencySupp = Math.max(directAgencySupp, interpolFallbackSupp);
 
   const effectiveDelta = Math.round(deltaIn * (1 - frontShield) * gfMult * (1 - agencySupp));
   const nextIdentified = w.identified || Boolean(opts?.identifyOnAdd) || Boolean(opts?.countArrest);
@@ -877,6 +888,7 @@ function applyBlackmailBackfire(
     identifyOnAdd: file.agency === 'fbi' || file.agency === 'interpol',
     frontCoverApplies: false,
     actorId,
+    agency: file.agency,
   });
   next = pushLawLog(
     next,
@@ -959,7 +971,7 @@ export function getDirectThreatPreview(
   const th = WANTED_CONFIG.threat;
   const cfg = LAW_AGENCY_MAP[agency];
   const w = normalizeWantedState(state.wanted);
-  const normGang = normalizeGangState(state.gang);
+  const { localFighters } = computeLocalCombatUnits(state);
   const uw = getPlayerUnderworldAlignment(state);
   const threatPower = computeSyndicateThreatPower(state);
   const powerBonus = Math.min(th.powerBonusCap, Math.round(threatPower / th.powerBonusDivisor));
@@ -978,7 +990,7 @@ export function getDirectThreatPreview(
   return {
     eligible:
       Boolean(cfg) &&
-      normGang.enforcers >= 1 &&
+      localFighters >= 1 &&
       state.day >= w.threatCooldownUntil &&
       !layingLow &&
       !isActionCrisisLocked(state),
@@ -987,7 +999,7 @@ export function getDirectThreatPreview(
     heatGainOnSuccess: w.points <= 0 ? th.unprovokedHeatGain : th.normalHeatGain,
     failHeatGain: Math.round(th.baseFailHeatGain * backlashMult),
     failWpGain: Math.round(th.baseFailWpGain * backlashMult),
-    enforcersCount: normGang.enforcers,
+    enforcersCount: localFighters,
     threatPower,
   };
 }
@@ -1023,9 +1035,33 @@ export function executeDirectThreat(
 
   if (succeeded) {
     const nextHeat = clamp(roundTo(prevHeat + preview.heatGainOnSuccess, 1), 0, 100);
+    // LAW-02 Fix: Non-LocalPD threat success also grants a concrete 3d tactical suppression window
+    let nextCompromised = normalizeWantedState(next.wanted).compromisedOfficials;
+    if (agency !== 'local_pd') {
+      const threatSuppStrength =
+        (agency === 'customs_dea'
+          ? th.customsThreatSuppressionPct
+          : agency === 'fbi'
+          ? th.fbiThreatSuppressionPct
+          : th.interpolThreatSuppressionPct) / 100;
+      const threatUntil = state.day + th.agencyThreatSuppressionDays;
+      const existing = nextCompromised.find((c) => c.agency === agency && c.untilDay > state.day);
+      if (!existing || existing.strength < threatSuppStrength || existing.untilDay < threatUntil) {
+        const mergedStrength = existing ? Math.max(existing.strength, threatSuppStrength) : threatSuppStrength;
+        const mergedUntil = existing ? Math.max(existing.untilDay, threatUntil) : threatUntil;
+        nextCompromised = [
+          { agency, untilDay: mergedUntil, strength: mergedStrength },
+          ...nextCompromised.filter((c) => c.agency !== agency),
+        ].slice(0, WANTED_CONFIG.maxCompromisedOfficials);
+      }
+    }
     next = {
       ...next,
       heat: nextHeat,
+      wanted: {
+        ...normalizeWantedState(next.wanted),
+        compromisedOfficials: nextCompromised,
+      },
       ...(agency === 'local_pd'
         ? {
             policeRaidImmunityUntilDay: Math.max(
@@ -1067,6 +1103,7 @@ export function executeDirectThreat(
     identifyOnAdd: agency === 'fbi' || agency === 'interpol',
     frontCoverApplies: false,
     actorId,
+    agency,
   });
   next = shiftUnderworldRep(
     next,

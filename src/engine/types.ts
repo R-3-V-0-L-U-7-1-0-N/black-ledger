@@ -237,7 +237,8 @@ export interface ProductionAsset {
   storedAvgCost: number;
   storedPurity: number;
   assetHeat: number; // 0 to 100
-  garrison: number; // Assigned Combat Units guarding this facility
+  garrison: number; // Total assigned Combat Units guarding this facility (synced sum of garrisonUnits)
+  garrisonUnits?: Record<CombatRankId, number>; // Exact per-rank garrison breakdown
   mothballed: boolean;
   sealedDaysLeft: number; // > 0 if temporarily sealed after a raid
   investedCapEx: number; // Cumulative CapEx for 55% liquidation value

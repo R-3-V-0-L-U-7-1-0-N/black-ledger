@@ -467,13 +467,15 @@ export function calculateCustomsRisk(
   const airportPenalty = isAirport && cargoUsed > cu.airportWeightThreshold ? cu.airportPenalty : 0;
   const evCustoms = getCityCustomsEventModifiers(state.mapEvents, targetCityId);
   const deaMoleSupp = getAgencySuppression(state, 'customs_dea');
+  const interpolMoleSupp = getAgencySuppression(state, 'interpol');
 
   let risk =
     (baseRisk + weightPenalty + heatPenalty + routePenalty + airportPenalty) *
     avgCustomsFactor *
     diff.customsRiskMult *
     evCustoms.riskMult *
-    (1 - deaMoleSupp);
+    (1 - deaMoleSupp) *
+    (1 - interpolMoleSupp * 0.45);
 
   const frontRed = FRONT_UPGRADES[state.frontLevel]?.customsReduction ?? 0;
   const cargoRed = CARGO_UPGRADES[state.cargoLevel]?.customsReduction ?? 0;
@@ -510,6 +512,7 @@ export function getCustomsBribeCost(state: GameState, targetCityId: string): num
     ? 1 - masking.reductionFrac * MARKET_CONSTANTS.masking.bribeReductionShare
     : 1.0;
   const councilCustoms = getCouncilCustomsModifiers(state.council, state.cityId, targetCityId, state.day);
+  const interpolBribeMult = 1 - getAgencySuppression(state, 'interpol') * 0.45;
   const diff = getDifficultyConfig(state.difficulty);
 
   const valueCut = cargoBaseValue * cu.bribeValueCutRate;
@@ -522,6 +525,7 @@ export function getCustomsBribeCost(state: GameState, targetCityId: string): num
     syndicateBribeMult *
     maskingBribeMult *
     councilCustoms.bribeMult *
+    interpolBribeMult *
     diff.bribeCostMult;
 
   return Math.max(cu.bribeMinCost, Math.round(base / cu.bribeRoundStep) * cu.bribeRoundStep);

@@ -13,8 +13,16 @@ import {
   getAssetLiquidationBreakdown,
   getAssetTierConfig,
   getAssetUpgradeCost,
+  getAvailableCombatUnitsByRank,
   getAvailableEnforcers,
 } from './assetEconomics';
+import { normalizeGangState } from '../data/upgrades';
+import {
+  COMBAT_RANK_ORDER,
+  createEmptyGarrisonUnits,
+  resolveAssetGarrisonUnits,
+  sumGarrisonUnits,
+} from './localForce';
 import { isLayingLow } from './heatOps';
 import { recordLedger } from './ledger';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from './market';
@@ -27,6 +35,7 @@ import {
 import { awardReputation } from './reputation';
 import {
   AssetTypeId,
+  CombatRankId,
   GameState,
   InputContractType,
   PagerMessage,
@@ -50,9 +59,11 @@ export {
   getAssetTierConfig,
   getAssetUnitCostEstimate,
   getAssetUpgradeCost,
+  getAvailableCombatUnitsByRank,
   getAvailableEnforcers,
   getDuplicateAssetCount,
   getTotalAssetEquity,
+  getTotalGarrisonedByRank,
   getTotalGarrisonedEnforcers,
   isAssetStorageStandby,
   normalizeProductionAssets,
@@ -60,6 +71,7 @@ export {
 export type { GarrisonDefenseAssessment, LiquidWallet } from './assetEconomics';
 
 export { ASSET_TICK_CONSTANTS, processDailyAssetsTick } from './assetsTick';
+export { resolveAssetGarrisonUnits } from './localForce';
 
 function pushLog(
   state: GameState,
@@ -136,6 +148,7 @@ export function buildAsset(
     storedPurity: 1.0,
     assetHeat: ASSET_ENGINE_CONSTANTS.initialAssetHeat,
     garrison: 0,
+    garrisonUnits: createEmptyGarrisonUnits(),
     mothballed: false,
     sealedDaysLeft: 0,
     investedCapEx: buildCost,
@@ -370,21 +383,60 @@ export function toggleMothballAsset(state: GameState, assetId: string): GameStat
 export function assignAssetGarrison(
   state: GameState,
   assetId: string,
-  delta: number
+  delta: number,
+  rankId?: CombatRankId
 ): GameState {
   const safeDelta = Number.isFinite(delta) ? Math.trunc(delta) : 0;
   if (isActionCrisisLocked(state) || isLayingLow(state) || safeDelta === 0) return state;
   const asset = (state.assets || []).find((a) => a.id === assetId);
   if (!asset) return state;
-
   if (safeDelta > 0 && safeNonNeg(asset.sealedDaysLeft) > 0) return state;
-  if (safeDelta > 0 && getAvailableEnforcers(state) < safeDelta) return state;
-  const nextGarrison = Math.max(0, safeNonNegInt(asset.garrison) + safeDelta);
+
+  const normGang = normalizeGangState(state.gang);
+  const availByRank = getAvailableCombatUnitsByRank(state);
+  const nextUnits = resolveAssetGarrisonUnits(asset, normGang.combatUnits);
+
+  if (rankId) {
+    if (safeDelta > 0) {
+      if (availByRank[rankId] < safeDelta) return state;
+      nextUnits[rankId] += safeDelta;
+    } else {
+      const removeQty = Math.min(Math.abs(safeDelta), nextUnits[rankId]);
+      if (removeQty <= 0) return state;
+      nextUnits[rankId] -= removeQty;
+    }
+  } else if (safeDelta > 0) {
+    if (getAvailableEnforcers(state) < safeDelta) return state;
+    let rem = safeDelta;
+    for (const id of COMBAT_RANK_ORDER) {
+      if (rem <= 0) break;
+      const take = Math.min(rem, availByRank[id]);
+      if (take > 0) {
+        nextUnits[id] += take;
+        rem -= take;
+      }
+    }
+    if (rem > 0) return state;
+  } else {
+    let rem = Math.abs(safeDelta);
+    for (const id of COMBAT_RANK_ORDER) {
+      if (rem <= 0) break;
+      const take = Math.min(rem, nextUnits[id]);
+      if (take > 0) {
+        nextUnits[id] -= take;
+        rem -= take;
+      }
+    }
+  }
+
+  const nextGarrison = sumGarrisonUnits(nextUnits);
 
   return {
     ...state,
     assets: state.assets.map((a) =>
-      a.id === assetId ? { ...a, garrison: nextGarrison } : a
+      a.id === assetId
+        ? { ...a, garrison: nextGarrison, garrisonUnits: nextUnits }
+        : a
     ),
   };
 }

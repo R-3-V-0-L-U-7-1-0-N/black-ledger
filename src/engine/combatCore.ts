@@ -46,7 +46,7 @@ import {
   WeaponStock,
 } from './types';
 import { evaluateVictoryGoalStatus } from './victory';
-import { addWantedPoints } from './wanted';
+import { addWantedPoints, getAgencySuppression } from './wanted';
 
 /** Named combat, escape, raid, attrition & trial constants (zero inline magic numbers). */
 export const COMBAT_CONSTANTS = {
@@ -1216,6 +1216,13 @@ export function initiateLegalCase(
   }
   caseStrength -= safeNonNegInt(state.frontLevel) * tr.caseFrontShieldPerLv;
   if (state.gang.hasLawyer) caseStrength -= tr.caseLawyerBonus;
+  // LAW-01 Fix: Compromised FBI/Interpol/LocalPD moles sabotage prosecution evidence in trials
+  const trialMoleSupp = isFBI
+    ? Math.max(getAgencySuppression(state, 'fbi'), getAgencySuppression(state, 'interpol'))
+    : getAgencySuppression(state, 'local_pd');
+  if (trialMoleSupp > 0) {
+    caseStrength -= Math.round(trialMoleSupp * 28);
+  }
   caseStrength = clamp(caseStrength, tr.caseMinStrength, tr.caseMaxStrength);
 
   const liquidAndChecking =

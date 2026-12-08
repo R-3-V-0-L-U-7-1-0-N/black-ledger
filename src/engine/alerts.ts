@@ -99,7 +99,8 @@ export type AlertTargetRoute =
   | 'law'
   | 'travel'
   | 'ledger'
-  | 'cargo';
+  | 'cargo'
+  | 'victory_modal';
 
 export interface OperationalAlert {
   id: string;
@@ -111,6 +112,10 @@ export interface OperationalAlert {
   toneHint?: 'yellow' | 'orange' | 'red' | 'steel' | 'emerald';
   category: AlertCategory;
   route: AlertTargetRoute;
+  /** Optional internal sub-tab inside the target tab */
+  subView?: string;
+  /** Optional entity ID to scroll & highlight inside the destination view */
+  focusEntityId?: string;
   titleAr: string;
   titleEn: string;
   detailAr: string;
@@ -243,6 +248,7 @@ export function computeOperationalAlerts(
         severity: 'warn',
         category: 'security',
         route: 'law',
+        subView: 'vault',
         titleAr: `ينتهي غطاء جاسوس ${ag.ar} خلال ${daysLeft} يوم`,
         titleEn: `${ag.en} Compromised Mole expires in ${daysLeft}d`,
         detailAr: `ستفقد حماية -${Math.round(mole.strength * 100)}% ضد ${ag.ar} قريبًا — جهّز ملف ابتزاز جديد.`,
@@ -521,7 +527,8 @@ export function computeOperationalAlerts(
       id: 'precursors_low',
       severity: 'warn',
       category: 'assets',
-      route: 'assets',
+      route: 'market',
+      subView: 'street',
       titleAr: `نقص السلائف الكيميائية (${state.precursors ?? 0}/${totalChemicalPrecursorsNeeded})`,
       titleEn: `Low Chemical Precursors (${state.precursors ?? 0}/${totalChemicalPrecursorsNeeded})`,
       detailAr: 'اشترِ براميل سلائف من الموانئ لتجنّب عقوبة +35% تكلفة و+6 حرارة موقع.',
@@ -588,6 +595,7 @@ export function computeOperationalAlerts(
       severity: 'danger',
       category: 'gang',
       route: 'gang',
+      subView: 'arsenal',
       titleAr: `أسلحة معطّلة خارج الخدمة (${jammedCount} قطعة)`,
       titleEn: `Jammed Weapons Out of Action (${jammedCount} guns)`,
       detailAr: 'الأسلحة بحالة ≤10% لا تدخل القوة النارية أو الغارات — أجرِ صيانة للترسانة فورًا!',
@@ -603,6 +611,7 @@ export function computeOperationalAlerts(
       severity: 'warn',
       category: 'gang',
       route: 'gang',
+      subView: 'arsenal',
       titleAr: `أسلحة بدون ذخيرة جاهزة (${unloadedCount} قطعة)`,
       titleEn: `Unloaded Weapons Missing Ammo (${unloadedCount} guns)`,
       detailAr: 'الأسلحة الفارغة لا تُحتسب في الاشتباكات المسلحة — قم بتعبئة الذخيرة من قسم العصابة.',
@@ -622,6 +631,7 @@ export function computeOperationalAlerts(
       severity: 'info',
       category: 'mafia',
       route: 'council',
+      subView: 'council',
       titleAr: 'انتخابات العرّاب مفتوحة الآن',
       titleEn: 'Godfather Election Open Now',
       detailAr: 'أدلِ بصوتك في مجلس المافيا لحسم قيادة النقابة.',
@@ -642,6 +652,7 @@ export function computeOperationalAlerts(
       severity: 'info',
       category: 'mafia',
       route: 'council',
+      subView: 'council',
       titleAr: 'انتخابات مجلس العرّاب غدًا!',
       titleEn: 'Godfather Council Election Tomorrow!',
       detailAr: 'آخر فرصة لشراء أصوات الدونات (Lobby) قبل فتح صناديق الاقتراع غدًا.',
@@ -660,6 +671,7 @@ export function computeOperationalAlerts(
         priority: 'critical',
         category: 'mafia',
         route: 'council',
+        subView: 'council',
         titleAr: `تحذير انقلاب في المجلس! (شرعية ${leg}%)`,
         titleEn: `Council Coup Warning! (${leg}% Legitimacy)`,
         detailAr: 'انخفاض الشرعية إلى 20% مع عداء 4 دونات يعزلك فورًا بانتخابات طارئة — أصدر مراسيم بنّاءة أو حسّن العلاقات.',
@@ -679,6 +691,7 @@ export function computeOperationalAlerts(
       priority: 'critical',
       category: 'mafia',
       route: 'council',
+      subView: 'families',
       titleAr: `إنذار حرب من ${ult.fromNameAr}!`,
       titleEn: `War Ultimatum from ${ult.fromNameEn}!`,
       detailAr: `يطالب بـ $${ult.demandCash.toLocaleString('en-US')} قبل اليوم ${ult.deadlineDay} — ادفع أو تحدّاه في قسم المافيا.`,
@@ -698,6 +711,7 @@ export function computeOperationalAlerts(
       severity: 'danger',
       category: 'mafia',
       route: 'council',
+      subView: 'families',
       titleAr: `حرب كارتيلات نشطة (${activePlayerWars.length})`,
       titleEn: `Active Blood Feud (${activePlayerWars.length})`,
       detailAr: 'عائلات معادية تستهدف منشآتك — عزّز حامياتك أو فاوض على هدنة في قسم المافيا.',
@@ -715,6 +729,7 @@ export function computeOperationalAlerts(
       severity: 'info',
       category: 'mafia',
       route: 'council',
+      subView: 'rising',
       titleAr: `تصويت انضمام للمجلس: ${pet.crewNameAr}`,
       titleEn: `Commission Admission Vote: ${pet.crewNameEn}`,
       detailAr: `مطلوب أغلبية صارمة (${pet.requiredVotes}/${pet.totalVoters}) — صوّت بالموافقة أو الرفض في قسم المافيا.`,
@@ -727,11 +742,13 @@ export function computeOperationalAlerts(
     });
   }
 
-  const allVassals = [
-    ...Object.values(state.syndicateWorld?.dons || {}),
-    ...Object.values(state.syndicateWorld?.risingCrews || {}),
-  ].filter((a) => a.sponsorId === actorId);
-  for (const v of allVassals) {
+  const donVassals = Object.values(state.syndicateWorld?.dons || {})
+    .filter((a) => a.sponsorId === actorId)
+    .map((v) => ({ v, subView: 'families' as const }));
+  const risingVassals = Object.values(state.syndicateWorld?.risingCrews || {})
+    .filter((a) => a.sponsorId === actorId)
+    .map((v) => ({ v, subView: 'rising' as const }));
+  for (const { v, subView: vassalSubView } of [...donVassals, ...risingVassals]) {
     if (
       (v.ambition ?? 0) >= SPONSORSHIP_CONFIG.betrayalWarningAmbition &&
       (v.sponsorLoyalty ?? 100) <= SPONSORSHIP_CONFIG.betrayalWarningLoyalty
@@ -742,6 +759,8 @@ export function computeOperationalAlerts(
         priority: 'critical',
         category: 'mafia',
         route: 'council',
+        subView: vassalSubView,
+        focusEntityId: v.id,
         titleAr: `تحذير انقلاب وشيك: ${v.nameAr}`,
         titleEn: `Imminent Vassal Betrayal: ${v.nameEn}`,
         detailAr: `الطموح (${v.ambition}%) مرتفع والولاء (${v.sponsorLoyalty}%) منخفض — خفّض الإتاوة فورًا لتفادي الانشقاق!`,
@@ -767,6 +786,7 @@ export function computeOperationalAlerts(
       severity: 'warn',
       category: 'market',
       route: 'market',
+      subView: 'wholesale',
       titleAr: `${expiringLots.length} عرض جملة ينتهي قريبًا`,
       titleEn: `${expiringLots.length} Wholesale Lot(s) Expiring Soon`,
       detailAr: 'العروض المنتهية تُعاد للمخزن أو تُصفّى بنسبة 65% فقط — راجع عروضك في السوق.',
@@ -811,7 +831,7 @@ export function computeOperationalAlerts(
       id: 'victory_goal_close',
       severity: 'info',
       category: 'market',
-      route: 'ledger',
+      route: 'victory_modal',
       titleAr: `اقتربت من هدف الفوز (${goalStatus.progressPct}%)!`,
       titleEn: `Victory Goal Almost Complete (${goalStatus.progressPct}%)!`,
       detailAr: `${goalStatus.labelAr} — ${goalStatus.detailAr}`,

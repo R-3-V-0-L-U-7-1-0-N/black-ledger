@@ -17,7 +17,7 @@ interface Props {
   cityId: string;
   day: number;
   lang: Lang;
-  onNavigate: (route: AlertTargetRoute) => void;
+  onNavigate: (route: AlertTargetRoute, subView?: string, focusEntityId?: string) => void;
 }
 
 function wireToneStyle(al: OperationalAlert | null) {
@@ -152,7 +152,7 @@ export const SyndicateWire: React.FC<Props> = React.memo(({
     >
       <button
         type="button"
-        onClick={() => onNavigate(current.route)}
+        onClick={() => onNavigate(current.route, current.subView, current.focusEntityId)}
         className="flex items-center gap-2.5 min-w-0 flex-1 text-start cursor-pointer group"
       >
         <span
@@ -183,7 +183,8 @@ export const SyndicateWire: React.FC<Props> = React.memo(({
 
         {(current.actionAr || current.actionEn) && (
           <span
-            className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-lg border text-[10px] font-bold shrink-0 transition ${style.cta}`}
+            data-wire-cta="true"
+            className={`inline-flex items-center px-2 py-0.5 rounded-lg border text-[10px] font-bold shrink-0 transition ${style.cta}`}
           >
             {isAr ? current.actionAr : current.actionEn}
           </span>

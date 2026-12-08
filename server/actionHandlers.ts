@@ -23,7 +23,7 @@ import {
   withdrawChecking,
   withdrawOffshore,
 } from '../src/engine/bank';
-import { executeBulkTender, manualRefreshBulkTenders } from '../src/engine/bulkMarket';
+import { dispatchPlayerBulkExport, executeBulkTender, manualRefreshBulkTenders } from '../src/engine/bulkMarket';
 import { resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
 import {
   COUNCIL_CONSTANTS,
@@ -65,6 +65,18 @@ import {
 } from '../src/engine/market';
 import { clamp, formatUsd, roundTo, safeNonNeg } from '../src/engine/mathGuards';
 import { setCityCartelPolicy } from '../src/engine/monopoly';
+import {
+  setVassalTributeRate,
+  sponsorRisingCrew,
+  voteOnMembershipPetition,
+} from '../src/engine/syndicates';
+import {
+  demandSyndicateCapitulation,
+  executeStrongholdElimination,
+  negotiateWarTruce,
+  raidRivalFacility,
+  respondToUltimatum,
+} from '../src/engine/warfare';
 import { awardReputation, computeTradeProfitRp } from '../src/engine/reputation';
 import {
   applyDemoteAdmin,
@@ -132,6 +144,7 @@ import {
   parseBondKind,
   parseCartelPolicy,
   parseCityId,
+  parseCombatRankId,
   parseGangActionType,
   parseGodfatherDecree,
   parseInputContract,
@@ -354,6 +367,22 @@ function handleMarketAndStashAction(ctx: ActionContext, type: string, p: Unknown
       syncSharedEconomyToPlayers(room);
       return true;
     }
+    case 'bulk_player_export': {
+      const commodityId = cleanStr(p.commodityId, 32);
+      const qty = posInt(p.qty, 350);
+      if (!commodityId || !qty) return true;
+      slot.state = dispatchPlayerBulkExport(
+        slot.state,
+        commodityId,
+        qty,
+        Boolean(p.useEscort),
+        slot.playerId
+      );
+      room.sharedSaturation = slot.state.saturation;
+      room.sharedMarketControl = slot.state.marketControl;
+      syncSharedEconomyToPlayers(room);
+      return true;
+    }
     case 'wholesale_post': {
       const qty = posInt(p.qty, ac.maxTradeQty);
       const id = cleanStr(p.id, 32);
@@ -519,6 +548,65 @@ function handleHeatLawMafiaAction(ctx: ActionContext, type: string, p: UnknownRe
       if (rivalId) {
         slot.state = executeFamilyGift(slot.state, rivalId);
         slot.rivalRelations = Object.fromEntries(slot.state.rivals.map((r) => [r.id, r.relation]));
+      }
+      return true;
+    }
+    case 'syndicate_sponsor_crew': {
+      const crewId = cleanStr(p.crewId, 64);
+      if (crewId) {
+        slot.state = sponsorRisingCrew(slot.state, crewId, slot.playerId);
+      }
+      return true;
+    }
+    case 'syndicate_set_tribute': {
+      const targetId = cleanStr(p.targetId, 64);
+      const rate = Number(p.rate);
+      if (targetId && Number.isFinite(rate)) {
+        slot.state = setVassalTributeRate(slot.state, targetId, rate, slot.playerId);
+      }
+      return true;
+    }
+    case 'syndicate_vote_petition': {
+      const vote = p.vote === 'approve' ? 'approve' : p.vote === 'reject' ? 'reject' : null;
+      if (vote) {
+        slot.state = voteOnMembershipPetition(slot.state, vote, slot.playerId);
+      }
+      return true;
+    }
+    case 'warfare_raid_facility': {
+      const targetRivalId = cleanStr(p.targetRivalId, 64);
+      const facilityId = cleanStr(p.facilityId, 80);
+      const mode = p.mode === 'loot_burn' ? 'loot_burn' : p.mode === 'smash_grab' ? 'smash_grab' : null;
+      if (targetRivalId && facilityId && mode) {
+        slot.state = raidRivalFacility(slot.state, targetRivalId, facilityId, mode, slot.playerId);
+      }
+      return true;
+    }
+    case 'warfare_demand_capitulation': {
+      const targetRivalId = cleanStr(p.targetRivalId, 64);
+      if (targetRivalId) {
+        slot.state = demandSyndicateCapitulation(slot.state, targetRivalId, slot.playerId);
+      }
+      return true;
+    }
+    case 'warfare_stronghold_eliminate': {
+      const targetRivalId = cleanStr(p.targetRivalId, 64);
+      if (targetRivalId) {
+        slot.state = executeStrongholdElimination(slot.state, targetRivalId, slot.playerId);
+      }
+      return true;
+    }
+    case 'warfare_negotiate_truce': {
+      const rivalId = cleanStr(p.rivalId, 64);
+      if (rivalId) {
+        slot.state = negotiateWarTruce(slot.state, rivalId, slot.playerId);
+      }
+      return true;
+    }
+    case 'warfare_respond_ultimatum': {
+      const choice = p.choice === 'pay' ? 'pay' : p.choice === 'defy' ? 'defy' : null;
+      if (choice) {
+        slot.state = respondToUltimatum(slot.state, choice, slot.playerId);
       }
       return true;
     }
@@ -730,8 +818,15 @@ function handleAssetsFinanceGangAction(ctx: ActionContext, type: string, p: Unkn
       return true;
     case 'asset_assign_garrison': {
       const delta = boundedInt(p.delta, ac.minGarrisonDelta, ac.maxGarrisonDelta);
+      const rankId = p.rankId !== undefined ? parseCombatRankId(p.rankId) : undefined;
+      if (p.rankId !== undefined && !rankId) return true;
       if (delta !== null && delta !== 0) {
-        slot.state = assignAssetGarrison(slot.state, cleanStr(p.assetId, 64), delta);
+        slot.state = assignAssetGarrison(
+          slot.state,
+          cleanStr(p.assetId, 64),
+          delta,
+          rankId ?? undefined
+        );
       }
       return true;
     }

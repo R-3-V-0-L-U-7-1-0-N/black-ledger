@@ -8,6 +8,7 @@ import {
 } from '../data/assets';
 import { CITY_MAP } from '../data/cities';
 import { COMMODITY_MAP } from '../data/commodities';
+import { normalizeGangState } from '../data/upgrades';
 import { DifficultyConfig } from '../data/difficulty';
 import {
   ASSET_ENGINE_CONSTANTS,
@@ -38,8 +39,15 @@ import {
   safeNonNeg,
   safeNonNegInt,
 } from './mathGuards';
+import {
+  COMBAT_RANK_ORDER,
+  createEmptyGarrisonUnits,
+  deductGarrisonCasualties,
+  resolveAssetGarrisonUnits,
+  sumGarrisonUnits,
+} from './localForce';
 import { nextRand } from './prng';
-import { City, Commodity, DifficultyLevel, GameState, PagerMessage, ProductionAsset } from './types';
+import { City, CombatRankId, Commodity, DifficultyLevel, GameState, PagerMessage, ProductionAsset } from './types';
 
 export const ASSET_TICK_CONSTANTS = {
   agriDecayMinPurity: 0.9,
@@ -329,6 +337,7 @@ function resolveAssetSiteRaid(
   asset: ProductionAsset;
   dismantled: boolean;
   enforcersLost: number;
+  lostByRank: Record<CombatRankId, number>;
   heatDelta: number;
   repelled: number;
   sealed: number;
@@ -342,6 +351,7 @@ function resolveAssetSiteRaid(
       asset: assetIn,
       dismantled: false,
       enforcersLost: 0,
+      lostByRank: createEmptyGarrisonUnits(),
       heatDelta: 0,
       repelled: 0,
       sealed: 0,
@@ -360,6 +370,7 @@ function resolveAssetSiteRaid(
       asset: assetIn,
       dismantled: false,
       enforcersLost: 0,
+      lostByRank: createEmptyGarrisonUnits(),
       heatDelta: 0,
       repelled: 0,
       sealed: 0,
@@ -374,15 +385,20 @@ function resolveAssetSiteRaid(
   const rFight = nextRand(rng);
   rng = rFight.nextState;
   const defendOdds = garrisonEval.defendOddsPct / 100;
+  const surv = Math.max(1.0, garrisonEval.avgSurvivability);
 
   if (asset.garrison > 0 && rFight.value < defendOdds) {
-    const loss = asset.garrison > 1 && rFight.value > defendOdds * tc.repelCasualtyOddsRatio ? 1 : 0;
-    asset.garrison = Math.max(0, asset.garrison - loss);
+    const effectiveRepelRatio = Math.min(0.92, 1 - (1 - tc.repelCasualtyOddsRatio) / surv);
+    const rawLoss = asset.garrison > 1 && rFight.value > defendOdds * effectiveRepelRatio ? 1 : 0;
+    const cas = deductGarrisonCasualties(garrisonEval.units, rawLoss);
+    asset.garrisonUnits = cas.nextUnits;
+    asset.garrison = sumGarrisonUnits(cas.nextUnits);
     asset.assetHeat = tc.repelResetAssetHeat;
     return {
       asset,
       dismantled: false,
-      enforcersLost: loss,
+      enforcersLost: cas.actualLost,
+      lostByRank: cas.lostByRank,
       heatDelta: tc.repelPlayerHeatDelta,
       repelled: 1,
       sealed: 0,
@@ -390,10 +406,10 @@ function resolveAssetSiteRaid(
       log: {
         type: 'warn',
         ar: `صدّت حامية ${bp.nameAr} (${city.nameAr}) مداهمة أمنية! ${
-          loss > 0 ? 'فقدت حارسًا واحدًا' : 'بدون خسائر'
+          cas.actualLost > 0 ? 'فقدت حارسًا واحدًا' : 'بدون خسائر'
         } والمخزون سليم.`,
         en: `${bp.nameEn} (${city.nameEn}) garrison repelled a Site Raid! ${
-          loss > 0 ? 'Lost 1 Enforcer' : 'Zero casualties'
+          cas.actualLost > 0 ? 'Lost 1 Enforcer' : 'Zero casualties'
         }; facility & stock saved.`,
       },
       ledgerEntry: {
@@ -402,18 +418,23 @@ function resolveAssetSiteRaid(
         cityId: asset.cityId,
         titleAr: `صدّ مداهمة موقع: ${bp.nameAr}`,
         titleEn: `Site Raid Repelled: ${bp.nameEn}`,
-        detailAr: `${city.nameAr} • ${loss > 0 ? 'خسارة حارس واحد' : 'بدون خسائر'} • +${tc.repelPlayerHeatDelta}% Heat`,
-        detailEn: `${city.nameEn} • ${loss > 0 ? '1 Enforcer KIA' : 'Zero casualties'} • +${tc.repelPlayerHeatDelta}% Heat`,
+        detailAr: `${city.nameAr} • ${cas.actualLost > 0 ? 'خسارة حارس واحد' : 'بدون خسائر'} • +${tc.repelPlayerHeatDelta}% Heat`,
+        detailEn: `${city.nameEn} • ${cas.actualLost > 0 ? '1 Enforcer KIA' : 'Zero casualties'} • +${tc.repelPlayerHeatDelta}% Heat`,
         severity: 'warn',
       },
     };
   }
 
   let enforcersLost = 0;
+  let lostByRank = createEmptyGarrisonUnits();
   if (asset.garrison > 0) {
-    const lostGuards = Math.max(1, Math.ceil(asset.garrison * tc.failedDefenseGuardLossRatio));
-    asset.garrison = Math.max(0, asset.garrison - lostGuards);
-    enforcersLost = lostGuards;
+    const effectiveFailLossRatio = Math.max(0.22, tc.failedDefenseGuardLossRatio / Math.sqrt(surv));
+    const rawLostGuards = Math.max(1, Math.ceil(asset.garrison * effectiveFailLossRatio));
+    const cas = deductGarrisonCasualties(garrisonEval.units, rawLostGuards);
+    asset.garrisonUnits = cas.nextUnits;
+    asset.garrison = sumGarrisonUnits(cas.nextUnits);
+    enforcersLost = cas.actualLost;
+    lostByRank = cas.lostByRank;
   }
   const seized = safeNonNegInt(asset.storedQty);
   asset.storedQty = 0;
@@ -427,6 +448,7 @@ function resolveAssetSiteRaid(
       asset,
       dismantled: true,
       enforcersLost,
+      lostByRank,
       heatDelta: tc.failedDefensePlayerHeatDelta,
       repelled: 0,
       sealed: 0,
@@ -458,6 +480,7 @@ function resolveAssetSiteRaid(
     asset,
     dismantled: false,
     enforcersLost,
+    lostByRank,
     heatDelta: tc.failedDefensePlayerHeatDelta,
     repelled: 0,
     sealed: 1,
@@ -489,6 +512,7 @@ export function processDailyAssetsTick(state: GameState): {
   checking: number;
   precursors: number;
   enforcersLost: number;
+  enforcersLostByRank: Record<CombatRankId, number>;
   heatDelta: number;
   suspicionDelta: number;
   loyaltyDelta: number;
@@ -509,6 +533,7 @@ export function processDailyAssetsTick(state: GameState): {
   };
   let precursors = safeNonNegInt(state.precursors);
   let enforcersLost = 0;
+  const enforcersLostByRank = createEmptyGarrisonUnits();
   let heatDelta = 0;
   let suspicionDelta = 0;
   let loyaltyDelta = 0;
@@ -528,7 +553,8 @@ export function processDailyAssetsTick(state: GameState): {
     loyaltyDelta += synergies.dailyLoyaltyBonus;
   }
 
-  let remainingEnforcersPool = safeNonNegInt(state.gang.enforcers);
+  const normGangUnits = normalizeGangState(state.gang).combatUnits;
+  const remainingByRank: Record<CombatRankId, number> = { ...normGangUnits };
   const survivingAssets: ProductionAsset[] = [];
 
   for (const rawAsset of allAssetsSnapshot) {
@@ -537,9 +563,18 @@ export function processDailyAssetsTick(state: GameState): {
     const item = COMMODITY_MAP[rawAsset.commodityId];
     if (!bp || !city || !item) continue;
 
-    const clampedGarrison = Math.min(safeNonNegInt(rawAsset.garrison), remainingEnforcersPool);
-    remainingEnforcersPool = Math.max(0, remainingEnforcersPool - clampedGarrison);
-    let asset: ProductionAsset = { ...rawAsset, garrison: clampedGarrison };
+    const resolvedUnits = resolveAssetGarrisonUnits(rawAsset, remainingByRank);
+    const clampedUnits = createEmptyGarrisonUnits();
+    for (const rId of COMBAT_RANK_ORDER) {
+      const keep = Math.min(resolvedUnits[rId], remainingByRank[rId]);
+      clampedUnits[rId] = keep;
+      remainingByRank[rId] -= keep;
+    }
+    let asset: ProductionAsset = {
+      ...rawAsset,
+      garrison: sumGarrisonUnits(clampedUnits),
+      garrisonUnits: clampedUnits,
+    };
 
     // Organic agricultural produce freshness decay
     if (
@@ -666,6 +701,9 @@ export function processDailyAssetsTick(state: GameState): {
     asset = raidRes.asset;
     rng = raidRes.nextPrng;
     enforcersLost += raidRes.enforcersLost;
+    for (const rId of COMBAT_RANK_ORDER) {
+      enforcersLostByRank[rId] += raidRes.lostByRank[rId];
+    }
     heatDelta += raidRes.heatDelta;
     repelledSiteRaids += raidRes.repelled;
     sealedSites += raidRes.sealed;
@@ -685,6 +723,7 @@ export function processDailyAssetsTick(state: GameState): {
     checking: wallet.checking,
     precursors,
     enforcersLost,
+    enforcersLostByRank,
     heatDelta,
     suspicionDelta: roundTo(suspicionDelta, 1),
     loyaltyDelta,

@@ -6,12 +6,12 @@ import {
   DURATION_CONFIGS,
   FRONT_UPGRADES,
   FrontUpgrade,
-  deductCombatUnits,
   getActiveRaidDeterrence,
   getGangDailyWages,
   normalizeGangState,
 } from '../data/upgrades';
-import { processDailyAssetsTick } from './assets';
+import { clampAssetGarrisons, processDailyAssetsTick } from './assets';
+import { deductCombatUnitsByRank } from './localForce';
 import { processDailyBankTick } from './bank';
 import { refreshBulkTenders } from './bulkMarket';
 import { createRaidEncounter, getActiveFirepower } from './combat';
@@ -425,17 +425,21 @@ function applyAssetsTickStage(
   if (assetRes.enforcersLost > 0 || assetRes.loyaltyDelta !== 0) {
     const afterLoss =
       assetRes.enforcersLost > 0
-        ? deductCombatUnits(currentIn.gang, assetRes.enforcersLost)
+        ? deductCombatUnitsByRank(currentIn.gang, assetRes.enforcersLostByRank)
         : normalizeGangState(currentIn.gang);
     nextGang = normalizeGangState({
       ...afterLoss,
       loyalty: clamp(afterLoss.loyalty + assetRes.loyaltyDelta, 0, 100),
     });
   }
+  const finalAssets =
+    assetRes.enforcersLost > 0
+      ? clampAssetGarrisons(assetRes.nextAssets, nextGang.enforcers, nextGang.combatUnits)
+      : assetRes.nextAssets;
 
   let current: GameState = {
     ...currentIn,
-    assets: assetRes.nextAssets,
+    assets: finalAssets,
     dirtyCash: assetRes.dirtyCash,
     cleanCash: assetRes.cleanCash,
     bank: { ...currentIn.bank, checking: assetRes.checking },

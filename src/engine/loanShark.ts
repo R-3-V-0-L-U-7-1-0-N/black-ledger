@@ -398,7 +398,7 @@ export function processDebtCollectorTick(state: GameState): {
     debt: nextDebt,
     inventory,
     gang,
-    assets: enforcerLost > 0 ? clampAssetGarrisons(state.assets, gang.enforcers) : state.assets,
+    assets: enforcerLost > 0 ? clampAssetGarrisons(state.assets, gang.enforcers, gang.combatUnits) : state.assets,
     heat: nextHeat,
     loanShark: nextLs,
   };

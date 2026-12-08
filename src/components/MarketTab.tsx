@@ -37,6 +37,8 @@ import {
   BULK_MARKET_CONFIG,
   estimateConvoyEscortFp,
   getBulkTenderPreview,
+  getLocalBulkAvailableQty,
+  getPlayerBulkExportPreview,
   normalizeBulkMarketState,
 } from '../engine/bulkMarket';
 import {
@@ -88,6 +90,8 @@ interface Props {
   onCancelWholesale?: (listingId: string) => void;
   onExecuteBulkTender?: (tenderId: string, useEscort: boolean) => void;
   onRefreshBulkTenders?: () => void;
+  onDispatchPlayerBulkExport?: (commodityId: string, qty: number, useEscort: boolean) => void;
+  navIntent?: { seq: number; subView?: string; focusEntityId?: string };
   onOpenHeat?: () => void;
 }
 
@@ -137,6 +141,8 @@ export const MarketTab: React.FC<Props> = React.memo(({
   onCancelWholesale,
   onExecuteBulkTender,
   onRefreshBulkTenders,
+  onDispatchPlayerBulkExport,
+  navIntent,
   onOpenHeat,
 }) => {
   const isAr = lang === 'ar';
@@ -172,6 +178,18 @@ export const MarketTab: React.FC<Props> = React.memo(({
   const [postTier, setPostTier] = useState<WholesalePriceTier>('market');
   const [postFromStash, setPostFromStash] = useState<boolean>(false);
   const [useBulkEscort, setUseBulkEscort] = useState<boolean>(true);
+  const [charterItemId, setCharterItemId] = useState<string>('weed');
+  const [charterQty, setCharterQty] = useState<number>(40);
+
+  useEffect(() => {
+    if (!navIntent?.subView) return;
+    const valid: SubView[] = ['street', 'stash', 'wholesale', 'bulk'];
+    if (valid.includes(navIntent.subView as SubView)) {
+      const target = navIntent.subView as SubView;
+      const t = window.setTimeout(() => setSubView(target), 0);
+      return () => window.clearTimeout(t);
+    }
+  }, [navIntent]);
 
   const totalCash = state.dirtyCash + state.cleanCash;
   const totalWithChecking = totalCash + state.bank.checking;
@@ -2137,12 +2155,88 @@ export const MarketTab: React.FC<Props> = React.memo(({
                     : 'Deploy Armed Convoy Escort (cuts interception risk up to -75%)'}
                 </span>
               </label>
-              <span className="text-[10px] font-mono text-zinc-400">
-                {isAr
-                  ? `عقود مكتملة: ${bulkMarket.completedCount}`
-                  : `Completed: ${bulkMarket.completedCount}`}
-              </span>
+              <div className="flex items-center gap-2 text-[10px] font-mono">
+                {useBulkEscort && convoyEscortFp === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setUseBulkEscort(false)}
+                    className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 font-bold cursor-pointer"
+                  >
+                    {isAr ? 'شغّل بدون قافلة (0 أحرار)' : 'Switch to Unescorted (0 free)'}
+                  </button>
+                )}
+                <span className="text-zinc-400">
+                  {isAr
+                    ? `عقود مكتملة: ${bulkMarket.completedCount}`
+                    : `Completed: ${bulkMarket.completedCount}`}
+                </span>
+              </div>
             </div>
+
+            {/* Direct Player-Chartered Bulk Export Container (BULK-01 Fix) */}
+            {onDispatchPlayerBulkExport && (() => {
+              const localAvail = getLocalBulkAvailableQty(state, charterItemId);
+              const clampedQty = Math.max(40, Math.min(350, charterQty));
+              const charterPrev = getPlayerBulkExportPreview(state, charterItemId, clampedQty, useBulkEscort);
+              return (
+                <div
+                  data-player-bulk-charter="true"
+                  className="bg-zinc-900/75 border border-emerald-500/30 rounded-xl p-3 space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-black text-emerald-300 text-xs">
+                      {isAr
+                        ? 'إطلاق حاوية تصدير مباشرة من شبكتك (40–350 وحدة)'
+                        : 'Charter Direct Syndicate Export Container (40–350u)'}
+                    </span>
+                    <span className="font-mono text-[10px] text-zinc-400">
+                      {isAr ? `متاح محليًا: ${localAvail} وحدة` : `Local Stock: ${localAvail}u`}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <select
+                      aria-label={isAr ? 'السلعة للتصدير' : 'Commodity to export'}
+                      value={charterItemId}
+                      onChange={(e) => setCharterItemId(e.target.value)}
+                      className="w-full min-w-0 min-h-[40px] sm:min-h-[34px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-base sm:text-xs text-zinc-100"
+                    >
+                      {COMMODITIES.map((c) => {
+                        const qtyHere = getLocalBulkAvailableQty(state, c.id);
+                        return (
+                          <option key={c.id} value={c.id}>
+                            {(isAr ? c.nameAr : c.nameEn)} ({qtyHere}u)
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <input
+                      type="number"
+                      aria-label={isAr ? 'كمية الحاوية' : 'Container quantity'}
+                      min={40}
+                      max={350}
+                      step={10}
+                      value={charterQty}
+                      onChange={(e) => setCharterQty(Number(e.target.value) || 40)}
+                      className="w-full min-w-0 min-h-[40px] sm:min-h-[34px] bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1 font-mono text-base sm:text-xs text-zinc-100"
+                    />
+                    <button
+                      type="button"
+                      disabled={!charterPrev?.canExecute}
+                      onClick={() => onDispatchPlayerBulkExport(charterItemId, clampedQty, useBulkEscort)}
+                      className="w-full min-h-[40px] sm:min-h-[34px] rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 disabled:opacity-35 text-emerald-200 border border-emerald-500/45 px-3 py-1 font-bold text-xs cursor-pointer transition"
+                    >
+                      {charterPrev?.canExecute
+                        ? isAr
+                          ? `شحن الآن (+$${charterPrev.totalValue.toLocaleString('en-US')} • خطر ${charterPrev.effectiveRiskPct}%)`
+                          : `Ship Now (+$${charterPrev.totalValue.toLocaleString('en-US')} • ${charterPrev.effectiveRiskPct}% risk)`
+                        : isAr
+                        ? charterPrev?.lockReasonAr || 'غير متاح'
+                        : charterPrev?.lockReasonEn || 'Unavailable'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {bulkMarket.tenders.length === 0 ? (

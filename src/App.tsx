@@ -105,6 +105,12 @@ const TutorialOverlay = lazy(() =>
 export default function App() {
   const [lang, setLang] = useState<Lang>('en');
   const [tab, setTab] = useState<TabId>('market');
+  const [navIntent, setNavIntent] = useState<{
+    seq: number;
+    tab: TabId;
+    subView?: string;
+    focusEntityId?: string;
+  } | null>(null);
   const [codexOpen, setCodexOpen] = useState(false);
   const [repModalOpen, setRepModalOpen] = useState(false);
   const [savesModalOpen, setSavesModalOpen] = useState(false);
@@ -349,7 +355,7 @@ export default function App() {
   );
 
   const handleNavigateAlert = useCallback(
-    (route: AlertTargetRoute) => {
+    (route: AlertTargetRoute, subView?: string, focusEntityId?: string) => {
       if (route === 'heat_modal') {
         setHeatModalOpen(true);
         return;
@@ -362,9 +368,20 @@ export default function App() {
         setCargoModalOpen(true);
         return;
       }
-      handleSelectTab(route, true);
+      if (route === 'victory_modal') {
+        if (!mpRoom) setVictoryModalOpen(true);
+        else setLedgerModalOpen(true);
+        return;
+      }
+      handleSelectTab(route, !focusEntityId);
+      setNavIntent((prev) => ({
+        seq: (prev?.seq ?? 0) + 1,
+        tab: route,
+        subView,
+        focusEntityId,
+      }));
     },
-    [handleSelectTab]
+    [handleSelectTab, mpRoom]
   );
 
   const {
@@ -949,6 +966,8 @@ export default function App() {
               onCancelWholesale={marketActions.onCancelWholesale}
               onExecuteBulkTender={marketActions.onExecuteBulkTender}
               onRefreshBulkTenders={marketActions.onRefreshBulkTenders}
+              onDispatchPlayerBulkExport={marketActions.onDispatchPlayerBulkExport}
+              navIntent={navIntent?.tab === 'market' ? navIntent : undefined}
               onOpenHeat={openHeatModal}
             />
           )}
@@ -989,6 +1008,7 @@ export default function App() {
                 state={state}
                 lang={lang}
                 myActorId={myActorId}
+                navIntent={navIntent?.tab === 'gang' ? navIntent : undefined}
                 onAction={onGangAction}
               />
             )}
@@ -999,6 +1019,7 @@ export default function App() {
                 lang={lang}
                 myActorId={myActorId}
                 isOnline={isOnline}
+                navIntent={navIntent?.tab === 'council' ? navIntent : undefined}
                 {...councilActions}
               />
             )}
@@ -1008,6 +1029,7 @@ export default function App() {
                 state={state}
                 lang={lang}
                 myActorId={myActorId}
+                navIntent={navIntent?.tab === 'law' ? navIntent : undefined}
                 onOpenHeat={openHeatModal}
                 {...lawActions}
               />

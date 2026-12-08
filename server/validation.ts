@@ -235,6 +235,11 @@ export function parseWashDirection(val: unknown): 'honor' | 'revered' | 'infamou
   return s === 'honor' || s === 'revered' || s === 'infamous' ? s : null;
 }
 
+export function parseCombatRankId(val: unknown): CombatRankId | null {
+  const s = cleanStr(val, 24);
+  return COMBAT_RANKS_SET.has(s) ? (s as CombatRankId) : null;
+}
+
 export function parseCityId(val: unknown): string | null {
   const s = cleanStr(val, 32);
   return s && Boolean(CITY_MAP[s]) ? s : null;

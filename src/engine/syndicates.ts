@@ -15,6 +15,7 @@ import {
   normalizeGangState,
 } from '../data/upgrades';
 import { getActiveFirepower } from './combat';
+import { computeTotalSyndicateFirepower } from './localForce';
 import { isLayingLow } from './heatOps';
 import { recordLedger } from './ledger';
 import { getNetWorth } from './market';
@@ -792,7 +793,7 @@ export function processDailySyndicateWorldTick(
   let tributeDirtyCashDelta = 0;
 
   const playerNw = getNetWorth(state, actorId);
-  const playerFp = getActiveFirepower(state);
+  const playerFp = computeTotalSyndicateFirepower(state);
   const playerUwScore = normalizeUnderworldRepState(state.underworldRep).score;
 
   // 1. Update Commission Dons' real actors & sync from live rivals
@@ -851,11 +852,13 @@ export function processDailySyndicateWorldTick(
         loy -= 3;
         amb += 4;
       } else if (rate <= 0.06) {
-        loy += 2;
-        amb -= 1;
+        loy += 3;
+        amb -= 3;
+      } else {
+        loy += 1;
       }
       if (don.netWorth >= playerNw * 0.75 || (playerFp > 0 && don.firepower >= playerFp * 0.75)) {
-        amb += 3;
+        amb += 2;
         loy -= 1;
       }
       if (playerUwScore <= -875) {
@@ -952,8 +955,10 @@ export function processDailySyndicateWorldTick(
         loy -= 3;
         amb += 4;
       } else if (rate <= 0.06) {
-        loy += 2;
-        amb -= 1;
+        loy += 3;
+        amb -= 3;
+      } else {
+        loy += 1;
       }
       if (crew.netWorth >= playerNw * 0.75) {
         amb += 2;

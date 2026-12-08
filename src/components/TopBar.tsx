@@ -75,7 +75,7 @@ interface Props {
   onOpenHeat: () => void;
   onOpenLaw?: () => void;
   onOpenMafia?: () => void;
-  onNavigateAlert?: (route: AlertTargetRoute) => void;
+  onNavigateAlert?: (route: AlertTargetRoute, subView?: string, focusEntityId?: string) => void;
   alertsMuted?: boolean;
   onToggleAlertsMuted?: () => void;
   dismissedAlertIds?: string[];
@@ -1354,7 +1354,7 @@ export const TopBar: React.FC<Props> = React.memo(({
                         type="button"
                         onClick={() => {
                           setAlertsOpen(false);
-                          onNavigateAlert?.(al.route);
+                          onNavigateAlert?.(al.route, al.subView, al.focusEntityId);
                         }}
                         className="text-start flex-1 min-w-0 cursor-pointer hover:opacity-95"
                       >

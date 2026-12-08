@@ -90,6 +90,7 @@ interface Props {
   onStrongholdEliminate?: (targetRivalId: string) => void;
   onNegotiateTruce?: (rivalId: string) => void;
   onRespondUltimatum?: (choice: 'pay' | 'defy') => void;
+  navIntent?: { seq: number; subView?: string; focusEntityId?: string };
 }
 
 type MafiaView = 'overview' | 'families' | 'rising' | 'council';
@@ -115,6 +116,7 @@ export const CouncilTab: React.FC<Props> = React.memo(({
   onStrongholdEliminate,
   onNegotiateTruce,
   onRespondUltimatum,
+  navIntent,
 }) => {
   const isAr = lang === 'ar';
   const [view, setView] = useState<MafiaView>('overview');
@@ -124,6 +126,35 @@ export const CouncilTab: React.FC<Props> = React.memo(({
   const [decreeCommId, setDecreeCommId] = useState('cocaine');
   const [decreeCategory, setDecreeCategory] = useState<CommodityCategory>('stimulants');
   const [confirmWarKey, setConfirmWarKey] = useState<string | null>(null);
+  const [highlightedEntityId, setHighlightedEntityId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!navIntent) return;
+    const validViews: MafiaView[] = ['overview', 'families', 'rising', 'council'];
+    const targetSub = navIntent.subView as MafiaView | undefined;
+    const timers: number[] = [];
+    if (targetSub && validViews.includes(targetSub)) {
+      timers.push(window.setTimeout(() => setView(targetSub), 0));
+    }
+    if (navIntent.focusEntityId) {
+      const entityId = navIntent.focusEntityId;
+      timers.push(
+        window.setTimeout(() => {
+          setHighlightedEntityId(entityId);
+          if (typeof document !== 'undefined') {
+            const el = document.querySelector(`[data-entity-id="${entityId}"]`);
+            if (el && typeof el.scrollIntoView === 'function') {
+              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+          }
+        }, 60)
+      );
+      timers.push(window.setTimeout(() => setHighlightedEntityId(null), 3800));
+    }
+    return () => {
+      for (const id of timers) window.clearTimeout(id);
+    };
+  }, [navIntent]);
 
   useEffect(() => {
     if (!confirmWarKey) return;
@@ -1108,8 +1139,13 @@ export const CouncilTab: React.FC<Props> = React.memo(({
               return (
                 <div
                   key={r.id}
-                  className={`bg-zinc-900/70 border rounded-xl p-3.5 space-y-2.5 ${
-                    disrupted ? 'border-rose-500/50' : 'border-white/[0.07]'
+                  data-entity-id={r.id}
+                  className={`bg-zinc-900/70 border rounded-xl p-3.5 space-y-2.5 transition-all ${
+                    highlightedEntityId === r.id
+                      ? 'border-amber-400 ring-2 ring-amber-400/70 shadow-[0_0_24px_rgba(245,158,11,0.35)]'
+                      : disrupted
+                      ? 'border-rose-500/50'
+                      : 'border-white/[0.07]'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -1174,29 +1210,45 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                     </div>
                   )}
 
-                  {/* Audit Bug #9 Fix: Vassal Don tribute adjustment controls */}
+                  {/* Vassal Don Tax Cut Controls — explicit loyalty/ambition impact labels (MAFIA-01) */}
                   {isMyVassal && donActor && onSetVassalTribute && (
-                    <div className="flex items-center gap-1.5 bg-emerald-950/25 border border-emerald-500/25 rounded-lg px-2 py-1.5">
-                      <span className="text-[10px] text-emerald-200 font-semibold">
-                        {isAr ? 'إتاوة التابع:' : 'Vassal Tribute:'}
-                      </span>
-                      {SPONSORSHIP_CONFIG.tributeRates.map((rate) => {
-                        const active = Math.abs((donActor.tributeRate ?? 0.12) - rate) < 0.01;
-                        return (
-                          <button
-                            key={rate}
-                            type="button"
-                            onClick={() => onSetVassalTribute(donActor.id, rate)}
-                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border cursor-pointer ${
-                              active
-                                ? 'bg-emerald-600 text-white border-emerald-400'
-                                : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:border-zinc-600'
-                            }`}
-                          >
-                            {Math.round(rate * 100)}%
-                          </button>
-                        );
-                      })}
+                    <div className="space-y-1.5 bg-emerald-950/25 border border-emerald-500/25 rounded-lg p-2">
+                      <div className="flex items-center justify-between gap-1 text-[10px]">
+                        <span className="text-emerald-200 font-semibold">
+                          {isAr ? 'الضريبة المسحوبة من التابع:' : 'Tax Cut You Collect:'}
+                        </span>
+                        <span className="text-[9px] text-zinc-400">
+                          {isAr ? 'الأقل يرفع الولاء' : 'Lower = higher loyalty'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1">
+                        {SPONSORSHIP_CONFIG.tributeRates.map((rate) => {
+                          const active = Math.abs((donActor.tributeRate ?? 0.12) - rate) < 0.01;
+                          const tag =
+                            rate <= 0.06
+                              ? isAr ? '+3 ولاء' : '+3 Loy'
+                              : rate >= 0.2
+                              ? isAr ? '-3 ولاء' : '-3 Loy'
+                              : isAr ? '+1 ولاء' : '+1 Loy';
+                          return (
+                            <button
+                              key={rate}
+                              type="button"
+                              onClick={() => onSetVassalTribute(donActor.id, rate)}
+                              className={`min-h-[34px] px-1.5 py-1 rounded text-[10px] font-mono font-bold border cursor-pointer flex flex-col items-center leading-tight ${
+                                active
+                                  ? rate >= 0.2
+                                    ? 'bg-rose-600 text-white border-rose-400'
+                                    : 'bg-emerald-600 text-white border-emerald-400'
+                                  : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:border-zinc-600'
+                              }`}
+                            >
+                              <span>{Math.round(rate * 100)}%</span>
+                              <span className="text-[9px] opacity-85">{tag}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
 
@@ -1668,8 +1720,11 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                 return (
                   <div
                     key={crew.id}
-                    className={`bg-zinc-900/70 border rounded-xl p-3.5 space-y-2.5 ${
-                      rebelDanger
+                    data-entity-id={crew.id}
+                    className={`bg-zinc-900/70 border rounded-xl p-3.5 space-y-2.5 transition-all ${
+                      highlightedEntityId === crew.id
+                        ? 'border-amber-400 ring-2 ring-amber-400/70 shadow-[0_0_24px_rgba(245,158,11,0.35)]'
+                        : rebelDanger
                         ? 'border-rose-500/60'
                         : isSponsoredByMe
                         ? 'border-emerald-500/40'
@@ -1759,27 +1814,43 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                           </span>
                         </div>
                         {onSetVassalTribute && (
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[10px] text-zinc-400">
-                              {isAr ? 'الإتاوة:' : 'Tribute:'}
-                            </span>
-                            {SPONSORSHIP_CONFIG.tributeRates.map((rate) => {
-                              const active = Math.abs((crew.tributeRate ?? 0.12) - rate) < 0.01;
-                              return (
-                                <button
-                                  key={rate}
-                                  type="button"
-                                  onClick={() => onSetVassalTribute(crew.id, rate)}
-                                  className={`px-2 py-1 rounded text-[10px] font-mono font-bold border cursor-pointer ${
-                                    active
-                                      ? 'bg-emerald-600 text-white border-emerald-400'
-                                      : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:border-zinc-600'
-                                  }`}
-                                >
-                                  {Math.round(rate * 100)}%
-                                </button>
-                              );
-                            })}
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between text-[10px]">
+                              <span className="text-zinc-300 font-semibold">
+                                {isAr ? 'الضريبة المسحوبة من التابع:' : 'Tax Cut You Collect:'}
+                              </span>
+                              <span className="text-[9px] text-zinc-400">
+                                {isAr ? 'الأقل يرفع الولاء' : 'Lower = higher loyalty'}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1">
+                              {SPONSORSHIP_CONFIG.tributeRates.map((rate) => {
+                                const active = Math.abs((crew.tributeRate ?? 0.12) - rate) < 0.01;
+                                const tag =
+                                  rate <= 0.06
+                                    ? isAr ? '+3 ولاء' : '+3 Loy'
+                                    : rate >= 0.2
+                                    ? isAr ? '-3 ولاء' : '-3 Loy'
+                                    : isAr ? '+1 ولاء' : '+1 Loy';
+                                return (
+                                  <button
+                                    key={rate}
+                                    type="button"
+                                    onClick={() => onSetVassalTribute(crew.id, rate)}
+                                    className={`min-h-[34px] px-1.5 py-1 rounded text-[10px] font-mono font-bold border cursor-pointer flex flex-col items-center leading-tight ${
+                                      active
+                                        ? rate >= 0.2
+                                          ? 'bg-rose-600 text-white border-rose-400'
+                                          : 'bg-emerald-600 text-white border-emerald-400'
+                                        : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:border-zinc-600'
+                                    }`}
+                                  >
+                                    <span>{Math.round(rate * 100)}%</span>
+                                    <span className="text-[9px] opacity-85">{tag}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
                         )}
                       </div>

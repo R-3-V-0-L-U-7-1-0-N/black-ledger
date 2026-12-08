@@ -23,7 +23,7 @@ import {
   withdrawChecking,
   withdrawOffshore,
 } from '../engine/bank';
-import { executeBulkTender, manualRefreshBulkTenders } from '../engine/bulkMarket';
+import { dispatchPlayerBulkExport, executeBulkTender, manualRefreshBulkTenders } from '../engine/bulkMarket';
 import { resolveRaidChoice, resolveTrialChoice } from '../engine/combat';
 import {
   castElectionVote,
@@ -85,6 +85,7 @@ import {
   AutoVoteMode,
   BlackmailMode,
   CartelPricingPolicy,
+  CombatRankId,
   ExpandedCouncilDecreeKind,
   ExpandedDecreePayload,
   FacilityRaidMode,
@@ -374,6 +375,11 @@ export function useGameActions({
         if (isOnline) emitMp('bulk_refresh');
         else applyLocalWithBankruptcy((s) => manualRefreshBulkTenders(s));
       },
+      onDispatchPlayerBulkExport: (commodityId: string, qty: number, useEscort: boolean) => {
+        SFX.cash();
+        if (isOnline) emitMp('bulk_player_export', { commodityId, qty, useEscort });
+        else applyLocalWithBankruptcy((s) => dispatchPlayerBulkExport(s, commodityId, qty, useEscort, 'player'));
+      },
     }),
     [applyLocalWithBankruptcy, emitMp, isOnline, setLocalState]
   );
@@ -410,10 +416,10 @@ export function useGameActions({
         if (isOnline) emitMp('asset_toggle_mothball', { assetId });
         else setLocalState((s) => toggleMothballAsset(s, assetId));
       },
-      onAssignGarrison: (assetId: string, delta: number) => {
+      onAssignGarrison: (assetId: string, delta: number, rankId?: CombatRankId) => {
         SFX.pager();
-        if (isOnline) emitMp('asset_assign_garrison', { assetId, delta });
-        else setLocalState((s) => assignAssetGarrison(s, assetId, delta));
+        if (isOnline) emitMp('asset_assign_garrison', { assetId, delta, ...(rankId ? { rankId } : {}) });
+        else setLocalState((s) => assignAssetGarrison(s, assetId, delta, rankId));
       },
       onCollect: (assetId: string) => {
         SFX.cash();
@@ -556,59 +562,51 @@ export function useGameActions({
         if (isOnline) emitMp('mafia_family_extort', { rivalId });
         else applyLocalWithBankruptcy((s) => executeFamilyExtort(s, rivalId));
       },
-      onSponsorCrew: isOnline
-        ? undefined
-        : (crewId: string) => {
-            SFX.cash();
-            applyLocalWithBankruptcy((s) => sponsorRisingCrew(s, crewId, 'player'));
-          },
-      onSetVassalTribute: isOnline
-        ? undefined
-        : (targetId: string, rate: number) => {
-            applyLocalWithBankruptcy((s) => setVassalTributeRate(s, targetId, rate, 'player'));
-          },
-      onVotePetition: isOnline
-        ? undefined
-        : (vote: 'approve' | 'reject') => {
-            SFX.pager();
-            applyLocalWithBankruptcy((s) => voteOnMembershipPetition(s, vote, 'player'));
-          },
-      onRaidFacility: isOnline
-        ? undefined
-        : (targetRivalId: string, facilityId: string, mode: FacilityRaidMode) => {
-            SFX.danger();
-            applyLocalWithBankruptcy((s) =>
-              raidRivalFacility(s, targetRivalId, facilityId, mode, 'player')
-            );
-          },
-      onDemandCapitulation: isOnline
-        ? undefined
-        : (targetRivalId: string) => {
-            SFX.cash();
-            applyLocalWithBankruptcy((s) =>
-              demandSyndicateCapitulation(s, targetRivalId, 'player')
-            );
-          },
-      onStrongholdEliminate: isOnline
-        ? undefined
-        : (targetRivalId: string) => {
-            SFX.danger();
-            applyLocalWithBankruptcy((s) =>
-              executeStrongholdElimination(s, targetRivalId, 'player')
-            );
-          },
-      onNegotiateTruce: isOnline
-        ? undefined
-        : (rivalId: string) => {
-            SFX.cash();
-            applyLocalWithBankruptcy((s) => negotiateWarTruce(s, rivalId, 'player'));
-          },
-      onRespondUltimatum: isOnline
-        ? undefined
-        : (choice: 'pay' | 'defy') => {
-            SFX.pager();
-            applyLocalWithBankruptcy((s) => respondToUltimatum(s, choice, 'player'));
-          },
+      onSponsorCrew: (crewId: string) => {
+        SFX.cash();
+        if (isOnline) emitMp('syndicate_sponsor_crew', { crewId });
+        else applyLocalWithBankruptcy((s) => sponsorRisingCrew(s, crewId, 'player'));
+      },
+      onSetVassalTribute: (targetId: string, rate: number) => {
+        if (isOnline) emitMp('syndicate_set_tribute', { targetId, rate });
+        else applyLocalWithBankruptcy((s) => setVassalTributeRate(s, targetId, rate, 'player'));
+      },
+      onVotePetition: (vote: 'approve' | 'reject') => {
+        SFX.pager();
+        if (isOnline) emitMp('syndicate_vote_petition', { vote });
+        else applyLocalWithBankruptcy((s) => voteOnMembershipPetition(s, vote, 'player'));
+      },
+      onRaidFacility: (targetRivalId: string, facilityId: string, mode: FacilityRaidMode) => {
+        SFX.danger();
+        if (isOnline) emitMp('warfare_raid_facility', { targetRivalId, facilityId, mode });
+        else applyLocalWithBankruptcy((s) =>
+          raidRivalFacility(s, targetRivalId, facilityId, mode, 'player')
+        );
+      },
+      onDemandCapitulation: (targetRivalId: string) => {
+        SFX.cash();
+        if (isOnline) emitMp('warfare_demand_capitulation', { targetRivalId });
+        else applyLocalWithBankruptcy((s) =>
+          demandSyndicateCapitulation(s, targetRivalId, 'player')
+        );
+      },
+      onStrongholdEliminate: (targetRivalId: string) => {
+        SFX.danger();
+        if (isOnline) emitMp('warfare_stronghold_eliminate', { targetRivalId });
+        else applyLocalWithBankruptcy((s) =>
+          executeStrongholdElimination(s, targetRivalId, 'player')
+        );
+      },
+      onNegotiateTruce: (rivalId: string) => {
+        SFX.cash();
+        if (isOnline) emitMp('warfare_negotiate_truce', { rivalId });
+        else applyLocalWithBankruptcy((s) => negotiateWarTruce(s, rivalId, 'player'));
+      },
+      onRespondUltimatum: (choice: 'pay' | 'defy') => {
+        SFX.pager();
+        if (isOnline) emitMp('warfare_respond_ultimatum', { choice });
+        else applyLocalWithBankruptcy((s) => respondToUltimatum(s, choice, 'player'));
+      },
     }),
     [applyLocalWithBankruptcy, emitMp, handleSetAutoVoteMode, isOnline]
   );

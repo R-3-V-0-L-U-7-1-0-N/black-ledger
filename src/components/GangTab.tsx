@@ -58,6 +58,7 @@ interface Props {
   lang: Lang;
   myActorId?: string;
   onAction: (action: GangActionType) => void;
+  navIntent?: { seq: number; subView?: string; focusEntityId?: string };
 }
 
 type GangSubTab = 'crew' | 'arsenal' | 'specialists';
@@ -67,10 +68,21 @@ export const GangTab: React.FC<Props> = React.memo(({
   lang,
   myActorId = 'player',
   onAction,
+  navIntent,
 }) => {
   const isAr = lang === 'ar';
   const [subTab, setSubTab] = useState<GangSubTab>('crew');
   const [confirmKey, setConfirmKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!navIntent?.subView) return;
+    const valid: GangSubTab[] = ['crew', 'arsenal', 'specialists'];
+    if (valid.includes(navIntent.subView as GangSubTab)) {
+      const target = navIntent.subView as GangSubTab;
+      const t = window.setTimeout(() => setSubTab(target), 0);
+      return () => window.clearTimeout(t);
+    }
+  }, [navIntent]);
 
   useEffect(() => {
     if (!confirmKey) return;

@@ -16,7 +16,7 @@ import {
   getTotalArsenalWeapons,
   normalizeGangState,
 } from '../data/upgrades';
-import { getAvailableEnforcers } from './assets';
+import { getAvailableCombatUnitsByRank } from './assets';
 import { isLayingLow } from './heatOps';
 import { recordLedger } from './ledger';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from './market';
@@ -246,7 +246,7 @@ function handlePersonnelAction(
   if (action.startsWith('dismiss_combat:')) {
     const rankId = action.slice('dismiss_combat:'.length) as CombatRankId;
     const cfg = COMBAT_RANK_MAP[rankId];
-    if (!cfg || norm.combatUnits[rankId] <= 0 || getAvailableEnforcers(state) <= 0) return state;
+    if (!cfg || norm.combatUnits[rankId] <= 0 || getAvailableCombatUnitsByRank(state)[rankId] <= 0) return state;
 
     const nextGang = normalizeGangState({
       ...norm,

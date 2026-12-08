@@ -17,9 +17,14 @@ import {
   normalizeGangState,
 } from '../data/upgrades';
 import {
+  COMBAT_RANK_ORDER,
   LOCAL_FORCE_CONSTANTS,
   clampGarrisonAllocations,
+  createEmptyGarrisonUnits,
   getWeaponConditionMultiplier,
+  hasSyncedGarrisonUnits,
+  resolveAssetGarrisonUnits,
+  sumGarrisonUnits,
 } from './localForce';
 import {
   clamp,
@@ -31,6 +36,7 @@ import {
 } from './mathGuards';
 import {
   AssetTypeId,
+  CombatRankId,
   GameState,
   InputContractType,
   ProductionAsset,
@@ -212,6 +218,21 @@ export function normalizeProductionAssets(raw: unknown): ProductionAsset[] {
       storedPurity: Number(clamp(num(a.storedPurity, 1), c.minPurity, c.maxPurity).toFixed(3)),
       assetHeat: clamp(roundTo(num(a.assetHeat, c.initialAssetHeat), 1), 0, 100),
       garrison: Math.max(0, Math.floor(num(a.garrison, 0))),
+      ...(a.garrisonUnits && typeof a.garrisonUnits === 'object' && !Array.isArray(a.garrisonUnits)
+        ? (() => {
+            const gu = a.garrisonUnits as Record<string, unknown>;
+            const cleanUnits: Record<CombatRankId, number> = {
+              soldiers: Math.max(0, Math.floor(num(gu.soldiers, 0))),
+              sicarios: Math.max(0, Math.floor(num(gu.sicarios, 0))),
+              militia: Math.max(0, Math.floor(num(gu.militia, 0))),
+              specops: Math.max(0, Math.floor(num(gu.specops, 0))),
+            };
+            return {
+              garrison: sumGarrisonUnits(cleanUnits),
+              garrisonUnits: cleanUnits,
+            };
+          })()
+        : {}),
       mothballed: Boolean(a.mothballed),
       sealedDaysLeft: clamp(Math.floor(num(a.sealedDaysLeft, 0)), 0, c.maxSealedDays),
       investedCapEx: Math.max(0, Math.round(num(a.investedCapEx, bp.baseCapEx))),
@@ -387,7 +408,40 @@ export function getAssetDailyHeatRate(asset: ProductionAsset, state: GameState):
 }
 
 export function getTotalGarrisonedEnforcers(assets: ProductionAsset[] = []): number {
-  return (assets || []).reduce((sum, a) => sum + safeNonNegInt(a.garrison), 0);
+  return (assets || []).reduce(
+    (sum, a) => sum + (hasSyncedGarrisonUnits(a) ? sumGarrisonUnits(a.garrisonUnits) : safeNonNegInt(a.garrison)),
+    0
+  );
+}
+
+/** Returns total garrisoned units broken down by combat rank across all assets. */
+export function getTotalGarrisonedByRank(
+  assets: ProductionAsset[] = [],
+  fallbackCombatUnits?: Record<CombatRankId, number>
+): Record<CombatRankId, number> {
+  const totals = createEmptyGarrisonUnits();
+  const remPool = fallbackCombatUnits ? { ...fallbackCombatUnits } : undefined;
+  for (const a of assets || []) {
+    const resolved = resolveAssetGarrisonUnits(a, remPool);
+    for (const id of COMBAT_RANK_ORDER) {
+      totals[id] += resolved[id];
+      if (remPool) {
+        remPool[id] = Math.max(0, safeNonNegInt(remPool[id]) - resolved[id]);
+      }
+    }
+  }
+  return totals;
+}
+
+/** Returns exact free (unassigned) fighters per rank available for garrisons or dismissal. */
+export function getAvailableCombatUnitsByRank(state: GameState): Record<CombatRankId, number> {
+  const norm = normalizeGangState(state.gang);
+  const used = getTotalGarrisonedByRank(state.assets, norm.combatUnits);
+  const avail = createEmptyGarrisonUnits();
+  for (const id of COMBAT_RANK_ORDER) {
+    avail[id] = Math.max(0, safeNonNegInt(norm.combatUnits[id]) - used[id]);
+  }
+  return avail;
 }
 
 export function getAvailableEnforcers(state: GameState): number {
@@ -397,9 +451,10 @@ export function getAvailableEnforcers(state: GameState): number {
 /** Delegates to single-source `clampGarrisonAllocations` in `localForce.ts`. */
 export function clampAssetGarrisons(
   assets: ProductionAsset[] = [],
-  maxEnforcers: number
+  maxEnforcers: number,
+  combatUnits?: Record<CombatRankId, number>
 ): ProductionAsset[] {
-  return clampGarrisonAllocations(assets, maxEnforcers);
+  return clampGarrisonAllocations(assets, maxEnforcers, combatUnits);
 }
 
 export interface GarrisonDefenseAssessment {
@@ -407,10 +462,13 @@ export interface GarrisonDefenseAssessment {
   requiredDefense: number;
   defendOddsPct: number;
   perGuardPower: number;
+  avgSurvivability: number;
+  units: Record<CombatRankId, number>;
 }
 
 /**
- * Weighted Garrison Defense using single-source weapon condition curve from `localForce.ts`.
+ * Exact Per-Rank Garrison Defense using the actual fighter ranks stationed inside `asset`
+ * and the single-source weapon condition curve from `localForce.ts` (eliminates cross-city SpecOps exploit!).
  */
 export function computeGarrisonDefenseScore(
   asset: ProductionAsset,
@@ -422,20 +480,13 @@ export function computeGarrisonDefenseScore(
   const enforcerTierIdx = clamp(safeNonNegInt(norm.enforcerTier, 1) - 1, 0, ENFORCER_TIERS.length - 1);
   const enforcerTierMult = ENFORCER_TIERS[enforcerTierIdx].multiplier;
 
-  let totalBaseFp = 0;
-  let totalSynergy = 0;
-  let totalFighters = 0;
-  for (const r of COMBAT_RANKS) {
-    const cnt = safeNonNegInt(norm.combatUnits[r.id]);
-    if (cnt > 0) {
-      totalBaseFp += cnt * r.baseFirepower;
-      totalSynergy += cnt * r.weaponSynergy;
-      totalFighters += cnt;
-    }
-  }
+  const totalGangFighters = COMBAT_RANK_ORDER.reduce(
+    (sum, id) => sum + safeNonNegInt(norm.combatUnits[id]),
+    0
+  );
 
   let assignedWeaponFp = 0;
-  let slotsLeft = totalFighters;
+  let slotsLeft = totalGangFighters;
   const weaponsDesc = [...WEAPON_CATALOG].sort((a, b) => b.firepower - a.firepower);
   for (const w of weaponsDesc) {
     if (slotsLeft <= 0) break;
@@ -448,17 +499,29 @@ export function computeGarrisonDefenseScore(
     assignedWeaponFp += readyCount * w.firepower * getWeaponConditionMultiplier(cond);
     slotsLeft -= readyCount;
   }
+  const avgWeaponPerFighter =
+    totalGangFighters > 0 ? safeDivide(assignedWeaponFp, totalGangFighters, 0) : 0;
 
-  const avgBaseFp = totalFighters > 0 ? safeDivide(totalBaseFp, totalFighters, c.fallbackAvgBaseFp) : c.fallbackAvgBaseFp;
-  const avgSynergy = totalFighters > 0 ? safeDivide(totalSynergy, totalFighters, 1.0) : 1.0;
-  const avgWeaponPerFighter = totalFighters > 0 ? safeDivide(assignedWeaponFp, totalFighters, 0) : 0;
+  const units = resolveAssetGarrisonUnits(asset, norm.combatUnits);
+  const garrison = sumGarrisonUnits(units);
 
-  const perGuardPower = Math.max(
-    c.minPerGuardPower,
-    Math.round((avgBaseFp + avgWeaponPerFighter * avgSynergy * c.garrisonWeaponFactor) * enforcerTierMult)
-  );
-  const garrison = safeNonNegInt(asset.garrison);
-  const defenseScore = Math.round(garrison * perGuardPower);
+  let rawDefenseScore = 0;
+  let totalSurv = 0;
+  for (const r of COMBAT_RANKS) {
+    const cnt = units[r.id];
+    if (cnt <= 0) continue;
+    const unitPower = Math.max(
+      c.minPerGuardPower,
+      (r.baseFirepower + avgWeaponPerFighter * r.weaponSynergy * c.garrisonWeaponFactor) * enforcerTierMult
+    );
+    rawDefenseScore += cnt * unitPower;
+    totalSurv += cnt * r.survivability;
+  }
+
+  const defenseScore = Math.round(rawDefenseScore);
+  const perGuardPower = garrison > 0 ? Math.round(rawDefenseScore / garrison) : c.minPerGuardPower;
+  const avgSurvivability = garrison > 0 ? roundTo(totalSurv / garrison, 2) : 1.0;
+
   const requiredDefense = Math.round(
     c.requiredDefenseBase + safeNonNegInt(asset.tier, 1) * c.requiredDefensePerTier * diff.raidPowerMult
   );
@@ -472,6 +535,8 @@ export function computeGarrisonDefenseScore(
     requiredDefense,
     defendOddsPct: Math.round(defendOdds * 100),
     perGuardPower,
+    avgSurvivability,
+    units,
   };
 }
 

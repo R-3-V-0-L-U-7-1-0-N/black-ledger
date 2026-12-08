@@ -30,7 +30,7 @@ interface Props {
   toasts: ActiveAlertToast[];
   lang: Lang;
   offsetForMilestone?: boolean;
-  onNavigate: (route: AlertTargetRoute) => void;
+  onNavigate: (route: AlertTargetRoute, subView?: string, focusEntityId?: string) => void;
   onDismiss: (toastKey: string) => void;
   onMuteAll: () => void;
 }
@@ -107,7 +107,7 @@ interface ToastCardProps {
   idx: number;
   totalCount: number;
   isAr: boolean;
-  onNavigate: (route: AlertTargetRoute) => void;
+  onNavigate: (route: AlertTargetRoute, subView?: string, focusEntityId?: string) => void;
   onDismiss: (toastKey: string) => void;
   onMuteAll: () => void;
 }
@@ -155,7 +155,7 @@ const DraggableAlertToastCard: React.FC<ToastCardProps> = ({
         <button
           type="button"
           onClick={() => {
-            onNavigate(alert.route);
+            onNavigate(alert.route, alert.subView, alert.focusEntityId);
             onDismiss(toastKey);
           }}
           className="flex items-start gap-3 text-start min-w-0 flex-1 cursor-pointer group active:scale-[0.99] transition-transform"

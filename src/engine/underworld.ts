@@ -670,9 +670,25 @@ export function executeFamilyGift(state: GameState, rivalId: string): GameState 
   const nextRivals = paid.rivals.map((r) =>
     r.id === rivalId ? { ...r, relation: Math.min(100, r.relation + c.giftRelationBoost) } : r
   );
+  let nextSyndicateWorld = paid.syndicateWorld;
+  const giftedDon = paid.syndicateWorld?.dons?.[rivalId];
+  if (paid.syndicateWorld && giftedDon && giftedDon.sponsorId) {
+    nextSyndicateWorld = {
+      ...paid.syndicateWorld,
+      dons: {
+        ...paid.syndicateWorld.dons,
+        [rivalId]: {
+          ...giftedDon,
+          sponsorLoyalty: Math.min(100, (giftedDon.sponsorLoyalty ?? 70) + 15),
+          ambition: Math.max(0, (giftedDon.ambition ?? 25) - 10),
+        },
+      },
+    };
+  }
   let next: GameState = {
     ...paid,
     rivals: nextRivals,
+    ...(nextSyndicateWorld ? { syndicateWorld: nextSyndicateWorld } : {}),
     underworldRep: {
       ...cur,
       familyActionCooldownUntil: state.day + UNDERWORLD_WASH_CONFIG.familyActionCooldownDays,
