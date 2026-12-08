@@ -13,7 +13,7 @@ import {
 import { clampAssetGarrisons, processDailyAssetsTick } from './assets';
 import { deductCombatUnitsByRank } from './localForce';
 import { processDailyBankTick } from './bank';
-import { refreshBulkTenders } from './bulkMarket';
+import { processDailyGlobalBulkTick, refreshBulkTenders } from './bulkMarket';
 import { createRaidEncounter, getActiveFirepower } from './combat';
 import {
   createInitialCouncil,
@@ -1285,6 +1285,7 @@ export function advanceDays(
       layingLow: layingLowToday,
       pacingMult: durCfg?.pacingMult ?? 1.0,
     });
+    current = processDailyGlobalBulkTick(current, actorId, layingLowToday);
     current = refreshBulkTenders(current, false);
 
     const pvRes = applyPowerVacuumExtortionStage(current, netWorth, layingLowToday, isInTransitToday);

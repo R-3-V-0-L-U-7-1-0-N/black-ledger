@@ -340,6 +340,7 @@ export function applySandboxAction(
   state: GameState,
   action: SandboxAction
 ): GameState {
+  if (state.gameOver) return state;
   switch (action.kind) {
     case 'set_wallets': {
       const capMoney = (n: number | undefined, fallback: number) =>

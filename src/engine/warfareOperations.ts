@@ -693,6 +693,8 @@ export function executeStrongholdElimination(
   if (freeEnforcers < c.strongholdMinFreeEnforcers) return state;
 
   const wf = normalizeWarfareState(state.warfare);
+  // BUG-004 Fix: Enforce raidCooldownUntil on Stronghold Elimination attempts
+  if (state.day < wf.raidCooldownUntil) return state;
   const sanctionedTarget = isActorCouncilSanctioned(state.council, targetRivalId, state.day);
   const hasJustCause =
     sanctionedTarget || hasValidCasusBelli(wf, actorId, targetRivalId, state.day);
@@ -724,17 +726,27 @@ export function executeStrongholdElimination(
     c.strongholdWinMaxOdds
   );
 
+  const nextRaidCd = state.day + WARFARE_CONFIG.raidCooldownDays;
   if (roll.value >= winOdds) {
     const loss = Math.min(freeEnforcers, c.strongholdFailLossMax);
     const gangAfterLoss = deductCombatUnits(normalizeGangState(gangAfterAmmo), loss);
+    let failState: GameState = {
+      ...state,
+      prngState: rng,
+      gang: gangAfterLoss,
+      assets: clampAssetGarrisons(state.assets, gangAfterLoss.enforcers, gangAfterLoss.combatUnits),
+      heat: clamp(roundTo(safeNonNeg(state.heat) + c.strongholdFailHeatGain, 1), 0, 100),
+      warfare: { ...wf, raidCooldownUntil: nextRaidCd },
+    };
+    failState = addWantedPoints(failState, Math.round(65 * diff.wantedGainMult), {
+      identifyOnAdd: true,
+      frontCoverApplies: false,
+      godfatherApplies: true,
+      actorId,
+      agency: 'fbi',
+    });
     return appendWarLog(
-      {
-        ...state,
-        prngState: rng,
-        gang: gangAfterLoss,
-        assets: clampAssetGarrisons(state.assets, gangAfterLoss.enforcers, gangAfterLoss.combatUnits),
-        heat: clamp(roundTo(safeNonNeg(state.heat) + c.strongholdFailHeatGain, 1), 0, 100),
-      },
+      failState,
       'danger',
       `فشلت الضربة القاضية على مقر ${don.nameAr}! خسرت ${loss} مقاتلين وارتفعت الحرارة +${c.strongholdFailHeatGain}%.`,
       `Stronghold strike on ${don.nameEn} failed! Lost ${loss} enforcers (+${c.strongholdFailHeatGain}% Heat).`
@@ -751,8 +763,17 @@ export function executeStrongholdElimination(
     gang: gangAfterAmmo,
     dirtyCash: safeNonNeg(state.dirtyCash) + spoils,
     heat: clamp(roundTo(safeNonNeg(state.heat) + c.strongholdWinHeatGain, 1), 0, 100),
-    warfare: { ...wf, sanctionedUntilDay: nextSanctionedUntil },
+    warfare: { ...wf, raidCooldownUntil: nextRaidCd, sanctionedUntilDay: nextSanctionedUntil },
   };
+
+  // BUG-004 Fix: Assassinating a rival Don's stronghold triggers serious Federal Wanted Points
+  next = addWantedPoints(next, Math.round(135 * diff.wantedGainMult), {
+    identifyOnAdd: true,
+    frontCoverApplies: false,
+    godfatherApplies: true,
+    actorId,
+    agency: 'fbi',
+  });
 
   next = applyWarfareUnderworldStanding(next, {
     brokePax,

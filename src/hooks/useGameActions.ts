@@ -23,7 +23,12 @@ import {
   withdrawChecking,
   withdrawOffshore,
 } from '../engine/bank';
-import { dispatchPlayerBulkExport, executeBulkTender, manualRefreshBulkTenders } from '../engine/bulkMarket';
+import {
+  cancelGlobalBulkListing,
+  executeBulkTender,
+  manualRefreshBulkTenders,
+  postGlobalBulkListing,
+} from '../engine/bulkMarket';
 import { resolveRaidChoice, resolveTrialChoice } from '../engine/combat';
 import {
   castElectionVote,
@@ -375,10 +380,27 @@ export function useGameActions({
         if (isOnline) emitMp('bulk_refresh');
         else applyLocalWithBankruptcy((s) => manualRefreshBulkTenders(s));
       },
-      onDispatchPlayerBulkExport: (commodityId: string, qty: number, useEscort: boolean) => {
+      onPostGlobalBulk: (
+        commodityId: string,
+        qty: number,
+        tier: WholesalePriceTier,
+        useEscort: boolean
+      ) => {
         SFX.cash();
-        if (isOnline) emitMp('bulk_player_export', { commodityId, qty, useEscort });
-        else applyLocalWithBankruptcy((s) => dispatchPlayerBulkExport(s, commodityId, qty, useEscort, 'player'));
+        if (isOnline) emitMp('bulk_post_global', { commodityId, qty, tier, useEscort });
+        else
+          applyLocalWithBankruptcy((s) =>
+            postGlobalBulkListing(s, commodityId, qty, tier, useEscort, 'player')
+          );
+      },
+      onCancelGlobalBulk: (listingId: string) => {
+        SFX.pager();
+        if (isOnline) emitMp('bulk_cancel_global', { listingId });
+        else applyLocalWithBankruptcy((s) => cancelGlobalBulkListing(s, listingId, 'player'));
+      },
+      onBuyGlobalBulk: (listingId: string) => {
+        SFX.cash();
+        if (isOnline) emitMp('bulk_buy_global', { listingId });
       },
     }),
     [applyLocalWithBankruptcy, emitMp, isOnline, setLocalState]

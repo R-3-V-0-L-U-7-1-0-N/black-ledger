@@ -35,10 +35,11 @@ import {
 } from '../engine/market';
 import {
   BULK_MARKET_CONFIG,
+  GLOBAL_BULK_CONFIG,
   estimateConvoyEscortFp,
   getBulkTenderPreview,
+  getGlobalBulkPostPreview,
   getLocalBulkAvailableQty,
-  getPlayerBulkExportPreview,
   normalizeBulkMarketState,
 } from '../engine/bulkMarket';
 import {
@@ -90,7 +91,14 @@ interface Props {
   onCancelWholesale?: (listingId: string) => void;
   onExecuteBulkTender?: (tenderId: string, useEscort: boolean) => void;
   onRefreshBulkTenders?: () => void;
-  onDispatchPlayerBulkExport?: (commodityId: string, qty: number, useEscort: boolean) => void;
+  onPostGlobalBulk?: (
+    commodityId: string,
+    qty: number,
+    tier: WholesalePriceTier,
+    useEscort: boolean
+  ) => void;
+  onCancelGlobalBulk?: (listingId: string) => void;
+  onBuyGlobalBulk?: (listingId: string) => void;
   navIntent?: { seq: number; subView?: string; focusEntityId?: string };
   onOpenHeat?: () => void;
 }
@@ -141,7 +149,9 @@ export const MarketTab: React.FC<Props> = React.memo(({
   onCancelWholesale,
   onExecuteBulkTender,
   onRefreshBulkTenders,
-  onDispatchPlayerBulkExport,
+  onPostGlobalBulk,
+  onCancelGlobalBulk,
+  onBuyGlobalBulk,
   navIntent,
   onOpenHeat,
 }) => {
@@ -177,18 +187,27 @@ export const MarketTab: React.FC<Props> = React.memo(({
   const [postQty, setPostQty] = useState<number>(10);
   const [postTier, setPostTier] = useState<WholesalePriceTier>('market');
   const [postFromStash, setPostFromStash] = useState<boolean>(false);
+  const [exchangeScope, setExchangeScope] = useState<'local' | 'global'>('local');
   const [useBulkEscort, setUseBulkEscort] = useState<boolean>(true);
-  const [charterItemId, setCharterItemId] = useState<string>('weed');
-  const [charterQty, setCharterQty] = useState<number>(40);
+  const [globalPostItem, setGlobalPostItem] = useState<string>('weed');
+  const [globalPostQty, setGlobalPostQty] = useState<number>(25);
+  const [globalPostTier, setGlobalPostTier] = useState<WholesalePriceTier>('market');
 
   useEffect(() => {
     if (!navIntent?.subView) return;
-    const valid: SubView[] = ['street', 'stash', 'wholesale', 'bulk'];
-    if (valid.includes(navIntent.subView as SubView)) {
-      const target = navIntent.subView as SubView;
-      const t = window.setTimeout(() => setSubView(target), 0);
-      return () => window.clearTimeout(t);
-    }
+    const raw = navIntent.subView;
+    const t = window.setTimeout(() => {
+      if (raw === 'bulk') {
+        setSubView('wholesale');
+        setExchangeScope('global');
+      } else if (raw === 'wholesale') {
+        setSubView('wholesale');
+        setExchangeScope('local');
+      } else if (raw === 'street' || raw === 'stash') {
+        setSubView(raw);
+      }
+    }, 0);
+    return () => window.clearTimeout(t);
   }, [navIntent]);
 
   const totalCash = state.dirtyCash + state.cleanCash;
@@ -488,8 +507,8 @@ export const MarketTab: React.FC<Props> = React.memo(({
           )}
         </div>
 
-        {/* Segmented 4-Mode Exchange Switcher */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 border-t border-white/[0.07] bg-zinc-900/60">
+        {/* Unified 3-Mode Exchange Switcher (Street | Stash | Syndicate Exchange [Local Wholesale + Global Cartel Bulk]) */}
+        <div className="grid grid-cols-3 border-t border-white/[0.07] bg-zinc-900/60">
           <button
             type="button"
             onClick={() => setSubView('street')}
@@ -523,33 +542,18 @@ export const MarketTab: React.FC<Props> = React.memo(({
           <button
             type="button"
             data-tour="market-subtab-wholesale"
+            data-exchange-tab="true"
             onClick={() => setSubView('wholesale')}
             className={`min-h-[42px] flex items-center justify-center gap-1.5 px-2 py-2.5 font-bold cursor-pointer transition text-[11px] border-b-2 ${
-              subView === 'wholesale'
+              subView === 'wholesale' || subView === 'bulk'
                 ? 'bg-zinc-900 text-sky-300 border-sky-400'
                 : 'text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-zinc-900/40'
             }`}
           >
             <Package className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{isAr ? 'الجملة' : 'Wholesale'}</span>
+            <span className="truncate">{isAr ? 'البورصة' : 'Exchange'}</span>
             <span className="font-mono text-[10px] bg-black/40 border border-white/[0.06] px-1.5 py-0.5 rounded shrink-0">
-              {localListings.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSubView('bulk')}
-            className={`min-h-[42px] flex items-center justify-center gap-1.5 px-2 py-2.5 font-bold cursor-pointer transition text-[11px] border-b-2 ${
-              subView === 'bulk'
-                ? 'bg-zinc-900 text-fuchsia-300 border-fuchsia-400'
-                : 'text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-zinc-900/40'
-            }`}
-          >
-            <Zap className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{isAr ? 'حاويات الكارتيل' : 'Cartel Bulk'}</span>
-            <span className="font-mono text-[10px] bg-black/40 border border-white/[0.06] px-1.5 py-0.5 rounded shrink-0">
-              {bulkMarket.tenders.length}
+              {localListings.length + bulkMarket.tenders.length + (bulkMarket.globalListings?.length ?? 0)}
             </span>
           </button>
         </div>
@@ -707,6 +711,7 @@ export const MarketTab: React.FC<Props> = React.memo(({
                 status,
                 thirst,
                 thirstMult,
+                inv,
                 ownedQty,
                 purity,
                 buyUnitPrice,
@@ -918,13 +923,18 @@ export const MarketTab: React.FC<Props> = React.memo(({
                           </span>
                         )}
 
-                        {ownedQty > 0 && (
-                          <span
-                            className={`font-bold shrink-0 ${
-                              unitProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                            }`}
-                          >
-                            {formatSignedMoney(unitProfit)}/{isAr ? 'وحدة' : 'u'}
+                        {ownedQty > 0 && inv && (
+                          <span className="shrink-0 text-[10px]">
+                            <span className="text-zinc-400">
+                              {isAr ? 'متوسط' : 'Avg'} ${inv.avgCost.toLocaleString('en-US')}
+                            </span>{' '}
+                            <span
+                              className={`font-bold ${
+                                unitProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                              }`}
+                            >
+                              ({formatSignedMoney(unitProfit)}/{isAr ? 'وحدة' : 'u'})
+                            </span>
                           </span>
                         )}
                       </div>
@@ -1030,6 +1040,7 @@ export const MarketTab: React.FC<Props> = React.memo(({
                     status,
                     thirst,
                     thirstMult,
+                    inv,
                     ownedQty,
                     purity,
                     buyUnitPrice,
@@ -1236,13 +1247,16 @@ export const MarketTab: React.FC<Props> = React.memo(({
                                 </span>
                               )}
                             </span>
-                            <span
-                              className={`block text-[10px] ${
-                                unitProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                              }`}
-                            >
-                              {formatSignedMoney(unitProfit)}/{isAr ? 'وحدة' : 'u'}
-                            </span>
+                            {inv && (
+                              <span className="block text-[10px] text-zinc-400">
+                                {isAr ? 'متوسط' : 'Avg'} ${inv.avgCost.toLocaleString('en-US')}{' '}
+                                <span
+                                  className={unitProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}
+                                >
+                                  ({formatSignedMoney(unitProfit)})
+                                </span>
+                              </span>
+                            )}
                           </div>
                         ) : (
                           <span className="text-zinc-600">—</span>
@@ -1805,9 +1819,60 @@ export const MarketTab: React.FC<Props> = React.memo(({
         </div>
       )}
 
-      {/* === SUB-VIEW 3: WHOLESALE CONSIGNMENT BOARD === */}
-      {subView === 'wholesale' && (
+      {/* === SUB-VIEW 3: UNIFIED SYNDICATE EXCHANGE (LOCAL WHOLESALE + GLOBAL CARTEL BULK) === */}
+      {(subView === 'wholesale' || subView === 'bulk') && (
         <div className="space-y-3 md:space-y-4 text-xs">
+          {/* Scope Switcher: Local City Wholesale (Any Qty) vs Global Cartel Bulk (Cross-Border Containers & Tenders) */}
+          <div
+            data-exchange-scope-bar="true"
+            className="grid grid-cols-2 gap-2 bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-2"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setSubView('wholesale');
+                setExchangeScope('local');
+              }}
+              className={`min-h-[42px] px-3 py-2 rounded-xl border text-start transition cursor-pointer ${
+                exchangeScope === 'local' && subView !== 'bulk'
+                  ? 'bg-sky-500/20 border-sky-400/60 text-sky-100'
+                  : 'bg-zinc-900/60 border-white/[0.06] text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <div className="font-black text-xs flex items-center justify-between gap-1">
+                <span>{isAr ? `محلي — الجملة (${city?.nameAr})` : `Local — Wholesale (${city?.nameEn})`}</span>
+                <span className="font-mono text-[10px] bg-black/40 px-1.5 py-0.5 rounded">{localListings.length}</span>
+              </div>
+              <div className="text-[10px] opacity-80 truncate">
+                {isAr ? 'أي كمية • صفر كمائن • بيع وشراء داخل مدينتك' : 'Any qty • Zero ambush • Local city P2P & brokers'}
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSubView('wholesale');
+                setExchangeScope('global');
+              }}
+              className={`min-h-[42px] px-3 py-2 rounded-xl border text-start transition cursor-pointer ${
+                exchangeScope === 'global' || subView === 'bulk'
+                  ? 'bg-fuchsia-500/20 border-fuchsia-400/60 text-fuchsia-100'
+                  : 'bg-zinc-900/60 border-white/[0.06] text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <div className="font-black text-xs flex items-center justify-between gap-1">
+                <span>{isAr ? 'عالمي — حاويات الكارتيل' : 'Global — Cartel Bulk'}</span>
+                <span className="font-mono text-[10px] bg-black/40 px-1.5 py-0.5 rounded">
+                  {bulkMarket.tenders.length + (bulkMarket.globalListings?.length ?? 0)}
+                </span>
+              </div>
+              <div className="text-[10px] opacity-80 truncate">
+                {isAr ? '25+ وحدة • عرض وطلب عالمي + مناقصات الموانئ' : '25+ units • Global supply/demand + Port Tenders'}
+              </div>
+            </button>
+          </div>
+
+          {exchangeScope === 'local' && subView !== 'bulk' && (
+          <div className="space-y-3 md:space-y-4">
           {/* Post a Wholesale Lot */}
           {onPostWholesale && (
             <div className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 space-y-3 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
@@ -1852,17 +1917,32 @@ export const MarketTab: React.FC<Props> = React.memo(({
                 </div>
 
                 <div>
-                  <label className="block text-[10px] text-zinc-400 mb-1">
-                    {isAr ? 'الكمية' : 'Qty'}
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[10px] text-zinc-400">
+                      {isAr ? 'الكمية' : 'Qty'}
+                    </label>
+                    {postSourceQty > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setPostQty(postSourceQty)}
+                        className="text-[9px] font-mono text-sky-400 hover:text-sky-300 cursor-pointer"
+                      >
+                        {isAr ? `الكل (${postSourceQty})` : `Max (${postSourceQty})`}
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="number"
                     inputMode="numeric"
                     min={1}
                     max={Math.max(1, postSourceQty)}
                     value={postQty}
-                    onChange={(e) => setPostQty(Math.max(1, Number(e.target.value) || 1))}
-                    className="w-full min-h-[42px] md:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono text-base md:text-xs text-zinc-100"
+                    onChange={(e) => setPostQty(Math.max(1, Math.floor(Number(e.target.value) || 0)))}
+                    className={`w-full min-h-[42px] md:min-h-0 bg-zinc-950 border rounded-lg px-2 py-1.5 font-mono text-base md:text-xs text-zinc-100 ${
+                      postQty > postSourceQty && postSourceQty > 0
+                        ? 'border-rose-500 text-rose-200'
+                        : 'border-zinc-700'
+                    }`}
                   />
                 </div>
 
@@ -1886,11 +1966,11 @@ export const MarketTab: React.FC<Props> = React.memo(({
                 </div>
 
                 <button
-                  disabled={layingLow || postSourceQty <= 0}
+                  disabled={layingLow || postSourceQty <= 0 || postQty < 1 || postQty > postSourceQty}
                   onClick={() =>
                     onPostWholesale(
                       postItem,
-                      Math.min(postQty, postSourceQty),
+                      postQty,
                       postTier,
                       effectivePostFromStash
                     )
@@ -1909,6 +1989,16 @@ export const MarketTab: React.FC<Props> = React.memo(({
                   </span>
                 </button>
               </div>
+              {postQty > postSourceQty && postSourceQty > 0 && (
+                <div
+                  data-wholesale-qty-error="true"
+                  className="text-[11px] font-semibold text-rose-300 bg-rose-950/40 border border-rose-500/40 rounded-lg px-2.5 py-1.5"
+                >
+                  {isAr
+                    ? `الكمية المطلوبة (${postQty.toLocaleString('en-US')}) تتجاوز المتاح لديك (${postSourceQty.toLocaleString('en-US')}) — خفّض الكمية أو اضغط «الكل».`
+                    : `Requested quantity (${postQty.toLocaleString('en-US')}) exceeds your available stock (${postSourceQty.toLocaleString('en-US')}) — lower qty or click Max.`}
+                </div>
+              )}
             </div>
           )}
 
@@ -2084,11 +2174,11 @@ export const MarketTab: React.FC<Props> = React.memo(({
                 })}
             </div>
           )}
-        </div>
-      )}
+          </div>
+          )}
 
-      {/* ================= SUBVIEW 4: CARTEL BULK MARKET (CONTAINERS & ARMED CONVOYS) ================= */}
-      {subView === 'bulk' && (
+          {/* ================= GLOBAL EXCHANGE: CARTEL BULK (SUPPLY & DEMAND LISTINGS + PORT TENDERS) ================= */}
+          {(exchangeScope === 'global' || subView === 'bulk') && (
         <div className="space-y-3 text-xs">
           <div className="bg-zinc-950/90 border border-fuchsia-500/35 rounded-2xl p-4 space-y-3 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2173,71 +2263,144 @@ export const MarketTab: React.FC<Props> = React.memo(({
               </div>
             </div>
 
-            {/* Direct Player-Chartered Bulk Export Container (BULK-01 Fix) */}
-            {onDispatchPlayerBulkExport && (() => {
-              const localAvail = getLocalBulkAvailableQty(state, charterItemId);
-              const clampedQty = Math.max(40, Math.min(350, charterQty));
-              const charterPrev = getPlayerBulkExportPreview(state, charterItemId, clampedQty, useBulkEscort);
+            {/* Global Supply-and-Demand Bulk Export Posting Form (Replaces instant money-printer!) */}
+            {onPostGlobalBulk && (() => {
+              const localAvail = getLocalBulkAvailableQty(state, globalPostItem);
+              const postPrev = getGlobalBulkPostPreview(
+                state,
+                globalPostItem,
+                globalPostQty,
+                globalPostTier,
+                useBulkEscort
+              );
               return (
                 <div
-                  data-player-bulk-charter="true"
-                  className="bg-zinc-900/75 border border-emerald-500/30 rounded-xl p-3 space-y-2.5"
+                  data-global-bulk-form="true"
+                  className="bg-zinc-900/75 border border-fuchsia-500/30 rounded-xl p-3 space-y-2.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-black text-emerald-300 text-xs">
+                    <span className="font-black text-fuchsia-300 text-xs">
                       {isAr
-                        ? 'إطلاق حاوية تصدير مباشرة من شبكتك (40–350 وحدة)'
-                        : 'Charter Direct Syndicate Export Container (40–350u)'}
+                        ? `طرح حاوية تصدير في البورصة العالمية (${GLOBAL_BULK_CONFIG.minContainerQty}+ وحدة • عرض وطلب 5 أيام)`
+                        : `Post Global Bulk Export Container (${GLOBAL_BULK_CONFIG.minContainerQty}+ units • 5d Supply/Demand)`}
                     </span>
                     <span className="font-mono text-[10px] text-zinc-400">
                       {isAr ? `متاح محليًا: ${localAvail} وحدة` : `Local Stock: ${localAvail}u`}
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                     <select
-                      aria-label={isAr ? 'السلعة للتصدير' : 'Commodity to export'}
-                      value={charterItemId}
-                      onChange={(e) => setCharterItemId(e.target.value)}
+                      aria-label={isAr ? 'السلعة للتصدير العالمي' : 'Commodity for Global Bulk'}
+                      value={globalPostItem}
+                      onChange={(e) => setGlobalPostItem(e.target.value)}
                       className="w-full min-w-0 min-h-[40px] sm:min-h-[34px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-base sm:text-xs text-zinc-100"
                     >
                       {COMMODITIES.map((c) => {
                         const qtyHere = getLocalBulkAvailableQty(state, c.id);
                         return (
                           <option key={c.id} value={c.id}>
-                            {(isAr ? c.nameAr : c.nameEn)} ({qtyHere}u)
+                            {(isAr ? c.nameAr : c.nameEn)} ({qtyHere}{isAr ? ' وحدة' : 'u'})
                           </option>
                         );
                       })}
                     </select>
                     <input
                       type="number"
-                      aria-label={isAr ? 'كمية الحاوية' : 'Container quantity'}
-                      min={40}
-                      max={350}
-                      step={10}
-                      value={charterQty}
-                      onChange={(e) => setCharterQty(Number(e.target.value) || 40)}
+                      aria-label={isAr ? 'كمية الحاوية العالمية' : 'Global Container Quantity'}
+                      min={GLOBAL_BULK_CONFIG.minContainerQty}
+                      value={globalPostQty}
+                      onChange={(e) => setGlobalPostQty(Math.max(1, Math.floor(Number(e.target.value) || 0)))}
                       className="w-full min-w-0 min-h-[40px] sm:min-h-[34px] bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1 font-mono text-base sm:text-xs text-zinc-100"
                     />
+                    <select
+                      aria-label={isAr ? 'شريحة السعر العالمي' : 'Global Price Tier'}
+                      value={globalPostTier}
+                      onChange={(e) => setGlobalPostTier(e.target.value as WholesalePriceTier)}
+                      className="w-full min-w-0 min-h-[40px] sm:min-h-[34px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-base sm:text-xs text-zinc-100"
+                    >
+                      <option value="undercut">{isAr ? 'تصريف سريع (-10%)' : 'Fast Undercut (-10%)'}</option>
+                      <option value="market">{isAr ? 'سعر السوق (0%)' : 'Market Price (0%)'}</option>
+                      <option value="premium">{isAr ? 'سعر ممتاز (+10%)' : 'Premium (+10%)'}</option>
+                    </select>
                     <button
                       type="button"
-                      disabled={!charterPrev?.canExecute}
-                      onClick={() => onDispatchPlayerBulkExport(charterItemId, clampedQty, useBulkEscort)}
-                      className="w-full min-h-[40px] sm:min-h-[34px] rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 disabled:opacity-35 text-emerald-200 border border-emerald-500/45 px-3 py-1 font-bold text-xs cursor-pointer transition"
+                      disabled={!postPrev.canPost}
+                      onClick={() => onPostGlobalBulk(globalPostItem, globalPostQty, globalPostTier, useBulkEscort)}
+                      className="w-full min-h-[40px] sm:min-h-[34px] rounded-lg bg-fuchsia-600/25 hover:bg-fuchsia-600/40 disabled:opacity-35 text-fuchsia-100 border border-fuchsia-500/45 px-3 py-1 font-bold text-xs cursor-pointer transition"
                     >
-                      {charterPrev?.canExecute
+                      {postPrev.canPost
                         ? isAr
-                          ? `شحن الآن (+$${charterPrev.totalValue.toLocaleString('en-US')} • خطر ${charterPrev.effectiveRiskPct}%)`
-                          : `Ship Now (+$${charterPrev.totalValue.toLocaleString('en-US')} • ${charterPrev.effectiveRiskPct}% risk)`
+                          ? `نشر الحاوية ($${postPrev.grossValue.toLocaleString('en-US')} • كمين ${postPrev.effectiveRiskPct}%)`
+                          : `List Container ($${postPrev.grossValue.toLocaleString('en-US')} • ${postPrev.effectiveRiskPct}% risk)`
                         : isAr
-                        ? charterPrev?.lockReasonAr || 'غير متاح'
-                        : charterPrev?.lockReasonEn || 'Unavailable'}
+                        ? postPrev.lockReasonAr
+                        : postPrev.lockReasonEn}
                     </button>
                   </div>
                 </div>
               );
             })()}
           </div>
+
+          {/* Active Global Bulk Listings Board (Yours & Other Online Players) */}
+          {(bulkMarket.globalListings || []).length > 0 && (
+            <div
+              data-global-bulk-board="true"
+              className="bg-zinc-900/75 border border-fuchsia-500/30 rounded-xl p-3.5 space-y-2.5"
+            >
+              <div className="font-bold text-fuchsia-300 text-xs">
+                {isAr
+                  ? `الحاويات العالمية المعروضة حاليًا (${bulkMarket.globalListings?.length ?? 0})`
+                  : `Active Global Bulk Containers on Exchange (${bulkMarket.globalListings?.length ?? 0})`}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {(bulkMarket.globalListings || []).map((gl) => {
+                  const gItem = COMMODITY_MAP[gl.commodityId];
+                  const gOrigin = CITY_MAP[gl.originCityId];
+                  const isMine = gl.sellerId === myActorId || (myActorId === 'player' && gl.sellerId === 'player');
+                  const daysLeft = Math.max(1, gl.expiresDay - state.day);
+                  return (
+                    <div
+                      key={gl.id}
+                      className="bg-zinc-950/90 border border-white/[0.08] rounded-xl p-3 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="font-bold text-zinc-100 truncate">
+                          {gl.qty}× {isAr ? gItem?.nameAr : gItem?.nameEn}{' '}
+                          <span className="text-[10px] font-mono text-emerald-300">
+                            (${gl.unitPrice.toLocaleString('en-US')}/{isAr ? 'وحدة' : 'u'})
+                          </span>
+                        </div>
+                        <div className="text-[10px] font-mono text-zinc-400">
+                          {isAr ? gOrigin?.nameAr : gOrigin?.nameEn} • {isAr ? `كمين ${gl.lockedRiskPct}%` : `Risk ${gl.lockedRiskPct}%`} •{' '}
+                          {daysLeft}{isAr ? 'ي' : 'd'}
+                        </div>
+                      </div>
+                      {isMine && onCancelGlobalBulk ? (
+                        <button
+                          type="button"
+                          onClick={() => onCancelGlobalBulk(gl.id)}
+                          className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 border border-rose-500/40 font-bold text-[11px] shrink-0 cursor-pointer"
+                        >
+                          {isAr ? 'إلغاء' : 'Cancel'}
+                        </button>
+                      ) : !isMine && onBuyGlobalBulk ? (
+                        <button
+                          type="button"
+                          onClick={() => onBuyGlobalBulk(gl.id)}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-500/40 font-bold text-[11px] shrink-0 cursor-pointer"
+                        >
+                          {isAr
+                            ? `شراء ($${(gl.qty * gl.unitPrice).toLocaleString('en-US')})`
+                            : `Buy ($${(gl.qty * gl.unitPrice).toLocaleString('en-US')})`}
+                        </button>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {bulkMarket.tenders.length === 0 ? (
             <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-6 text-center space-y-2">
@@ -2362,6 +2525,8 @@ export const MarketTab: React.FC<Props> = React.memo(({
                 );
               })}
             </div>
+          )}
+        </div>
           )}
         </div>
       )}

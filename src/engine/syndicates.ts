@@ -591,7 +591,11 @@ export function setVassalTributeRate(
   actorId: string = 'player'
 ): GameState {
   if (state.gameOver || state.activeRaid || state.activeTrial) return state;
-  const clamped = rate <= 0.06 ? 0.05 : rate >= 0.2 ? 0.22 : 0.12;
+  if (!Number.isFinite(rate)) return state;
+  // BUG-006/007 Fix: Strictly accept ONLY official tribute rates [0.05, 0.12, 0.22]
+  const matched = SPONSORSHIP_CONFIG.tributeRates.find((r) => Math.abs(r - rate) < 1e-6);
+  if (matched === undefined) return state;
+  const clamped = matched;
   const world = normalizeSyndicateWorldState(state.syndicateWorld, state.rivals, state.difficulty);
 
   if (world.risingCrews[targetId]?.sponsorId === actorId) {

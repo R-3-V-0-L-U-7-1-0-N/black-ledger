@@ -80,8 +80,17 @@ const statusHandler = (_req: express.Request, res: express.Response) => {
   res.json(payload);
 };
 
+// BUG-013 Fix: 5-second health check cache avoids redundant Neon DB round-trips on rapid /ready probes
+let cachedReadyHealth: { ts: number; health: Awaited<ReturnType<typeof roomStore.healthCheck>> } | null = null;
 const readyHandler = async (_req: express.Request, res: express.Response) => {
-  const health = await roomStore.healthCheck();
+  const now = Date.now();
+  const health =
+    cachedReadyHealth && now - cachedReadyHealth.ts < 5_000
+      ? cachedReadyHealth.health
+      : await roomStore.healthCheck();
+  if (!cachedReadyHealth || now - cachedReadyHealth.ts >= 5_000) {
+    cachedReadyHealth = { ts: now, health };
+  }
   const payload: ReadinessResponse = {
     ok: health.ok,
     version: '2.0.0',
@@ -161,7 +170,7 @@ io.on('connection', (socket) => {
       const pid = input.playerId || generateFallbackPlayerId();
       const authToken = generateAuthToken();
       const seed = crypto.randomInt(1, 2_147_483_647);
-      const initial = createInitialState(input.durationMode, seed, input.difficulty);
+      const initial = createInitialState(input.durationMode, seed, input.difficulty, input.gameMode, input.victoryGoal);
 
       const passwordSalt = input.password ? crypto.randomBytes(16).toString('hex') : null;
       const passwordHash =
@@ -191,6 +200,8 @@ io.on('connection', (socket) => {
         kickedIpHashes: [],
         durationMode: input.durationMode,
         difficulty: input.difficulty,
+        gameMode: input.gameMode,
+        victoryGoal: input.victoryGoal,
         sandbox: input.sandbox,
         sandboxPolicy: input.sandboxPolicy,
         seed,
@@ -200,8 +211,11 @@ io.on('connection', (socket) => {
         sharedThirst: initial.thirst || {},
         sharedMarketControl: initial.marketControl,
         sharedWholesaleListings: initial.wholesaleListings || [],
+        sharedGlobalBulkListings: [],
         sharedMapEvents: initial.mapEvents || [],
         rivals: initial.rivals,
+        syndicateWorld: initial.syndicateWorld,
+        warfare: initial.warfare,
         council: createInitialCouncil(),
         electionVotes: {},
         electionTimer: null,
@@ -361,7 +375,9 @@ io.on('connection', (socket) => {
       const initial = createInitialState(
         room.durationMode,
         room.seed + Object.keys(room.players).length * 17,
-        room.difficulty
+        room.difficulty,
+        room.gameMode || 'tycoon',
+        room.victoryGoal || 'open'
       );
       initial.day = room.day;
       initial.saturation = room.sharedSaturation;
@@ -370,6 +386,15 @@ io.on('connection', (socket) => {
         initial.marketControl = room.sharedMarketControl;
       }
       initial.wholesaleListings = room.sharedWholesaleListings;
+      if (room.sharedGlobalBulkListings && initial.bulkMarket) {
+        initial.bulkMarket = { ...initial.bulkMarket, globalListings: room.sharedGlobalBulkListings };
+      }
+      if (room.syndicateWorld) {
+        initial.syndicateWorld = room.syndicateWorld;
+      }
+      if (room.warfare) {
+        initial.warfare = room.warfare;
+      }
       initial.mapEvents = room.sharedMapEvents || [];
       if (room.day > 1) {
         const liveGen = generateCityPrices(
@@ -502,9 +527,15 @@ io.on('connection', (socket) => {
   });
 
   socket.on('send_chat', (raw: unknown) => {
-    if (!rateLimiter.allow(clientIp, 'send_chat', 10, 10_000)) return;
+    if (!rateLimiter.allow(clientIp, 'send_chat', 10, 10_000)) {
+      socket.emit('room_error', 'رسائل كثيرة جدًا، تمهّل لحظة / Chat rate limit exceeded');
+      return;
+    }
     const parsed = parseSendChatPayload(raw);
-    if (!parsed.ok) return;
+    if (!parsed.ok) {
+      socket.emit('room_error', 'بيانات المحادثة غير صالحة / Invalid chat payload');
+      return;
+    }
     const { roomCode, playerId, authToken, text } = parsed.data;
     const room = rooms[roomCode];
     if (!room) return;
@@ -533,9 +564,15 @@ io.on('connection', (socket) => {
 
   socket.on('player_action', async (raw: unknown) => {
     try {
-      if (!rateLimiter.allow(clientIp, 'player_action', 45, 10_000)) return;
+      if (!rateLimiter.allow(clientIp, 'player_action', 45, 10_000)) {
+        socket.emit('room_error', 'طلبات كثيرة جدًا، تمهّل لحظة / Action rate limit exceeded');
+        return;
+      }
       const parsed = parsePlayerActionEnvelope(raw);
-      if (!parsed.ok) return;
+      if (!parsed.ok) {
+        socket.emit('room_error', 'حزمة إجراء غير صالحة / Invalid action envelope');
+        return;
+      }
       const { roomCode, playerId, authToken, type, payload, hasActionSeq, actionSeq } = parsed.data;
 
       const room = rooms[roomCode];
@@ -622,6 +659,9 @@ async function bootstrap() {
       kickedIpHashes: Array.isArray(data.kickedIpHashes)
         ? data.kickedIpHashes.slice(-ROOM_SYNC_CONSTANTS.maxKickedIpHashes)
         : [],
+      gameMode: data.gameMode || 'tycoon',
+      victoryGoal: data.victoryGoal || 'open',
+      sharedGlobalBulkListings: data.sharedGlobalBulkListings || [],
       sharedMapEvents: data.sharedMapEvents || [],
       players: restoredPlayers,
       electionTimer: null,

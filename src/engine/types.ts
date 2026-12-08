@@ -849,8 +849,30 @@ export interface BulkTender {
   sponsorNameEn: string;
 }
 
+export interface GlobalBulkListing {
+  id: string;
+  originCityId: string;
+  commodityId: string;
+  sellerId: string;
+  sellerNameAr: string;
+  sellerNameEn: string;
+  isHuman: boolean;
+  qty: number;
+  unitPrice: number;
+  origAvgCost?: number;
+  priceTier: WholesalePriceTier;
+  purity: number;
+  useEscort: boolean;
+  escortFeePaid: number;
+  lockedRiskPct: number;
+  createdDay: number;
+  expiresDay: number;
+}
+
 export interface BulkMarketState {
   tenders: BulkTender[];
+  /** Supply-and-demand Global Cartel Bulk listings (5d board, zero instant money-printer) */
+  globalListings?: GlobalBulkListing[];
   lastRefreshDay: number;
   completedCount: number;
   /** Anti-exploit cooldown for manual broker refresh (2d) */

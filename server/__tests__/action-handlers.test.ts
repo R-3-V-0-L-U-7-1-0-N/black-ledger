@@ -95,8 +95,18 @@ function makeRoomHarness(sandbox: boolean = true) {
 }
 
 describe('Phase 2C — Authoritative Server Action Handlers Seal (L3/L4)', () => {
-  it('1. enforces monotonic actionSeq replay guard & blocks non-governance actions while in transit/custody', async () => {
+  it('1. enforces mandatory monotonic actionSeq replay guard (BUG-001) & blocks non-governance actions while in transit/custody', async () => {
     const { p1, makeCtx } = makeRoomHarness();
+
+    // Missing actionSeq (BUG-001) MUST be strictly dropped!
+    expect(
+      await dispatchPlayerAction(makeCtx(p1), {
+        type: 'buy',
+        payload: { id: 'weed', qty: 5 },
+        hasActionSeq: false,
+        actionSeq: null,
+      })
+    ).toBe(false);
 
     // Invalid seq (0 / null) when hasActionSeq=true MUST be dropped!
     expect(
@@ -131,14 +141,24 @@ describe('Phase 2C — Authoritative Server Action Handlers Seal (L3/L4)', () =>
     ).toBe(false);
     expect(p1.state.inventory.weed?.qty).toBe(5);
 
+    // Unknown action type (BUG-012) MUST return false without persisting/broadcasting!
+    expect(
+      await dispatchPlayerAction(makeCtx(p1), {
+        type: 'completely_unknown_action',
+        payload: {},
+        hasActionSeq: true,
+        actionSeq: 2,
+      })
+    ).toBe(false);
+
     // Custody lock blocks trading but allows room governance (toggle_room_lock)
     p1.inCustodyDaysLeft = 2;
     expect(
       await dispatchPlayerAction(makeCtx(p1), {
         type: 'buy',
         payload: { id: 'weed', qty: 5 },
-        hasActionSeq: false,
-        actionSeq: null,
+        hasActionSeq: true,
+        actionSeq: 3,
       })
     ).toBe(false);
 
@@ -146,14 +166,14 @@ describe('Phase 2C — Authoritative Server Action Handlers Seal (L3/L4)', () =>
       await dispatchPlayerAction(makeCtx(p1), {
         type: 'toggle_room_lock',
         payload: {},
-        hasActionSeq: false,
-        actionSeq: null,
+        hasActionSeq: true,
+        actionSeq: 4,
       })
     ).toBe(true);
     expect(makeCtx(p1).room.isLocked).toBe(true);
   });
 
-  it('2. strictly validates enum/union payloads, blocks S0.1 sandbox exploits & syncs shared city stock on buy', async () => {
+  it('2. strictly validates enum/union payloads, blocks S0.1 sandbox exploits, clears ready on trade (BUG-008) & syncs shared city stock', async () => {
     const { room, p1, p2, makeCtx } = makeRoomHarness(true);
     const p2StartWeedStock = p2.state.prices.weed.stock ?? 0;
 
@@ -162,38 +182,40 @@ describe('Phase 2C — Authoritative Server Action Handlers Seal (L3/L4)', () =>
     await dispatchPlayerAction(makeCtx(p1), {
       type: 'gang',
       payload: { action: 'buy_weapon:laser_cannon' },
-      hasActionSeq: false,
-      actionSeq: null,
+      hasActionSeq: true,
+      actionSeq: 1,
     });
     await dispatchPlayerAction(makeCtx(p1), {
       type: 'asset_build',
       payload: { typeId: 'nuclear_plant', cityId: 'bronx' },
-      hasActionSeq: false,
-      actionSeq: null,
+      hasActionSeq: true,
+      actionSeq: 2,
     });
     await dispatchPlayerAction(makeCtx(p1), {
       type: 'sandbox_action',
       payload: { action: { kind: 'load_snapshot', snapshot: {} } },
-      hasActionSeq: false,
-      actionSeq: null,
+      hasActionSeq: true,
+      actionSeq: 3,
     });
     expect(p1.state.dirtyCash).toBe(cashBefore);
 
-    // Co-located buy syncs stock consumption to p2 (S3-02)
+    // BUG-008: Ready player performing market buy must have ready cleared to false
+    p1.ready = true;
     await dispatchPlayerAction(makeCtx(p1), {
       type: 'buy',
       payload: { id: 'weed', qty: 6 },
-      hasActionSeq: false,
-      actionSeq: null,
+      hasActionSeq: true,
+      actionSeq: 4,
     });
+    expect(p1.ready).toBe(false);
     expect((p2.state.prices.weed.stock ?? 0)).toBe(Math.max(0, p2StartWeedStock - 6));
 
     // P2P Wholesale post + cross-player buy credits seller directly
     await dispatchPlayerAction(makeCtx(p1), {
       type: 'wholesale_post',
       payload: { id: 'weed', qty: 4, tier: 'market', fromStash: false },
-      hasActionSeq: false,
-      actionSeq: null,
+      hasActionSeq: true,
+      actionSeq: 5,
     });
     const postedLot = room.sharedWholesaleListings.find((l) => l.sellerId === 'p1');
     expect(postedLot).toBeDefined();
@@ -201,8 +223,8 @@ describe('Phase 2C — Authoritative Server Action Handlers Seal (L3/L4)', () =>
     await dispatchPlayerAction(makeCtx(p2), {
       type: 'wholesale_buy',
       payload: { listingId: postedLot!.id, qty: 4 },
-      hasActionSeq: false,
-      actionSeq: null,
+      hasActionSeq: true,
+      actionSeq: 1,
     });
     expect(p1.state.dirtyCash).toBeGreaterThan(p1CashBeforeSale);
     expect(p2.state.inventory.weed?.qty).toBe(4);
@@ -216,8 +238,8 @@ describe('Phase 2C — Authoritative Server Action Handlers Seal (L3/L4)', () =>
     await dispatchPlayerAction(makeCtx(p2), {
       type: 'kick_player',
       payload: { targetPlayerId: 'p1' },
-      hasActionSeq: false,
-      actionSeq: null,
+      hasActionSeq: true,
+      actionSeq: 1,
     });
     expect(room.players.p1).toBeDefined();
     expect(stats.errors.length).toBe(1);
@@ -226,8 +248,8 @@ describe('Phase 2C — Authoritative Server Action Handlers Seal (L3/L4)', () =>
     await dispatchPlayerAction(makeCtx(p1), {
       type: 'promote_admin',
       payload: { targetPlayerId: 'p2' },
-      hasActionSeq: false,
-      actionSeq: null,
+      hasActionSeq: true,
+      actionSeq: 1,
     });
     expect(room.adminPlayerIds).toContain('p2');
 
@@ -235,8 +257,8 @@ describe('Phase 2C — Authoritative Server Action Handlers Seal (L3/L4)', () =>
     await dispatchPlayerAction(makeCtx(p1), {
       type: 'surrender',
       payload: {},
-      hasActionSeq: false,
-      actionSeq: null,
+      hasActionSeq: true,
+      actionSeq: 2,
     });
     expect(p1.state.gameOver).toBe(true);
     expect(room.council.godfatherId).not.toBe('p1');
@@ -245,8 +267,8 @@ describe('Phase 2C — Authoritative Server Action Handlers Seal (L3/L4)', () =>
     await dispatchPlayerAction(makeCtx(p1), {
       type: 'kick_player',
       payload: { targetPlayerId: 'p2' },
-      hasActionSeq: false,
-      actionSeq: null,
+      hasActionSeq: true,
+      actionSeq: 3,
     });
     expect(room.players.p2).toBeUndefined();
     expect(stats.kicked).toContain('sock-p2');

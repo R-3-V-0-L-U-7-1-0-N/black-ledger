@@ -282,8 +282,14 @@ export const LawEnforcementTab: React.FC<Props> = React.memo(({
               <div className="text-[10px] text-zinc-500 font-sans">
                 {isAr ? 'تبريد الملف (Cold Case)' : 'Cold-Case Streak'}
               </div>
-              <div className="text-sm font-black text-emerald-400 mt-0.5">
-                {wanted.calmStreakDays}/{WANTED_CONFIG.coldCaseStartDays}d
+              <div data-coldcase-streak="true" className="text-sm font-black text-emerald-400 mt-0.5">
+                {wanted.calmStreakDays >= WANTED_CONFIG.coldCaseStartDays
+                  ? isAr
+                    ? `نشط (${wanted.calmStreakDays}ي)`
+                    : `ACTIVE (${wanted.calmStreakDays}d)`
+                  : isAr
+                  ? `${wanted.calmStreakDays}/${WANTED_CONFIG.coldCaseStartDays}ي`
+                  : `${wanted.calmStreakDays}/${WANTED_CONFIG.coldCaseStartDays}d`}
                 {state.gang.hasLawyer ? ' • 2×' : ''}
               </div>
             </div>
@@ -454,7 +460,7 @@ export const LawEnforcementTab: React.FC<Props> = React.memo(({
                     </div>
                     {supp > 0 && comp && (
                       <span className="text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 px-2 py-1 rounded-lg shrink-0">
-                        -{Math.round(supp * 100)}% • {comp.untilDay - state.day}d
+                        -{Math.round(supp * 100)}% • {comp.untilDay - state.day}{isAr ? 'ي' : 'd'}
                       </span>
                     )}
                   </div>
@@ -678,7 +684,7 @@ export const LawEnforcementTab: React.FC<Props> = React.memo(({
                         {isAr ? agency.nameAr : agency.nameEn}
                       </span>
                       <span className="font-mono text-[10px] font-black px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 shrink-0">
-                        -{suppPct}% • {daysLeft}d
+                        -{suppPct}% • {daysLeft}{isAr ? 'ي' : 'd'}
                       </span>
                     </div>
                     <p className="text-[11px] text-zinc-300 leading-snug">

@@ -23,7 +23,14 @@ import {
   withdrawChecking,
   withdrawOffshore,
 } from '../src/engine/bank';
-import { dispatchPlayerBulkExport, executeBulkTender, manualRefreshBulkTenders } from '../src/engine/bulkMarket';
+import {
+  buyGlobalBulkListing,
+  cancelGlobalBulkListing,
+  executeBulkTender,
+  manualRefreshBulkTenders,
+  postGlobalBulkListing,
+  settleGlobalBulkSaleForSeller,
+} from '../src/engine/bulkMarket';
 import { resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
 import {
   COUNCIL_CONSTANTS,
@@ -215,6 +222,24 @@ function syncRivalDeltaToRoom(room: Room, slot: PlayerSlot): void {
   }));
 }
 
+/** BUG-002 Fix: Mirrors SyndicateWorld & CartelWarfare mutations (from ANY player, Host or Guest) to room authority. */
+function syncWorldAndWarfareToRoom(room: Room, slot: PlayerSlot): void {
+  syncRivalDeltaToRoom(room, slot);
+  if (slot.state.syndicateWorld) {
+    room.syndicateWorld = slot.state.syndicateWorld;
+  }
+  if (slot.state.warfare) {
+    room.warfare = slot.state.warfare;
+  }
+  if (slot.state.thirst) {
+    room.sharedThirst = slot.state.thirst;
+  }
+  if (slot.state.marketControl) {
+    room.sharedMarketControl = slot.state.marketControl;
+  }
+  syncRoomCouncilToPlayers(room);
+}
+
 /** Shared DRY helper: cleans up listings, Ghost Godfather seat & active election when a player surrenders or goes bankrupt. */
 function finalizePlayerGameOver(room: Room, slot: PlayerSlot, sync: RoomSyncController): void {
   slot.ready = false;
@@ -367,19 +392,63 @@ function handleMarketAndStashAction(ctx: ActionContext, type: string, p: Unknown
       syncSharedEconomyToPlayers(room);
       return true;
     }
-    case 'bulk_player_export': {
+    case 'bulk_post_global': {
       const commodityId = cleanStr(p.commodityId, 32);
-      const qty = posInt(p.qty, 350);
-      if (!commodityId || !qty) return true;
-      slot.state = dispatchPlayerBulkExport(
+      const qty = posInt(p.qty, ac.maxTradeQty);
+      const tier = parseWholesaleTier(p.tier);
+      if (!commodityId || !qty || !tier) return true;
+      if (slot.state.bulkMarket) {
+        slot.state.bulkMarket = {
+          ...slot.state.bulkMarket,
+          globalListings: room.sharedGlobalBulkListings || [],
+        };
+      }
+      slot.state = postGlobalBulkListing(
         slot.state,
         commodityId,
         qty,
+        tier,
         Boolean(p.useEscort),
-        slot.playerId
+        slot.playerId,
+        slot.name,
+        slot.name
       );
-      room.sharedSaturation = slot.state.saturation;
-      room.sharedMarketControl = slot.state.marketControl;
+      room.sharedGlobalBulkListings = slot.state.bulkMarket?.globalListings || [];
+      syncSharedEconomyToPlayers(room);
+      return true;
+    }
+    case 'bulk_cancel_global': {
+      const listingId = cleanStr(p.listingId, 80);
+      if (!listingId) return true;
+      if (slot.state.bulkMarket) {
+        slot.state.bulkMarket = {
+          ...slot.state.bulkMarket,
+          globalListings: room.sharedGlobalBulkListings || [],
+        };
+      }
+      slot.state = cancelGlobalBulkListing(slot.state, listingId, slot.playerId);
+      room.sharedGlobalBulkListings = slot.state.bulkMarket?.globalListings || [];
+      syncSharedEconomyToPlayers(room);
+      return true;
+    }
+    case 'bulk_buy_global': {
+      const listingId = cleanStr(p.listingId, 80);
+      if (!listingId) return true;
+      const allGlobal = room.sharedGlobalBulkListings || [];
+      const target = allGlobal.find((l) => l.id === listingId);
+      if (!target || target.sellerId === slot.playerId) return true;
+      const buyRes = buyGlobalBulkListing(slot.state, target, slot.playerId);
+      if (!buyRes.bought) return true;
+      slot.state = buyRes.nextBuyerState;
+      const sellerSlot = room.players[target.sellerId];
+      if (sellerSlot && !sellerSlot.state.gameOver) {
+        sellerSlot.state = settleGlobalBulkSaleForSeller(
+          sellerSlot.state,
+          target,
+          sellerSlot.playerId
+        ).nextState;
+      }
+      room.sharedGlobalBulkListings = allGlobal.filter((l) => l.id !== listingId);
       syncSharedEconomyToPlayers(room);
       return true;
     }
@@ -555,21 +624,29 @@ function handleHeatLawMafiaAction(ctx: ActionContext, type: string, p: UnknownRe
       const crewId = cleanStr(p.crewId, 64);
       if (crewId) {
         slot.state = sponsorRisingCrew(slot.state, crewId, slot.playerId);
+        syncWorldAndWarfareToRoom(room, slot);
       }
       return true;
     }
     case 'syndicate_set_tribute': {
       const targetId = cleanStr(p.targetId, 64);
       const rate = Number(p.rate);
-      if (targetId && Number.isFinite(rate)) {
-        slot.state = setVassalTributeRate(slot.state, targetId, rate, slot.playerId);
+      const validRate =
+        Number.isFinite(rate) &&
+        (Math.abs(rate - 0.05) < 1e-6 || Math.abs(rate - 0.12) < 1e-6 || Math.abs(rate - 0.22) < 1e-6);
+      if (!targetId || !validRate) {
+        ctx.emitError('نسبة إتاوة غير صالحة (المسموح: 5% أو 12% أو 22%) / Invalid tribute rate');
+        return true;
       }
+      slot.state = setVassalTributeRate(slot.state, targetId, rate, slot.playerId);
+      syncWorldAndWarfareToRoom(room, slot);
       return true;
     }
     case 'syndicate_vote_petition': {
       const vote = p.vote === 'approve' ? 'approve' : p.vote === 'reject' ? 'reject' : null;
       if (vote) {
         slot.state = voteOnMembershipPetition(slot.state, vote, slot.playerId);
+        syncWorldAndWarfareToRoom(room, slot);
       }
       return true;
     }
@@ -579,6 +656,7 @@ function handleHeatLawMafiaAction(ctx: ActionContext, type: string, p: UnknownRe
       const mode = p.mode === 'loot_burn' ? 'loot_burn' : p.mode === 'smash_grab' ? 'smash_grab' : null;
       if (targetRivalId && facilityId && mode) {
         slot.state = raidRivalFacility(slot.state, targetRivalId, facilityId, mode, slot.playerId);
+        syncWorldAndWarfareToRoom(room, slot);
       }
       return true;
     }
@@ -586,6 +664,7 @@ function handleHeatLawMafiaAction(ctx: ActionContext, type: string, p: UnknownRe
       const targetRivalId = cleanStr(p.targetRivalId, 64);
       if (targetRivalId) {
         slot.state = demandSyndicateCapitulation(slot.state, targetRivalId, slot.playerId);
+        syncWorldAndWarfareToRoom(room, slot);
       }
       return true;
     }
@@ -593,6 +672,7 @@ function handleHeatLawMafiaAction(ctx: ActionContext, type: string, p: UnknownRe
       const targetRivalId = cleanStr(p.targetRivalId, 64);
       if (targetRivalId) {
         slot.state = executeStrongholdElimination(slot.state, targetRivalId, slot.playerId);
+        syncWorldAndWarfareToRoom(room, slot);
       }
       return true;
     }
@@ -600,6 +680,7 @@ function handleHeatLawMafiaAction(ctx: ActionContext, type: string, p: UnknownRe
       const rivalId = cleanStr(p.rivalId, 64);
       if (rivalId) {
         slot.state = negotiateWarTruce(slot.state, rivalId, slot.playerId);
+        syncWorldAndWarfareToRoom(room, slot);
       }
       return true;
     }
@@ -607,6 +688,7 @@ function handleHeatLawMafiaAction(ctx: ActionContext, type: string, p: UnknownRe
       const choice = p.choice === 'pay' ? 'pay' : p.choice === 'defy' ? 'defy' : null;
       if (choice) {
         slot.state = respondToUltimatum(slot.state, choice, slot.playerId);
+        syncWorldAndWarfareToRoom(room, slot);
       }
       return true;
     }
@@ -645,6 +727,8 @@ function handleCouncilAndElectionAction(ctx: ActionContext, type: string, p: Unk
       return true;
     }
     case 'council_set_autovote': {
+      // BUG-011 Fix: Block autoVoteMode changes after gameOver
+      if (slot.state.gameOver) return true;
       const mode = parseAutoVoteMode(p.mode) ?? 'manual';
       slot.autoVoteMode = mode;
       slot.state = {
@@ -997,6 +1081,8 @@ function handleCrisisTurnAndSandboxAction(ctx: ActionContext, type: string, p: U
       }
       return true;
     case 'sandbox_action': {
+      // BUG-009 Fix: Block sandbox_action mutations after gameOver
+      if (slot.state.gameOver) return true;
       const actRec = asUnknownRecord(p.action);
       if (!canUseSandbox(room, slot) || typeof actRec.kind !== 'string') return true;
       if (BLOCKED_MP_SANDBOX_KINDS.has(actRec.kind)) return true;
@@ -1055,6 +1141,11 @@ function handleCrisisTurnAndSandboxAction(ctx: ActionContext, type: string, p: U
     }
     case 'sandbox_force_turn':
       if (canUseSandbox(room, slot)) {
+        // BUG-005 Fix: Enforce same 3/min sandbox_ff rate limit on sandbox_force_turn
+        if (!rateLimiter.allow(clientIp, 'sandbox_ff', 3, 60_000)) {
+          ctx.emitError('تم تجاوز حد تسريع الأيام (3/دقيقة) / Fast-forward rate limit exceeded');
+          return true;
+        }
         sync.tryAdvanceRoomTurn(room, true);
       }
       return true;
@@ -1280,13 +1371,12 @@ export async function dispatchPlayerAction(
   const { room, slot, sync } = ctx;
   const { type, payload: p, hasActionSeq, actionSeq } = input;
 
-  // S3-04 Monotonic per-session actionSeq replay guard (drops invalid, replayed, or stale packets!)
-  if (hasActionSeq) {
-    if (actionSeq === null || actionSeq <= (slot.lastActionSeq ?? 0)) {
-      return false;
-    }
-    slot.lastActionSeq = actionSeq;
+  // BUG-001 Fix: Mandatory monotonic per-session actionSeq replay guard (omitting actionSeq is now strictly rejected!)
+  if (!hasActionSeq || actionSeq === null || actionSeq <= (slot.lastActionSeq ?? 0)) {
+    ctx.emitError('تسلسل إجراء غير صالح أو مكرر / Invalid or missing actionSeq');
+    return false;
   }
+  slot.lastActionSeq = actionSeq;
 
   const isLockedInTransitOrCustody =
     Boolean(slot.inTransit) || (slot.inCustodyDaysLeft ?? 0) > 0;
@@ -1296,8 +1386,9 @@ export async function dispatchPlayerAction(
     return false;
   }
 
+  // BUG-008 Fix: Any non-governance gameplay action by a ready player (with or without pendingTravel) cancels ready state!
   if (
-    slot.pendingTravel &&
+    (slot.ready || slot.pendingTravel) &&
     !isGovernanceAction &&
     type !== 'queue_travel' &&
     type !== 'toggle_ready' &&
@@ -1315,8 +1406,10 @@ export async function dispatchPlayerAction(
     handleCrisisTurnAndSandboxAction(ctx, type, p) ||
     (await handleGovernanceAction(ctx, type, p));
 
+  // BUG-012 & BUG-014 Fix: Reject unknown action types immediately (zero DB save, zero broadcast, explicit room_error!)
   if (!handled) {
-    // Unknown action types still preserve existing no-op + turn/broadcast contract
+    ctx.emitError('نوع إجراء غير معروف / Unknown action type');
+    return false;
   }
 
   if (type !== 'sandbox_action') {

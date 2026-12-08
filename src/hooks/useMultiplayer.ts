@@ -3,7 +3,7 @@ import { io, Socket } from 'socket.io-client';
 import { ElectionStatus } from '../components/ElectionModal';
 import { ChatMessage, LeaderboardEntry } from '../components/PagerPanel';
 import { SandboxPolicy } from '../engine/sandbox';
-import { DifficultyLevel, DurationMode, GameState } from '../engine/types';
+import { DifficultyLevel, DurationMode, GameMode, GameState } from '../engine/types';
 import { getServerUrl } from '../utils/serverConfig';
 import { SFX } from '../utils/sound';
 
@@ -502,7 +502,8 @@ export function useMultiplayer({
       difficulty: DifficultyLevel,
       sandbox: boolean,
       sandboxPolicy: SandboxPolicy,
-      password?: string
+      password?: string,
+      gameMode: GameMode = 'tycoon'
     ) => {
       setMpError('');
       setSandboxMismatchWarn(false);
@@ -512,6 +513,7 @@ export function useMultiplayer({
         playerName,
         durationMode,
         difficulty,
+        gameMode,
         sandbox,
         sandboxPolicy,
         password: password?.trim() || undefined,

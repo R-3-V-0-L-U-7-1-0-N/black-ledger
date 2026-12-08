@@ -1,12 +1,17 @@
 import { SandboxPolicy } from '../src/engine/sandbox';
 import {
   AutoVoteMode,
+  CartelWarfareState,
   CouncilRival,
   CouncilState,
   DifficultyLevel,
   DurationMode,
+  GameMode,
   GameState,
+  GlobalBulkListing,
   GlobalMapEvent,
+  SyndicateWorldState,
+  VictoryGoalId,
   WholesaleListing,
 } from '../src/engine/types';
 import { RoomRole } from '../src/engine/roomGovernance';
@@ -53,6 +58,8 @@ export interface Room {
   kickedIpHashes?: string[];
   durationMode: DurationMode;
   difficulty: DifficultyLevel;
+  gameMode?: GameMode;
+  victoryGoal?: VictoryGoalId;
   sandbox: boolean;
   sandboxPolicy: SandboxPolicy;
   seed: number;
@@ -62,8 +69,11 @@ export interface Room {
   sharedThirst: Record<string, Record<string, number>>;
   sharedMarketControl?: GameState['marketControl'];
   sharedWholesaleListings: WholesaleListing[];
+  sharedGlobalBulkListings?: GlobalBulkListing[];
   sharedMapEvents: GlobalMapEvent[];
   rivals: CouncilRival[];
+  syndicateWorld?: SyndicateWorldState;
+  warfare?: CartelWarfareState;
   council: CouncilState;
   electionVotes: Record<string, string>;
   electionTimer: ReturnType<typeof setTimeout> | null;
@@ -102,6 +112,7 @@ export interface RoomUpdatePayload {
   isLocked: boolean;
   hasPassword: boolean;
   difficulty: DifficultyLevel;
+  gameMode?: GameMode;
   sandbox: boolean;
   sandboxPolicy: SandboxPolicy;
   day: number;

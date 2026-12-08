@@ -302,7 +302,7 @@ export const TopBar: React.FC<Props> = React.memo(({
                 }`}
               >
                 <RankEmblem rank={repFx.rank} isSnitch={repFx.isSnitch} size={13} />
-                <span>R{repFx.rank}</span>
+                <span>{isAr ? `ر${repFx.rank}` : `R${repFx.rank}`}</span>
               </button>
               <span className="text-[11px] font-mono font-bold text-zinc-300 bg-zinc-900 border border-zinc-800 rounded-md px-1.5 py-0.5 shrink-0">
                 {isAr ? `ي${state.day}` : `D${state.day}`}
@@ -367,6 +367,7 @@ export const TopBar: React.FC<Props> = React.memo(({
               <button
                 type="button"
                 data-mobile-bell="true"
+                aria-expanded={alertsOpen}
                 onClick={() => setAlertsOpen((v) => !v)}
                 aria-label={isAr ? `مركز الإشعارات (${alerts.length})` : `Alert Center (${alerts.length})`}
                 className={`relative min-h-[36px] min-w-[36px] px-2 flex items-center justify-center gap-1 rounded-lg border cursor-pointer transition active:scale-95 ${
@@ -376,7 +377,9 @@ export const TopBar: React.FC<Props> = React.memo(({
                     ? 'bg-rose-950/80 border-rose-500/60 text-rose-200'
                     : alerts.length > 0
                     ? 'bg-amber-950/70 border-amber-500/50 text-amber-200'
-                    : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                    : alertsOpen
+                    ? 'bg-zinc-800 border-amber-400/60 text-amber-200 ring-1 ring-amber-400/40'
+                    : 'bg-zinc-900 border-zinc-700 text-zinc-300'
                 }`}
               >
                 <Bell className={`w-3.5 h-3.5 ${criticalAlertsCount > 0 || dangerAlertsCount > 0 ? 'animate-pulse' : ''}`} />
@@ -767,7 +770,7 @@ export const TopBar: React.FC<Props> = React.memo(({
                       }`}
                     >
                       <option value="tycoon">
-                        {isAr ? 'اقتصادي (Tycoon)' : 'Tycoon'}
+                        {isAr ? 'الوضع الاقتصادي' : 'Tycoon'}
                       </option>
                       <option value="domination">
                         {isAr ? 'حروب الكارتيلات ⚔' : 'Cartel War ⚔'}
@@ -1207,6 +1210,8 @@ export const TopBar: React.FC<Props> = React.memo(({
 
                 <button
                   type="button"
+                  data-desktop-bell="true"
+                  aria-expanded={alertsOpen}
                   onClick={() => {
                     setAlertsOpen((v) => !v);
                     setDesktopMenuOpen(false);
@@ -1221,7 +1226,9 @@ export const TopBar: React.FC<Props> = React.memo(({
                       ? 'bg-rose-950/75 border-rose-500/60 text-rose-200'
                       : alerts.length > 0
                       ? 'bg-amber-950/65 border-amber-500/50 text-amber-200'
-                      : 'bg-zinc-900/90 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      : alertsOpen
+                      ? 'bg-zinc-800 border-amber-400/60 text-amber-200 ring-1 ring-amber-400/40'
+                      : 'bg-zinc-900/90 border-zinc-800 text-zinc-300 hover:text-zinc-100'
                   }`}
                 >
                   <Bell className={`w-3.5 h-3.5 shrink-0 ${dangerAlertsCount > 0 ? 'animate-pulse' : ''}`} />
@@ -1234,7 +1241,7 @@ export const TopBar: React.FC<Props> = React.memo(({
 
         {/* Upgraded Operational Alert & Notification Center Popover */}
         {alertsOpen && (
-          <div className="max-w-7xl mx-auto px-3 sm:px-4 pb-2.5">
+          <div data-alerts-popover="open" className="max-w-7xl mx-auto px-3 sm:px-4 pb-2.5">
             <div className="bg-zinc-950/98 border border-white/[0.12] rounded-2xl p-3 shadow-2xl space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.08]">
                 <div className="flex items-center gap-2 text-xs font-bold text-zinc-100">
@@ -1720,7 +1727,7 @@ export const TopBar: React.FC<Props> = React.memo(({
                                   : 'bg-zinc-900 border-zinc-700 text-zinc-400'
                               }`}
                             >
-                              {isAr ? (gm === 'domination' ? 'حروب الكارتيلات ⚔' : 'اقتصادي (Tycoon)') : cfg.nameEn.split('—')[0].trim()}
+                              {isAr ? (gm === 'domination' ? 'حروب الكارتيلات ⚔' : 'الوضع الاقتصادي') : cfg.nameEn.split('—')[0].trim()}
                             </button>
                           );
                         })}

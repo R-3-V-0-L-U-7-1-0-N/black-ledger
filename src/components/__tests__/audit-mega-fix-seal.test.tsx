@@ -4,7 +4,11 @@ import { SPONSORSHIP_CONFIG } from '../../data/syndicates';
 import { normalizeGangState } from '../../data/upgrades';
 import { computeOperationalAlerts } from '../../engine/alerts';
 import { buildAsset } from '../../engine/assets';
-import { dispatchPlayerBulkExport, getPlayerBulkExportPreview } from '../../engine/bulkMarket';
+import {
+  cancelGlobalBulkListing,
+  getGlobalBulkPostPreview,
+  postGlobalBulkListing,
+} from '../../engine/bulkMarket';
 import { initiateLegalCase } from '../../engine/combatCore';
 import { calculateCustomsRisk, getCustomsBribeCost } from '../../engine/market';
 import {
@@ -208,7 +212,7 @@ describe('Strict Audit Mega-Fix Seal — Notifications Deep Routing, Vassal Loya
     expect(getAgencySuppression(succeededState, 'customs_dea')).toBeGreaterThanOrEqual(0.3);
   });
 
-  it('4. BULK-01: Player can directly charter & ship Bulk Export Containers from local stock without waiting for RNG tenders', () => {
+  it('4. Unified Exchange v1: Global Bulk uses Supply & Demand listings (no instant money-printer!) & cancels cleanly', () => {
     const base = createInitialState('90d', 60104, 'medium');
     const ready = {
       ...base,
@@ -217,27 +221,30 @@ describe('Strict Audit Mega-Fix Seal — Notifications Deep Routing, Vassal Loya
       inventory: { weed: { qty: 60, avgCost: 50, purity: 1.15 } },
     };
 
-    const preview = getPlayerBulkExportPreview(ready, 'weed', 50, false);
-    expect(preview).not.toBeNull();
-    expect(preview!.canExecute).toBe(true);
-    expect(preview!.totalValue).toBeGreaterThan(0);
+    const preview = getGlobalBulkPostPreview(ready, 'weed', 50, 'market', false);
+    expect(preview.canPost).toBe(true);
+    expect(preview.grossValue).toBeGreaterThan(0);
 
-    const shipped = dispatchPlayerBulkExport(ready, 'weed', 50, false, 'player');
-    expect(shipped.inventory.weed?.qty ?? 0).toBe(10);
-    expect(shipped.dirtyCash).toBeGreaterThan(ready.dirtyCash);
-    expect(shipped.bulkMarket!.completedCount).toBe(1);
+    const listed = postGlobalBulkListing(ready, 'weed', 50, 'market', false, 'player');
+    expect(listed.inventory.weed?.qty ?? 0).toBe(10);
+    expect(listed.dirtyCash).toBe(ready.dirtyCash);
+    expect(listed.bulkMarket!.globalListings?.length).toBe(1);
+
+    const cancelled = cancelGlobalBulkListing(listed, listed.bulkMarket!.globalListings![0].id, 'player');
+    expect(cancelled.bulkMarket!.globalListings?.length).toBe(0);
 
     const marketHtml = renderToStaticMarkup(
       <MarketTab
-        state={ready}
+        state={listed}
         lang="en"
         myActorId="player"
         onBuy={noop}
         onSell={noop}
-        onDispatchPlayerBulkExport={noop}
+        onPostGlobalBulk={noop}
+        onCancelGlobalBulk={noop}
         navIntent={{ seq: 1, subView: 'bulk' }}
       />
     );
-    expect(marketHtml.length).toBeGreaterThan(200);
+    expect(marketHtml).toContain('data-exchange-tab="true"');
   });
 });

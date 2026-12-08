@@ -31,7 +31,9 @@ import {
   BulkTenderKind,
   Commodity,
   GameState,
+  GlobalBulkListing,
   PagerMessage,
+  WholesalePriceTier,
 } from './types';
 import { getPlayerUnderworldAlignment, shiftUnderworldRep } from './underworld';
 import { addWantedPoints, getAgencySuppression } from './wanted';
@@ -183,6 +185,7 @@ export const BULK_HUB_SPECS: BulkHubSpec[] = [
 export function createInitialBulkMarket(): NormalizedBulkMarketState {
   return {
     tenders: [],
+    globalListings: [],
     lastRefreshDay: 0,
     completedCount: 0,
     manualRefreshCooldownUntil: 1,
@@ -228,8 +231,42 @@ export function normalizeBulkMarketState(
       });
     }
   }
+  const globalListings: GlobalBulkListing[] = [];
+  if (Array.isArray(b.globalListings)) {
+    for (const g of b.globalListings) {
+      if (globalListings.length >= 24) break;
+      if (!g || typeof g !== 'object' || typeof g.id !== 'string' || !g.id.trim()) continue;
+      if (typeof g.commodityId !== 'string' || !COMMODITY_MAP[g.commodityId]) continue;
+      if (typeof g.originCityId !== 'string' || !CITY_MAP[g.originCityId]) continue;
+      const gQty = Number(g.qty);
+      const gPrice = Number(g.unitPrice);
+      if (!Number.isFinite(gQty) || gQty < 1 || !Number.isFinite(gPrice) || gPrice < 1) continue;
+      const tier: WholesalePriceTier =
+        g.priceTier === 'undercut' || g.priceTier === 'premium' ? g.priceTier : 'market';
+      globalListings.push({
+        id: g.id.slice(0, 80),
+        originCityId: g.originCityId,
+        commodityId: g.commodityId,
+        sellerId: typeof g.sellerId === 'string' && g.sellerId.trim() ? g.sellerId.slice(0, 64) : 'player',
+        sellerNameAr: typeof g.sellerNameAr === 'string' && g.sellerNameAr.trim() ? g.sellerNameAr.slice(0, 80) : 'أنت (كارتيل)',
+        sellerNameEn: typeof g.sellerNameEn === 'string' && g.sellerNameEn.trim() ? g.sellerNameEn.slice(0, 80) : 'You (Cartel)',
+        isHuman: Boolean(g.isHuman),
+        qty: clamp(Math.floor(gQty), 1, BULK_MARKET_CONFIG.maxTenderQty),
+        unitPrice: clamp(Math.round(gPrice), 1, BULK_MARKET_CONFIG.maxTenderUnitPrice),
+        origAvgCost: Number.isFinite(Number(g.origAvgCost)) ? Math.max(0, Math.round(Number(g.origAvgCost))) : undefined,
+        priceTier: tier,
+        purity: clamp(safeNonNeg(g.purity, 1) || 1, 0.5, 1.6),
+        useEscort: Boolean(g.useEscort),
+        escortFeePaid: safeNonNegInt(g.escortFeePaid),
+        lockedRiskPct: clamp(Math.round(safeNonNeg(g.lockedRiskPct, 18)), 2, 65),
+        createdDay: Math.max(1, safeNonNegInt(g.createdDay, 1)),
+        expiresDay: Math.max(1, safeNonNegInt(g.expiresDay, 1)),
+      });
+    }
+  }
   return {
     tenders,
+    globalListings,
     lastRefreshDay: safeNonNegInt(b.lastRefreshDay),
     completedCount: safeNonNegInt(b.completedCount),
     manualRefreshCooldownUntil: Math.max(1, safeNonNegInt(b.manualRefreshCooldownUntil, 1)),
@@ -1061,84 +1098,454 @@ export function executeBulkTender(
     ? executeBulkBuyContainer(state, baseNext, tender, preview, item, intercepted, useEscort, actorId)
     : executeBulkSellContract(state, baseNext, tender, preview, item, intercepted, actorId);
 }
-/**
- * Builds a player-chartered Bulk Export Contract for any commodity with >= 40 local units
- * so players can actively participate in Cartel Bulk without waiting for RNG tenders (BULK-01).
- */
-export function buildPlayerBulkExportTender(
+
+export const GLOBAL_BULK_CONFIG = {
+  minContainerQty: 25,
+  listingLifetimeDays: 5,
+  maxActiveGlobalListings: 6,
+  tierMult: { undercut: 0.9, market: 1.0, premium: 1.1 } as Record<WholesalePriceTier, number>,
+  baseFillChance: { undercut: 0.62, market: 0.42, premium: 0.24 } as Record<WholesalePriceTier, number>,
+  expiryLiquidationRatio: 0.65,
+} as const;
+
+export interface GlobalBulkPostPreview {
+  canPost: boolean;
+  lockReasonAr: string;
+  lockReasonEn: string;
+  qty: number;
+  unitPrice: number;
+  grossValue: number;
+  escortFee: number;
+  effectiveRiskPct: number;
+  recommendedEscortFp: number;
+  localAvailableQty: number;
+}
+
+export function getGlobalBulkPostPreview(
   state: GameState,
   commodityId: string,
-  requestedQty: number
-): BulkTender | null {
+  requestedQty: number,
+  priceTier: WholesalePriceTier,
+  useEscort: boolean
+): GlobalBulkPostPreview {
   const item = COMMODITY_MAP[commodityId];
-  if (!item) return null;
   const cfg = BULK_MARKET_CONFIG;
-  const qty = clamp(Math.floor(Number.isFinite(requestedQty) ? requestedQty : 0), cfg.minTenderQty, 350);
+  const gCfg = GLOBAL_BULK_CONFIG;
+  const localAvailableQty = item ? getLocalBulkAvailableQty(state, commodityId) : 0;
+  const qty = Math.max(0, Math.floor(Number.isFinite(requestedQty) ? requestedQty : 0));
   const priceEntry = state.prices?.[commodityId];
-  const refPrice = Math.max(cfg.minTenderUnitPrice, safeNonNeg(priceEntry?.price, item.basePrice));
-  const unitPrice = clamp(Math.round(refPrice * 0.95), cfg.minTenderUnitPrice, cfg.maxTenderUnitPrice);
-  const recommendedEscortFp = Math.max(80, Math.round(90 + qty * Math.max(0.4, item.heatFactor) * 1.1));
-  const baseRiskPct = clamp(Math.round(16 + item.heatFactor * 14), 14, 42);
+  const refPrice = item ? Math.max(cfg.minTenderUnitPrice, safeNonNeg(priceEntry?.price, item.basePrice)) : 0;
+  const tierMult = gCfg.tierMult[priceTier] ?? 1.0;
+  const unitPrice = clamp(Math.round(refPrice * tierMult), cfg.minTenderUnitPrice, cfg.maxTenderUnitPrice);
+  const grossValue = Math.round(qty * unitPrice);
+
+  const rep = normalizeReputationState(state.reputation);
+  const uw = getPlayerUnderworldAlignment(state);
+  const diff = getDifficultyConfig(state.difficulty);
+  const escortFp = estimateConvoyEscortFp(state);
+  const freeEnf = safeNonNegInt(getAvailableEnforcers(state));
+  const recommendedEscortFp = item
+    ? Math.max(80, Math.round(85 + Math.max(gCfg.minContainerQty, qty) * Math.max(0.4, item.heatFactor) * 1.05))
+    : 100;
+  const escortFee = useEscort
+    ? Math.round(cfg.baseEscortFee * (uw.isApexInfamy ? 1 - cfg.infamousEscortDiscount : 1))
+    : 0;
+  const escortCoverage =
+    useEscort && recommendedEscortFp > 0 ? Math.min(1, safeDivide(escortFp, recommendedEscortFp, 0)) : 0;
+  const baseRiskPct = item ? clamp(Math.round(15 + item.heatFactor * 14), 14, 42) : 20;
+  const deaMoleSupp = getAgencySuppression(state, 'customs_dea');
+  const interpolSupp = getAgencySuppression(state, 'interpol');
+  const rawRisk =
+    baseRiskPct *
+    diff.warAggressionMult *
+    (1 - escortCoverage * cfg.escortMaxMitigation) *
+    (1 - (uw.isApexInfamy ? cfg.infamousAmbushDeterrence : 0)) *
+    (1 - deaMoleSupp) *
+    (1 - interpolSupp * 0.35);
+  const effectiveRiskPct = clamp(Math.round(rawRisk), cfg.minEffectiveRiskPct, cfg.maxEffectiveRiskPct);
+
+  const bm = normalizeBulkMarketState(state.bulkMarket);
+  const myGlobalCount = (bm.globalListings || []).filter(
+    (l) => l.isHuman && (l.sellerId === 'player' || l.sellerId === state.council?.godfatherId)
+  ).length;
+  const liquidFunds = safeNonNeg(state.dirtyCash) + safeNonNeg(state.cleanCash) + safeNonNeg(state.bank?.checking);
+
+  let lockReasonAr = '';
+  let lockReasonEn = '';
+  if (!item) {
+    lockReasonAr = 'سلعة غير صالحة.';
+    lockReasonEn = 'Invalid commodity.';
+  } else if (isActionCrisisLocked(state) || isLayingLow(state)) {
+    lockReasonAr = 'غير متاح أثناء الأزمات أو الاختفاء.';
+    lockReasonEn = 'Unavailable during crises or Go Dark.';
+  } else if (rep.rank < cfg.standardMinRank) {
+    lockReasonAr = `يتطلب رتبة Rank ${cfg.standardMinRank}+.`;
+    lockReasonEn = `Requires Syndicate Rank ${cfg.standardMinRank}+.`;
+  } else if (myGlobalCount >= gCfg.maxActiveGlobalListings) {
+    lockReasonAr = `بلغت الحد الأقصى للشحنات العالمية النشطة (${gCfg.maxActiveGlobalListings}).`;
+    lockReasonEn = `Active Global Bulk listing cap reached (${gCfg.maxActiveGlobalListings}).`;
+  } else if (qty < gCfg.minContainerQty) {
+    lockReasonAr = `الحد الأدنى لحاوية التصدير العالمية ${gCfg.minContainerQty} وحدة.`;
+    lockReasonEn = `Global export containers require at least ${gCfg.minContainerQty}u.`;
+  } else if (qty > localAvailableQty) {
+    lockReasonAr = `الكمية المطلوبة (${qty}) تتجاوز المتاح محليًا (${localAvailableQty}).`;
+    lockReasonEn = `Requested (${qty}u) exceeds available local stock (${localAvailableQty}u).`;
+  } else if (useEscort && freeEnf <= 0) {
+    lockReasonAr = 'لا يوجد مقاتلون أحرار لتأمين القافلة (عطّل التأمين أو اسحب حارسًا).';
+    lockReasonEn = 'No free combat enforcers for Escort (uncheck escort or free a guard).';
+  } else if (escortFee > 0 && liquidFunds < escortFee) {
+    lockReasonAr = `تحتاج $${formatUsd(escortFee)} لتمويل القافلة.`;
+    lockReasonEn = `Need $${formatUsd(escortFee)} to fund Convoy Escort.`;
+  }
 
   return {
-    id: `player_bulk_${state.cityId}_${commodityId}_${state.day}`,
-    cityId: state.cityId,
-    commodityId,
-    kind: 'sell_contract',
+    canPost: lockReasonEn === '',
+    lockReasonAr,
+    lockReasonEn,
     qty,
     unitPrice,
-    expiresDay: state.day,
-    minRank: cfg.standardMinRank,
-    vipOnly: false,
-    baseRiskPct,
+    grossValue,
+    escortFee,
+    effectiveRiskPct,
     recommendedEscortFp,
-    sponsorNameAr: 'شحنة تصدير مباشرة من شبكتك',
-    sponsorNameEn: 'Direct Syndicate Export Charter',
+    localAvailableQty,
   };
 }
 
-export function getPlayerBulkExportPreview(
+/**
+ * Posts a supply-and-demand Global Cartel Bulk Export Listing (min 25u, no instant money-printer!).
+ * Pulls stock from local Assets -> Stash -> Cargo and places it on the global board for 5 days.
+ */
+export function postGlobalBulkListing(
   state: GameState,
   commodityId: string,
   requestedQty: number,
-  useEscort: boolean
-): (BulkTenderPreview & { tender: BulkTender }) | null {
-  const tender = buildPlayerBulkExportTender(state, commodityId, requestedQty);
-  if (!tender) return null;
-  return {
-    ...getBulkTenderPreview(state, tender, useEscort),
-    tender,
-  };
-}
-
-export function dispatchPlayerBulkExport(
-  state: GameState,
-  commodityId: string,
-  requestedQty: number,
+  priceTier: WholesalePriceTier,
   useEscort: boolean,
-  actorId: string = 'player'
+  actorId: string = 'player',
+  sellerNameAr: string = 'أنت (كارتيل)',
+  sellerNameEn: string = 'You (Cartel)'
 ): GameState {
-  const tender = buildPlayerBulkExportTender(state, commodityId, requestedQty);
-  if (!tender) return state;
-  const preview = getBulkTenderPreview(state, tender, useEscort);
-  if (!preview.canExecute) return state;
+  const prev = getGlobalBulkPostPreview(state, commodityId, requestedQty, priceTier, useEscort);
+  if (!prev.canPost) return state;
   const item = COMMODITY_MAP[commodityId];
   if (!item) return state;
 
-  const bm = normalizeBulkMarketState(state.bulkMarket);
-  const r = nextRand(state.prngState);
-  const intercepted = r.value * 100 < preview.effectiveRiskPct;
+  let next = prev.escortFee > 0 ? deductLiquidFunds(state, prev.escortFee) : state;
+  const pull = pullExportContractStock(next, commodityId, item.basePrice, prev.qty);
+  if (pull.pulledQty < prev.qty) return state;
 
-  const baseNext: GameState = {
-    ...state,
+  const avgPurity = Math.max(1, roundTo(safeDivide(pull.weightedPuritySum, pull.pulledQty, 1), 3));
+  const avgCost = Math.round(safeDivide(pull.weightedCostSum, pull.pulledQty, item.basePrice));
+  const bm = normalizeBulkMarketState(next.bulkMarket);
+  const r = nextRand(next.prngState);
+  const idSuffix = (r.nextState >>> 0) % 100_000;
+
+  const listing: GlobalBulkListing = {
+    id: `gbulk_${next.cityId}_${commodityId}_${next.day}_${idSuffix}`,
+    originCityId: next.cityId,
+    commodityId,
+    sellerId: actorId,
+    sellerNameAr,
+    sellerNameEn,
+    isHuman: true,
+    qty: pull.pulledQty,
+    unitPrice: prev.unitPrice,
+    origAvgCost: avgCost,
+    priceTier,
+    purity: avgPurity,
+    useEscort,
+    escortFeePaid: prev.escortFee,
+    lockedRiskPct: prev.effectiveRiskPct,
+    createdDay: next.day,
+    expiresDay: next.day + GLOBAL_BULK_CONFIG.listingLifetimeDays,
+  };
+
+  next = {
+    ...next,
     prngState: r.nextState,
+    assets: pull.nextAssets,
+    stashHouses: pull.nextStashHouses,
+    inventory: pull.nextInv,
     bulkMarket: {
       ...bm,
+      globalListings: [listing, ...(bm.globalListings || [])].slice(0, 24),
+    },
+  };
+  return pushBulkLog(
+    next,
+    'info',
+    `طرحت حاوية تصدير عالمية: ${listing.qty} ${item.nameAr} بسعر $${formatUsd(listing.unitPrice)}/وحدة (تنتهي خلال ${GLOBAL_BULK_CONFIG.listingLifetimeDays} أيام • خطر كمين ${listing.lockedRiskPct}%).`,
+    `Listed Global Bulk Container: ${listing.qty}x ${item.nameEn} @ $${formatUsd(listing.unitPrice)}/u (${GLOBAL_BULK_CONFIG.listingLifetimeDays}d board • ${listing.lockedRiskPct}% ambush risk).`
+  );
+}
+
+/** Settles a sold Global Bulk listing for its seller (used by daily AI demand & P2P online buys). */
+export function settleGlobalBulkSaleForSeller(
+  sellerState: GameState,
+  listing: GlobalBulkListing,
+  actorId: string = 'player'
+): { nextState: GameState; intercepted: boolean; finalPayout: number } {
+  const item = COMMODITY_MAP[listing.commodityId];
+  if (!item) return { nextState: sellerState, intercepted: false, finalPayout: 0 };
+  const cfg = BULK_MARKET_CONFIG;
+  const r = nextRand(sellerState.prngState);
+  const intercepted = r.value * 100 < listing.lockedRiskPct;
+
+  const grossBase = Math.round(listing.qty * listing.unitPrice);
+  const grossPayout = Math.round(grossBase * Math.min(cfg.sellMaxPurityBonus, Math.max(1, listing.purity)));
+  const finalPayout = intercepted ? Math.round(grossPayout * cfg.sellPayoutRatioOnAmbush) : grossPayout;
+  const origCostTotal = Math.round(listing.qty * (listing.origAvgCost ?? item.basePrice));
+  const realizedProfit = finalPayout - origCostTotal - listing.escortFeePaid;
+
+  const diff = getDifficultyConfig(sellerState.difficulty);
+  const cleanHeat = clamp(
+    roundTo(
+      (cfg.sellHeatBase + Math.log10(1 + finalPayout / cfg.sellHeatValueDivisor) * cfg.sellHeatLogCoeff) *
+        Math.max(cfg.minItemHeatFactor, item.heatFactor) *
+        diff.heatGainMult,
+      1
+    ),
+    cfg.sellHeatMin,
+    cfg.sellHeatMax
+  );
+  const heatGain = intercepted
+    ? Math.min(cfg.sellHeatAmbushMax, roundTo(cleanHeat * cfg.sellHeatAmbushMult + cfg.sellHeatAmbushAdd, 1))
+    : cleanHeat;
+  const shareGain = clamp(Math.round(listing.qty / cfg.shareGainDivisor), cfg.shareGainMin, cfg.shareGainMax);
+
+  const bm = normalizeBulkMarketState(sellerState.bulkMarket);
+  let next: GameState = {
+    ...sellerState,
+    prngState: r.nextState,
+    dirtyCash: safeNonNeg(sellerState.dirtyCash) + finalPayout,
+    heat: clamp(roundTo(safeNonNeg(sellerState.heat) + heatGain, 1), 0, 100),
+    marketControl: applyMarketShareGain(
+      sellerState.marketControl,
+      listing.originCityId,
+      listing.commodityId,
+      actorId,
+      shareGain
+    ),
+    bulkMarket: {
+      ...bm,
+      globalListings: (bm.globalListings || []).filter((l) => l.id !== listing.id),
       completedCount: bm.completedCount + 1,
-      dailyExecutedDay: state.day,
-      dailyExecutedCount: (bm.dailyExecutedDay === state.day ? bm.dailyExecutedCount : 0) + 1,
     },
   };
 
-  return executeBulkSellContract(state, baseNext, tender, preview, item, intercepted, actorId);
+  if (intercepted) {
+    next = addWantedPoints(next, Math.round(cfg.sellAmbushWp * diff.wantedGainMult), {
+      frontCoverApplies: true,
+      godfatherApplies: true,
+      actorId,
+      agency: 'customs_dea',
+    });
+  } else {
+    next = shiftUnderworldRep(
+      next,
+      cfg.sellCleanUpStd,
+      `بيع حاوية عالمية (${listing.qty} ${item.nameAr})`,
+      `Sold Global Bulk Container (${listing.qty}x ${item.nameEn})`
+    );
+    next = awardReputation(
+      next,
+      cfg.sellCleanRpStd,
+      `بيع حاوية تصدير عالمية (${listing.qty} ${item.nameAr})`,
+      `Global Bulk Export Settled (${listing.qty}x ${item.nameEn})`,
+      { actorId }
+    );
+  }
+
+  next = pushBulkLog(
+    next,
+    intercepted ? 'warn' : 'success',
+    intercepted
+      ? `تم بيع حاويتك العالمية (${listing.qty} ${item.nameAr}) مع اعتراض جزئي! استلمت $${formatUsd(finalPayout)} (+${heatGain}% Heat).`
+      : `تم شراء حاويتك العالمية! شُحنت ${listing.qty} ${item.nameAr} (نقاء ${listing.purity.toFixed(2)}×) وعادت بـ $${formatUsd(finalPayout)}.`,
+    intercepted
+      ? `Global Container Sold with Partial Ambush! Collected $${formatUsd(finalPayout)} for ${listing.qty}x ${item.nameEn} (+${heatGain}% Heat).`
+      : `Global Container Sold! Shipped ${listing.qty}x ${item.nameEn} (${listing.purity.toFixed(2)}×) for $${formatUsd(finalPayout)}.`
+  );
+  next = recordLedger(
+    next,
+    {
+      category: 'trade',
+      kind: 'bulk_contract_sell',
+      cityId: listing.originCityId,
+      itemId: listing.commodityId,
+      qty: listing.qty,
+      unitPrice: listing.unitPrice,
+      cashDelta: finalPayout,
+      profit: realizedProfit,
+      heatDelta: heatGain,
+      titleAr: `بيع حاوية عالمية: ${listing.qty} ${item.nameAr}`,
+      titleEn: `Global Bulk Sale: ${listing.qty}x ${item.nameEn}`,
+      detailAr: `عائد $${formatUsd(finalPayout)} • نقاء ${listing.purity.toFixed(2)}× • ${intercepted ? 'كمين جزئي' : 'تسليم نظيف'}`,
+      detailEn: `Payout $${formatUsd(finalPayout)} • ${listing.purity.toFixed(2)}× • ${intercepted ? 'Partial ambush' : 'Clean delivery'}`,
+      severity: intercepted ? 'warn' : 'positive',
+    },
+    { totalTradeRevenue: finalPayout, totalRealizedProfit: realizedProfit }
+  );
+  return { nextState: next, intercepted, finalPayout };
+}
+
+/** Cancels an active Global Bulk listing: returns to origin Stash if space fits, otherwise liquidates at 65%. */
+export function cancelGlobalBulkListing(
+  state: GameState,
+  listingId: string,
+  actorId: string = 'player'
+): GameState {
+  if (isActionCrisisLocked(state)) return state;
+  const bm = normalizeBulkMarketState(state.bulkMarket);
+  const listing = (bm.globalListings || []).find((l) => l.id === listingId && l.sellerId === actorId);
+  if (!listing) return state;
+  const item = COMMODITY_MAP[listing.commodityId];
+  if (!item) return state;
+
+  const remaining = (bm.globalListings || []).filter((l) => l.id !== listingId);
+  const unitW = Math.max(BULK_MARKET_CONFIG.minUnitWeight, item.weight);
+  const needW = listing.qty * unitW;
+  const originStash = state.stashHouses?.[listing.originCityId];
+  const stashFreeW = originStash ? Math.max(0, safeNonNeg(originStash.capacity) - getStashUsedWeight(originStash)) : 0;
+
+  if (originStash && stashFreeW + 0.001 >= needW) {
+    const prevSt = originStash.items?.[listing.commodityId];
+    const nextQty = (prevSt?.qty ?? 0) + listing.qty;
+    const prevCost = prevSt ? prevSt.qty * prevSt.avgCost : 0;
+    const addCost = listing.qty * (listing.origAvgCost ?? listing.unitPrice);
+    const prevPur = prevSt ? prevSt.qty * (prevSt.purity ?? 1) : 0;
+    const nextStashHouses = {
+      ...(state.stashHouses || {}),
+      [listing.originCityId]: {
+        ...originStash,
+        items: {
+          ...originStash.items,
+          [listing.commodityId]: {
+            qty: nextQty,
+            avgCost: Math.round((prevCost + addCost) / Math.max(1, nextQty)),
+            purity: Number(((prevPur + listing.qty * listing.purity) / Math.max(1, nextQty)).toFixed(3)),
+            dripEnabled: prevSt?.dripEnabled ?? false,
+          },
+        },
+      },
+    };
+    return pushBulkLog(
+      {
+        ...state,
+        stashHouses: nextStashHouses,
+        bulkMarket: { ...bm, globalListings: remaining },
+      },
+      'info',
+      `تم إلغاء الحاوية العالمية وإعادة ${listing.qty} ${item.nameAr} إلى المخزن السري.`,
+      `Cancelled Global Bulk listing and returned ${listing.qty}x ${item.nameEn} to origin Stash.`
+    );
+  }
+
+  const salvage = Math.round(listing.qty * listing.unitPrice * GLOBAL_BULK_CONFIG.expiryLiquidationRatio);
+  return pushBulkLog(
+    {
+      ...state,
+      dirtyCash: safeNonNeg(state.dirtyCash) + salvage,
+      bulkMarket: { ...bm, globalListings: remaining },
+    },
+    'warn',
+    `تم إلغاء الحاوية العالمية وتصفيتها بـ 65% ($${formatUsd(salvage)}) لعدم توفر مساحة بالمخزن.`,
+    `Cancelled Global Bulk listing — liquidated at 65% ($${formatUsd(salvage)}) due to no Stash capacity.`
+  );
+}
+
+/** Daily Supply & Demand tick for Global Bulk listings (replaces instant money-printer). */
+export function processDailyGlobalBulkTick(
+  state: GameState,
+  actorId: string = 'player',
+  pausePlayerSales: boolean = false
+): GameState {
+  const bm = normalizeBulkMarketState(state.bulkMarket);
+  const listings = bm.globalListings || [];
+  if (listings.length === 0) return state;
+
+  let cur = state;
+  const gCfg = GLOBAL_BULK_CONFIG;
+
+  for (const listing of listings) {
+    if (!listing.isHuman || listing.sellerId !== actorId) continue;
+
+    // 1. Check natural supply-and-demand buyer fill if not laying low
+    if (!pausePlayerSales && cur.day <= listing.expiresDay) {
+      const r = nextRand(cur.prngState);
+      cur = { ...cur, prngState: r.nextState };
+      const thirstVal = safeNonNeg(cur.thirst?.[listing.originCityId]?.[listing.commodityId]);
+      const satVal = safeNonNeg(cur.saturation?.[listing.originCityId]?.[listing.commodityId]);
+      const baseChance = gCfg.baseFillChance[listing.priceTier] ?? 0.4;
+      const purityBonus = listing.purity > 1.1 ? 0.08 : 0;
+      const thirstBonus = thirstVal >= 35 ? 0.14 : 0;
+      const satPenalty = satVal >= 0.4 ? -0.15 : 0;
+      const fillChance = clamp(baseChance + purityBonus + thirstBonus + satPenalty, 0.08, 0.85);
+
+      if (r.value < fillChance) {
+        cur = settleGlobalBulkSaleForSeller(cur, listing, actorId).nextState;
+        continue;
+      }
+    }
+
+    // 2. Check expiry
+    if (cur.day >= listing.expiresDay) {
+      cur = cancelGlobalBulkListing(cur, listing.id, actorId);
+    }
+  }
+  return cur;
+}
+
+/** Allows a player (in MP) to buy another player's active Global Bulk listing from ANY city! */
+export function buyGlobalBulkListing(
+  buyerState: GameState,
+  listing: GlobalBulkListing,
+  buyerId: string
+): { nextBuyerState: GameState; bought: boolean; totalPaid: number } {
+  if (isActionCrisisLocked(buyerState) || isLayingLow(buyerState)) {
+    return { nextBuyerState: buyerState, bought: false, totalPaid: 0 };
+  }
+  if (listing.sellerId === buyerId) {
+    return { nextBuyerState: buyerState, bought: false, totalPaid: 0 };
+  }
+  const item = COMMODITY_MAP[listing.commodityId];
+  if (!item) return { nextBuyerState: buyerState, bought: false, totalPaid: 0 };
+
+  const totalPaid = Math.round(listing.qty * listing.unitPrice);
+  const availFunds =
+    safeNonNeg(buyerState.dirtyCash) +
+    safeNonNeg(buyerState.cleanCash) +
+    safeNonNeg(buyerState.bank?.checking);
+  if (availFunds < totalPaid) return { nextBuyerState: buyerState, bought: false, totalPaid: 0 };
+
+  const unitW = Math.max(BULK_MARKET_CONFIG.minUnitWeight, item.weight);
+  const needW = listing.qty * unitW;
+  const localStash = buyerState.stashHouses?.[buyerState.cityId];
+  const stashFreeW = localStash ? Math.max(0, safeNonNeg(localStash.capacity) - getStashUsedWeight(localStash)) : 0;
+  const pocketFreeW = Math.max(0, getCargoCapacity(buyerState) - getCargoUsed(buyerState.inventory));
+  if (stashFreeW + pocketFreeW + 0.001 < needW) {
+    return { nextBuyerState: buyerState, bought: false, totalPaid: 0 };
+  }
+
+  let next = deductLiquidFunds(buyerState, totalPaid);
+  const stored = placeContainerCargo(
+    next,
+    listing.commodityId,
+    listing.unitPrice,
+    item.weight,
+    listing.qty
+  );
+  next = {
+    ...next,
+    stashHouses: stored.nextStashHouses,
+    inventory: stored.nextInv,
+  };
+  next = pushBulkLog(
+    next,
+    'success',
+    `اشتريت حاوية عالمية من ${listing.sellerNameAr}: +${listing.qty} ${item.nameAr} مقابل $${formatUsd(totalPaid)}.`,
+    `Bought Global Container from ${listing.sellerNameEn}: +${listing.qty}x ${item.nameEn} for $${formatUsd(totalPaid)}.`
+  );
+  return { nextBuyerState: next, bought: true, totalPaid };
 }

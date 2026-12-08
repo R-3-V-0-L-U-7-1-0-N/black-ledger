@@ -111,6 +111,9 @@ export function purgePlayerListings(room: Room, playerId: string): void {
   room.sharedWholesaleListings = (room.sharedWholesaleListings || []).filter(
     (l) => !(l.isHuman && l.sellerId === playerId)
   );
+  room.sharedGlobalBulkListings = (room.sharedGlobalBulkListings || []).filter(
+    (l) => !(l.isHuman && l.sellerId === playerId)
+  );
 }
 
 export function canUseSandbox(room: Room, slot: PlayerSlot): boolean {
@@ -164,6 +167,14 @@ export function syncSharedEconomyToPlayers(room: Room): void {
       thirst: room.sharedThirst,
       ...(room.sharedMarketControl ? { marketControl: room.sharedMarketControl } : {}),
       wholesaleListings: room.sharedWholesaleListings,
+      ...(room.sharedGlobalBulkListings
+        ? {
+            bulkMarket: {
+              ...(p.state.bulkMarket || { tenders: [], lastRefreshDay: 0, completedCount: 0 }),
+              globalListings: room.sharedGlobalBulkListings,
+            },
+          }
+        : {}),
       mapEvents: room.sharedMapEvents || [],
     };
   }
@@ -208,6 +219,16 @@ export function syncRoomCouncilToPlayers(room: Room): void {
       thirst: room.sharedThirst,
       ...(room.sharedMarketControl ? { marketControl: room.sharedMarketControl } : {}),
       wholesaleListings: room.sharedWholesaleListings,
+      ...(room.sharedGlobalBulkListings
+        ? {
+            bulkMarket: {
+              ...(p.state.bulkMarket || { tenders: [], lastRefreshDay: 0, completedCount: 0 }),
+              globalListings: room.sharedGlobalBulkListings,
+            },
+          }
+        : {}),
+      ...(room.syndicateWorld ? { syndicateWorld: room.syndicateWorld } : {}),
+      ...(room.warfare ? { warfare: room.warfare } : {}),
       mapEvents: room.sharedMapEvents || [],
       council: {
         ...room.council,
@@ -247,9 +268,29 @@ export function buildPlayerRoomUpdatePayload(
   const redactedLots = (player.state.wholesaleListings || []).map((l) =>
     l.isHuman && l.sellerId !== player.playerId ? { ...l, origAvgCost: undefined } : l
   );
+  const redactedGlobalBulk = (player.state.bulkMarket?.globalListings || []).map((g) =>
+    g.isHuman && g.sellerId !== player.playerId ? { ...g, origAvgCost: undefined } : g
+  );
+  // BUG-010 Fix: Trim wire payload ledger entries (latest 60) & pagerLog (latest 30) so room_update stays compact (<45KB)
+  const compactLedger = player.state.ledger
+    ? {
+        ...player.state.ledger,
+        entries: player.state.ledger.entries.slice(0, 60),
+        dailySnapshots: player.state.ledger.dailySnapshots?.slice(-30),
+      }
+    : undefined;
+  const compactState = {
+    ...player.state,
+    wholesaleListings: redactedLots,
+    ...(player.state.bulkMarket
+      ? { bulkMarket: { ...player.state.bulkMarket, globalListings: redactedGlobalBulk } }
+      : {}),
+    ...(compactLedger ? { ledger: compactLedger } : {}),
+    pagerLog: (player.state.pagerLog || []).slice(0, 30),
+  };
   const myState = room.sandbox
-    ? { ...player.state, wholesaleListings: redactedLots }
-    : { ...player.state, prngState: 0, seed: 0, wholesaleListings: redactedLots };
+    ? compactState
+    : { ...compactState, prngState: 0, seed: 0 };
 
   return {
     code: room.code,
@@ -258,6 +299,7 @@ export function buildPlayerRoomUpdatePayload(
     isLocked: gov.isLocked,
     hasPassword: gov.hasPassword,
     difficulty: room.difficulty,
+    gameMode: room.gameMode || 'tycoon',
     sandbox: room.sandbox,
     sandboxPolicy: room.sandboxPolicy,
     day: room.day,
@@ -613,6 +655,23 @@ export function createRoomSyncController(deps: {
         p.state.marketControl = room.sharedMarketControl;
       }
       p.state.wholesaleListings = room.sharedWholesaleListings;
+      if (room.sharedGlobalBulkListings && p.state.bulkMarket) {
+        p.state.bulkMarket = { ...p.state.bulkMarket, globalListings: room.sharedGlobalBulkListings };
+      }
+      if (room.syndicateWorld) {
+        p.state.syndicateWorld = room.syndicateWorld;
+      }
+      if (room.warfare) {
+        p.state.warfare = room.warfare;
+      }
+      p.state.rivals = room.rivals.map((r) => ({
+        ...r,
+        relation:
+          p.rivalRelations && typeof p.rivalRelations[r.id] === 'number'
+            ? p.rivalRelations[r.id]
+            : r.relation,
+        bribedForElection: p.bribedRivals.includes(r.id),
+      }));
       p.state.mapEvents = room.sharedMapEvents || [];
       p.state.council = {
         ...room.council,
@@ -638,8 +697,17 @@ export function createRoomSyncController(deps: {
         room.sharedMarketControl = p.state.marketControl;
       }
       room.sharedWholesaleListings = p.state.wholesaleListings || [];
+      if (p.state.bulkMarket?.globalListings) {
+        room.sharedGlobalBulkListings = p.state.bulkMarket.globalListings;
+      }
       if (idx === 0) {
         room.sharedMapEvents = p.state.mapEvents || [];
+        if (p.state.syndicateWorld) {
+          room.syndicateWorld = p.state.syndicateWorld;
+        }
+        if (p.state.warfare) {
+          room.warfare = p.state.warfare;
+        }
       }
       p.pendingTravel = null;
       if (p.state.gameOver) {

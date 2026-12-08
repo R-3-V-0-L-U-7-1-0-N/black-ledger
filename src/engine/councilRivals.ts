@@ -325,7 +325,7 @@ export function createInitialCouncil(): CouncilState {
 }
 
 export function setAutoVoteMode(state: GameState, mode: AutoVoteMode): GameState {
-  if (!VALID_AUTO_VOTE_MODES.has(mode)) return state;
+  if (state.gameOver || !VALID_AUTO_VOTE_MODES.has(mode)) return state;
   return {
     ...state,
     council: { ...state.council, autoVoteMode: mode },

@@ -966,7 +966,9 @@ export default function App() {
               onCancelWholesale={marketActions.onCancelWholesale}
               onExecuteBulkTender={marketActions.onExecuteBulkTender}
               onRefreshBulkTenders={marketActions.onRefreshBulkTenders}
-              onDispatchPlayerBulkExport={marketActions.onDispatchPlayerBulkExport}
+              onPostGlobalBulk={marketActions.onPostGlobalBulk}
+              onCancelGlobalBulk={marketActions.onCancelGlobalBulk}
+              onBuyGlobalBulk={isOnline ? marketActions.onBuyGlobalBulk : undefined}
               navIntent={navIntent?.tab === 'market' ? navIntent : undefined}
               onOpenHeat={openHeatModal}
             />

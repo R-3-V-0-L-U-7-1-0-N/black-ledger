@@ -227,7 +227,8 @@ async function runSuite() {
         code: hostAuth.code,
         playerId: hostAuth.playerId,
         authToken: 'forged-token-00000000000000000000000000000000',
-        type: 'buy',
+        actionSeq: 1,
+      type: 'buy',
         payload: { id: 'weed', qty: 1 },
       });
       const errMsg = await errP;
@@ -242,7 +243,8 @@ async function runSuite() {
         code: hostAuth.code,
         playerId: hostAuth.playerId,
         authToken: hostAuth.authToken,
-        type: 'buy',
+        actionSeq: 1,
+      type: 'buy',
         payload: { id: 'weed', qty: -50 },
       });
       hostUpdate = await upd1;
@@ -253,7 +255,8 @@ async function runSuite() {
         code: hostAuth.code,
         playerId: hostAuth.playerId,
         authToken: hostAuth.authToken,
-        type: 'sandbox_action',
+        actionSeq: 2,
+      type: 'sandbox_action',
         payload: { action: { kind: 'load_snapshot', snapshot: { day: 999, dirtyCash: 999999999 } } },
       });
       hostUpdate = await upd2;
@@ -265,7 +268,8 @@ async function runSuite() {
         code: hostAuth.code,
         playerId: hostAuth.playerId,
         authToken: hostAuth.authToken,
-        type: 'sandbox_action',
+        actionSeq: 3,
+      type: 'sandbox_action',
         payload: { action: { kind: 'set_market_item', commodityId: 'weed', saturation: 'NaN_EXPLOIT' } },
       });
       hostUpdate = await upd3;
@@ -290,7 +294,8 @@ async function runSuite() {
         code: hostAuth.code,
         playerId: hostAuth.playerId,
         authToken: hostAuth.authToken,
-        type: 'buy',
+        actionSeq: 4,
+      type: 'buy',
         payload: { id: targetItem, qty: 4 },
       });
       hostUpdate = await afterBuy;
@@ -306,7 +311,8 @@ async function runSuite() {
         code: hostAuth.code,
         playerId: hostAuth.playerId,
         authToken: hostAuth.authToken,
-        type: 'wholesale_post',
+        actionSeq: 5,
+      type: 'wholesale_post',
         payload: { id: targetItem, qty: 4, tier: 'market', fromStash: false },
       });
       hostUpdate = await hostAfterPost;
@@ -327,7 +333,8 @@ async function runSuite() {
         code: guestAuth.code,
         playerId: guestAuth.playerId,
         authToken: guestAuth.authToken,
-        type: 'wholesale_buy',
+        actionSeq: 1,
+      type: 'wholesale_buy',
         payload: { listingId: myLot.id, qty: 4 },
       });
       hostUpdate = await hostPaidP;
@@ -341,7 +348,8 @@ async function runSuite() {
         code: hostAuth.code,
         playerId: hostAuth.playerId,
         authToken: hostAuth.authToken,
-        type: 'toggle_ready',
+        actionSeq: 6,
+      type: 'toggle_ready',
       });
       await hReady;
 
@@ -351,7 +359,8 @@ async function runSuite() {
         code: guestAuth.code,
         playerId: guestAuth.playerId,
         authToken: guestAuth.authToken,
-        type: 'toggle_ready',
+        actionSeq: 2,
+      type: 'toggle_ready',
       });
       hostUpdate = await hDay2;
       guestUpdate = await gDay2;
@@ -369,7 +378,8 @@ async function runSuite() {
         code: hostAuth.code,
         playerId: hostAuth.playerId,
         authToken: hostAuth.authToken,
-        type: 'promote_admin',
+        actionSeq: 7,
+      type: 'promote_admin',
         payload: { targetPlayerId: guestAuth.playerId },
       });
       guestUpdate = await gPromoted;
@@ -379,7 +389,8 @@ async function runSuite() {
         code: guestAuth.code,
         playerId: guestAuth.playerId,
         authToken: guestAuth.authToken,
-        type: 'toggle_room_lock',
+        actionSeq: 3,
+      type: 'toggle_room_lock',
       });
       await lockedP;
 
@@ -399,7 +410,8 @@ async function runSuite() {
         code: guestAuth.code,
         playerId: guestAuth.playerId,
         authToken: guestAuth.authToken,
-        type: 'kick_player',
+        actionSeq: 4,
+      type: 'kick_player',
         payload: { targetPlayerId: hostAuth.playerId },
       });
       assert((await kickHostErr).toLowerCase().includes('not authorized'), 'Admin was allowed to kick Host!');
@@ -410,7 +422,8 @@ async function runSuite() {
         code: guestAuth.code,
         playerId: guestAuth.playerId,
         authToken: guestAuth.authToken,
-        type: 'toggle_room_lock',
+        actionSeq: 5,
+      type: 'toggle_room_lock',
       });
       await unlockedP;
     });
@@ -438,7 +451,8 @@ async function runSuite() {
         code: guestAuth.code,
         playerId: guestAuth.playerId,
         authToken: guestAuth.authToken,
-        type: 'kick_player',
+        actionSeq: 6,
+      type: 'kick_player',
         payload: { targetPlayerId: intruderAuth.playerId },
       });
       await kickedEvent;
@@ -475,7 +489,8 @@ async function runSuite() {
         code: hostAuth.code,
         playerId: hostAuth.playerId,
         authToken: hostAuth.authToken,
-        type: 'sandbox_action',
+        actionSeq: 8,
+      type: 'sandbox_action',
         payload: { action: { kind: 'trigger_election_now' } },
       });
       hostUpdate = await electOpen;
@@ -486,7 +501,8 @@ async function runSuite() {
         code: hostAuth.code,
         playerId: hostAuth.playerId,
         authToken: hostAuth.authToken,
-        type: 'council_vote',
+        actionSeq: 9,
+      type: 'council_vote',
         payload: { candidateId: 'nonexistent_fake_god' },
       });
       const afterForged = await forgedResp;
@@ -502,14 +518,16 @@ async function runSuite() {
         code: hostAuth.code,
         playerId: hostAuth.playerId,
         authToken: hostAuth.authToken,
-        type: 'council_vote',
+        actionSeq: 10,
+      type: 'council_vote',
         payload: { candidateId: hostAuth.playerId },
       });
       guestSock.emit('player_action', {
         code: guestAuth.code,
         playerId: guestAuth.playerId,
         authToken: guestAuth.authToken,
-        type: 'council_vote',
+        actionSeq: 7,
+      type: 'council_vote',
         payload: { candidateId: hostAuth.playerId },
       });
       hostUpdate = await hResolved;
@@ -527,7 +545,8 @@ async function runSuite() {
         code: hostAuth.code,
         playerId: hostAuth.playerId,
         authToken: hostAuth.authToken,
-        type: 'transfer_host',
+        actionSeq: 11,
+      type: 'transfer_host',
         payload: { targetPlayerId: guestAuth.playerId },
       });
       hostUpdate = await transferred;
@@ -555,7 +574,8 @@ async function runSuite() {
           code: hostAuth.code,
           playerId: hostAuth.playerId,
           authToken: hostAuth.authToken,
-          type: 'buy',
+          actionSeq: 12,
+      type: 'buy',
           payload: { id: buyId, qty: 2 },
         });
         hostUpdate = await boughtP;
@@ -575,7 +595,8 @@ async function runSuite() {
         code: hostAuth.code,
         playerId: hostAuth.playerId,
         authToken: hostAuth.authToken,
-        type: 'wholesale_post',
+        actionSeq: 13,
+      type: 'wholesale_post',
         payload: { id: lotCid, qty: 1, tier: 'market', fromStash: false },
       });
       guestUpdate = await guestSeesLot;
@@ -614,8 +635,8 @@ async function runSuite() {
         code: hostAuth.code,
         playerId: hostAuth.playerId,
         authToken: hostAuth.authToken,
-        actionSeq: 10,
-        type: 'buy',
+        actionSeq: 14,
+      type: 'buy',
         payload: { id: commonItem, qty: 2 },
       });
       hostUpdate = await hostAfterSeq10;
@@ -627,8 +648,8 @@ async function runSuite() {
         code: hostAuth.code,
         playerId: hostAuth.playerId,
         authToken: hostAuth.authToken,
-        actionSeq: 10,
-        type: 'buy',
+        actionSeq: 14,
+      type: 'buy',
         payload: { id: commonItem, qty: 2 },
       });
       await sleep(250);
@@ -642,8 +663,8 @@ async function runSuite() {
         code: hostAuth.code,
         playerId: hostAuth.playerId,
         authToken: hostAuth.authToken,
-        actionSeq: 11,
-        type: 'toggle_ready',
+        actionSeq: 15,
+      type: 'toggle_ready',
       });
       hostUpdate = await verifyP;
       assert(
@@ -703,7 +724,7 @@ async function runSuite() {
         playerId: h2Auth.playerId,
         authToken: h2Auth.authToken,
         actionSeq: 1,
-        type: 'toggle_room_lock',
+      type: 'toggle_room_lock',
       });
       await lockDoneP;
       const raceErr = await raceErrP;
@@ -736,8 +757,8 @@ async function runSuite() {
         code: hostAuth.code,
         playerId: hostAuth.playerId,
         authToken: hostAuth.authToken,
-        actionSeq: 12,
-        type: 'sandbox_action',
+        actionSeq: 16,
+      type: 'sandbox_action',
         payload: { action: { kind: 'become_godfather' } },
       });
       await hostBecameGf;
@@ -751,8 +772,8 @@ async function runSuite() {
         code: hostAuth.code,
         playerId: hostAuth.playerId,
         authToken: hostAuth.authToken,
-        actionSeq: 13,
-        type: 'surrender',
+        actionSeq: 17,
+      type: 'surrender',
       });
       guestUpdate = await guestSeesCleared;
       assert(

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, FlaskConical, Loader2, Lock, Plus, RefreshCw, ShieldAlert, Users, Wifi, WifiOff } from 'lucide-react';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
-import { DifficultyLevel, DurationMode, Lang } from '../engine/types';
+import { DifficultyLevel, DurationMode, GameMode, Lang } from '../engine/types';
 import { SandboxPolicy } from '../engine/sandbox';
 import { getServerUrl } from '../utils/serverConfig';
 import { Button, ModalShell } from './ui';
@@ -17,7 +17,8 @@ interface Props {
     difficulty: DifficultyLevel,
     sandbox: boolean,
     sandboxPolicy: SandboxPolicy,
-    password?: string
+    password?: string,
+    gameMode?: GameMode
   ) => void;
   onJoinRoom: (code: string, playerName: string, password?: string) => void;
 }
@@ -45,6 +46,7 @@ export const MultiplayerModal: React.FC<Props> = ({
   const [playerName, setPlayerName] = useState('');
   const [durationMode, setDurationMode] = useState<DurationMode>('90d');
   const [difficulty, setDifficulty] = useState<DifficultyLevel>('medium');
+  const [gameMode, setGameMode] = useState<GameMode>('tycoon');
   const [sandbox, setSandbox] = useState(false);
   const [sandboxPolicy, setSandboxPolicy] = useState<SandboxPolicy>('open');
   const [roomCode, setRoomCode] = useState('');
@@ -209,7 +211,8 @@ export const MultiplayerModal: React.FC<Props> = ({
         difficulty,
         sandbox,
         sandboxPolicy,
-        trimmedPassword || undefined
+        trimmedPassword || undefined,
+        gameMode
       );
     } else {
       onJoinRoom(trimmedCode, trimmedName, trimmedPassword || undefined);
@@ -380,6 +383,36 @@ export const MultiplayerModal: React.FC<Props> = ({
                     </option>
                   ))}
                 </select>
+              </div>
+
+              {/* Game Mode Selector (BUG-003 Fix: Enable Domination / Cartel War in Online Rooms) */}
+              <div>
+                <label className="block text-zinc-300 font-semibold mb-1">
+                  {isAr ? 'نمط اللعب في الغرفة' : 'Room Game Mode'}
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { id: 'tycoon', ar: 'الوضع الاقتصادي', en: 'Syndicate Tycoon' },
+                      { id: 'domination', ar: 'حروب الكارتيلات ⚔', en: 'Cartel War ⚔' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setGameMode(opt.id)}
+                      className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                        gameMode === opt.id
+                          ? opt.id === 'domination'
+                            ? 'bg-rose-600/30 border-rose-400 text-rose-100'
+                            : 'bg-emerald-600/25 border-emerald-400 text-emerald-100'
+                          : 'bg-zinc-950 border-white/[0.1] text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {isAr ? opt.ar : opt.en}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* Online Sandbox Mode Option */}
