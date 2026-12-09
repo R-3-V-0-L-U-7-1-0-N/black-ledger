@@ -12,6 +12,7 @@ export {
   ECONOMY_CONSTANTS,
   PRECURSOR_HUB_PRICES,
   STASH_HOUSE_TIERS,
+  STASH_ORDER_CONSTANTS,
   VALID_CARTEL_POLICIES,
   WHOLESALE_TIER_MULT,
   adjustCityThirst,
@@ -22,6 +23,7 @@ export {
   getStashOpenOrUpgradeCost,
   getStashUsedWeight,
   mergeWeightedLot,
+  preserveStashItemRules,
 } from './economyCore';
 
 export {
@@ -38,11 +40,14 @@ export {
   sabotageRivalSupply,
   sellPrecursors,
   setCartelPolicy,
+  setStashHeatBreaker,
+  setStashItemRules,
   toggleStashDrip,
   withdrawStashToCargo,
 } from './economyActions';
 
 export {
   createInitialMarketMakerListings,
+  estimateStashUnitPrice,
   processLivingEconomyTick,
 } from './economyTick';

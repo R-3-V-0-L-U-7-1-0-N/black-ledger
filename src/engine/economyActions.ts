@@ -7,7 +7,9 @@ import {
 import { STASH_HOUSE_TIERS, getDistributionStealthReduction } from '../data/upgrades';
 import { getCouncilPrecursorModifiers } from './councilDecrees';
 import {
+  AGRICULTURAL_COMMODITIES,
   ECONOMY_CONSTANTS,
+  STASH_ORDER_CONSTANTS,
   VALID_CARTEL_POLICIES,
   WHOLESALE_TIER_MULT,
   adjustCityThirst,
@@ -17,6 +19,7 @@ import {
   getStashOpenOrUpgradeCost,
   getStashUsedWeight,
   mergeWeightedLot,
+  preserveStashItemRules,
   pushEcoLog,
   safePosInt,
   spendEcoCash,
@@ -49,6 +52,8 @@ import {
   CartelPricingPolicy,
   CityStashHouse,
   GameState,
+  StashItem,
+  StashItemRules,
   WholesaleListing,
   WholesalePriceTier,
 } from './types';
@@ -293,6 +298,7 @@ export function hoardMarketToStash(
     items: {
       ...house.items,
       [commodityId]: {
+        ...preserveStashItemRules(prev),
         qty: merged.qty,
         avgCost: merged.avgCost,
         purity: merged.purity,
@@ -377,6 +383,7 @@ export function depositCargoToStash(
         items: {
           ...house.items,
           [commodityId]: {
+            ...preserveStashItemRules(prev),
             qty: merged.qty,
             avgCost: merged.avgCost,
             purity: merged.purity,
@@ -424,9 +431,14 @@ export function withdrawStashToCargo(
   };
 }
 
-export function toggleStashDrip(state: GameState, commodityId: string): GameState {
+export function toggleStashDrip(
+  state: GameState,
+  commodityId: string,
+  cityId?: string
+): GameState {
   if (isActionCrisisLocked(state)) return state;
-  const house = state.stashHouses?.[state.cityId];
+  const targetCity = cityId && CITY_MAP[cityId] ? cityId : state.cityId;
+  const house = state.stashHouses?.[targetCity];
   const stashed = house?.items?.[commodityId];
   if (!house || !stashed) return state;
 
@@ -434,13 +446,106 @@ export function toggleStashDrip(state: GameState, commodityId: string): GameStat
     ...state,
     stashHouses: {
       ...(state.stashHouses || {}),
-      [state.cityId]: {
+      [targetCity]: {
         ...house,
         items: {
           ...house.items,
           [commodityId]: { ...stashed, dripEnabled: !stashed.dripEnabled },
         },
       },
+    },
+  };
+}
+
+/** Stash 2.0: Configure custom Drip Min Price, Auto Peak Dump Price, Reserve Floor & Spoilage Guard (local or remote). */
+export function setStashItemRules(
+  state: GameState,
+  commodityId: string,
+  rules: StashItemRules,
+  cityId?: string
+): GameState {
+  if (isActionCrisisLocked(state)) return state;
+  const targetCity = cityId && CITY_MAP[cityId] ? cityId : state.cityId;
+  const house = state.stashHouses?.[targetCity];
+  const stashed = house?.items?.[commodityId];
+  if (!house || !stashed || !COMMODITY_MAP[commodityId]) return state;
+
+  const sc = STASH_ORDER_CONSTANTS;
+  const nextDripMin =
+    typeof rules.dripMinPrice === 'number' && Number.isFinite(rules.dripMinPrice) && rules.dripMinPrice >= 1
+      ? Math.min(sc.maxTargetPrice, Math.round(rules.dripMinPrice))
+      : undefined;
+  const nextAutoDump =
+    typeof rules.autoPeakDumpPrice === 'number' &&
+    Number.isFinite(rules.autoPeakDumpPrice) &&
+    rules.autoPeakDumpPrice >= 1
+      ? Math.min(sc.maxTargetPrice, Math.round(rules.autoPeakDumpPrice))
+      : undefined;
+  const nextReserve =
+    typeof rules.reserveQty === 'number' && Number.isFinite(rules.reserveQty) && rules.reserveQty >= 1
+      ? Math.min(sc.maxReserveQty, Math.floor(rules.reserveQty))
+      : undefined;
+  const nextSpoilage =
+    Boolean(rules.spoilageGuard) && AGRICULTURAL_COMMODITIES.has(commodityId);
+
+  const updatedItem: StashItem = {
+    qty: stashed.qty,
+    avgCost: stashed.avgCost,
+    purity: stashed.purity,
+    dripEnabled: stashed.dripEnabled,
+    ...(nextDripMin !== undefined ? { dripMinPrice: nextDripMin } : {}),
+    ...(nextAutoDump !== undefined ? { autoPeakDumpPrice: nextAutoDump } : {}),
+    ...(nextReserve !== undefined ? { reserveQty: nextReserve } : {}),
+    ...(nextSpoilage ? { spoilageGuard: true } : {}),
+  };
+
+  return {
+    ...state,
+    stashHouses: {
+      ...(state.stashHouses || {}),
+      [targetCity]: {
+        ...house,
+        items: {
+          ...house.items,
+          [commodityId]: updatedItem,
+        },
+      },
+    },
+  };
+}
+
+/** Stash 2.0: Configure per-stash Heat Circuit Breaker (pauses automated sales at/above threshold %). */
+export function setStashHeatBreaker(
+  state: GameState,
+  maxHeatPause: number | undefined,
+  cityId?: string
+): GameState {
+  if (isActionCrisisLocked(state)) return state;
+  const targetCity = cityId && CITY_MAP[cityId] ? cityId : state.cityId;
+  const house = state.stashHouses?.[targetCity];
+  if (!house) return state;
+
+  const sc = STASH_ORDER_CONSTANTS;
+  const cleanLimit =
+    typeof maxHeatPause === 'number' && Number.isFinite(maxHeatPause) && maxHeatPause > 0
+      ? Math.round(clamp(maxHeatPause, sc.minHeatCircuitBreaker, sc.maxHeatCircuitBreaker))
+      : undefined;
+
+  const nextHouse: CityStashHouse = {
+    cityId: house.cityId,
+    level: house.level,
+    capacity: house.capacity,
+    dailyUpkeep: house.dailyUpkeep,
+    items: house.items,
+    ...(house.ownerId ? { ownerId: house.ownerId } : {}),
+    ...(cleanLimit !== undefined ? { maxHeatPause: cleanLimit } : {}),
+  };
+
+  return {
+    ...state,
+    stashHouses: {
+      ...(state.stashHouses || {}),
+      [targetCity]: nextHouse,
     },
   };
 }

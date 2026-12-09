@@ -6,16 +6,19 @@ import {
   getCommodityCityVolumeScale,
   getEffectiveItemMarketCap,
 } from '../data/commodities';
+import { getDistributionStealthReduction } from '../data/upgrades';
 import {
   AGRICULTURAL_COMMODITIES,
   CARTEL_POLICY_CONFIG,
   DIFFICULTY_MARKET_MAKER_MULT,
   ECONOMY_CONSTANTS,
+  STASH_ORDER_CONSTANTS,
   adjustCityThirst,
   capWholesaleListings,
   getSafeItemWeight,
   getStashUsedWeight,
   mergeWeightedLot,
+  preserveStashItemRules,
 } from './economyCore';
 import {
   applyTradeSaturation,
@@ -102,7 +105,46 @@ export function createInitialMarketMakerListings(
   return { listings, nextPrng: rng };
 }
 
-/** Phase A: Stash House upkeep, agricultural purity decay & Controlled Drip sales. */
+/**
+ * Single Source of Truth for effective net unit sell price from a Stash House
+ * (factoring city multiplier, live event, saturation, Drought Thirst, purity, monopoly policy, and broker tax).
+ * Shared identically by both `processStashHousesTick` and `MarketTab` UI previews.
+ */
+export function estimateStashUnitPrice(
+  state: GameState,
+  cityId: string,
+  commodityId: string,
+  purity: number = 1,
+  actorId: string = 'player',
+  overrides?: { thirst?: number; saturation?: number }
+): number {
+  const city = CITY_MAP[cityId];
+  const item = COMMODITY_MAP[commodityId];
+  const tk = ECONOMY_CONSTANTS.tick;
+  if (!city || !item) return tk.dripMinUnitPrice;
+  const cityMult = getCommodityCityPriceMult(city, commodityId);
+  const evMod = getCityMarketEventModifiers(state.mapEvents, cityId, commodityId);
+  const tVal = safeNonNeg(overrides?.thirst ?? state.thirst?.[cityId]?.[commodityId]);
+  const satVal = overrides?.saturation ?? state.saturation?.[cityId]?.[commodityId] ?? 0;
+  const dripMonEval = getMonopolyPolicySellMultiplier(state, cityId, commodityId, tVal, actorId);
+  const dripBrokerTax = getEffectiveBrokerTax(state);
+  const safePurity = safeNonNeg(purity, 1) || 1;
+  return Math.max(
+    tk.dripMinUnitPrice,
+    Math.round(
+      item.basePrice *
+        cityMult *
+        evMod.priceMult *
+        Math.max(tk.dripSatFloor, 1 - satVal) *
+        getThirstPriceMultiplier(tVal) *
+        safePurity *
+        dripMonEval.mult *
+        (1 - dripBrokerTax)
+    )
+  );
+}
+
+/** Phase A: Stash House upkeep, agricultural purity decay, Auto Peak Dump, Spoilage Guard & Controlled Drip sales. */
 function processStashHousesTick(params: {
   state: GameState;
   actorId: string;
@@ -146,6 +188,13 @@ function processStashHousesTick(params: {
     dirtyCashDelta -= scaledStashUpkeep;
     stashUpkeepTotal += scaledStashUpkeep;
 
+    // Stash 2.0 Heat Circuit Breaker: pause automated sales when current Heat >= house threshold
+    const houseHeatPaused = Boolean(
+      house.maxHeatPause &&
+        house.maxHeatPause > 0 &&
+        safeNonNeg(state.heat) + heatDelta >= house.maxHeatPause
+    );
+
     for (const [itemId, rawStashed] of Object.entries(house.items)) {
       const item = COMMODITY_MAP[itemId];
       const stQty = safeNonNegInt(rawStashed?.qty);
@@ -163,72 +212,155 @@ function processStashHousesTick(params: {
         );
       }
 
-      if (stashed.dripEnabled && !pausePlayerSales) {
+      const autoDumpTarget = safeNonNegInt(stashed.autoPeakDumpPrice);
+      const spoilageTriggered = Boolean(
+        stashed.spoilageGuard &&
+          AGRICULTURAL_COMMODITIES.has(itemId) &&
+          stashed.purity <= STASH_ORDER_CONSTANTS.spoilageGuardPurityThreshold
+      );
+      const hasAutomatedRule = stashed.dripEnabled || autoDumpTarget > 0 || spoilageTriggered;
+
+      if (hasAutomatedRule && !pausePlayerSales && !houseHeatPaused) {
+        const ec = ECONOMY_CONSTANTS;
+        const sc = STASH_ORDER_CONSTANTS;
         const cityPolicy = getEffectiveCartelPolicy(state, cid);
         const cityPolicyCfg = CARTEL_POLICY_CONFIG[cityPolicy];
         const dripVolScale = getCommodityCityVolumeScale(itemId, city.id, city.type, 'demand');
-        const estDemand = Math.max(
-          tk.dripMinDemand,
-          Math.round(city.marketCapacity * dripVolScale * cityPolicyCfg.dripDemandShare)
-        );
-        const dripQty = Math.min(stashed.qty, Math.max(1, estDemand));
-        const cityMult = getCommodityCityPriceMult(city, itemId);
-        const evMod = getCityMarketEventModifiers(state.mapEvents, cid, itemId);
         const tVal = safeNonNeg(nextThirst[cid]?.[itemId]);
         const satVal = nextSaturation[cid]?.[itemId] ?? 0;
-        const dripMonEval = getMonopolyPolicySellMultiplier(state, cid, itemId, tVal, actorId);
-        const dripBrokerTax = getEffectiveBrokerTax(state);
+        const estUnit = estimateStashUnitPrice(state, cid, itemId, stashed.purity, actorId, {
+          thirst: tVal,
+          saturation: satVal,
+        });
 
-        const estUnit = Math.max(
-          tk.dripMinUnitPrice,
-          Math.round(
-            item.basePrice *
-              cityMult *
-              evMod.priceMult *
-              Math.max(tk.dripSatFloor, 1 - satVal) *
-              getThirstPriceMultiplier(tVal) *
-              stashed.purity *
-              dripMonEval.mult *
-              (1 - dripBrokerTax)
-          )
-        );
-        const rev = dripQty * estUnit;
-        dirtyCashDelta += rev;
-        dripRevenueTotal += rev;
-        const dripProfit = (estUnit - safeNonNeg(stashed.avgCost)) * dripQty;
-        dripProfitTotal += dripProfit;
-        if (dripProfit > 0) {
-          tradeRpEarned += computeTradeProfitRp(dripProfit, stashed.purity);
-        }
-        stashed.qty -= dripQty;
-        nextSaturation = applyTradeSaturation(nextSaturation, cid, itemId, dripQty * tk.dripSatImpactMult);
-        nextThirst = adjustCityThirst(nextThirst, cid, itemId, tk.dripThirstDrop);
+        // Priority 1: Automated Peak Dump (triggers before normal Drip when net unit price >= target)
+        if (autoDumpTarget > 0 && estUnit >= autoDumpTarget) {
+          const maxDumpDemand = Math.max(
+            tk.dripMinDemand * 2,
+            Math.round(city.marketCapacity * dripVolScale)
+          );
+          const dumpQty = Math.min(stashed.qty, Math.max(1, maxDumpDemand));
+          const rev = dumpQty * estUnit;
+          dirtyCashDelta += rev;
+          dripRevenueTotal += rev;
+          const dumpProfit = (estUnit - safeNonNeg(stashed.avgCost)) * dumpQty;
+          dripProfitTotal += dumpProfit;
+          if (dumpProfit > 0) {
+            tradeRpEarned += computeTradeProfitRp(dumpProfit, stashed.purity);
+          }
+          if (tVal >= ec.peakDumpDroughtRpThirst) {
+            tradeRpEarned += ec.peakDumpDroughtRpReward;
+          }
+          stashed.qty -= dumpQty;
+          nextSaturation = applyTradeSaturation(
+            nextSaturation,
+            cid,
+            itemId,
+            dumpQty * ec.peakDumpSatMult
+          );
+          nextThirst = adjustCityThirst(nextThirst, cid, itemId, ec.peakDumpThirstDrop);
 
-        const dripShareGain =
-          Math.min(tk.dripShareCap, (dripQty / Math.max(8, estDemand)) * tk.dripShareScale) *
-          (cityPolicy === 'undercut' ? MONOPOLY_CONFIG.undercutShareMult : 1.0);
-        nextMarketControl = applyMarketShareGain(nextMarketControl, cid, itemId, actorId, dripShareGain);
+          const dumpShareGain =
+            Math.min(ec.peakDumpShareCap, (dumpQty / Math.max(8, maxDumpDemand)) * ec.peakDumpShareScale) *
+            (cityPolicy === 'undercut' ? MONOPOLY_CONFIG.undercutShareMult : 1.0);
+          nextMarketControl = applyMarketShareGain(
+            nextMarketControl,
+            cid,
+            itemId,
+            actorId,
+            dumpShareGain
+          );
 
-        const baseDripNoise =
-          Math.log10(1 + rev / tk.dripNoiseLogDiv) *
-          tk.dripNoiseLogScale *
-          item.heatFactor *
-          Math.max(tk.dripPoliceFloor, city.policeMult * tk.dripPoliceScale) *
-          ecoDiff.heatGainMult;
-        const droughtSpotlight =
-          (tVal >= tk.dripSpotlightThirst
-            ? cityPolicy === 'squeeze'
-              ? tk.dripSpotlightSqueeze
-              : tk.dripSpotlightStd
-            : 0) * ecoDiff.heatGainMult;
-        heatDelta += clamp(roundTo(baseDripNoise + droughtSpotlight, 1), tk.dripHeatMin, tk.dripHeatMax);
+          const stealthMult = 1 - getDistributionStealthReduction(state.gang);
+          const dumpNoise =
+            (dumpQty * item.weight * ec.peakDumpVolumeHeatRate +
+              Math.pow(rev / ec.peakDumpValueHeatDivisor, ec.peakDumpValueHeatExp) *
+                ec.peakDumpValueHeatScale) *
+            item.heatFactor *
+            city.policeMult *
+            ecoDiff.heatGainMult *
+            stealthMult;
+          heatDelta += clamp(roundTo(dumpNoise, 1), sc.autoDumpHeatMin, sc.autoDumpHeatMax);
 
-        if (cid === state.cityId || rev >= tk.dripLogMinRev) {
           logs.push({
             type: 'success',
-            ar: `تقطير ذكي (${city.nameAr}): باع المخزن ${dripQty} ${item.nameAr} مقابل $${formatUsd(rev)}.`,
-            en: `Controlled Drip (${city.nameEn}): Stash sold ${dripQty}x ${item.nameEn} for $${formatUsd(rev)}.`,
+            ar: `تفريغ ذروة تلقائي (${city.nameAr}): وصل الصافي $${formatUsd(estUnit)} (الهدف $${formatUsd(autoDumpTarget)}) وباع المخزن ${dumpQty} ${item.nameAr} مقابل $${formatUsd(rev)}!`,
+            en: `Auto Peak Dump (${city.nameEn}): Net hit $${formatUsd(estUnit)} (target $${formatUsd(autoDumpTarget)}) — liquidated ${dumpQty}x ${item.nameEn} for $${formatUsd(rev)}!`,
           });
+        } else {
+          // Priority 2: Controlled Auto-Drip (with Drip Min Price & Reserve Floor) OR Agricultural Spoilage Guard
+          const minPrice = safeNonNegInt(stashed.dripMinPrice);
+          const priceAllowsDrip = minPrice <= 0 || estUnit >= minPrice;
+          if ((stashed.dripEnabled && priceAllowsDrip) || spoilageTriggered) {
+            const reserveFloor = spoilageTriggered ? 0 : safeNonNegInt(stashed.reserveQty);
+            const availableForDrip = Math.max(0, stashed.qty - reserveFloor);
+            if (availableForDrip > 0) {
+              const estDemand = Math.max(
+                tk.dripMinDemand,
+                Math.round(city.marketCapacity * dripVolScale * cityPolicyCfg.dripDemandShare)
+              );
+              const dripQty = Math.min(availableForDrip, Math.max(1, estDemand));
+              const rev = dripQty * estUnit;
+              dirtyCashDelta += rev;
+              dripRevenueTotal += rev;
+              const dripProfit = (estUnit - safeNonNeg(stashed.avgCost)) * dripQty;
+              dripProfitTotal += dripProfit;
+              if (dripProfit > 0) {
+                tradeRpEarned += computeTradeProfitRp(dripProfit, stashed.purity);
+              }
+              stashed.qty -= dripQty;
+              nextSaturation = applyTradeSaturation(
+                nextSaturation,
+                cid,
+                itemId,
+                dripQty * tk.dripSatImpactMult
+              );
+              nextThirst = adjustCityThirst(nextThirst, cid, itemId, tk.dripThirstDrop);
+
+              const dripShareGain =
+                Math.min(tk.dripShareCap, (dripQty / Math.max(8, estDemand)) * tk.dripShareScale) *
+                (cityPolicy === 'undercut' ? MONOPOLY_CONFIG.undercutShareMult : 1.0);
+              nextMarketControl = applyMarketShareGain(
+                nextMarketControl,
+                cid,
+                itemId,
+                actorId,
+                dripShareGain
+              );
+
+              const baseDripNoise =
+                Math.log10(1 + rev / tk.dripNoiseLogDiv) *
+                tk.dripNoiseLogScale *
+                item.heatFactor *
+                Math.max(tk.dripPoliceFloor, city.policeMult * tk.dripPoliceScale) *
+                ecoDiff.heatGainMult;
+              const droughtSpotlight =
+                (tVal >= tk.dripSpotlightThirst
+                  ? cityPolicy === 'squeeze'
+                    ? tk.dripSpotlightSqueeze
+                    : tk.dripSpotlightStd
+                  : 0) * ecoDiff.heatGainMult;
+              heatDelta += clamp(
+                roundTo(baseDripNoise + droughtSpotlight, 1),
+                tk.dripHeatMin,
+                tk.dripHeatMax
+              );
+
+              if (spoilageTriggered) {
+                logs.push({
+                  type: 'warn',
+                  ar: `إنقاذ قبل التلف (${city.nameAr}): انخفض نقاء ${item.nameAr} إلى ${stashed.purity.toFixed(2)}× فباع المخزن ${dripQty} وحدة مقابل $${formatUsd(rev)}.`,
+                  en: `Spoilage Guard (${city.nameEn}): ${item.nameEn} purity hit ${stashed.purity.toFixed(2)}x — auto-sold ${dripQty}u for $${formatUsd(rev)}.`,
+                });
+              } else if (cid === state.cityId || rev >= tk.dripLogMinRev) {
+                logs.push({
+                  type: 'success',
+                  ar: `تقطير ذكي (${city.nameAr}): باع المخزن ${dripQty} ${item.nameAr} مقابل $${formatUsd(rev)}.`,
+                  en: `Controlled Drip (${city.nameEn}): Stash sold ${dripQty}x ${item.nameEn} for $${formatUsd(rev)}.`,
+                });
+              }
+            }
+          }
         }
       }
 
@@ -407,6 +539,7 @@ function processWholesaleBoardTick(params: {
             const prev = house.items[l.commodityId];
             const merged = mergeWeightedLot(prev, storeQty, l.origAvgCost ?? l.unitPrice, l.purity);
             house.items[l.commodityId] = {
+              ...preserveStashItemRules(prev),
               qty: merged.qty,
               avgCost: merged.avgCost,
               purity: merged.purity,

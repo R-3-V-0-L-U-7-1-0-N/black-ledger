@@ -22,6 +22,8 @@ import {
   CommodityCategory,
   GameState,
   Lang,
+  StashItem,
+  StashItemRules,
   WholesalePriceTier,
 } from '../engine/types';
 import {
@@ -43,7 +45,9 @@ import {
   normalizeBulkMarketState,
 } from '../engine/bulkMarket';
 import {
+  AGRICULTURAL_COMMODITIES,
   CARTEL_POLICY_CONFIG,
+  estimateStashUnitPrice,
   getPrecursorCityPrice,
   getStashDowngradeInfo,
   getStashOpenOrUpgradeCost,
@@ -75,7 +79,9 @@ interface Props {
   onHoardStash?: (id: string, qty: number) => void;
   onDepositStash?: (id: string, qty: number) => void;
   onWithdrawStash?: (id: string, qty: number) => void;
-  onToggleDrip?: (id: string) => void;
+  onToggleDrip?: (id: string, cityId?: string) => void;
+  onSetStashItemRules?: (id: string, rules: StashItemRules, cityId?: string) => void;
+  onSetStashHeatBreaker?: (maxHeatPause: number | undefined, cityId?: string) => void;
   onPeakDump?: (id: string) => void;
   onSetCartelPolicy?: (policy: CartelPricingPolicy) => void;
   onSetCityCartelPolicy?: (cityId: string, policy: CartelPricingPolicy) => void;
@@ -139,6 +145,8 @@ export const MarketTab: React.FC<Props> = React.memo(({
   onDepositStash,
   onWithdrawStash,
   onToggleDrip,
+  onSetStashItemRules,
+  onSetStashHeatBreaker,
   onPeakDump,
   onSetCartelPolicy,
   onSetCityCartelPolicy,
@@ -177,10 +185,49 @@ export const MarketTab: React.FC<Props> = React.memo(({
     }
   };
 
-  // Custom Stash <-> Cargo transfer state
+  // Custom Stash <-> Cargo transfer & Stash 2.0 Smart Orders state
   const [depositQtyMap, setDepositQtyMap] = useState<Record<string, string>>({});
   const [withdrawTargetId, setWithdrawTargetId] = useState<string | null>(null);
   const [withdrawQtyInput, setWithdrawQtyInput] = useState<string>('1');
+  const [rulesTargetKey, setRulesTargetKey] = useState<string | null>(null);
+  const [ruleDripMinInput, setRuleDripMinInput] = useState<string>('');
+  const [ruleAutoDumpInput, setRuleAutoDumpInput] = useState<string>('');
+  const [ruleReserveInput, setRuleReserveInput] = useState<string>('');
+  const [ruleSpoilageGuard, setRuleSpoilageGuard] = useState<boolean>(false);
+
+  const openRulesEditor = (cityIdKey: string, commId: string, st: StashItem) => {
+    const key = `${cityIdKey}:${commId}`;
+    if (rulesTargetKey === key) {
+      setRulesTargetKey(null);
+      return;
+    }
+    setRulesTargetKey(key);
+    setRuleDripMinInput(st.dripMinPrice && st.dripMinPrice > 0 ? String(st.dripMinPrice) : '');
+    setRuleAutoDumpInput(
+      st.autoPeakDumpPrice && st.autoPeakDumpPrice > 0 ? String(st.autoPeakDumpPrice) : ''
+    );
+    setRuleReserveInput(st.reserveQty && st.reserveQty > 0 ? String(st.reserveQty) : '');
+    setRuleSpoilageGuard(Boolean(st.spoilageGuard));
+  };
+
+  const commitRulesEditor = (cityIdKey: string, commId: string) => {
+    if (!onSetStashItemRules) return;
+    const parseOpt = (raw: string) => {
+      const n = Math.floor(Number(raw) || 0);
+      return n > 0 ? n : undefined;
+    };
+    onSetStashItemRules(
+      commId,
+      {
+        dripMinPrice: parseOpt(ruleDripMinInput),
+        autoPeakDumpPrice: parseOpt(ruleAutoDumpInput),
+        reserveQty: parseOpt(ruleReserveInput),
+        spoilageGuard: ruleSpoilageGuard,
+      },
+      cityIdKey
+    );
+    setRulesTargetKey(null);
+  };
 
   // Wholesale post form state
   const [postItem, setPostItem] = useState<string>('weed');
@@ -1571,6 +1618,61 @@ export const MarketTab: React.FC<Props> = React.memo(({
             </div>
           )}
 
+          {/* Stash 2.0 Heat Circuit Breaker */}
+          {localStash && onSetStashHeatBreaker && (
+            <div
+              data-stash-heat-breaker="true"
+              className="bg-zinc-900/75 border border-zinc-800 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5"
+            >
+              <div className="min-w-0">
+                <div className="font-bold text-zinc-100 flex items-center gap-1.5">
+                  <Flame className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                  <span>
+                    {isAr ? 'قاطع الحرارة التلقائي للمخزن' : 'Stash Heat Circuit Breaker'}
+                  </span>
+                  {localStash.maxHeatPause && state.heat >= localStash.maxHeatPause && (
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-rose-600/30 border border-rose-500/50 text-rose-200">
+                      {isAr ? 'مُتوقف الآن' : 'PAUSED'}
+                    </span>
+                  )}
+                </div>
+                <div className="text-[10px] text-zinc-400 mt-0.5">
+                  {isAr
+                    ? 'يوقف التقطير وتفريغ الذروة التلقائي فور وصول حرارتك إلى الحد المختار.'
+                    : 'Auto-pauses Drip & Auto Peak Dump whenever your Heat hits the chosen ceiling.'}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                {[
+                  { label: isAr ? 'إيقاف' : 'Off', val: undefined },
+                  { label: '55%', val: 55 },
+                  { label: '70%', val: 70 },
+                  { label: '85%', val: 85 },
+                ].map((opt) => {
+                  const active =
+                    opt.val === undefined
+                      ? !localStash.maxHeatPause
+                      : localStash.maxHeatPause === opt.val;
+                  return (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      disabled={isCrisis}
+                      onClick={() => onSetStashHeatBreaker(opt.val, state.cityId)}
+                      className={`min-h-[34px] px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition disabled:opacity-35 ${
+                        active
+                          ? 'bg-rose-600/30 border-rose-400 text-rose-100'
+                          : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Stashed Items List */}
           {localStash && (
             <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3.5 md:p-4 space-y-2.5">
@@ -1655,8 +1757,34 @@ export const MarketTab: React.FC<Props> = React.memo(({
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] text-zinc-500 font-mono mt-0.5">
-                              {isAr ? 'متوسط التكلفة:' : 'Avg Cost:'} ${st.avgCost.toLocaleString('en-US')}
+                            <div className="text-[11px] text-zinc-400 font-mono mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                              <span>
+                                {isAr ? 'متوسط التكلفة:' : 'Avg Cost:'} ${st.avgCost.toLocaleString('en-US')}
+                              </span>
+                              <span className="text-emerald-400">
+                                {isAr ? 'الصافي الآن:' : 'Live Net:'}{' '}
+                                ${estimateStashUnitPrice(state, state.cityId, cid, st.purity, myActorId).toLocaleString('en-US')}
+                              </span>
+                              {st.dripMinPrice && st.dripMinPrice > 0 && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-950/60 border border-sky-500/40 text-sky-200">
+                                  {isAr ? `تقطير ≥ $${st.dripMinPrice.toLocaleString('en-US')}` : `Drip ≥ $${st.dripMinPrice.toLocaleString('en-US')}`}
+                                </span>
+                              )}
+                              {st.autoPeakDumpPrice && st.autoPeakDumpPrice > 0 && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-500/40 text-amber-200">
+                                  {isAr ? `تفريغ تلقائي ≥ $${st.autoPeakDumpPrice.toLocaleString('en-US')}` : `Auto Dump ≥ $${st.autoPeakDumpPrice.toLocaleString('en-US')}`}
+                                </span>
+                              )}
+                              {st.reserveQty && st.reserveQty > 0 && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-950/60 border border-purple-500/40 text-purple-200">
+                                  {isAr ? `احتياطي ${st.reserveQty}u` : `Reserve ${st.reserveQty}u`}
+                                </span>
+                              )}
+                              {st.spoilageGuard && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-200">
+                                  {isAr ? 'حماية تلف' : 'Spoilage Guard'}
+                                </span>
+                              )}
                             </div>
                           </div>
 
@@ -1733,6 +1861,24 @@ export const MarketTab: React.FC<Props> = React.memo(({
                               </button>
                             )}
 
+                            {onSetStashItemRules && (
+                              <button
+                                type="button"
+                                data-stash-rules-btn={cid}
+                                disabled={isCrisis}
+                                onClick={() => openRulesEditor(state.cityId, cid, st)}
+                                className={`min-h-[38px] sm:min-h-0 px-2 sm:px-2.5 py-1.5 rounded-lg border font-bold cursor-pointer text-[11px] sm:text-xs truncate disabled:opacity-35 transition ${
+                                  rulesTargetKey === `${state.cityId}:${cid}`
+                                    ? 'bg-fuchsia-600 text-white border-fuchsia-400'
+                                    : st.dripMinPrice || st.autoPeakDumpPrice || st.reserveQty || st.spoilageGuard
+                                    ? 'bg-fuchsia-950/50 text-fuchsia-200 border-fuchsia-500/45 hover:bg-fuchsia-900/50'
+                                    : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border-zinc-700'
+                                }`}
+                              >
+                                {isAr ? 'أوامر السعر' : 'Smart Orders'}
+                              </button>
+                            )}
+
                             {onWithdrawStash && (
                               <button
                                 type="button"
@@ -1749,6 +1895,154 @@ export const MarketTab: React.FC<Props> = React.memo(({
                             )}
                           </div>
                         </div>
+
+                        {/* Expandable Stash 2.0 Smart Orders Panel */}
+                        {rulesTargetKey === `${state.cityId}:${cid}` && onSetStashItemRules && (
+                          <div
+                            data-stash-rules-panel={cid}
+                            className="bg-fuchsia-950/20 border border-fuchsia-500/35 rounded-xl p-3 space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              <span className="font-bold text-fuchsia-200">
+                                {isAr
+                                  ? `أوامر البيع الذكية — ${item.nameAr}`
+                                  : `Smart Price Orders — ${item.nameEn}`}
+                              </span>
+                              <span className="font-mono text-[10px] text-zinc-400">
+                                {isAr ? 'التكلفة' : 'Avg'} ${st.avgCost.toLocaleString('en-US')} •{' '}
+                                {isAr ? 'الصافي الآن' : 'Live Net'}{' '}
+                                <strong className="text-emerald-300">
+                                  ${estimateStashUnitPrice(state, state.cityId, cid, st.purity, myActorId).toLocaleString('en-US')}
+                                </strong>
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <div className="space-y-1">
+                                <label className="block text-[10px] text-sky-300 font-bold">
+                                  {isAr ? 'أدنى سعر للتقطير ($)' : 'Drip Min Price ($)'}
+                                </label>
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  min={0}
+                                  placeholder={isAr ? 'أي سعر' : 'Any price'}
+                                  value={ruleDripMinInput}
+                                  onChange={(e) => setRuleDripMinInput(e.target.value)}
+                                  className="w-full min-h-[38px] md:min-h-[32px] bg-zinc-950 border border-zinc-700 focus:border-sky-400 rounded-lg px-2 py-1 font-mono text-base md:text-xs text-zinc-100"
+                                />
+                                <div className="flex items-center gap-1 font-mono text-[9px]">
+                                  {[
+                                    { label: '+20%', mult: 1.2 },
+                                    { label: '+50%', mult: 1.5 },
+                                    { label: '×2', mult: 2.0 },
+                                  ].map((p) => (
+                                    <button
+                                      key={p.label}
+                                      type="button"
+                                      onClick={() =>
+                                        setRuleDripMinInput(String(Math.max(1, Math.round(st.avgCost * p.mult))))
+                                      }
+                                      className="px-1.5 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-sky-300 cursor-pointer"
+                                    >
+                                      {p.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+
+                              <div className="space-y-1">
+                                <label className="block text-[10px] text-amber-300 font-bold">
+                                  {isAr ? 'سعر تفريغ الذروة التلقائي ($)' : 'Auto Peak Dump Price ($)'}
+                                </label>
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  min={0}
+                                  placeholder={isAr ? 'يدوي فقط' : 'Manual only'}
+                                  value={ruleAutoDumpInput}
+                                  onChange={(e) => setRuleAutoDumpInput(e.target.value)}
+                                  className="w-full min-h-[38px] md:min-h-[32px] bg-zinc-950 border border-zinc-700 focus:border-amber-400 rounded-lg px-2 py-1 font-mono text-base md:text-xs text-zinc-100"
+                                />
+                                <div className="flex items-center gap-1 font-mono text-[9px]">
+                                  {[
+                                    { label: '+50%', mult: 1.5 },
+                                    { label: '×2', mult: 2.0 },
+                                    { label: '×2.5', mult: 2.5 },
+                                  ].map((p) => (
+                                    <button
+                                      key={p.label}
+                                      type="button"
+                                      onClick={() =>
+                                        setRuleAutoDumpInput(String(Math.max(1, Math.round(st.avgCost * p.mult))))
+                                      }
+                                      className="px-1.5 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-amber-300 cursor-pointer"
+                                    >
+                                      {p.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+
+                              <div className="space-y-1">
+                                <label className="block text-[10px] text-purple-300 font-bold">
+                                  {isAr ? 'احتياطي محجوز عن التقطير (وحدة)' : 'Reserve Floor (units)'}
+                                </label>
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  min={0}
+                                  max={st.qty}
+                                  placeholder="0"
+                                  value={ruleReserveInput}
+                                  onChange={(e) => setRuleReserveInput(e.target.value)}
+                                  className="w-full min-h-[38px] md:min-h-[32px] bg-zinc-950 border border-zinc-700 focus:border-purple-400 rounded-lg px-2 py-1 font-mono text-base md:text-xs text-zinc-100"
+                                />
+                                <div className="text-[9px] text-zinc-500">
+                                  {isAr ? 'لا يُباع بالتقطير العادي' : 'Protected from normal Drip'}
+                                </div>
+                              </div>
+                            </div>
+
+                            {AGRICULTURAL_COMMODITIES.has(cid) && (
+                              <label className="flex items-center gap-2 text-[11px] text-emerald-200 cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={ruleSpoilageGuard}
+                                  onChange={(e) => setRuleSpoilageGuard(e.target.checked)}
+                                  className="accent-emerald-500 w-4 h-4"
+                                />
+                                <span>
+                                  {isAr
+                                    ? 'حماية التلف الزراعي: بيع تلقائي فوري إذا انخفض النقاء إلى 0.88× أو أقل'
+                                    : 'Agricultural Spoilage Guard: auto-sell if purity drops to 0.88x or lower'}
+                                </span>
+                              </label>
+                            )}
+
+                            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRuleDripMinInput('');
+                                  setRuleAutoDumpInput('');
+                                  setRuleReserveInput('');
+                                  setRuleSpoilageGuard(false);
+                                }}
+                                className="min-h-[34px] px-3 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-bold cursor-pointer"
+                              >
+                                {isAr ? 'مسح القواعد' : 'Clear'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => commitRulesEditor(state.cityId, cid)}
+                                className="min-h-[34px] px-4 py-1 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-black cursor-pointer"
+                              >
+                                {isAr ? 'حفظ الأوامر' : 'Save Orders'}
+                              </button>
+                            </div>
+                          </div>
+                        )}
 
                         {/* Expandable Custom Withdraw Panel */}
                         {withdrawOpen && onWithdrawStash && (
@@ -1816,6 +2110,167 @@ export const MarketTab: React.FC<Props> = React.memo(({
               )}
             </div>
           )}
+
+          {/* Remote Stash Houses — Control Auto-Drip, Heat Breaker & Smart Price Orders across all cities */}
+          {(() => {
+            const remoteEntries = Object.entries(state.stashHouses || {}).filter(
+              ([rcid, h]) => rcid !== state.cityId && h && Object.keys(h.items || {}).length > 0
+            );
+            if (remoteEntries.length === 0) return null;
+            return (
+              <div
+                data-remote-stash-desk="true"
+                className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3.5 md:p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-bold text-zinc-100">
+                    {isAr ? 'أوامر المخازن البعيدة (عن بُعد)' : 'Remote Stash Orders (Global Pager)'}
+                  </div>
+                  <span className="text-[10px] font-mono text-zinc-400">
+                    {isAr
+                      ? 'تحكم بالتقطير والأسعار عن بُعد • الإيداع والسحب محلي فقط'
+                      : 'Remote Drip & Price Rules • Deposit/Withdraw requires local presence'}
+                  </span>
+                </div>
+                <div className="space-y-2.5">
+                  {remoteEntries.map(([rcid, rHouse]) => {
+                    const rCity = CITY_MAP[rcid];
+                    return (
+                      <div
+                        key={rcid}
+                        className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <span className="font-bold text-amber-300">
+                            {isAr ? rCity?.nameAr || rcid : rCity?.nameEn || rcid} (Lv.{rHouse.level})
+                          </span>
+                          {onSetStashHeatBreaker && (
+                            <div className="flex items-center gap-1 font-mono text-[10px]">
+                              <span className="text-zinc-500">
+                                {isAr ? 'قاطع الحرارة:' : 'Heat Stop:'}
+                              </span>
+                              {[undefined, 60, 75].map((hv) => (
+                                <button
+                                  key={String(hv ?? 'off')}
+                                  type="button"
+                                  disabled={isCrisis}
+                                  onClick={() => onSetStashHeatBreaker(hv, rcid)}
+                                  className={`px-2 py-0.5 rounded border cursor-pointer ${
+                                    (hv === undefined ? !rHouse.maxHeatPause : rHouse.maxHeatPause === hv)
+                                      ? 'bg-rose-600/30 border-rose-400 text-rose-100 font-bold'
+                                      : 'bg-zinc-900 border-zinc-800 text-zinc-400'
+                                  }`}
+                                >
+                                  {hv === undefined ? (isAr ? 'إيقاف' : 'Off') : `${hv}%`}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <div className="space-y-1.5">
+                          {Object.entries(rHouse.items).map(([commId, st]) => {
+                            const rItem = COMMODITY_MAP[commId];
+                            if (!rItem || st.qty <= 0) return null;
+                            const liveNet = estimateStashUnitPrice(state, rcid, commId, st.purity, myActorId);
+                            const rKey = `${rcid}:${commId}`;
+                            return (
+                              <div
+                                key={commId}
+                                className="bg-zinc-900/70 border border-zinc-800/80 rounded-lg p-2 space-y-2"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                  <div className="font-mono text-zinc-200 flex flex-wrap items-center gap-2">
+                                    <span className="font-sans font-bold">
+                                      {isAr ? rItem.nameAr : rItem.nameEn}
+                                    </span>
+                                    <span className="text-sky-300">{st.qty}u</span>
+                                    <span className="text-emerald-400">
+                                      {isAr ? 'صافي' : 'Net'} ${liveNet.toLocaleString('en-US')}
+                                    </span>
+                                    {st.dripMinPrice && st.dripMinPrice > 0 && (
+                                      <span className="text-[10px] text-sky-300">
+                                        Drip≥${st.dripMinPrice.toLocaleString('en-US')}
+                                      </span>
+                                    )}
+                                    {st.autoPeakDumpPrice && st.autoPeakDumpPrice > 0 && (
+                                      <span className="text-[10px] text-amber-300">
+                                        Dump≥${st.autoPeakDumpPrice.toLocaleString('en-US')}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    {onToggleDrip && (
+                                      <button
+                                        type="button"
+                                        disabled={isCrisis}
+                                        onClick={() => onToggleDrip(commId, rcid)}
+                                        className={`px-2 py-1 rounded border text-[10px] font-bold cursor-pointer ${
+                                          st.dripEnabled
+                                            ? 'bg-sky-600 text-white border-sky-400'
+                                            : 'bg-zinc-950 text-zinc-400 border-zinc-700'
+                                        }`}
+                                      >
+                                        {st.dripEnabled
+                                          ? isAr
+                                            ? 'تقطير ON'
+                                            : 'Drip ON'
+                                          : isAr
+                                          ? 'تقطير OFF'
+                                          : 'Drip OFF'}
+                                      </button>
+                                    )}
+                                    {onSetStashItemRules && (
+                                      <button
+                                        type="button"
+                                        disabled={isCrisis}
+                                        onClick={() => openRulesEditor(rcid, commId, st)}
+                                        className="px-2 py-1 rounded border bg-fuchsia-950/50 border-fuchsia-500/40 text-fuchsia-200 text-[10px] font-bold cursor-pointer"
+                                      >
+                                        {isAr ? 'تعديل الأوامر' : 'Edit Orders'}
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                                {rulesTargetKey === rKey && onSetStashItemRules && (
+                                  <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-zinc-800">
+                                    <input
+                                      type="number"
+                                      inputMode="numeric"
+                                      min={0}
+                                      placeholder={isAr ? 'أدنى تقطير $' : 'Drip Min $'}
+                                      value={ruleDripMinInput}
+                                      onChange={(e) => setRuleDripMinInput(e.target.value)}
+                                      className="bg-zinc-950 border border-zinc-700 rounded px-2 py-1 font-mono text-xs text-zinc-100"
+                                    />
+                                    <input
+                                      type="number"
+                                      inputMode="numeric"
+                                      min={0}
+                                      placeholder={isAr ? 'تفريغ تلقائي $' : 'Auto Dump $'}
+                                      value={ruleAutoDumpInput}
+                                      onChange={(e) => setRuleAutoDumpInput(e.target.value)}
+                                      className="bg-zinc-950 border border-zinc-700 rounded px-2 py-1 font-mono text-xs text-zinc-100"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => commitRulesEditor(rcid, commId)}
+                                      className="bg-fuchsia-600 hover:bg-fuchsia-500 text-white rounded px-2 py-1 font-bold text-xs cursor-pointer"
+                                    >
+                                      {isAr ? 'حفظ' : 'Save'}
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 

@@ -59,6 +59,8 @@ import {
   sabotageRivalSupply,
   sellPrecursors,
   setCartelPolicy,
+  setStashHeatBreaker,
+  setStashItemRules,
   toggleStashDrip,
   withdrawStashToCargo,
 } from '../src/engine/economy';
@@ -340,7 +342,50 @@ function handleMarketAndStashAction(ctx: ActionContext, type: string, p: Unknown
     case 'stash_toggle_drip': {
       const id = cleanStr(p.id, 32);
       if (!id) return true;
-      slot.state = toggleStashDrip(slot.state, id);
+      const cityId = cleanStr(p.cityId, 32) || undefined;
+      slot.state = toggleStashDrip(slot.state, id, cityId);
+      return true;
+    }
+    case 'stash_set_item_rules': {
+      const id = cleanStr(p.id, 32);
+      if (!id) return true;
+      const cityId = cleanStr(p.cityId, 32) || undefined;
+      const rawRules: UnknownRecord =
+        p.rules && typeof p.rules === 'object' && !Array.isArray(p.rules)
+          ? (p.rules as UnknownRecord)
+          : {};
+      const dripMinPrice =
+        typeof rawRules.dripMinPrice === 'number' && Number.isFinite(rawRules.dripMinPrice)
+          ? rawRules.dripMinPrice
+          : undefined;
+      const autoPeakDumpPrice =
+        typeof rawRules.autoPeakDumpPrice === 'number' && Number.isFinite(rawRules.autoPeakDumpPrice)
+          ? rawRules.autoPeakDumpPrice
+          : undefined;
+      const reserveQty =
+        typeof rawRules.reserveQty === 'number' && Number.isFinite(rawRules.reserveQty)
+          ? rawRules.reserveQty
+          : undefined;
+      slot.state = setStashItemRules(
+        slot.state,
+        id,
+        {
+          dripMinPrice,
+          autoPeakDumpPrice,
+          reserveQty,
+          spoilageGuard: Boolean(rawRules.spoilageGuard),
+        },
+        cityId
+      );
+      return true;
+    }
+    case 'stash_set_heat_breaker': {
+      const cityId = cleanStr(p.cityId, 32) || undefined;
+      const maxHeatPause =
+        typeof p.maxHeatPause === 'number' && Number.isFinite(p.maxHeatPause) && p.maxHeatPause > 0
+          ? p.maxHeatPause
+          : undefined;
+      slot.state = setStashHeatBreaker(slot.state, maxHeatPause, cityId);
       return true;
     }
     case 'stash_peak_dump': {

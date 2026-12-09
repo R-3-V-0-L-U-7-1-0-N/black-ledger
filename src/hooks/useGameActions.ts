@@ -54,6 +54,8 @@ import {
   sabotageRivalSupply,
   sellPrecursors,
   setCartelPolicy,
+  setStashHeatBreaker,
+  setStashItemRules,
   toggleStashDrip,
   withdrawStashToCargo,
 } from '../engine/economy';
@@ -107,6 +109,7 @@ import {
   LawAgencyId,
   LawPerkId,
   ProductionMethod,
+  StashItemRules,
   WholesalePriceTier,
 } from '../engine/types';
 import {
@@ -326,10 +329,29 @@ export function useGameActions({
         if (isOnline) emitMp('stash_withdraw', { id, qty });
         else setLocalState((s) => withdrawStashToCargo(s, id, qty));
       },
-      onToggleDrip: (id: string) => {
+      onToggleDrip: (id: string, cityId?: string) => {
         SFX.pager();
-        if (isOnline) emitMp('stash_toggle_drip', { id });
-        else setLocalState((s) => toggleStashDrip(s, id));
+        if (isOnline) emitMp('stash_toggle_drip', { id, ...(cityId ? { cityId } : {}) });
+        else setLocalState((s) => toggleStashDrip(s, id, cityId));
+      },
+      onSetStashItemRules: (id: string, rules: StashItemRules, cityId?: string) => {
+        SFX.pager();
+        if (isOnline) {
+          emitMp('stash_set_item_rules', { id, rules, ...(cityId ? { cityId } : {}) });
+        } else {
+          setLocalState((s) => setStashItemRules(s, id, rules, cityId));
+        }
+      },
+      onSetStashHeatBreaker: (maxHeatPause: number | undefined, cityId?: string) => {
+        SFX.pager();
+        if (isOnline) {
+          emitMp('stash_set_heat_breaker', {
+            maxHeatPause: maxHeatPause ?? 0,
+            ...(cityId ? { cityId } : {}),
+          });
+        } else {
+          setLocalState((s) => setStashHeatBreaker(s, maxHeatPause, cityId));
+        }
       },
       onPeakDump: (id: string) => {
         SFX.cash();

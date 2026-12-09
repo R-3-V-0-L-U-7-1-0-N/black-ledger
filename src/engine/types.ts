@@ -319,7 +319,18 @@ export interface PhysicalSupplyProfile {
 
 export type WholesalePriceTier = 'undercut' | 'market' | 'premium';
 
-export interface StashItem {
+export interface StashItemRules {
+  /** Minimum net unit sell price required before Auto-Drip sells (undefined/0 = sell at any price) */
+  dripMinPrice?: number;
+  /** Target net unit sell price that triggers automated Peak Dump liquidation (undefined/0 = manual only) */
+  autoPeakDumpPrice?: number;
+  /** Units protected from regular Auto-Drip (Auto Peak Dump / manual Peak Dump / Withdraw can still use them) */
+  reserveQty?: number;
+  /** Agricultural safety net: ignore dripMinPrice/reserveQty and auto-sell if purity drops to <= 0.88x */
+  spoilageGuard?: boolean;
+}
+
+export interface StashItem extends StashItemRules {
   qty: number;
   avgCost: number;
   purity: number;
@@ -332,6 +343,8 @@ export interface CityStashHouse {
   capacity: number; // weight units (350 -> 750 -> 1400)
   dailyUpkeep: number;
   items: Record<string, StashItem>;
+  /** Heat Circuit Breaker: pause all automated Drip & Auto Peak Dump in this stash when player Heat >= this % */
+  maxHeatPause?: number;
   ownerId?: string; // Actor-agnostic owner ('player', AI rival id, or online playerId)
 }
 

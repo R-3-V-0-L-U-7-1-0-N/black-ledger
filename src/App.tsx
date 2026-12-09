@@ -973,6 +973,8 @@ export default function App() {
               onDepositStash={marketActions.onDepositStash}
               onWithdrawStash={marketActions.onWithdrawStash}
               onToggleDrip={marketActions.onToggleDrip}
+              onSetStashItemRules={marketActions.onSetStashItemRules}
+              onSetStashHeatBreaker={marketActions.onSetStashHeatBreaker}
               onPeakDump={marketActions.onPeakDump}
               onSetCartelPolicy={marketActions.onSetCartelPolicy}
               onSetCityCartelPolicy={marketActions.onSetCityCartelPolicy}

@@ -11,6 +11,8 @@ import {
   GameState,
   PagerMessage,
   ProductionPhysicsKind,
+  StashItem,
+  StashItemRules,
   WholesaleListing,
   WholesalePriceTier,
 } from './types';
@@ -85,6 +87,30 @@ export const WHOLESALE_TIER_MULT: Record<WholesalePriceTier, number> = {
 };
 
 export const VALID_CARTEL_POLICIES = new Set<string>(['undercut', 'balanced', 'squeeze']);
+
+/** Stash 2.0 Smart Order Desk bounds & Spoilage Guard thresholds (single source of truth). */
+export const STASH_ORDER_CONSTANTS = {
+  maxTargetPrice: 10_000_000,
+  maxReserveQty: 50_000,
+  minHeatCircuitBreaker: 30,
+  maxHeatCircuitBreaker: 95,
+  spoilageGuardPurityThreshold: 0.88,
+  autoDumpHeatMin: 1.0,
+  autoDumpHeatMax: 22.0,
+} as const;
+
+/** Preserves configured Stash 2.0 rules whenever new stock merges into an existing stash slot. */
+export function preserveStashItemRules(prev?: StashItem): StashItemRules {
+  if (!prev) return {};
+  return {
+    ...(prev.dripMinPrice && prev.dripMinPrice > 0 ? { dripMinPrice: prev.dripMinPrice } : {}),
+    ...(prev.autoPeakDumpPrice && prev.autoPeakDumpPrice > 0
+      ? { autoPeakDumpPrice: prev.autoPeakDumpPrice }
+      : {}),
+    ...(prev.reserveQty && prev.reserveQty > 0 ? { reserveQty: prev.reserveQty } : {}),
+    ...(prev.spoilageGuard ? { spoilageGuard: true } : {}),
+  };
+}
 
 /** Named constants for stash houses, precursors, wholesale board, sabotage & living economy tick. */
 export const ECONOMY_CONSTANTS = {

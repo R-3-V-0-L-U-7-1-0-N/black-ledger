@@ -189,20 +189,45 @@ function sanitizeStashHousesMap(raw: unknown): NonNullable<GameState['stashHouse
         if (!COMMODITY_MAP[cid] || !isPlainRecord(st)) continue;
         const qty = Math.floor(safeNum(st.qty, 0));
         if (qty <= 0) continue;
+        const dripMinPrice =
+          typeof st.dripMinPrice === 'number' && Number.isFinite(st.dripMinPrice) && st.dripMinPrice >= 1
+            ? Math.min(10_000_000, Math.round(st.dripMinPrice))
+            : undefined;
+        const autoPeakDumpPrice =
+          typeof st.autoPeakDumpPrice === 'number' &&
+          Number.isFinite(st.autoPeakDumpPrice) &&
+          st.autoPeakDumpPrice >= 1
+            ? Math.min(10_000_000, Math.round(st.autoPeakDumpPrice))
+            : undefined;
+        const reserveQty =
+          typeof st.reserveQty === 'number' && Number.isFinite(st.reserveQty) && st.reserveQty >= 1
+            ? Math.min(50_000, Math.floor(st.reserveQty))
+            : undefined;
         items[cid] = {
           qty,
           avgCost: Math.max(1, Math.round(safeNum(st.avgCost, COMMODITY_MAP[cid].basePrice))),
           purity: clamp(safeNum(st.purity, 1), 0.5, 2.0),
           dripEnabled: Boolean(st.dripEnabled),
+          ...(dripMinPrice !== undefined ? { dripMinPrice } : {}),
+          ...(autoPeakDumpPrice !== undefined ? { autoPeakDumpPrice } : {}),
+          ...(reserveQty !== undefined ? { reserveQty } : {}),
+          ...(st.spoilageGuard ? { spoilageGuard: true } : {}),
         };
       }
     }
+    const maxHeatPause =
+      typeof house.maxHeatPause === 'number' &&
+      Number.isFinite(house.maxHeatPause) &&
+      house.maxHeatPause > 0
+        ? Math.round(clamp(house.maxHeatPause, 30, 95))
+        : undefined;
     out[shCity] = {
       cityId: shCity,
       level,
       capacity: Math.max(100, Math.round(safeNum(house.capacity, 350))),
       dailyUpkeep: Math.max(0, Math.round(safeNum(house.dailyUpkeep, 160))),
       items,
+      ...(maxHeatPause !== undefined ? { maxHeatPause } : {}),
       ownerId:
         typeof house.ownerId === 'string' && house.ownerId.trim()
           ? house.ownerId.slice(0, 80)
