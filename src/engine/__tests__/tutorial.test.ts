@@ -21,7 +21,8 @@ import { depositOffshore } from '../bank';
 import { takeBankCreditLoan } from '../bankingOverhaul';
 import { activateGoDark } from '../heatOps';
 import { resolveRaidChoice } from '../combat';
-import { openOrUpgradeStashHouse, postWholesaleListing, setStashItemRules } from '../economy';
+import { postGlobalBulkListing } from '../bulkMarket';
+import { openOrUpgradeStashHouse, setStashItemRules } from '../economy';
 import { buildAsset } from '../assets';
 import { issueExpandedCouncilDecree, lobbyRival } from '../council';
 import { voteOnMembershipPetition } from '../syndicates';
@@ -150,7 +151,17 @@ describe('Interactive Tutorial Mode (Beginner -> Master) Integrity Suite', () =>
     expect(mas.steps[1].isCompleted!(wired, s4, { activeTab: 'bank', openModal: null })).toBe(true);
     s4 = wired;
 
-    const listed = postWholesaleListing(s4, 'cocaine', 5, 'market', false, 'player');
+    const listed = postGlobalBulkListing(
+      s4,
+      'cocaine',
+      25,
+      'market',
+      false,
+      'player',
+      'أنت (كارتيل)',
+      'You (Cartel)',
+      { side: 'sell', customUnitPrice: 2_800 }
+    );
     expect(mas.steps[2].isCompleted!(listed, s4, { activeTab: 'market', openModal: null })).toBe(true);
     s4 = listed;
 

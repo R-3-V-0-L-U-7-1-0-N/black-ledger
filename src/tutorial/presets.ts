@@ -137,8 +137,23 @@ export function createMasterPreset(): GameState {
     frontLevel: 3,
     cargoLevel: 3,
     gang,
+    reputation: {
+      ...base.reputation!,
+      rank: 5,
+      rp: 1_500,
+    },
+    stashHouses: {
+      zurich: {
+        cityId: 'zurich',
+        level: 1,
+        capacity: 350,
+        dailyUpkeep: 160,
+        items: {},
+        ownerId: 'player',
+      },
+    },
     inventory: {
-      cocaine: { qty: 20, avgCost: 1200, purity: 1.2 },
+      cocaine: { qty: 30, avgCost: 1200, purity: 1.2 },
     },
     bank: {
       ...base.bank,

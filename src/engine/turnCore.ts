@@ -331,8 +331,15 @@ export function isBankrupt(state: GameState, actorId: string = 'player'): boolea
 
   const arsenalLiquidationValue = getArsenalLiquidationValue(state, normGang);
 
-  // 5. Active wholesale listings owned by player
+  // 5. Active wholesale or Cartel Bulk listings (Sell cargo or Buy escrow) owned by player
   if ((state.wholesaleListings || []).some((l) => l.sellerId === actorId && safeNonNeg(l.qty) > 0)) {
+    return false;
+  }
+  if (
+    (state.bulkMarket?.globalListings || []).some(
+      (gl) => gl.isHuman && gl.sellerId === actorId && safeNonNeg(gl.qty) > 0
+    )
+  ) {
     return false;
   }
 

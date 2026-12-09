@@ -104,6 +104,7 @@ import {
   ExpandedDecreePayload,
   FacilityRaidMode,
   GameState,
+  GlobalBulkOrderSide,
   GodfatherDecree,
   InputContractType,
   LawAgencyId,
@@ -416,14 +417,29 @@ export function useGameActions({
         commodityId: string,
         qty: number,
         tier: WholesalePriceTier,
-        useEscort: boolean
+        useEscort: boolean,
+        opts?: { side?: GlobalBulkOrderSide; customUnitPrice?: number }
       ) => {
         SFX.cash();
-        if (isOnline) emitMp('bulk_post_global', { commodityId, qty, tier, useEscort });
-        else
+        const side = opts?.side ?? 'sell';
+        const customUnitPrice = opts?.customUnitPrice;
+        if (isOnline) {
+          emitMp('bulk_post_global', { commodityId, qty, tier, useEscort, side, customUnitPrice });
+        } else {
           applyLocalWithBankruptcy((s) =>
-            postGlobalBulkListing(s, commodityId, qty, tier, useEscort, 'player')
+            postGlobalBulkListing(
+              s,
+              commodityId,
+              qty,
+              tier,
+              useEscort,
+              'player',
+              'أنت (كارتيل)',
+              'You (Cartel)',
+              { side, customUnitPrice }
+            )
           );
+        }
       },
       onCancelGlobalBulk: (listingId: string) => {
         SFX.pager();
@@ -433,6 +449,10 @@ export function useGameActions({
       onBuyGlobalBulk: (listingId: string) => {
         SFX.cash();
         if (isOnline) emitMp('bulk_buy_global', { listingId });
+      },
+      onFillGlobalBulkBuy: (listingId: string) => {
+        SFX.cash();
+        if (isOnline) emitMp('bulk_fill_buy_order', { listingId });
       },
     }),
     [applyLocalWithBankruptcy, emitMp, isOnline, setLocalState]

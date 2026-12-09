@@ -597,17 +597,19 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         mode: 'action',
         target: 'market-subtab-wholesale',
         requiredTab: 'market',
-        titleAr: '3. اطرح شحنة في بورصة الجملة (Wholesale Board)',
-        titleEn: '3. Post a Lot on the Wholesale Board',
+        titleAr: '3. بورصة الكارتيل الموحّدة: أوامر البيع والشراء (Cartel Bulk 2.0)',
+        titleEn: '3. Cartel Bulk 2.0: Open-Price Sell & Buy Orders',
         bodyAr:
-          'انتقل إلى تبويب «السوق» ← «الجملة (Wholesale)». هنا تشتري وتبيع شحنات كبيرة عالية النقاء مع السماسرة أو اللاعبين الأونلاين دون إغراق الشارع فجأة. اطرح جزءًا من كوكايينك (نقاء 1.2×) الآن!',
+          'انتقل إلى تبويب «السوق» ← «حاويات الكارتيل (Cartel Bulk)» (تفتح من Rank 3+ بحد أدنى 25 وحدة). يمكنك الآن طرح عرض بيع أو عرض شراء بسعرك الحر بالدولار ($) مع صفر ضريبة وسطاء وإمكانية إلغاء الصفقة واسترداد الضمان بالكامل! اطرح أمر بيع أو شراء (25+ وحدة) الآن.',
         bodyEn:
-          'Go to Market → Wholesale sub-tab. Here you trade high-purity bulk lots with brokers and online players without crashing street prices. Post part of your 1.2× Cocaine now!',
-        actionPromptAr: 'اطرح شحنة جملة واحدة في بورصة الجملة.',
-        actionPromptEn: 'Post a Wholesale Lot on the Wholesale Board.',
+          'Open Market → Cartel Bulk (unlocks at Rank 3+, min 25u). Post either a Sell Order or Escrow-backed Buy Order at your own custom dollar price ($) with 0% broker tax and instant Cancel! Post one 25+ unit Sell or Buy order now.',
+        actionPromptAr: 'اطرح عرض بيع أو عرض شراء (25+ وحدة) في بورصة حاويات الكارتيل.',
+        actionPromptEn: 'Post a 25+ unit Sell or Buy Order on the Cartel Bulk Exchange.',
         isCompleted: (state, baseline) =>
+          (state.bulkMarket?.globalListings || []).filter((l) => l.isHuman).length >
+            (baseline.bulkMarket?.globalListings || []).filter((l) => l.isHuman).length ||
           (state.wholesaleListings || []).filter((l) => l.isHuman).length >
-          (baseline.wholesaleListings || []).filter((l) => l.isHuman).length,
+            (baseline.wholesaleListings || []).filter((l) => l.isHuman).length,
       },
       {
         id: 'mas-4-open-council',

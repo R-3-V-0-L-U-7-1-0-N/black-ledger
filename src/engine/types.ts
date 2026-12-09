@@ -915,6 +915,8 @@ export interface BulkTender {
   sponsorNameEn: string;
 }
 
+export type GlobalBulkOrderSide = 'sell' | 'buy';
+
 export interface GlobalBulkListing {
   id: string;
   originCityId: string;
@@ -923,9 +925,15 @@ export interface GlobalBulkListing {
   sellerNameAr: string;
   sellerNameEn: string;
   isHuman: boolean;
+  /** Cartel Bulk 2.0: 'sell' (default for legacy saves) or 'buy' (Escrow-backed Buy Order) */
+  side?: GlobalBulkOrderSide;
   qty: number;
   unitPrice: number;
   origAvgCost?: number;
+  /** Locked escrow cash for Buy Orders (refunded 100% upon Cancel or Expiry) */
+  escrowCash?: number;
+  /** True when posted with explicit custom dollar pricing */
+  customPrice?: boolean;
   priceTier: WholesalePriceTier;
   purity: number;
   useEscort: boolean;

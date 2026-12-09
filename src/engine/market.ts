@@ -250,6 +250,24 @@ function computeListingsEquity(state: GameState, actorId: string): number {
       total += Math.round(safeNonNeg(l.qty) * safeNonNeg(l.unitPrice));
     }
   }
+  for (const gl of state.bulkMarket?.globalListings || []) {
+    if (
+      gl.isHuman &&
+      (gl.sellerId === actorId || (actorId === 'player' && gl.sellerId === 'self')) &&
+      safeNonNeg(gl.qty) > 0
+    ) {
+      if (gl.side === 'buy') {
+        total += Math.round(safeNonNeg(gl.escrowCash, gl.qty * gl.unitPrice));
+      } else {
+        const refP =
+          gl.originCityId === state.cityId
+            ? safeNonNeg(state.prices?.[gl.commodityId]?.price ?? COMMODITY_MAP[gl.commodityId]?.basePrice)
+            : safeNonNeg(COMMODITY_MAP[gl.commodityId]?.basePrice);
+        const pur = safeNonNeg(gl.purity, 1) || 1;
+        total += Math.round(safeNonNeg(gl.qty) * refP * pur);
+      }
+    }
+  }
   return total;
 }
 

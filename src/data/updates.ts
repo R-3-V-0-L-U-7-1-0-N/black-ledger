@@ -20,10 +20,44 @@ export interface GameUpdateRelease {
 
 export const GAME_UPDATES: readonly GameUpdateRelease[] = [
   {
-    version: 'v2.3.0',
+    version: 'v2.4.0',
     date: '2026-12-09',
     badgeAr: 'أحدث إصدار',
     badgeEn: 'LATEST',
+    titleAr: 'بورصة الكارتيل الموحّدة (Cartel Bulk 2.0): عروض البيع والشراء والتسعير الحر',
+    titleEn: 'Unified Cartel Bulk 2.0: Sell & Buy Order Book with Open Dollar Pricing',
+    summaryAr:
+      'دمج بورصة الجملة وحاويات الكارتيل في دفتر أوامر واحد نظيف يفتح من Rank 3+، مع إمكانية طرح عروض شراء بضمان مسترد 100%، تسعير مفتوح بالدولار ($)، وإلغاء فوري من واجهة الصفقات.',
+    summaryEn:
+      'Unifies Local Wholesale and Cartel Bulk into a single Rank 3+ Order Book supporting both Sell Orders and Escrow-backed Buy Orders, open custom dollar ($) pricing, continuous AI demand elasticity, and instant Cancel controls.',
+    highlights: [
+      {
+        kind: 'feature',
+        ar: 'عروض الشراء المضمونة (Cartel Buy Orders): اطرح عرض شراء لأي سلعة (25+ وحدة) بالسعر الذي تحدده، فيُحجز الضمان (Escrow) ليبيع لك مورّدو الـ AI أو اللاعبون الأونلاين مباشرةً، ويُسترد الضمان 100% عند الإلغاء أو انتهاء المدة.',
+        en: 'Escrow-Backed Buy Orders: Post a 25+ unit Buy Order for any commodity at your target dollar price so AI suppliers or online players can sell straight into your order — with 100% Escrow refund on Cancel or expiry.',
+      },
+      {
+        kind: 'feature',
+        ar: 'تسعير مفتوح بالدولار ($) بدل شرائح Undercut: أزيلت شرائح (-10%/0%/+10%) بالكامل لصالح خانة سعر حر بالدولار مع أزرار مساعدة بسعر السوق ومعاينة فورية لاحتمال تنفيذ الـ AI يوميًا (Fill %/d).',
+        en: 'Open Custom Dollar ($) Pricing: Replaced rigid Undercut/Market/Premium tiers with a free dollar price input, market-anchor quick buttons, and a live daily AI Fill Chance (%) preview.',
+      },
+      {
+        kind: 'feature',
+        ar: 'إلغاء فوري آمن من واجهة الصفقات (Cancel): زر إلغاء مباشر على كل عرض بيع أو شراء — يعيد البضاعة للمخزن أو الشنطة في البيع، ويعيد 100% من الضمان المحجوز في الشراء.',
+        en: 'Instant Order Cancellation: Cancel any active Sell or Buy order directly from the Order Book — returning cargo to Stash/Pocket for Sell orders and refunding 100% Escrow for Buy orders.',
+      },
+      {
+        kind: 'improvement',
+        ar: 'تنظيف واجهة السوق وحماية صافي الثروة والإفلاس: إزالة تبويب Local Wholesale المكرر، وحماية الصفقات والضمانات النشطة من الإفلاس الكاذب على Legendary، وتحديث الكوديكس والأكاديمية التفاعلية بالكامل.',
+        en: 'Streamlined Market UI & Integrity Hardening: Removed duplicate Local Wholesale UI, protected active orders/escrow from false Legendary bankruptcy, prevented custom-price Net Worth inflation, and synced Codex & Academy.',
+      },
+    ],
+  },
+  {
+    version: 'v2.3.0',
+    date: '2026-12-09',
+    badgeAr: 'تحديث 2.3',
+    badgeEn: 'UPDATE 2.3',
     titleAr: 'شبكة الجواسيس الحية (Mole Network 2.0) وشفافية الضربة القاضية للمقر',
     titleEn: 'Living Mole Network 2.0 & Stronghold Strike Combat Telemetry',
     summaryAr:

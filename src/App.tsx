@@ -990,14 +990,12 @@ export default function App() {
               onPeakDump={marketActions.onPeakDump}
               onBuyPrecursors={marketActions.onBuyPrecursors}
               onSellPrecursors={marketActions.onSellPrecursors}
-              onPostWholesale={marketActions.onPostWholesale}
-              onBuyWholesale={marketActions.onBuyWholesale}
-              onCancelWholesale={marketActions.onCancelWholesale}
               onExecuteBulkTender={marketActions.onExecuteBulkTender}
               onRefreshBulkTenders={marketActions.onRefreshBulkTenders}
               onPostGlobalBulk={marketActions.onPostGlobalBulk}
               onCancelGlobalBulk={marketActions.onCancelGlobalBulk}
               onBuyGlobalBulk={isOnline ? marketActions.onBuyGlobalBulk : undefined}
+              onFillGlobalBulkBuy={isOnline ? marketActions.onFillGlobalBulkBuy : undefined}
               navIntent={navIntent?.tab === 'market' ? navIntent : undefined}
               onOpenHeat={openHeatModal}
             />

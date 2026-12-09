@@ -32,11 +32,14 @@ import {
   takeBankCreditLoan,
 } from '../src/engine/bankingOverhaul';
 import {
+  BULK_MARKET_CONFIG,
   buyGlobalBulkListing,
   cancelGlobalBulkListing,
   executeBulkTender,
+  fillGlobalBulkBuyOrder,
   manualRefreshBulkTenders,
   postGlobalBulkListing,
+  settleGlobalBulkBuyOrderForBuyer,
   settleGlobalBulkSaleForSeller,
 } from '../src/engine/bulkMarket';
 import { resolveRaidChoice, resolveTrialChoice } from '../src/engine/combat';
@@ -161,6 +164,7 @@ import {
   parseAutoVoteMode,
   parseBlackmailMode,
   parseBondKind,
+  parseBulkOrderSide,
   parseCartelPolicy,
   parseCityId,
   parseCombatRankId,
@@ -451,8 +455,13 @@ function handleMarketAndStashAction(ctx: ActionContext, type: string, p: Unknown
     case 'bulk_post_global': {
       const commodityId = cleanStr(p.commodityId, 32);
       const qty = posInt(p.qty, ac.maxTradeQty);
-      const tier = parseWholesaleTier(p.tier);
-      if (!commodityId || !qty || !tier) return true;
+      const tier = parseWholesaleTier(p.tier) ?? 'market';
+      const side = parseBulkOrderSide(p.side);
+      const customUnitPrice =
+        p.customUnitPrice !== undefined
+          ? posInt(p.customUnitPrice, BULK_MARKET_CONFIG.maxTenderUnitPrice) ?? undefined
+          : undefined;
+      if (!commodityId || !qty) return true;
       if (slot.state.bulkMarket) {
         slot.state.bulkMarket = {
           ...slot.state.bulkMarket,
@@ -467,7 +476,8 @@ function handleMarketAndStashAction(ctx: ActionContext, type: string, p: Unknown
         Boolean(p.useEscort),
         slot.playerId,
         slot.name,
-        slot.name
+        slot.name,
+        { side, customUnitPrice }
       );
       room.sharedGlobalBulkListings = slot.state.bulkMarket?.globalListings || [];
       syncSharedEconomyToPlayers(room);
@@ -492,7 +502,7 @@ function handleMarketAndStashAction(ctx: ActionContext, type: string, p: Unknown
       if (!listingId) return true;
       const allGlobal = room.sharedGlobalBulkListings || [];
       const target = allGlobal.find((l) => l.id === listingId);
-      if (!target || target.sellerId === slot.playerId) return true;
+      if (!target || target.side === 'buy' || target.sellerId === slot.playerId) return true;
       const buyRes = buyGlobalBulkListing(slot.state, target, slot.playerId);
       if (!buyRes.bought) return true;
       slot.state = buyRes.nextBuyerState;
@@ -502,6 +512,30 @@ function handleMarketAndStashAction(ctx: ActionContext, type: string, p: Unknown
           sellerSlot.state,
           target,
           sellerSlot.playerId
+        ).nextState;
+      }
+      room.sharedGlobalBulkListings = allGlobal.filter((l) => l.id !== listingId);
+      syncSharedEconomyToPlayers(room);
+      return true;
+    }
+    case 'bulk_fill_buy_order': {
+      const listingId = cleanStr(p.listingId, 80);
+      if (!listingId) return true;
+      const allGlobal = room.sharedGlobalBulkListings || [];
+      const target = allGlobal.find((l) => l.id === listingId);
+      if (!target || target.side !== 'buy' || target.sellerId === slot.playerId) return true;
+      const fillRes = fillGlobalBulkBuyOrder(slot.state, target, slot.playerId);
+      if (!fillRes.filled) return true;
+      slot.state = fillRes.nextSellerState;
+      const buyerSlot = room.players[target.sellerId];
+      if (buyerSlot && !buyerSlot.state.gameOver) {
+        buyerSlot.state = settleGlobalBulkBuyOrderForBuyer(
+          buyerSlot.state,
+          target,
+          buyerSlot.playerId,
+          fillRes.avgPurity,
+          slot.name,
+          slot.name
         ).nextState;
       }
       room.sharedGlobalBulkListings = allGlobal.filter((l) => l.id !== listingId);

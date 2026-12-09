@@ -13,6 +13,7 @@ import {
   ExpandedCouncilDecreeKind,
   FacilityRaidMode,
   GameMode,
+  GlobalBulkOrderSide,
   GodfatherDecree,
   InputContractType,
   LawAgencyId,
@@ -81,6 +82,7 @@ const VICTORY_GOALS = new Set<string>([
   'custom',
 ]);
 const WHOLESALE_TIERS = new Set<string>(['undercut', 'market', 'premium']);
+const BULK_ORDER_SIDES = new Set<string>(['sell', 'buy']);
 const CARTEL_POLICIES = new Set<string>(['undercut', 'balanced', 'squeeze']);
 const GODFATHER_DECREES = new Set<string>(['market_tax', 'fbi_tipoff', 'bribe_precinct', 'martial_law']);
 const EXPANDED_DECREES = new Set<string>([
@@ -172,6 +174,11 @@ export function parseInputContract(val: unknown): InputContractType | null {
 export function parseWholesaleTier(val: unknown): WholesalePriceTier | null {
   const s = cleanStr(val, 16);
   return WHOLESALE_TIERS.has(s) ? (s as WholesalePriceTier) : null;
+}
+
+export function parseBulkOrderSide(val: unknown): GlobalBulkOrderSide {
+  const s = cleanStr(val, 16);
+  return BULK_ORDER_SIDES.has(s) ? (s as GlobalBulkOrderSide) : 'sell';
 }
 
 export function parseCartelPolicy(val: unknown): CartelPricingPolicy | null {

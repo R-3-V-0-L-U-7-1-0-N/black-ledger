@@ -20,6 +20,7 @@ import { CITY_MAP } from '../data/cities';
 import {
   CommodityCategory,
   GameState,
+  GlobalBulkOrderSide,
   Lang,
   StashItem,
   StashItemRules,
@@ -38,6 +39,8 @@ import {
   BULK_MARKET_CONFIG,
   GLOBAL_BULK_CONFIG,
   estimateConvoyEscortFp,
+  estimateGlobalBulkFillChance,
+  getBulkPriceBounds,
   getBulkTenderPreview,
   getGlobalBulkPostPreview,
   getLocalBulkAvailableQty,
@@ -83,24 +86,18 @@ interface Props {
   onPeakDump?: (id: string) => void;
   onBuyPrecursors?: (drums: number) => void;
   onSellPrecursors?: (drums: number) => void;
-  onPostWholesale?: (
-    id: string,
-    qty: number,
-    tier: WholesalePriceTier,
-    fromStash: boolean
-  ) => void;
-  onBuyWholesale?: (listingId: string) => void;
-  onCancelWholesale?: (listingId: string) => void;
   onExecuteBulkTender?: (tenderId: string, useEscort: boolean) => void;
   onRefreshBulkTenders?: () => void;
   onPostGlobalBulk?: (
     commodityId: string,
     qty: number,
     tier: WholesalePriceTier,
-    useEscort: boolean
+    useEscort: boolean,
+    opts?: { side?: GlobalBulkOrderSide; customUnitPrice?: number }
   ) => void;
   onCancelGlobalBulk?: (listingId: string) => void;
   onBuyGlobalBulk?: (listingId: string) => void;
+  onFillGlobalBulkBuy?: (listingId: string) => void;
   navIntent?: { seq: number; subView?: string; focusEntityId?: string };
   onOpenHeat?: () => void;
 }
@@ -146,14 +143,12 @@ export const MarketTab: React.FC<Props> = React.memo(({
   onPeakDump,
   onBuyPrecursors,
   onSellPrecursors,
-  onPostWholesale,
-  onBuyWholesale,
-  onCancelWholesale,
   onExecuteBulkTender,
   onRefreshBulkTenders,
   onPostGlobalBulk,
   onCancelGlobalBulk,
   onBuyGlobalBulk,
+  onFillGlobalBulkBuy,
   navIntent,
   onOpenHeat,
 }) => {
@@ -223,27 +218,19 @@ export const MarketTab: React.FC<Props> = React.memo(({
     setRulesTargetKey(null);
   };
 
-  // Wholesale post form state
-  const [postItem, setPostItem] = useState<string>('weed');
-  const [postQty, setPostQty] = useState<number>(10);
-  const [postTier, setPostTier] = useState<WholesalePriceTier>('market');
-  const [postFromStash, setPostFromStash] = useState<boolean>(false);
-  const [exchangeScope, setExchangeScope] = useState<'local' | 'global'>('local');
+  // Cartel Bulk 2.0 Unified Order Book state
   const [useBulkEscort, setUseBulkEscort] = useState<boolean>(true);
+  const [globalOrderSide, setGlobalOrderSide] = useState<GlobalBulkOrderSide>('sell');
   const [globalPostItem, setGlobalPostItem] = useState<string>('weed');
   const [globalPostQty, setGlobalPostQty] = useState<number>(25);
-  const [globalPostTier, setGlobalPostTier] = useState<WholesalePriceTier>('market');
+  const [globalCustomPriceInput, setGlobalCustomPriceInput] = useState<string>('');
 
   useEffect(() => {
     if (!navIntent?.subView) return;
     const raw = navIntent.subView;
     const t = window.setTimeout(() => {
-      if (raw === 'bulk') {
-        setSubView('wholesale');
-        setExchangeScope('global');
-      } else if (raw === 'wholesale') {
-        setSubView('wholesale');
-        setExchangeScope('local');
+      if (raw === 'bulk' || raw === 'wholesale') {
+        setSubView('bulk');
       } else if (raw === 'street' || raw === 'stash') {
         setSubView(raw);
       }
@@ -274,21 +261,12 @@ export const MarketTab: React.FC<Props> = React.memo(({
   const stashUsed = getStashUsedWeight(localStash);
   const stashFreeW = localStash ? Math.max(0, localStash.capacity - stashUsed) : 0;
 
-  // UI-42: Automatically fall back to pocket cargo when moving to a city without a Stash House
-  const effectivePostFromStash = Boolean(localStash) && postFromStash;
   const stashUpgradeCost = getStashOpenOrUpgradeCost(
     state.cityId,
     localStash?.level ?? 0
   );
   const precursorPrice = getPrecursorCityPrice(state.cityId);
   const stashDown = getStashDowngradeInfo(state);
-
-  const localListings = (state.wholesaleListings || []).filter(
-    (l) => l.cityId === state.cityId && l.qty > 0
-  );
-  const myListings = (state.wholesaleListings || []).filter(
-    (l) => (l.sellerId === myActorId || l.sellerId === 'player') && l.qty > 0
-  );
 
   const visible = useMemo(
     () =>
@@ -304,9 +282,6 @@ export const MarketTab: React.FC<Props> = React.memo(({
     [state]
   );
   const sourceBottlenecks = useMemo(() => getSourceBottleneckCommodities(state), [state]);
-  const postSourceQty = effectivePostFromStash
-    ? localStash?.items?.[postItem]?.qty ?? 0
-    : state.inventory[postItem]?.qty ?? 0;
 
   // Compute row data once via useMemo for Classic Cards, Classic Table, and 5x4 Matrix
   const marketRows = useMemo<MarketRowData[]>(() => {
@@ -583,17 +558,17 @@ export const MarketTab: React.FC<Props> = React.memo(({
             type="button"
             data-tour="market-subtab-wholesale"
             data-exchange-tab="true"
-            onClick={() => setSubView('wholesale')}
+            onClick={() => setSubView('bulk')}
             className={`min-h-[42px] flex items-center justify-center gap-1.5 px-2 py-2.5 font-bold cursor-pointer transition text-[11px] border-b-2 ${
               subView === 'wholesale' || subView === 'bulk'
-                ? 'bg-zinc-900 text-sky-300 border-sky-400'
+                ? 'bg-zinc-900 text-fuchsia-300 border-fuchsia-400'
                 : 'text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-zinc-900/40'
             }`}
           >
             <Package className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{isAr ? 'البورصة' : 'Exchange'}</span>
+            <span className="truncate">{isAr ? 'حاويات الكارتيل' : 'Cartel Bulk'}</span>
             <span className="font-mono text-[10px] bg-black/40 border border-white/[0.06] px-1.5 py-0.5 rounded shrink-0">
-              {localListings.length + bulkMarket.tenders.length + (bulkMarket.globalListings?.length ?? 0)}
+              {bulkMarket.tenders.length + (bulkMarket.globalListings?.length ?? 0)}
             </span>
           </button>
         </div>
@@ -2268,380 +2243,22 @@ export const MarketTab: React.FC<Props> = React.memo(({
         </div>
       )}
 
-      {/* === SUB-VIEW 3: UNIFIED SYNDICATE EXCHANGE (LOCAL WHOLESALE + GLOBAL CARTEL BULK) === */}
+      {/* === SUB-VIEW 3: CARTEL BULK 2.0 — UNIFIED ORDER BOOK (SELL & BUY ORDERS + PORT TENDERS) === */}
       {(subView === 'wholesale' || subView === 'bulk') && (
         <div className="space-y-3 md:space-y-4 text-xs">
-          {/* Scope Switcher: Local City Wholesale (Any Qty) vs Global Cartel Bulk (Cross-Border Containers & Tenders) */}
-          <div
-            data-exchange-scope-bar="true"
-            className="grid grid-cols-2 gap-2 bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-2"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setSubView('wholesale');
-                setExchangeScope('local');
-              }}
-              className={`min-h-[42px] px-3 py-2 rounded-xl border text-start transition cursor-pointer ${
-                exchangeScope === 'local' && subView !== 'bulk'
-                  ? 'bg-sky-500/20 border-sky-400/60 text-sky-100'
-                  : 'bg-zinc-900/60 border-white/[0.06] text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              <div className="font-black text-xs flex items-center justify-between gap-1">
-                <span>{isAr ? `محلي — الجملة (${city?.nameAr})` : `Local — Wholesale (${city?.nameEn})`}</span>
-                <span className="font-mono text-[10px] bg-black/40 px-1.5 py-0.5 rounded">{localListings.length}</span>
-              </div>
-              <div className="text-[10px] opacity-80 truncate">
-                {isAr ? 'أي كمية • صفر كمائن • بيع وشراء داخل مدينتك' : 'Any qty • Zero ambush • Local city P2P & brokers'}
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSubView('wholesale');
-                setExchangeScope('global');
-              }}
-              className={`min-h-[42px] px-3 py-2 rounded-xl border text-start transition cursor-pointer ${
-                exchangeScope === 'global' || subView === 'bulk'
-                  ? 'bg-fuchsia-500/20 border-fuchsia-400/60 text-fuchsia-100'
-                  : 'bg-zinc-900/60 border-white/[0.06] text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              <div className="font-black text-xs flex items-center justify-between gap-1">
-                <span>{isAr ? 'عالمي — حاويات الكارتيل' : 'Global — Cartel Bulk'}</span>
-                <span className="font-mono text-[10px] bg-black/40 px-1.5 py-0.5 rounded">
-                  {bulkMarket.tenders.length + (bulkMarket.globalListings?.length ?? 0)}
-                </span>
-              </div>
-              <div className="text-[10px] opacity-80 truncate">
-                {isAr ? '25+ وحدة • عرض وطلب عالمي + مناقصات الموانئ' : '25+ units • Global supply/demand + Port Tenders'}
-              </div>
-            </button>
-          </div>
-
-          {exchangeScope === 'local' && subView !== 'bulk' && (
-          <div className="space-y-3 md:space-y-4">
-          {/* Post a Wholesale Lot */}
-          {onPostWholesale && (
-            <div className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 space-y-3 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
-              <div className="font-bold text-sm text-sky-300">
-                {isAr
-                  ? `طرح شحنة جملة في ${city?.nameAr} (يشتريها السماسرة أو اللاعبون الأونلاين)`
-                  : `Post Wholesale Lot in ${city?.nameEn} (Bought by Brokers, Rivals & Online Players)`}
-              </div>
-
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-2 items-end">
-                <div>
-                  <label className="block text-[10px] text-zinc-400 mb-1">
-                    {isAr ? 'السلعة' : 'Commodity'}
-                  </label>
-                  <select
-                    value={postItem}
-                    onChange={(e) => setPostItem(e.target.value)}
-                    className="w-full min-h-[44px] md:min-h-[36px] bg-zinc-950 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-base md:text-xs text-zinc-100"
-                  >
-                    {COMMODITIES.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {isAr ? c.nameAr : c.nameEn}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] text-zinc-400 mb-1">
-                    {isAr ? 'المصدر' : 'Source'} ({postSourceQty})
-                  </label>
-                  <select
-                    value={effectivePostFromStash ? 'stash' : 'cargo'}
-                    onChange={(e) => setPostFromStash(e.target.value === 'stash')}
-                    className="w-full min-h-[44px] md:min-h-[36px] bg-zinc-950 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-base md:text-xs text-zinc-100"
-                  >
-                    <option value="cargo">{isAr ? 'شنطتك' : 'Pocket Cargo'}</option>
-                    <option value="stash" disabled={!localStash}>
-                      {isAr ? 'المخزن السري' : 'Local Stash'}
-                    </option>
-                  </select>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-[10px] text-zinc-400">
-                      {isAr ? 'الكمية' : 'Qty'}
-                    </label>
-                    {postSourceQty > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setPostQty(postSourceQty)}
-                        className="text-[9px] font-mono text-sky-400 hover:text-sky-300 cursor-pointer"
-                      >
-                        {isAr ? `الكل (${postSourceQty})` : `Max (${postSourceQty})`}
-                      </button>
-                    )}
-                  </div>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={Math.max(1, postSourceQty)}
-                    value={postQty}
-                    onChange={(e) => setPostQty(Math.max(1, Math.floor(Number(e.target.value) || 0)))}
-                    className={`w-full min-h-[42px] md:min-h-0 bg-zinc-950 border rounded-lg px-2 py-1.5 font-mono text-base md:text-xs text-zinc-100 ${
-                      postQty > postSourceQty && postSourceQty > 0
-                        ? 'border-rose-500 text-rose-200'
-                        : 'border-zinc-700'
-                    }`}
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[10px] text-zinc-400 mb-1">
-                    {isAr ? 'شريحة السعر' : 'Price Tier'}
-                  </label>
-                  <select
-                    value={postTier}
-                    onChange={(e) => setPostTier(e.target.value as WholesalePriceTier)}
-                    className="w-full min-h-[44px] md:min-h-[36px] bg-zinc-950 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-base md:text-xs text-zinc-100"
-                  >
-                    <option value="undercut">
-                      {isAr ? 'تصريف سريع (-10%)' : 'Fast Undercut (-10%)'}
-                    </option>
-                    <option value="market">{isAr ? 'سعر السوق (0%)' : 'Market Price (0%)'}</option>
-                    <option value="premium">
-                      {isAr ? 'سعر ممتاز (+10%)' : 'Premium (+10%)'}
-                    </option>
-                  </select>
-                </div>
-
-                <button
-                  disabled={layingLow || postSourceQty <= 0 || postQty < 1 || postQty > postSourceQty}
-                  onClick={() =>
-                    onPostWholesale(
-                      postItem,
-                      postQty,
-                      postTier,
-                      effectivePostFromStash
-                    )
-                  }
-                  className="col-span-2 md:col-span-1 min-h-[42px] md:min-h-0 inline-flex items-center justify-center gap-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-35 disabled:cursor-not-allowed text-white font-bold py-2 md:py-1.5 px-3 rounded-xl md:rounded-lg cursor-pointer"
-                >
-                  {layingLow && <Lock className="w-3.5 h-3.5 shrink-0" />}
-                  <span>
-                    {layingLow
-                      ? isAr
-                        ? 'مغلق (اختفاء)'
-                        : 'Locked'
-                      : isAr
-                      ? 'طرح العرض'
-                      : 'Post Lot'}
-                  </span>
-                </button>
-              </div>
-              {postQty > postSourceQty && postSourceQty > 0 && (
-                <div
-                  data-wholesale-qty-error="true"
-                  className="text-[11px] font-semibold text-rose-300 bg-rose-950/40 border border-rose-500/40 rounded-lg px-2.5 py-1.5"
-                >
-                  {isAr
-                    ? `الكمية المطلوبة (${postQty.toLocaleString('en-US')}) تتجاوز المتاح لديك (${postSourceQty.toLocaleString('en-US')}) — خفّض الكمية أو اضغط «الكل».`
-                    : `Requested quantity (${postQty.toLocaleString('en-US')}) exceeds your available stock (${postSourceQty.toLocaleString('en-US')}) — lower qty or click Max.`}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Available Wholesale Lots in Current City */}
-          <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3.5 md:p-4 space-y-2.5">
-            <div className="font-bold text-zinc-100">
-              {isAr
-                ? `عروض الجملة المتاحة في ${city?.nameAr} (صنّاع السوق واللاعبون)`
-                : `Active Wholesale Lots in ${city?.nameEn} (Market Makers & Players)`}
-            </div>
-
-            {localListings.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-white/[0.12] bg-black/30 px-4 py-6 text-center space-y-1.5">
-                <div className="text-xs font-bold text-zinc-300">
-                  {isAr ? 'لوحة الجملة هادئة في هذه المدينة اليوم' : 'Wholesale Board Quiet Today'}
-                </div>
-                <p className="text-[11px] text-zinc-400 max-w-sm mx-auto">
-                  {isAr
-                    ? 'اطرح شحنة من بضاعتك بالأعلى ليشتريها السماسرة، أو سافر إلى ميناء نشط لعروض الدونات.'
-                    : 'Post a wholesale lot above for local brokers, or travel to an active port hub for rival syndicate lots.'}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {localListings.map((l) => {
-                  const item = COMMODITY_MAP[l.commodityId];
-                  const isMine = l.sellerId === myActorId || l.sellerId === 'player';
-                  if (!item) return null;
-                  return (
-                    <div
-                      key={l.id}
-                      className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 bg-zinc-950 border border-zinc-800 rounded-xl p-3"
-                    >
-                      <div>
-                        <div className="font-bold text-zinc-100 flex flex-wrap items-center gap-2">
-                          {isAr ? item.nameAr : item.nameEn}
-                          <span className="font-mono text-sky-300">{l.qty}u</span>
-                          <span className="font-mono text-[10px] text-emerald-400">
-                            ({l.purity.toFixed(2)}x)
-                          </span>
-                          <span className="text-[10px] bg-zinc-800 text-zinc-300 px-1.5 py-0.5 rounded">
-                            {isAr ? l.sellerNameAr : l.sellerNameEn}
-                          </span>
-                        </div>
-                        <div className="text-[11px] font-mono text-amber-300 mt-0.5">
-                          ${l.unitPrice.toLocaleString()}/u •{' '}
-                          {isAr ? 'الإجمالي:' : 'Lot:'} $
-                          {(l.qty * l.unitPrice).toLocaleString()}
-                        </div>
-                      </div>
-
-                      {isMine ? (
-                        onCancelWholesale && (() => {
-                          const needW = l.qty * item.weight;
-                          const fitsInStash = Boolean(localStash && stashFreeW >= needW);
-                          const fitsInCargo = freeCargo >= needW;
-                          const safeReturn = fitsInStash || fitsInCargo;
-                          const ck = `cancel_local_wl_${l.id}`;
-                          return (
-                            <button
-                              type="button"
-                              disabled={isCrisis}
-                              onClick={() => {
-                                if (safeReturn || confirmKey === ck) {
-                                  setConfirmKey(null);
-                                  onCancelWholesale(l.id);
-                                } else {
-                                  setConfirmKey(ck);
-                                }
-                              }}
-                              className={`w-full sm:w-auto min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-xl sm:rounded-lg border font-semibold cursor-pointer disabled:opacity-35 ${
-                                confirmKey === ck
-                                  ? 'bg-rose-600 text-white border-rose-400'
-                                  : 'bg-rose-950 hover:bg-rose-900 text-rose-300 border-rose-500/40'
-                              }`}
-                            >
-                              {confirmKey === ck
-                                ? isAr
-                                  ? 'تأكيد (تصفية الفائض 65%)؟'
-                                  : 'Confirm (65% Overflow Liq)?'
-                                : isAr
-                                ? 'سحب العرض'
-                                : 'Cancel'}
-                            </button>
-                          );
-                        })()
-                      ) : (
-                        onBuyWholesale && (
-                          <button
-                            disabled={layingLow || totalCash < l.unitPrice || freeCargo < item.weight}
-                            onClick={() => onBuyWholesale(l.id)}
-                            className="w-full sm:w-auto min-h-[40px] sm:min-h-0 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl sm:rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 disabled:cursor-not-allowed text-white font-bold cursor-pointer"
-                          >
-                            {layingLow && <Lock className="w-3.5 h-3.5 shrink-0" />}
-                            <span>
-                              {layingLow
-                                ? isAr
-                                  ? 'مغلق (اختفاء)'
-                                  : 'Locked (Go Dark)'
-                                : isAr
-                                ? 'شراء الدفعة'
-                                : 'Buy Lot'}
-                            </span>
-                          </button>
-                        )
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Player's Listings Across Other Cities */}
-          {myListings.some((l) => l.cityId !== state.cityId) && (
-            <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3 space-y-1.5">
-              <div className="font-bold text-zinc-300">
-                {isAr ? 'عروضك النشطة في مدن أخرى' : 'Your Active Lots in Other Cities'}
-              </div>
-              {myListings
-                .filter((l) => l.cityId !== state.cityId)
-                .map((l) => {
-                  const item = COMMODITY_MAP[l.commodityId];
-                  const c = CITY_MAP[l.cityId];
-                  return (
-                    <div
-                      key={l.id}
-                      className="flex items-center justify-between gap-2 text-[11px] bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2"
-                    >
-                      <span className="font-mono text-zinc-200 min-w-0 truncate">
-                        {isAr ? c?.nameAr : c?.nameEn}: {l.qty}x{' '}
-                        {isAr ? item?.nameAr : item?.nameEn} @ ${l.unitPrice.toLocaleString()}
-                      </span>
-                      {onCancelWholesale && (() => {
-                        const remoteHouse = state.stashHouses?.[l.cityId];
-                        const remoteFreeW = remoteHouse
-                          ? Math.max(0, remoteHouse.capacity - getStashUsedWeight(remoteHouse))
-                          : 0;
-                        const fitsRemoteStash = Boolean(
-                          remoteHouse && item && remoteFreeW >= l.qty * item.weight
-                        );
-                        const ck = `cancel_wl_${l.id}`;
-                        return (
-                          <button
-                            type="button"
-                            disabled={isCrisis}
-                            onClick={() => {
-                              if (fitsRemoteStash || confirmKey === ck) {
-                                setConfirmKey(null);
-                                onCancelWholesale(l.id);
-                              } else {
-                                setConfirmKey(ck);
-                              }
-                            }}
-                            className={`font-semibold cursor-pointer shrink-0 py-1 px-2 rounded transition disabled:opacity-35 ${
-                              confirmKey === ck
-                                ? 'bg-rose-600 text-white'
-                                : 'text-rose-400 hover:text-rose-300'
-                            }`}
-                          >
-                            {confirmKey === ck
-                              ? isAr
-                                ? 'تأكيد (تصفية 65% فقط)؟'
-                                : 'Confirm (65% Liquidation)?'
-                              : isAr
-                              ? 'إلغاء'
-                              : 'Cancel'}
-                          </button>
-                        );
-                      })()}
-                    </div>
-                  );
-                })}
-            </div>
-          )}
-          </div>
-          )}
-
-          {/* ================= GLOBAL EXCHANGE: CARTEL BULK (SUPPLY & DEMAND LISTINGS + PORT TENDERS) ================= */}
-          {(exchangeScope === 'global' || subView === 'bulk') && (
-        <div className="space-y-3 text-xs">
-          <div className="bg-zinc-950/90 border border-fuchsia-500/35 rounded-2xl p-4 space-y-3 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
+          <div className="bg-zinc-950/90 border border-fuchsia-500/35 rounded-2xl p-4 space-y-3.5 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="font-black text-sm text-fuchsia-300 flex items-center gap-1.5">
                   <Zap className="w-4 h-4" />
                   {isAr
-                    ? 'سوق الكميات وحاويات الكارتيل (Cartel Bulk Market)'
-                    : 'Cartel Bulk Market (Container Tenders & Convoys)'}
+                    ? 'بورصة الكارتيل الموحّدة — أوامر البيع والشراء (Cartel Bulk 2.0)'
+                    : 'Cartel Bulk Exchange — Sell & Buy Order Book'}
                 </h3>
                 <p className="text-[11px] text-zinc-400 mt-0.5">
                   {isAr
-                    ? 'عقود تصدير وتوريد ضخمة (40–350 وحدة) تسحب مباشرة من مصانعك ومخازنك دون كسر سعر الشارع.'
-                    : 'Massive container tenders (40–350u) pulling directly from local Assets, Stash & Cargo without crashing street prices.'}
+                    ? `تفتح من Rank ${BULK_MARKET_CONFIG.standardMinRank}+ (${GLOBAL_BULK_CONFIG.minContainerQty}+ وحدة): اطرح عروض بيع أو شراء بسعرك الحر بالدولار ($)، صفر ضريبة وسطاء، مع إمكانية الإلغاء واسترداد الضمان بالكامل.`
+                    : `Unlocks at Rank ${BULK_MARKET_CONFIG.standardMinRank}+ (${GLOBAL_BULK_CONFIG.minContainerQty}+ units): post open-price ($) Sell or Buy orders with 0% broker tax, Escrow protection, and instant Cancel.`}
                 </p>
               </div>
               <div className="flex items-center gap-2 font-mono">
@@ -2665,21 +2282,22 @@ export const MarketTab: React.FC<Props> = React.memo(({
                     >
                       {activeCnt > 0 && refCd > 0
                         ? isAr
-                          ? `تحديث (${refCd}ي)`
+                          ? `تحديث العقود (${refCd}ي)`
                           : `Refresh (${refCd}d)`
                         : refFee > 0
                         ? isAr
-                          ? `تحديث ($${refFee.toLocaleString()})`
+                          ? `تحديث العقود ($${refFee.toLocaleString()})`
                           : `Refresh ($${refFee.toLocaleString()})`
                         : isAr
                         ? 'تحديث العقود'
-                        : 'Refresh'}
+                        : 'Refresh Tenders'}
                     </button>
                   );
                 })()}
               </div>
             </div>
 
+            {/* Convoy Escort Toggle */}
             <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2">
               <label className="flex items-center gap-2 cursor-pointer text-zinc-200 font-semibold">
                 <input
@@ -2706,142 +2324,351 @@ export const MarketTab: React.FC<Props> = React.memo(({
                 )}
                 <span className="text-zinc-400">
                   {isAr
-                    ? `عقود مكتملة: ${bulkMarket.completedCount}`
+                    ? `صفقات مكتملة: ${bulkMarket.completedCount}`
                     : `Completed: ${bulkMarket.completedCount}`}
                 </span>
               </div>
             </div>
 
-            {/* Global Supply-and-Demand Bulk Export Posting Form (Replaces instant money-printer!) */}
+            {/* Cartel Bulk 2.0 Open-Price Order Desk (Sell Order | Buy Order) */}
             {onPostGlobalBulk && (() => {
               const localAvail = getLocalBulkAvailableQty(state, globalPostItem);
+              const bounds = getBulkPriceBounds(state, globalPostItem);
+              const parsedCustomPrice = Math.floor(Number(globalCustomPriceInput) || 0);
+              const effectivePrice = parsedCustomPrice > 0 ? parsedCustomPrice : bounds.refPrice;
               const postPrev = getGlobalBulkPostPreview(
                 state,
                 globalPostItem,
                 globalPostQty,
-                globalPostTier,
-                useBulkEscort
+                'market',
+                useBulkEscort,
+                { side: globalOrderSide, customUnitPrice: effectivePrice }
               );
+              const isBuyOrder = globalOrderSide === 'buy';
               return (
                 <div
                   data-global-bulk-form="true"
-                  className="bg-zinc-900/75 border border-fuchsia-500/30 rounded-xl p-3 space-y-2.5"
+                  className={`rounded-xl border p-3.5 space-y-3 ${
+                    isBuyOrder
+                      ? 'bg-sky-950/20 border-sky-500/35'
+                      : 'bg-fuchsia-950/15 border-fuchsia-500/35'
+                  }`}
                 >
+                  {/* Side Switcher: Sell Order vs Buy Order */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-black text-fuchsia-300 text-xs">
-                      {isAr
-                        ? `طرح حاوية تصدير في البورصة العالمية (${GLOBAL_BULK_CONFIG.minContainerQty}+ وحدة • عرض وطلب 5 أيام)`
-                        : `Post Global Bulk Export Container (${GLOBAL_BULK_CONFIG.minContainerQty}+ units • 5d Supply/Demand)`}
-                    </span>
+                    <div className="inline-flex rounded-xl bg-zinc-950 border border-white/[0.08] p-1 gap-1">
+                      <button
+                        type="button"
+                        data-bulk-side-btn="sell"
+                        onClick={() => setGlobalOrderSide('sell')}
+                        className={`min-h-[34px] px-3 py-1 rounded-lg font-black text-xs cursor-pointer transition ${
+                          !isBuyOrder
+                            ? 'bg-fuchsia-600 text-white shadow'
+                            : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        {isAr ? 'طرح عرض بيع (Sell)' : 'Post Sell Order'}
+                      </button>
+                      <button
+                        type="button"
+                        data-bulk-side-btn="buy"
+                        onClick={() => setGlobalOrderSide('buy')}
+                        className={`min-h-[34px] px-3 py-1 rounded-lg font-black text-xs cursor-pointer transition ${
+                          isBuyOrder
+                            ? 'bg-sky-600 text-white shadow'
+                            : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        {isAr ? 'طرح عرض شراء (Buy)' : 'Post Buy Order'}
+                      </button>
+                    </div>
                     <span className="font-mono text-[10px] text-zinc-400">
-                      {isAr ? `متاح محليًا: ${localAvail} وحدة` : `Local Stock: ${localAvail}u`}
+                      {isBuyOrder
+                        ? isAr
+                          ? `سعة متاحة: ${postPrev.freeStorageWeight}w (مطلوب ${postPrev.requiredWeight}w)`
+                          : `Storage Free: ${postPrev.freeStorageWeight}w (Need ${postPrev.requiredWeight}w)`
+                        : isAr
+                        ? `متاح محليًا (مصانع+مخزن+شنطة): ${localAvail} وحدة`
+                        : `Local Stock (Sites+Stash+Cargo): ${localAvail}u`}
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                    <select
-                      aria-label={isAr ? 'السلعة للتصدير العالمي' : 'Commodity for Global Bulk'}
-                      value={globalPostItem}
-                      onChange={(e) => setGlobalPostItem(e.target.value)}
-                      className="w-full min-w-0 min-h-[40px] sm:min-h-[34px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-base sm:text-xs text-zinc-100"
-                    >
-                      {COMMODITIES.map((c) => {
-                        const qtyHere = getLocalBulkAvailableQty(state, c.id);
-                        return (
-                          <option key={c.id} value={c.id}>
-                            {(isAr ? c.nameAr : c.nameEn)} ({qtyHere}{isAr ? ' وحدة' : 'u'})
-                          </option>
-                        );
-                      })}
-                    </select>
-                    <input
-                      type="number"
-                      aria-label={isAr ? 'كمية الحاوية العالمية' : 'Global Container Quantity'}
-                      min={GLOBAL_BULK_CONFIG.minContainerQty}
-                      value={globalPostQty}
-                      onChange={(e) => setGlobalPostQty(Math.max(1, Math.floor(Number(e.target.value) || 0)))}
-                      className="w-full min-w-0 min-h-[40px] sm:min-h-[34px] bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1 font-mono text-base sm:text-xs text-zinc-100"
-                    />
-                    <select
-                      aria-label={isAr ? 'شريحة السعر العالمي' : 'Global Price Tier'}
-                      value={globalPostTier}
-                      onChange={(e) => setGlobalPostTier(e.target.value as WholesalePriceTier)}
-                      className="w-full min-w-0 min-h-[40px] sm:min-h-[34px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-base sm:text-xs text-zinc-100"
-                    >
-                      <option value="undercut">{isAr ? 'تصريف سريع (-10%)' : 'Fast Undercut (-10%)'}</option>
-                      <option value="market">{isAr ? 'سعر السوق (0%)' : 'Market Price (0%)'}</option>
-                      <option value="premium">{isAr ? 'سعر ممتاز (+10%)' : 'Premium (+10%)'}</option>
-                    </select>
+
+                  {/* Inputs: Commodity | Qty | Open Custom Price ($) | Submit */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-end">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] text-zinc-400 font-bold">
+                        {isAr ? 'السلعة' : 'Commodity'}
+                      </label>
+                      <select
+                        aria-label={isAr ? 'السلعة لبورصة الكارتيل' : 'Commodity for Cartel Bulk'}
+                        value={globalPostItem}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          setGlobalPostItem(nextId);
+                          const nextBounds = getBulkPriceBounds(state, nextId);
+                          setGlobalCustomPriceInput(String(nextBounds.refPrice));
+                        }}
+                        className="w-full min-w-0 min-h-[40px] sm:min-h-[36px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-base sm:text-xs text-zinc-100"
+                      >
+                        {COMMODITIES.map((c) => {
+                          const qtyHere = getLocalBulkAvailableQty(state, c.id);
+                          const pHere = getBulkPriceBounds(state, c.id).refPrice;
+                          return (
+                            <option key={c.id} value={c.id}>
+                              {isAr ? c.nameAr : c.nameEn}{' '}
+                              {isBuyOrder
+                                ? `($${pHere.toLocaleString('en-US')})`
+                                : `(${qtyHere}${isAr ? ' وحدة' : 'u'})`}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block text-[10px] text-zinc-400 font-bold">
+                        {isAr
+                          ? `الكمية (الحد الأدنى ${GLOBAL_BULK_CONFIG.minContainerQty})`
+                          : `Quantity (Min ${GLOBAL_BULK_CONFIG.minContainerQty})`}
+                      </label>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        aria-label={isAr ? 'كمية صفقة الكارتيل' : 'Cartel Bulk Quantity'}
+                        min={GLOBAL_BULK_CONFIG.minContainerQty}
+                        value={globalPostQty}
+                        onChange={(e) =>
+                          setGlobalPostQty(Math.max(1, Math.floor(Number(e.target.value) || 0)))
+                        }
+                        className="w-full min-w-0 min-h-[40px] sm:min-h-[36px] bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1 font-mono text-base sm:text-xs text-zinc-100"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block text-[10px] text-amber-300 font-bold">
+                        {isAr
+                          ? `سعرك للوحدة ($) — السوق الآن $${bounds.refPrice.toLocaleString('en-US')}`
+                          : `Your Unit Price ($) — Market $${bounds.refPrice.toLocaleString('en-US')}`}
+                      </label>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        data-bulk-price-input="true"
+                        aria-label={isAr ? 'سعر الوحدة بالدولار' : 'Custom Unit Price ($)'}
+                        min={bounds.minPrice}
+                        max={bounds.maxPrice}
+                        placeholder={String(bounds.refPrice)}
+                        value={globalCustomPriceInput}
+                        onChange={(e) => setGlobalCustomPriceInput(e.target.value)}
+                        className="w-full min-w-0 min-h-[40px] sm:min-h-[36px] bg-zinc-950 border border-amber-500/45 focus:border-amber-400 rounded-lg px-2.5 py-1 font-mono text-base sm:text-xs text-amber-200 font-bold"
+                      />
+                      <div className="flex items-center gap-1 font-mono text-[9px]">
+                        {[
+                          { label: '-15%', mult: 0.85 },
+                          { label: isAr ? 'السوق' : 'Mkt', mult: 1.0 },
+                          { label: '+15%', mult: 1.15 },
+                          { label: '+30%', mult: 1.3 },
+                        ].map((chip) => {
+                          const targetVal = Math.max(bounds.minPrice, Math.round(bounds.refPrice * chip.mult));
+                          return (
+                            <button
+                              key={chip.label}
+                              type="button"
+                              onClick={() => setGlobalCustomPriceInput(String(targetVal))}
+                              className="px-1.5 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-amber-300 cursor-pointer"
+                            >
+                              {chip.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     <button
                       type="button"
+                      data-bulk-submit-btn="true"
                       disabled={!postPrev.canPost}
-                      onClick={() => onPostGlobalBulk(globalPostItem, globalPostQty, globalPostTier, useBulkEscort)}
-                      className="w-full min-h-[40px] sm:min-h-[34px] rounded-lg bg-fuchsia-600/25 hover:bg-fuchsia-600/40 disabled:opacity-35 text-fuchsia-100 border border-fuchsia-500/45 px-3 py-1 font-bold text-xs cursor-pointer transition"
+                      onClick={() =>
+                        onPostGlobalBulk(globalPostItem, globalPostQty, 'market', useBulkEscort, {
+                          side: globalOrderSide,
+                          customUnitPrice: effectivePrice,
+                        })
+                      }
+                      className={`w-full min-h-[42px] sm:min-h-[36px] rounded-lg disabled:opacity-35 disabled:cursor-not-allowed border px-3 py-1.5 font-black text-xs cursor-pointer transition ${
+                        isBuyOrder
+                          ? 'bg-sky-600/30 hover:bg-sky-600/45 text-sky-100 border-sky-400/55'
+                          : 'bg-fuchsia-600/30 hover:bg-fuchsia-600/45 text-fuchsia-100 border-fuchsia-400/55'
+                      }`}
                     >
                       {postPrev.canPost
-                        ? isAr
-                          ? `نشر الحاوية ($${postPrev.grossValue.toLocaleString('en-US')} • كمين ${postPrev.effectiveRiskPct}%)`
-                          : `List Container ($${postPrev.grossValue.toLocaleString('en-US')} • ${postPrev.effectiveRiskPct}% risk)`
+                        ? isBuyOrder
+                          ? isAr
+                            ? `نشر عرض الشراء ($${(postPrev.escrowRequired + postPrev.escortFee).toLocaleString('en-US')})`
+                            : `Post Buy Order ($${(postPrev.escrowRequired + postPrev.escortFee).toLocaleString('en-US')})`
+                          : isAr
+                          ? `نشر عرض البيع ($${postPrev.grossValue.toLocaleString('en-US')})`
+                          : `Post Sell Order ($${postPrev.grossValue.toLocaleString('en-US')})`
                         : isAr
                         ? postPrev.lockReasonAr
                         : postPrev.lockReasonEn}
                     </button>
+                  </div>
+
+                  {/* Live Order Telemetry Strip */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-zinc-950/90 border border-white/[0.06] px-3 py-2 text-[10px] font-mono">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="text-zinc-300">
+                        {isAr ? 'إجمالي الصفقة:' : 'Order Total:'}{' '}
+                        <strong className="text-zinc-100">${postPrev.grossValue.toLocaleString('en-US')}</strong>
+                      </span>
+                      <span
+                        className={`font-bold ${
+                          postPrev.estFillChancePct >= 45
+                            ? 'text-emerald-400'
+                            : postPrev.estFillChancePct > 0
+                            ? 'text-amber-300'
+                            : 'text-rose-400'
+                        }`}
+                      >
+                        {isAr
+                          ? `فرصة تنفيذ AI يوميًا: ${postPrev.estFillChancePct}%`
+                          : `Est. Daily AI Fill: ${postPrev.estFillChancePct}%`}
+                      </span>
+                      <span className="text-zinc-400">
+                        {isAr ? `كمين: ${postPrev.effectiveRiskPct}%` : `Ambush: ${postPrev.effectiveRiskPct}%`}
+                      </span>
+                    </div>
+                    <span className="text-zinc-400">
+                      {postPrev.estFillChancePct === 0
+                        ? isAr
+                          ? 'سعر خارج نطاق AI — متاح للاعبين الأونلاين فقط أو عدّل السعر'
+                          : 'Outside AI range — MP players only unless price adjusted'
+                        : isBuyOrder
+                        ? isAr
+                          ? 'الضمان محجوز ويُسترد 100% عند الإلغاء'
+                          : 'Escrow locked — 100% refundable on Cancel'
+                        : isAr
+                        ? 'صفر ضريبة وسطاء • صالح 5 أيام • قابل للإلغاء'
+                        : '0% broker tax • 5d board • Cancellable anytime'}
+                    </span>
                   </div>
                 </div>
               );
             })()}
           </div>
 
-          {/* Active Global Bulk Listings Board (Yours & Other Online Players) */}
+          {/* Active Cartel Bulk Order Book (Your Sell & Buy Orders + Online Players' Orders, with Instant Cancel) */}
           {(bulkMarket.globalListings || []).length > 0 && (
             <div
               data-global-bulk-board="true"
               className="bg-zinc-900/75 border border-fuchsia-500/30 rounded-xl p-3.5 space-y-2.5"
             >
-              <div className="font-bold text-fuchsia-300 text-xs">
-                {isAr
-                  ? `الحاويات العالمية المعروضة حاليًا (${bulkMarket.globalListings?.length ?? 0})`
-                  : `Active Global Bulk Containers on Exchange (${bulkMarket.globalListings?.length ?? 0})`}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-fuchsia-300 text-xs">
+                  {isAr
+                    ? `دفتر أوامر الكارتيل النشطة (${bulkMarket.globalListings?.length ?? 0})`
+                    : `Live Cartel Bulk Order Book (${bulkMarket.globalListings?.length ?? 0})`}
+                </div>
+                <span className="text-[10px] font-mono text-zinc-400">
+                  {isAr
+                    ? 'يمكنك إلغاء أي صفقة خاصة بك فورًا من هنا'
+                    : 'Cancel any of your own active orders anytime'}
+                </span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                 {(bulkMarket.globalListings || []).map((gl) => {
                   const gItem = COMMODITY_MAP[gl.commodityId];
                   const gOrigin = CITY_MAP[gl.originCityId];
-                  const isMine = gl.sellerId === myActorId || (myActorId === 'player' && gl.sellerId === 'player');
+                  const isMine =
+                    gl.sellerId === myActorId || (myActorId === 'player' && gl.sellerId === 'player');
+                  const isBuySide = gl.side === 'buy';
                   const daysLeft = Math.max(1, gl.expiresDay - state.day);
+                  const totalVal = Math.round(gl.qty * gl.unitPrice);
+                  const fillPct = Math.round(
+                    estimateGlobalBulkFillChance(
+                      state,
+                      gl.commodityId,
+                      gl.originCityId,
+                      gl.unitPrice,
+                      gl.purity,
+                      isBuySide ? 'buy' : 'sell'
+                    ) * 100
+                  );
+                  const myAvailForBuyOrder = !isMine && isBuySide
+                    ? getLocalBulkAvailableQty(state, gl.commodityId)
+                    : 0;
                   return (
                     <div
                       key={gl.id}
-                      className="bg-zinc-950/90 border border-white/[0.08] rounded-xl p-3 flex items-center justify-between gap-2"
+                      data-bulk-order-card={gl.id}
+                      className={`bg-zinc-950/95 border rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 ${
+                        isBuySide ? 'border-sky-500/35' : 'border-fuchsia-500/30'
+                      }`}
                     >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="font-bold text-zinc-100 truncate">
-                          {gl.qty}× {isAr ? gItem?.nameAr : gItem?.nameEn}{' '}
-                          <span className="text-[10px] font-mono text-emerald-300">
-                            (${gl.unitPrice.toLocaleString('en-US')}/{isAr ? 'وحدة' : 'u'})
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded border ${
+                              isBuySide
+                                ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                                : 'bg-fuchsia-500/20 border-fuchsia-400/50 text-fuchsia-200'
+                            }`}
+                          >
+                            {isBuySide ? (isAr ? 'طلب شراء' : 'BUY ORDER') : isAr ? 'عرض بيع' : 'SELL ORDER'}
+                          </span>
+                          <span className="font-bold text-zinc-100 truncate">
+                            {gl.qty}× {isAr ? gItem?.nameAr : gItem?.nameEn}
+                          </span>
+                          <span className="text-[10px] font-mono text-amber-300 font-bold">
+                            @${gl.unitPrice.toLocaleString('en-US')}/{isAr ? 'وحدة' : 'u'}
                           </span>
                         </div>
-                        <div className="text-[10px] font-mono text-zinc-400">
-                          {isAr ? gOrigin?.nameAr : gOrigin?.nameEn} • {isAr ? `كمين ${gl.lockedRiskPct}%` : `Risk ${gl.lockedRiskPct}%`} •{' '}
-                          {daysLeft}{isAr ? 'ي' : 'd'}
+                        <div className="text-[10px] font-mono text-zinc-400 flex flex-wrap items-center gap-x-2">
+                          <span>{isAr ? gOrigin?.nameAr : gOrigin?.nameEn}</span>
+                          <span>• ${totalVal.toLocaleString('en-US')}</span>
+                          <span>• AI {fillPct}%/{isAr ? 'ي' : 'd'}</span>
+                          <span>• {isAr ? `كمين ${gl.lockedRiskPct}%` : `Risk ${gl.lockedRiskPct}%`}</span>
+                          <span>• {daysLeft}{isAr ? 'ي' : 'd'}</span>
                         </div>
                       </div>
+
                       {isMine && onCancelGlobalBulk ? (
                         <button
                           type="button"
+                          data-bulk-cancel={gl.id}
+                          disabled={isCrisis}
                           onClick={() => onCancelGlobalBulk(gl.id)}
-                          className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 border border-rose-500/40 font-bold text-[11px] shrink-0 cursor-pointer"
+                          className="min-h-[34px] px-3 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 disabled:opacity-35 text-rose-200 border border-rose-500/45 font-bold text-[11px] shrink-0 cursor-pointer transition"
                         >
-                          {isAr ? 'إلغاء' : 'Cancel'}
+                          {isBuySide
+                            ? isAr
+                              ? 'إلغاء (استرداد 100%)'
+                              : 'Cancel (100% Refund)'
+                            : isAr
+                            ? 'إلغاء الشحنة'
+                            : 'Cancel Order'}
                         </button>
-                      ) : !isMine && onBuyGlobalBulk ? (
+                      ) : !isMine && !isBuySide && onBuyGlobalBulk ? (
                         <button
                           type="button"
+                          disabled={isCrisis || layingLow}
                           onClick={() => onBuyGlobalBulk(gl.id)}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-500/40 font-bold text-[11px] shrink-0 cursor-pointer"
+                          className="min-h-[34px] px-3 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 disabled:opacity-35 text-emerald-200 border border-emerald-500/40 font-bold text-[11px] shrink-0 cursor-pointer transition"
                         >
                           {isAr
-                            ? `شراء ($${(gl.qty * gl.unitPrice).toLocaleString('en-US')})`
-                            : `Buy ($${(gl.qty * gl.unitPrice).toLocaleString('en-US')})`}
+                            ? `شراء ($${totalVal.toLocaleString('en-US')})`
+                            : `Buy ($${totalVal.toLocaleString('en-US')})`}
+                        </button>
+                      ) : !isMine && isBuySide && onFillGlobalBulkBuy ? (
+                        <button
+                          type="button"
+                          disabled={isCrisis || layingLow || myAvailForBuyOrder < gl.qty}
+                          onClick={() => onFillGlobalBulkBuy(gl.id)}
+                          className="min-h-[34px] px-3 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 disabled:opacity-35 text-sky-200 border border-sky-400/45 font-bold text-[11px] shrink-0 cursor-pointer transition"
+                        >
+                          {isAr
+                            ? `توريد وبيع (+$${totalVal.toLocaleString('en-US')})`
+                            : `Sell Into Order (+$${totalVal.toLocaleString('en-US')})`}
                         </button>
                       ) : null}
                     </div>
@@ -2974,8 +2801,6 @@ export const MarketTab: React.FC<Props> = React.memo(({
                 );
               })}
             </div>
-          )}
-        </div>
           )}
         </div>
       )}
