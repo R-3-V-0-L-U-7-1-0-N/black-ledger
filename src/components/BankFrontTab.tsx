@@ -863,7 +863,7 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
                     className="flex items-center justify-between gap-2 bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-2 md:py-1 font-mono text-[11px]"
                   >
                     <span className="text-zinc-200">
-                      ${cd.principal.toLocaleString()} (+{Math.round(cd.rate * 100)}%) •{' '}
+                      ${cd.principal.toLocaleString()} (+{Number((cd.rate * 100).toFixed(1))}%) •{' '}
                       {isAr ? `استحقاق ي${cd.maturityDay}` : `Due D${cd.maturityDay}`}
                     </span>
                     <button

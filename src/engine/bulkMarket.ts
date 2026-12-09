@@ -937,7 +937,7 @@ function executeBulkBuyContainer(
       unitPrice: tender.unitPrice,
       cashDelta: -totalOutlay,
       heatDelta: heatGain,
-      titleAr: `حاوية توريد كارتيل: +${deliveredQty} ${item.nameAr}`,
+      titleAr: `شراء حاوية استيراد كارتيل: +${deliveredQty} ${item.nameAr}`,
       titleEn: `Cartel Container Buy: +${deliveredQty}x ${item.nameEn}`,
       detailAr: intercepted
         ? `كمين جزئي (خسارة ${lostQty}) • تأمين: ${useEscort ? 'مفعّل' : 'بدون'}`

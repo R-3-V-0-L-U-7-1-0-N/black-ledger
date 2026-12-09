@@ -898,9 +898,11 @@ export function processDailySyndicateWorldTick(
   // 2. Simulate Rising Crews organically
   const nextRising: Record<string, SyndicateActor> = {};
   let nextPetition: CommissionPetition | null = world.pendingPetition;
+  let expiredPetitionCrewId: string | null = null;
 
   if (nextPetition && state.day > nextPetition.expiresDay) {
     const expCrew = world.risingCrews[nextPetition.crewId];
+    expiredPetitionCrewId = nextPetition.crewId;
     if (expCrew) {
       logs.push({
         type: 'info',
@@ -915,8 +917,12 @@ export function processDailySyndicateWorldTick(
     const rRoll = nextRand(rng);
     rng = rRoll.nextState;
 
+    // BL-04 Fix: Apply the 15-day deferral cooldown to the expired petition's crew BEFORE re-evaluating petitions!
     const crew: SyndicateActor = {
       ...rawCrew,
+      ...(id === expiredPetitionCrewId
+        ? { nextPetitionDay: state.day + DON_MEMBERSHIP_REQUIREMENTS.rejectionCooldownDays }
+        : {}),
       assets: rawCrew.assets.map((a) => ({ ...a })),
     };
 

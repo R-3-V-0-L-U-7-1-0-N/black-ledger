@@ -351,6 +351,9 @@ export const TutorialOverlay: React.FC<Props> = ({
 
   // --- PHASE 2: LIVE INTERACTIVE SPOTLIGHT + FLOATING COACHMARK POPOVER ---
   const isMobile = viewport.w < 768;
+  // BL-01 Fix: Dock the Academy toolbar at bottom-center on desktop (or whenever target sits in TopBar)
+  // so it NEVER overlaps Ledger, Academy, Codex, Saves, or any TopBar control!
+  const dockToolbarAtBottom = !isMobile || Boolean(activeRect && activeRect.top < 110);
   const cardWidth = Math.min(390, viewport.w - 24);
   const estimatedCardHeight = 250;
 
@@ -383,15 +386,15 @@ export const TutorialOverlay: React.FC<Props> = ({
     } else if (spaceAbove >= estimatedCardHeight + 20) {
       cardStyle = {
         position: 'fixed',
-        bottom: `${Math.min(viewport.h - 12, viewport.h - activeRect.top + 14)}px`,
+        bottom: `${Math.min(viewport.h - 12, Math.max(dockToolbarAtBottom ? 56 : 12, viewport.h - activeRect.top + 14))}px`,
         left: `${clampedLeft}px`,
         width: `${cardWidth}px`,
       };
     } else {
-      // Target is tall (e.g., full Market table): dock neatly at bottom-end corner so controls stay clickable!
+      // Target is tall (e.g., full Market table): dock neatly at bottom-end corner above toolbar so controls stay clickable!
       cardStyle = {
         position: 'fixed',
-        bottom: '16px',
+        bottom: dockToolbarAtBottom ? '56px' : '16px',
         ...(isAr ? { left: '16px' } : { right: '16px' }),
         width: `${cardWidth}px`,
       };
@@ -411,8 +414,11 @@ export const TutorialOverlay: React.FC<Props> = ({
   return (
     <OverlayPortal>
     <div dir={isAr ? 'rtl' : 'ltr'} className="fixed inset-0 z-[60] pointer-events-none">
-      {/* Persistent Top-Center Academy Strip (Always gives 1-click Reset / Hub / Exit) */}
-      <div className="fixed top-2 inset-x-0 flex justify-center px-2 pointer-events-none z-[62]">
+      {/* Persistent Academy Strip (Bottom-docked on desktop/TopBar steps so TopBar buttons are NEVER overlapped — BL-01) */}
+      <div
+        data-academy-toolbar-pos={dockToolbarAtBottom ? 'bottom' : 'top'}
+        className={`fixed ${dockToolbarAtBottom ? 'bottom-3' : 'top-2'} inset-x-0 flex justify-center px-2 pointer-events-none z-[62]`}
+      >
         <div className="pointer-events-auto inline-flex flex-wrap items-center gap-2 bg-zinc-950/95 border border-teal-500/60 shadow-xl rounded-full px-3 py-1 text-[11px] backdrop-blur-md">
           <span className="inline-flex items-center gap-1.5 font-black text-teal-300">
             <GraduationCap className="w-3.5 h-3.5" />

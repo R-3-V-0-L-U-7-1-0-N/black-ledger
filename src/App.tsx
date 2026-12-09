@@ -103,7 +103,14 @@ const TutorialOverlay = lazy(() =>
 );
 
 export default function App() {
-  const [lang, setLang] = useState<Lang>('en');
+  const [lang, setLang] = useState<Lang>(() => {
+    try {
+      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('black_ledger_lang_v1') : null;
+      return saved === 'ar' || saved === 'en' ? saved : 'en';
+    } catch {
+      return 'en';
+    }
+  });
   const [tab, setTab] = useState<TabId>('market');
   const [navIntent, setNavIntent] = useState<{
     seq: number;
@@ -804,7 +811,17 @@ export default function App() {
         onChangeDifficulty={handleChangeDifficulty}
         onChangeGameMode={handleChangeGameMode}
         onOpenVictoryModal={() => setVictoryModalOpen(true)}
-        onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
+        onToggleLang={() =>
+          setLang((l) => {
+            const next: Lang = l === 'ar' ? 'en' : 'ar';
+            try {
+              if (typeof localStorage !== 'undefined') localStorage.setItem('black_ledger_lang_v1', next);
+            } catch {
+              // ignore storage restriction
+            }
+            return next;
+          })
+        }
         tutorialActive={tutorialChapterId !== null}
         tutorialCompletedCount={tutorialProgress.completedChapterIds.length}
         onOpenTutorial={() => setTutorialHubOpen(true)}

@@ -65,6 +65,7 @@ interface Props {
   state: GameState;
   lang: Lang;
   myActorId?: string;
+  initialView?: MainView;
   onClose: () => void;
 }
 
@@ -327,9 +328,10 @@ export const LedgerModal: React.FC<Props> = ({
   state,
   lang,
   myActorId = 'player',
+  initialView = 'strategy',
   onClose,
 }) => {
-  const [mainView, setMainView] = useState<MainView>('strategy');
+  const [mainView, setMainView] = useState<MainView>(initialView);
   const [tab, setTab] = useState<FilterTab>('all');
   const [flowFilter, setFlowFilter] = useState<FlowFilter>('all');
   const [timeRange, setTimeRange] = useState<TimeRangeFilter>('all');
@@ -565,10 +567,9 @@ export const LedgerModal: React.FC<Props> = ({
     const narrative = narrateLedgerEntry(e, lang);
     const hasRichDetails =
       Boolean(e.factors && e.factors.length > 0) ||
-      e.heatDelta !== undefined ||
-      e.suspicionDelta !== undefined ||
-      e.loyaltyDelta !== undefined ||
-      e.rpDelta !== undefined;
+      Boolean(e.suspicionDelta) ||
+      Boolean(e.loyaltyDelta) ||
+      Boolean(e.rpDelta);
 
     return (
       <div
@@ -614,7 +615,7 @@ export const LedgerModal: React.FC<Props> = ({
                     }`}
                   >
                     <Flame className="w-2.5 h-2.5" />
-                    {formatSignedDelta(e.heatDelta, '%')}
+                    <span dir="ltr">{formatSignedDelta(e.heatDelta, '%')}</span>
                   </span>
                 )}
               </div>
@@ -638,6 +639,7 @@ export const LedgerModal: React.FC<Props> = ({
             <div className="flex flex-col items-end gap-1 shrink-0 font-mono">
               {typeof e.cashDelta === 'number' && e.cashDelta !== 0 && (
                 <span
+                  dir="ltr"
                   className={`text-xs font-black ${
                     e.cashDelta > 0 ? 'text-emerald-400' : 'text-rose-400'
                   }`}
@@ -1038,11 +1040,11 @@ export const LedgerModal: React.FC<Props> = ({
           <div className="flex items-center gap-2 font-mono text-[11px] ms-auto">
             <span className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1 text-zinc-300">
               {isAr ? 'الثروة:' : 'NW:'}{' '}
-              <strong className="text-emerald-400">{formatMoney(liveNetWorth)}</strong>
+              <strong dir="ltr" className="text-emerald-400">{formatMoney(liveNetWorth)}</strong>
             </span>
             <span className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1 text-zinc-300">
               {isAr ? 'سيولة+بنك:' : 'Liquid:'}{' '}
-              <strong className="text-sky-300">{formatMoney(liveCashBank)}</strong>
+              <strong dir="ltr" className="text-sky-300">{formatMoney(liveCashBank)}</strong>
             </span>
           </div>
         </div>
