@@ -5,6 +5,7 @@ import { computeLocalCombatUnits, computeSyndicateThreatPower } from './localFor
 import {
   clamp,
   formatUsd,
+  getDifficultyConfig,
   isActionCrisisLocked,
   roundTo,
   safeFinite,
@@ -20,6 +21,7 @@ import {
   LawPerkId,
   LeverageFile,
   LeverageTier,
+  MoleManageAction,
   PagerMessage,
   WantedStars,
   WantedState,
@@ -121,6 +123,171 @@ export const WANTED_CONFIG = {
   },
   pagerLogCap: 60,
 } as const;
+
+export const MOLE_NETWORK_CONFIG = {
+  initialExposure: 12,
+  dailyPassiveExposureDecay: 2,
+  interceptExposureGainRaid: 16,
+  interceptExposureGainCustoms: 14,
+  interceptExposureGainTrial: 12,
+  exposureAlertThreshold: 75,
+  burnRiskThreshold: 80,
+  burnCheckBaseProb: 0.22,
+  burnCheckPerExcessPoint: 0.015,
+  burnBackfireHeatGain: 14,
+  burnBackfireWpGain: 90,
+  burnBackfireSuspicionGain: 6,
+  coverTracksBaseCost: 14_000,
+  coverTracksAgencyMult: {
+    local_pd: 1.0,
+    customs_dea: 1.35,
+    fbi: 1.85,
+    interpol: 2.3,
+  } as Record<LawAgencyId, number>,
+  coverTracksExposureDrop: 42,
+  customsCorridorDurationDays: 3,
+  customsCorridorRiskReduction: 0.35,
+  favors: {
+    local_pd: {
+      cooldownDays: 5,
+      exposureGain: 26,
+      immunityDays: 2,
+    },
+    customs_dea: {
+      cooldownDays: 5,
+      exposureGain: 28,
+      corridorDays: 3,
+    },
+    fbi: {
+      cooldownDays: 6,
+      exposureGain: 32,
+      wpCut: 120,
+      heatCut: 6,
+    },
+    interpol: {
+      cooldownDays: 6,
+      exposureGain: 28,
+      suspicionCut: 8,
+    },
+  },
+} as const;
+
+interface MolePersona {
+  codenameAr: string;
+  codenameEn: string;
+  roleAr: string;
+  roleEn: string;
+}
+
+const MOLE_PERSONAS: Record<LawAgencyId, readonly MolePersona[]> = {
+  local_pd: [
+    {
+      codenameAr: 'الرقيب «الستار»',
+      codenameEn: 'Sgt. "Curtain"',
+      roleAr: 'غرفة عمليات الدوريات الليلية',
+      roleEn: 'Night Patrol Dispatch Desk',
+    },
+    {
+      codenameAr: 'النقيب «أبو غطاء»',
+      codenameEn: 'Capt. "Blindspot"',
+      roleAr: 'وحدة مكافحة الشوارع',
+      roleEn: 'Precinct Narcotics Unit',
+    },
+    {
+      codenameAr: 'المفتش «المفتاح»',
+      codenameEn: 'Insp. "Deadbolt"',
+      roleAr: 'مكتب مذكرات التفتيش المحلية',
+      roleEn: 'Local Warrant Clearance Desk',
+    },
+  ],
+  customs_dea: [
+    {
+      codenameAr: 'المشرف «البوابة»',
+      codenameEn: 'Supv. "Turnstile"',
+      roleAr: 'مراقبة حاويات الميناء والجمارك',
+      roleEn: 'Port Cargo & Customs Gate',
+    },
+    {
+      codenameAr: 'العميل «الظل الجمركي»',
+      codenameEn: 'Agent "Ghost Manifest"',
+      roleAr: 'فحص الشحنات الجوية والبحرية',
+      roleEn: 'Air & Sea Manifest Inspection',
+    },
+    {
+      codenameAr: 'الضابط «الممر»',
+      codenameEn: 'Officer "Greenlane"',
+      roleAr: 'فرقة تفتيش الحدود (DEA)',
+      roleEn: 'DEA Border Screening Desk',
+    },
+  ],
+  fbi: [
+    {
+      codenameAr: 'العميل «المسمار»',
+      codenameEn: 'Agent "Ironpin"',
+      roleAr: 'وحدة التنصت والمذكرات الفيدرالية',
+      roleEn: 'Federal Wiretap & Warrants Unit',
+    },
+    {
+      codenameAr: 'المحقق «الشطب»',
+      codenameEn: 'Analyst "Redline"',
+      roleAr: 'أرشيف الأدلة الفيدرالية',
+      roleEn: 'Federal Evidence Vault',
+    },
+    {
+      codenameAr: 'المساعد «الستار الفيدرالي»',
+      codenameEn: 'Deputy "Blackout"',
+      roleAr: 'مكتب المدّعي العام الفيدرالي',
+      roleEn: 'Federal Prosecutor Liaison',
+    },
+  ],
+  interpol: [
+    {
+      codenameAr: 'ضابط الارتباط «أطلس»',
+      codenameEn: 'Liaison "Atlas"',
+      roleAr: 'مركز النشرات الحمراء وقوائم الطيران',
+      roleEn: 'Red Notice & Watchlist Hub',
+    },
+    {
+      codenameAr: 'المستشار «الشبح الدولي»',
+      codenameEn: 'Counsel "Transit"',
+      roleAr: 'مكتب تنسيق الحدود الدولية',
+      roleEn: 'Cross-Border Intel Desk',
+    },
+    {
+      codenameAr: 'المراقب «الختم»',
+      codenameEn: 'Monitor "Clearstamp"',
+      roleAr: 'وحدة تتبّع المسارات والجمارك الدولية',
+      roleEn: 'Global Corridor Tracking Unit',
+    },
+  ],
+};
+
+function hashMoleKey(key: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export function getMolePersona(agency: LawAgencyId, seedKey: number = 1): MolePersona {
+  const pool = MOLE_PERSONAS[agency] || MOLE_PERSONAS.local_pd;
+  const idx = hashMoleKey(`${agency}:${seedKey}`) % pool.length;
+  return pool[idx];
+}
+
+export function getMoleCoverTracksCost(state: GameState, agency: LawAgencyId): number {
+  const diff = getDifficultyConfig(state.difficulty);
+  const mult = MOLE_NETWORK_CONFIG.coverTracksAgencyMult[agency] ?? 1.0;
+  const raw = MOLE_NETWORK_CONFIG.coverTracksBaseCost * mult * diff.bribeCostMult;
+  return Math.max(2_000, Math.round(raw / 500) * 500);
+}
+
+export function isMoleCustomsCorridorActive(state: GameState): boolean {
+  const w = normalizeWantedState(state.wanted);
+  return w.moleCustomsCorridorUntilDay > state.day;
+}
 
 export interface LawPerkConfig {
   id: LawPerkId;
@@ -269,6 +436,7 @@ export function createInitialWanted(): NormalizedWantedState {
     intelCooldownUntil: 1,
     blackmailCooldownUntil: 1,
     threatCooldownUntil: 1,
+    moleCustomsCorridorUntilDay: 0,
   };
 }
 
@@ -317,10 +485,40 @@ export function normalizeWantedState(w?: Partial<WantedState> | null): Normalize
             WANTED_CONFIG.maxAgencySuppression
           )
         : WANTED_CONFIG.defaultAgencySuppression;
+      const ag = c.agency as LawAgencyId;
+      const fallbackPersona = getMolePersona(ag, safeNonNegInt(c.recruitedDay, 1));
+      const cleanExposure = clamp(Math.round(safeNonNeg(c.exposure, MOLE_NETWORK_CONFIG.initialExposure)), 0, 100);
       compromisedOfficials.push({
-        agency: c.agency as LawAgencyId,
+        agency: ag,
         untilDay: Math.max(1, safeNonNegInt(c.untilDay, 1)),
         strength,
+        codenameAr:
+          typeof c.codenameAr === 'string' && c.codenameAr.trim()
+            ? c.codenameAr.slice(0, 64)
+            : fallbackPersona.codenameAr,
+        codenameEn:
+          typeof c.codenameEn === 'string' && c.codenameEn.trim()
+            ? c.codenameEn.slice(0, 64)
+            : fallbackPersona.codenameEn,
+        roleAr:
+          typeof c.roleAr === 'string' && c.roleAr.trim()
+            ? c.roleAr.slice(0, 80)
+            : fallbackPersona.roleAr,
+        roleEn:
+          typeof c.roleEn === 'string' && c.roleEn.trim()
+            ? c.roleEn.slice(0, 80)
+            : fallbackPersona.roleEn,
+        recruitedDay: Math.max(1, safeNonNegInt(c.recruitedDay, 1)),
+        exposure: cleanExposure,
+        savesCount: safeNonNegInt(c.savesCount, 0),
+        favorCooldownUntil: Math.max(1, safeNonNegInt(c.favorCooldownUntil, 1)),
+        lastReportDay: safeNonNegInt(c.lastReportDay, 0),
+        ...(typeof c.lastReportAr === 'string' && c.lastReportAr.trim()
+          ? { lastReportAr: c.lastReportAr.slice(0, 180) }
+          : {}),
+        ...(typeof c.lastReportEn === 'string' && c.lastReportEn.trim()
+          ? { lastReportEn: c.lastReportEn.slice(0, 180) }
+          : {}),
       });
     }
   }
@@ -340,6 +538,7 @@ export function normalizeWantedState(w?: Partial<WantedState> | null): Normalize
     intelCooldownUntil: Math.max(1, safeNonNegInt(w.intelCooldownUntil, 1)),
     blackmailCooldownUntil: Math.max(1, safeNonNegInt(w.blackmailCooldownUntil, 1)),
     threatCooldownUntil: Math.max(1, safeNonNegInt(w.threatCooldownUntil, 1)),
+    moleCustomsCorridorUntilDay: safeNonNegInt(w.moleCustomsCorridorUntilDay, 0),
   };
 }
 
@@ -583,9 +782,69 @@ export function processDailyWantedTick(
     nextPoints = Math.max(0, nextPoints - dailyDecay);
   }
 
-  const activeCompromised = w.compromisedOfficials.filter((c) => c.untilDay > state.day);
+  const diff = getDifficultyConfig(state.difficulty);
+  const survivingMoles: CompromisedOfficial[] = [];
+  const burnedAgencies: CompromisedOfficial[] = [];
+  const warningLogs: { ar: string; en: string }[] = [];
 
-  return {
+  for (const rawMole of w.compromisedOfficials) {
+    if (rawMole.untilDay <= state.day) continue;
+    let exposure = clamp(Math.round(safeNonNeg(rawMole.exposure, MOLE_NETWORK_CONFIG.initialExposure)), 0, 100);
+    let lastReportDay = safeNonNegInt(rawMole.lastReportDay, 0);
+    let lastReportAr = rawMole.lastReportAr;
+    let lastReportEn = rawMole.lastReportEn;
+
+    // Gentle passive exposure cool-down on quiet days
+    if (exposure > 0 && lastReportDay < state.day) {
+      exposure = Math.max(0, exposure - MOLE_NETWORK_CONFIG.dailyPassiveExposureDecay);
+    }
+
+    // Internal Affairs Burn Check ONLY when exposure >= 80% (pure deterministic hash -> zero PRNG drift)
+    if (exposure >= MOLE_NETWORK_CONFIG.burnRiskThreshold) {
+      const excess = exposure - MOLE_NETWORK_CONFIG.burnRiskThreshold;
+      const burnProb = clamp(
+        MOLE_NETWORK_CONFIG.burnCheckBaseProb + excess * MOLE_NETWORK_CONFIG.burnCheckPerExcessPoint,
+        0.1,
+        0.75
+      );
+      const rollFloat =
+        (hashMoleKey(`burn:${state.seed}:${state.day}:${rawMole.agency}`) % 10_000) / 10_000;
+      if (rollFloat < burnProb) {
+        burnedAgencies.push({ ...rawMole, exposure });
+        continue;
+      }
+    }
+
+    // Honest Early Warning Intel from Police / FBI Moles when player Heat enters raid territory
+    const curHeat = safeNonNeg(state.heat);
+    if (
+      !opts.layingLow &&
+      curHeat >= diff.raidHeatThreshold &&
+      lastReportDay <= state.day - 3 &&
+      ((rawMole.agency === 'fbi' && (curHeat >= 75 || getWantedStars(nextPoints) >= 3)) ||
+        (rawMole.agency === 'local_pd' && curHeat < 75))
+    ) {
+      const codeAr = rawMole.codenameAr || LAW_AGENCY_MAP[rawMole.agency]?.nameAr || rawMole.agency;
+      const codeEn = rawMole.codenameEn || LAW_AGENCY_MAP[rawMole.agency]?.nameEn || rawMole.agency;
+      lastReportDay = state.day;
+      lastReportAr = `إنذار مبكر: حرارة الميدان (${Math.round(curHeat)}%) تضعك على قائمة المداهمات — اختفِ أو هدّئ النشاط الآن.`;
+      lastReportEn = `Early Warning: Field Heat (${Math.round(curHeat)}%) puts you on tonight's raid shortlist — lay low or cool off.`;
+      warningLogs.push({
+        ar: `برقية عاجلة من ${codeAr}: ${lastReportAr}`,
+        en: `Urgent wire from ${codeEn}: ${lastReportEn}`,
+      });
+    }
+
+    survivingMoles.push({
+      ...rawMole,
+      exposure,
+      lastReportDay,
+      ...(lastReportAr ? { lastReportAr } : {}),
+      ...(lastReportEn ? { lastReportEn } : {}),
+    });
+  }
+
+  let out: GameState = {
     ...state,
     wanted: {
       ...w,
@@ -593,9 +852,337 @@ export function processDailyWantedTick(
       calmStreakDays: nextCalmStreak,
       aftermathFloor: nextAftermathFloor,
       aftermathDaysLeft: nextAftermathDays,
-      compromisedOfficials: activeCompromised,
+      compromisedOfficials: survivingMoles,
     },
   };
+
+  for (const wl of warningLogs) {
+    out = pushLawLog(out, 'warn', wl.ar, wl.en);
+  }
+
+  for (const burned of burnedAgencies) {
+    const cfg = LAW_AGENCY_MAP[burned.agency];
+    const prevHeat = safeNonNeg(out.heat);
+    const nextHeat = clamp(
+      roundTo(prevHeat + MOLE_NETWORK_CONFIG.burnBackfireHeatGain, 1),
+      0,
+      100
+    );
+    const nextSusp = clamp(
+      roundTo(safeNonNeg(out.suspicion) + MOLE_NETWORK_CONFIG.burnBackfireSuspicionGain, 1),
+      0,
+      100
+    );
+    out = { ...out, heat: nextHeat, suspicion: nextSusp };
+    out = addWantedPoints(out, MOLE_NETWORK_CONFIG.burnBackfireWpGain, {
+      identifyOnAdd: burned.agency === 'fbi' || burned.agency === 'interpol',
+      frontCoverApplies: false,
+      agency: burned.agency,
+    });
+    const nameAr = burned.codenameAr || cfg?.nameAr || burned.agency;
+    const nameEn = burned.codenameEn || cfg?.nameEn || burned.agency;
+    out = pushLawLog(
+      out,
+      'danger',
+      `انكشف جاسوسك! الشؤون الداخلية أسقطت ${nameAr} داخل ${cfg?.nameAr || burned.agency} (+${MOLE_NETWORK_CONFIG.burnBackfireHeatGain}% Heat و+${MOLE_NETWORK_CONFIG.burnBackfireWpGain} WP)!`,
+      `MOLE BURNED! Internal Affairs caught ${nameEn} inside ${cfg?.nameEn || burned.agency} (+${MOLE_NETWORK_CONFIG.burnBackfireHeatGain}% Heat & +${MOLE_NETWORK_CONFIG.burnBackfireWpGain} WP)!`
+    );
+    out = recordLedger(out, {
+      category: 'empire',
+      kind: 'law_mole_burned',
+      cityId: out.cityId,
+      heatDelta: roundTo(nextHeat - prevHeat, 1),
+      suspicionDelta: MOLE_NETWORK_CONFIG.burnBackfireSuspicionGain,
+      titleAr: `انكشاف جاسوس داخل ${cfg?.nameAr || burned.agency}`,
+      titleEn: `Mole Burned Inside ${cfg?.nameEn || burned.agency}`,
+      detailAr: `الشؤون الداخلية أوقفت ${nameAr} (انكشاف ${burned.exposure ?? 80}%) • +${MOLE_NETWORK_CONFIG.burnBackfireHeatGain}% Heat • +${MOLE_NETWORK_CONFIG.burnBackfireWpGain} WP`,
+      detailEn: `Internal Affairs compromised ${nameEn} (${burned.exposure ?? 80}% exposure) • +${MOLE_NETWORK_CONFIG.burnBackfireHeatGain}% Heat • +${MOLE_NETWORK_CONFIG.burnBackfireWpGain} WP`,
+      severity: 'danger',
+    });
+  }
+
+  return out;
+}
+
+/**
+ * Mole Network 2.0: Records a mathematically verified intercept (raid killed or customs gate cleared)
+ * directly on the active mole, incrementing savesCount & exposure and emitting Pager + Ledger proof.
+ */
+export function recordMoleIntercept(
+  state: GameState,
+  agency: LawAgencyId,
+  kind: 'raid' | 'customs' | 'trial',
+  reportAr: string,
+  reportEn: string
+): GameState {
+  const w = normalizeWantedState(state.wanted);
+  const idx = w.compromisedOfficials.findIndex((c) => c.agency === agency && c.untilDay > state.day);
+  if (idx < 0) return state;
+
+  const target = w.compromisedOfficials[idx];
+  const cfg = LAW_AGENCY_MAP[agency];
+  const expGain =
+    kind === 'raid'
+      ? MOLE_NETWORK_CONFIG.interceptExposureGainRaid
+      : kind === 'customs'
+      ? MOLE_NETWORK_CONFIG.interceptExposureGainCustoms
+      : MOLE_NETWORK_CONFIG.interceptExposureGainTrial;
+  const nextExposure = clamp(
+    Math.round(safeNonNeg(target.exposure, MOLE_NETWORK_CONFIG.initialExposure) + expGain),
+    0,
+    100
+  );
+  const nextSaves = safeNonNegInt(target.savesCount, 0) + 1;
+  const updated: CompromisedOfficial = {
+    ...target,
+    exposure: nextExposure,
+    savesCount: nextSaves,
+    lastReportDay: state.day,
+    lastReportAr: reportAr,
+    lastReportEn: reportEn,
+  };
+  const nextList = [...w.compromisedOfficials];
+  nextList[idx] = updated;
+
+  const codeAr = updated.codenameAr || cfg?.nameAr || agency;
+  const codeEn = updated.codenameEn || cfg?.nameEn || agency;
+  let next: GameState = {
+    ...state,
+    wanted: {
+      ...w,
+      compromisedOfficials: nextList,
+    },
+  };
+  next = pushLawLog(
+    next,
+    'success',
+    `إنقاذ ميداني (${codeAr}): ${reportAr} (انكشاف ${nextExposure}%).`,
+    `MOLE INTERCEPT (${codeEn}): ${reportEn} (Exposure ${nextExposure}%).`
+  );
+  return recordLedger(next, {
+    category: 'empire',
+    kind: 'law_mole_intercept',
+    cityId: state.cityId,
+    titleAr: `إنقاذ بواسطة جاسوس (${cfg?.nameAr || agency})`,
+    titleEn: `Mole Intercept Save (${cfg?.nameEn || agency})`,
+    detailAr: `${codeAr}: ${reportAr} • إنقاذ #${nextSaves} • انكشاف ${nextExposure}%`,
+    detailEn: `${codeEn}: ${reportEn} • Save #${nextSaves} • Exposure ${nextExposure}%`,
+    severity: 'positive',
+  });
+}
+
+/**
+ * Mole Network 2.0: Active agency-specific favor ("Call in a Favor").
+ * Costs cooldown + Exposure (Internal Affairs suspicion), delivering immediate tactical control.
+ */
+export function callMoleFavor(
+  state: GameState,
+  agency: LawAgencyId,
+  actorId: string = 'player'
+): GameState {
+  if (isActionCrisisLocked(state)) return state;
+  const w = normalizeWantedState(state.wanted);
+  const idx = w.compromisedOfficials.findIndex((c) => c.agency === agency && c.untilDay > state.day);
+  if (idx < 0) return state;
+
+  const mole = w.compromisedOfficials[idx];
+  if (state.day < safeNonNegInt(mole.favorCooldownUntil, 1)) return state;
+
+  const cfg = LAW_AGENCY_MAP[agency];
+  const fav = MOLE_NETWORK_CONFIG.favors[agency];
+  const nextExposure = clamp(
+    Math.round(safeNonNeg(mole.exposure, MOLE_NETWORK_CONFIG.initialExposure) + fav.exposureGain),
+    0,
+    100
+  );
+  const nextCd = state.day + fav.cooldownDays;
+  const codeAr = mole.codenameAr || cfg.nameAr;
+  const codeEn = mole.codenameEn || cfg.nameEn;
+
+  let reportAr = '';
+  let reportEn = '';
+  let next: GameState = state;
+  let heatDeltaLedger = 0;
+  let suspDeltaLedger = 0;
+  let nextCorridorUntil = w.moleCustomsCorridorUntilDay;
+
+  if (agency === 'local_pd') {
+    const immDays = MOLE_NETWORK_CONFIG.favors.local_pd.immunityDays;
+    next = {
+      ...next,
+      policeRaidImmunityUntilDay: Math.max(
+        safeNonNeg(next.policeRaidImmunityUntilDay),
+        state.day + immDays
+      ),
+    };
+    reportAr = `جمّد دوريات الشرطة المحلية لمدة ${immDays} يومًا (لا يمنع الـ FBI).`;
+    reportEn = `Froze Local PD street raids for ${immDays}d (does not block Federal FBI).`;
+  } else if (agency === 'customs_dea') {
+    const corrDays = MOLE_NETWORK_CONFIG.favors.customs_dea.corridorDays;
+    nextCorridorUntil = Math.max(nextCorridorUntil, state.day + corrDays);
+    reportAr = `فتح بوابة خلفية بالجمارك (-35% خطر تفتيش دولي لمدة ${corrDays} أيام).`;
+    reportEn = `Opened Customs backdoor gate (-35% international customs risk for ${corrDays}d).`;
+  } else if (agency === 'fbi') {
+    const fbiCfg = MOLE_NETWORK_CONFIG.favors.fbi;
+    const heatFloor = getPlayerHeatFloor(state, actorId);
+    const prevHeat = safeNonNeg(state.heat);
+    const nextHeat = Math.max(heatFloor, roundTo(prevHeat - fbiCfg.heatCut, 1));
+    heatDeltaLedger = roundTo(nextHeat - prevHeat, 1);
+    next = { ...next, heat: nextHeat };
+    next = reduceWantedPoints(next, fbiCfg.wpCut);
+    reportAr = `أتلف ملف أدلة فيدرالي (-${fbiCfg.wpCut} WP${heatDeltaLedger < 0 ? ` و${heatDeltaLedger}% Heat` : ''}).`;
+    reportEn = `Shredded federal evidence (-${fbiCfg.wpCut} WP${heatDeltaLedger < 0 ? ` & ${heatDeltaLedger}% Heat` : ''}).`;
+  } else {
+    const intCfg = MOLE_NETWORK_CONFIG.favors.interpol;
+    const prevSusp = safeNonNeg(state.suspicion);
+    const nextSusp = Math.max(0, roundTo(prevSusp - intCfg.suspicionCut, 1));
+    suspDeltaLedger = roundTo(nextSusp - prevSusp, 1);
+    next = {
+      ...next,
+      routeHeat: {},
+      suspicion: nextSusp,
+    };
+    reportAr = `مسح سجل حرارة المسارات الدولية بالكامل وخفض الشك ${Math.abs(suspDeltaLedger)}%.`;
+    reportEn = `Scrubbed all international Route Heat logs & cut Suspicion by ${Math.abs(suspDeltaLedger)}%.`;
+  }
+
+  const normAfter = normalizeWantedState(next.wanted);
+  const nextList = [...normAfter.compromisedOfficials];
+  const refreshedIdx = nextList.findIndex((c) => c.agency === agency && c.untilDay > state.day);
+  if (refreshedIdx >= 0) {
+    nextList[refreshedIdx] = {
+      ...nextList[refreshedIdx],
+      exposure: nextExposure,
+      favorCooldownUntil: nextCd,
+      lastReportDay: state.day,
+      lastReportAr: reportAr,
+      lastReportEn: reportEn,
+    };
+  }
+
+  next = {
+    ...next,
+    wanted: {
+      ...normAfter,
+      compromisedOfficials: nextList,
+      moleCustomsCorridorUntilDay: nextCorridorUntil,
+    },
+  };
+
+  next = pushLawLog(
+    next,
+    'success',
+    `أمر ميداني (${codeAr}): ${reportAr} (انكشاف الجاسوس الآن ${nextExposure}%).`,
+    `MOLE FAVOR (${codeEn}): ${reportEn} (Exposure now ${nextExposure}%).`
+  );
+
+  return recordLedger(next, {
+    category: 'empire',
+    kind: 'law_mole_favor',
+    cityId: state.cityId,
+    ...(heatDeltaLedger !== 0 ? { heatDelta: heatDeltaLedger } : {}),
+    ...(suspDeltaLedger !== 0 ? { suspicionDelta: suspDeltaLedger } : {}),
+    titleAr: `خدمة جاسوس نشطة (${cfg.nameAr})`,
+    titleEn: `Active Mole Favor (${cfg.nameEn})`,
+    detailAr: `${codeAr}: ${reportAr} • انكشاف ${nextExposure}%`,
+    detailEn: `${codeEn}: ${reportEn} • Exposure ${nextExposure}%`,
+    severity: 'positive',
+  });
+}
+
+/**
+ * Mole Network 2.0: Manage an exposed mole — pay to Cover Tracks (-42% Exposure) or Cut Loose safely.
+ */
+export function manageCompromisedMole(
+  state: GameState,
+  agency: LawAgencyId,
+  action: MoleManageAction
+): GameState {
+  if (isActionCrisisLocked(state)) return state;
+  if (action !== 'cover_tracks' && action !== 'cut_loose') return state;
+
+  const w = normalizeWantedState(state.wanted);
+  const idx = w.compromisedOfficials.findIndex((c) => c.agency === agency && c.untilDay > state.day);
+  if (idx < 0) return state;
+
+  const mole = w.compromisedOfficials[idx];
+  const cfg = LAW_AGENCY_MAP[agency];
+  const codeAr = mole.codenameAr || cfg.nameAr;
+  const codeEn = mole.codenameEn || cfg.nameEn;
+
+  if (action === 'cut_loose') {
+    const remaining = w.compromisedOfficials.filter((_, i) => i !== idx);
+    let next: GameState = {
+      ...state,
+      wanted: {
+        ...w,
+        compromisedOfficials: remaining,
+      },
+    };
+    next = pushLawLog(
+      next,
+      'warn',
+      `تم حرق القناة بأمان: أنهيت علاقتك مع ${codeAr} داخل ${cfg.nameAr} قبل تدخل الشؤون الداخلية.`,
+      `Burned channel safely: Cut ${codeEn} loose inside ${cfg.nameEn} before Internal Affairs closed in.`
+    );
+    return recordLedger(next, {
+      category: 'empire',
+      kind: 'law_mole_cut_loose',
+      cityId: state.cityId,
+      titleAr: `إنهاء عميل بأمان (${cfg.nameAr})`,
+      titleEn: `Cut Mole Loose (${cfg.nameEn})`,
+      detailAr: `تم فصل ${codeAr} بدون ارتداد أمني`,
+      detailEn: `Severed ${codeEn} cleanly with zero backlash`,
+      severity: 'neutral',
+    });
+  }
+
+  // cover_tracks: pay hush money to cool exposure by -42%
+  const curExp = safeNonNeg(mole.exposure, MOLE_NETWORK_CONFIG.initialExposure);
+  if (curExp <= 0) return state;
+
+  const cost = getMoleCoverTracksCost(state, agency);
+  const paid = spendAnyCash(state, cost);
+  if (!paid) return state;
+
+  const nextExposure = Math.max(0, Math.round(curExp - MOLE_NETWORK_CONFIG.coverTracksExposureDrop));
+  const nextList = [...w.compromisedOfficials];
+  nextList[idx] = {
+    ...mole,
+    exposure: nextExposure,
+    lastReportDay: state.day,
+    lastReportAr: `تم طمس أثر التدقيق المالي وتخفيض الانكشاف إلى ${nextExposure}%.`,
+    lastReportEn: `Audit trail scrubbed — Internal Affairs exposure cooled to ${nextExposure}%.`,
+  };
+
+  let next: GameState = {
+    ...paid,
+    wanted: {
+      ...w,
+      compromisedOfficials: nextList,
+    },
+  };
+  next = pushLawLog(
+    next,
+    'success',
+    `تغطية أثر ناجحة (${codeAr}): دفعت $${formatUsd(cost)} وانخفض انكشاف الجاسوس إلى ${nextExposure}%.`,
+    `Covered tracks (${codeEn}): Paid $${formatUsd(cost)} — Exposure cooled to ${nextExposure}%.`
+  );
+  return recordLedger(
+    next,
+    {
+      category: 'empire',
+      kind: 'law_mole_cover',
+      cityId: state.cityId,
+      cashDelta: -cost,
+      titleAr: `تغطية أثر جاسوس (${cfg.nameAr})`,
+      titleEn: `Covered Mole Tracks (${cfg.nameEn})`,
+      detailAr: `${codeAr} • الانكشاف ${Math.round(curExp)}% → ${nextExposure}% • التكلفة -$${formatUsd(cost)}`,
+      detailEn: `${codeEn} • Exposure ${Math.round(curExp)}% → ${nextExposure}% • Cost -$${formatUsd(cost)}`,
+      severity: 'positive',
+    },
+    { totalFinesAndBribes: cost }
+  );
 }
 
 // ============================================================================
@@ -828,12 +1415,29 @@ function applyBlackmailSuccess(
   const untilDay = origState.day + WANTED_CONFIG.compromiseDurationDays;
   const normW = normalizeWantedState(nextIn.wanted);
   const filteredComp = normW.compromisedOfficials.filter((c) => c.agency !== file.agency);
+  const persona = getMolePersona(file.agency, origState.seed ^ (origState.day * 37));
+  const recruitedMole: CompromisedOfficial = {
+    agency: file.agency,
+    untilDay,
+    strength,
+    codenameAr: persona.codenameAr,
+    codenameEn: persona.codenameEn,
+    roleAr: persona.roleAr,
+    roleEn: persona.roleEn,
+    recruitedDay: origState.day,
+    exposure: MOLE_NETWORK_CONFIG.initialExposure,
+    savesCount: 0,
+    favorCooldownUntil: origState.day,
+    lastReportDay: origState.day,
+    lastReportAr: 'تم التجنيد بنجاح — القناة المشفرة مفتوحة وجاهزة للأوامر الميدانية.',
+    lastReportEn: 'Asset flipped — encrypted channel live and ready for field favors.',
+  };
   let next: GameState = {
     ...nextIn,
     suspicion: nextSusp,
     wanted: {
       ...normW,
-      compromisedOfficials: [{ agency: file.agency, untilDay, strength }, ...filteredComp].slice(
+      compromisedOfficials: [recruitedMole, ...filteredComp].slice(
         0,
         WANTED_CONFIG.maxCompromisedOfficials
       ),
@@ -1049,8 +1653,26 @@ export function executeDirectThreat(
       if (!existing || existing.strength < threatSuppStrength || existing.untilDay < threatUntil) {
         const mergedStrength = existing ? Math.max(existing.strength, threatSuppStrength) : threatSuppStrength;
         const mergedUntil = existing ? Math.max(existing.untilDay, threatUntil) : threatUntil;
+        const threatPersona = getMolePersona(agency, state.seed ^ (state.day * 19));
         nextCompromised = [
-          { agency, untilDay: mergedUntil, strength: mergedStrength },
+          {
+            ...(existing || {
+              codenameAr: threatPersona.codenameAr,
+              codenameEn: threatPersona.codenameEn,
+              roleAr: threatPersona.roleAr,
+              roleEn: threatPersona.roleEn,
+              recruitedDay: state.day,
+              exposure: MOLE_NETWORK_CONFIG.initialExposure,
+              savesCount: 0,
+              favorCooldownUntil: state.day,
+              lastReportDay: state.day,
+              lastReportAr: 'رضخ المسؤول للتهديد المباشر تحت ضغط القوة النارية.',
+              lastReportEn: 'Official cowed under direct syndicate intimidation.',
+            }),
+            agency,
+            untilDay: mergedUntil,
+            strength: mergedStrength,
+          },
           ...nextCompromised.filter((c) => c.agency !== agency),
         ].slice(0, WANTED_CONFIG.maxCompromisedOfficials);
       }

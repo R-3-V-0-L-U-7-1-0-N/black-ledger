@@ -108,6 +108,7 @@ import {
   InputContractType,
   LawAgencyId,
   LawPerkId,
+  MoleManageAction,
   ProductionMethod,
   StashItemRules,
   WholesalePriceTier,
@@ -120,9 +121,11 @@ import {
 import { continueAfterVictory } from '../engine/victory';
 import {
   buyLawPerk,
+  callMoleFavor,
   executeBlackmailOfficial,
   executeDirectThreat,
   gatherAgencyIntel,
+  manageCompromisedMole,
 } from '../engine/wanted';
 import {
   demandSyndicateCapitulation,
@@ -702,6 +705,16 @@ export function useGameActions({
         SFX.danger();
         if (isOnline) emitMp('law_threat', { agency });
         else applyLocalWithBankruptcy((s) => executeDirectThreat(s, agency, 'player'));
+      },
+      onCallMoleFavor: (agency: LawAgencyId) => {
+        SFX.pager();
+        if (isOnline) emitMp('law_mole_favor', { agency });
+        else applyLocalWithBankruptcy((s) => callMoleFavor(s, agency, 'player'));
+      },
+      onManageMole: (agency: LawAgencyId, action: MoleManageAction) => {
+        SFX.cash();
+        if (isOnline) emitMp('law_mole_manage', { agency, action });
+        else applyLocalWithBankruptcy((s) => manageCompromisedMole(s, agency, action));
       },
     }),
     [applyLocalWithBankruptcy, emitMp, isOnline]

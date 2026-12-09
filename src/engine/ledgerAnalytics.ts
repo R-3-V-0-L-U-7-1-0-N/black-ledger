@@ -313,6 +313,8 @@ const CRISIS_KINDS = new Set<string>([
   'heat_scapegoat',
   'law_blackmail_fail',
   'law_threat_fail',
+  'law_mole_burned',
+  'war_stronghold_fail',
   'mafia_family_extort',
   'power_vacuum_extort',
 ]);
@@ -563,6 +565,7 @@ export function computeEmpireAnalytics(
           e.kind === 'debt_collector' ||
           e.kind === 'power_vacuum_extort' ||
           e.kind === 'law_gather_intel' ||
+          e.kind === 'law_mole_cover' ||
           e.kind === 'underworld_tribute' ||
           e.kind === 'mafia_family_gift')
       ) {

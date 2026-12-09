@@ -805,6 +805,7 @@ export type LeverageTier = 1 | 2 | 3;
 export type LawAgencyId = 'local_pd' | 'customs_dea' | 'fbi' | 'interpol';
 export type LawPerkId = 'wiretap' | 'fixer' | 'iron_nerve';
 export type BlackmailMode = 'expunge' | 'compromise';
+export type MoleManageAction = 'cover_tracks' | 'cut_loose';
 
 export interface LeverageFile {
   id: string;
@@ -818,7 +819,19 @@ export interface LeverageFile {
 export interface CompromisedOfficial {
   agency: LawAgencyId;
   untilDay: number;
-  strength: number; // 0.25..0.55 suppression factor
+  strength: number; // 0.05..0.55 suppression factor
+  /** Mole Network 2.0 Living Espionage telemetry (optional for legacy .blsave compatibility) */
+  codenameAr?: string;
+  codenameEn?: string;
+  roleAr?: string;
+  roleEn?: string;
+  recruitedDay?: number;
+  exposure?: number; // 0..100 Internal Affairs suspicion
+  savesCount?: number; // Verified mathematical intercepts (raids/customs)
+  favorCooldownUntil?: number;
+  lastReportDay?: number;
+  lastReportAr?: string;
+  lastReportEn?: string;
 }
 
 export interface WantedState {
@@ -846,6 +859,8 @@ export interface WantedState {
   intelCooldownUntil?: number;
   blackmailCooldownUntil?: number;
   threatCooldownUntil?: number;
+  /** Mole Network 2.0: Active Customs & DEA backdoor corridor expiry day */
+  moleCustomsCorridorUntilDay?: number;
 }
 
 export type UnderworldAlignmentTier =

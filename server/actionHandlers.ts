@@ -129,10 +129,12 @@ import {
 } from '../src/engine/underworld';
 import {
   buyLawPerk,
+  callMoleFavor,
   executeBlackmailOfficial,
   executeDirectThreat,
   gatherAgencyIntel,
   isWantedNoFlyActive,
+  manageCompromisedMole,
 } from '../src/engine/wanted';
 import {
   ROOM_SYNC_CONSTANTS,
@@ -167,6 +169,7 @@ import {
   parseInputContract,
   parseLawAgencyId,
   parseLawPerkId,
+  parseMoleManageAction,
   parseProductionMethod,
   parseRaidChoice,
   parseTrialChoice,
@@ -655,6 +658,17 @@ function handleHeatLawMafiaAction(ctx: ActionContext, type: string, p: UnknownRe
     case 'law_threat': {
       const agency = parseLawAgencyId(p.agency);
       if (agency) slot.state = executeDirectThreat(slot.state, agency, slot.playerId);
+      return true;
+    }
+    case 'law_mole_favor': {
+      const agency = parseLawAgencyId(p.agency);
+      if (agency) slot.state = callMoleFavor(slot.state, agency, slot.playerId);
+      return true;
+    }
+    case 'law_mole_manage': {
+      const agency = parseLawAgencyId(p.agency);
+      const action = parseMoleManageAction(p.action);
+      if (agency && action) slot.state = manageCompromisedMole(slot.state, agency, action);
       return true;
     }
     case 'mafia_wash_rep': {

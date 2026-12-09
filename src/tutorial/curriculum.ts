@@ -353,9 +353,9 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         titleAr: '8. ممتاز! أتقنت إدارة الخطر والمال النظيف',
         titleEn: '8. Well Done! Risk & Clean Money Mastered',
         bodyAr:
-          'كل خطوة نفّذتها (الترقية، الغسيل، الشهادة البنكية، وحل المداهمة) سُجّلت فورًا في السجل الأسود. وتذكّر: لإدارة نجوم المطلوبية (0★–5★) وجمع ملفات ابتزاز Kompromat أو التهديد المباشر، ستجد قسم «القانون (Law)» المخصص في التبويب السابع!',
+          'كل خطوة نفّذتها (الترقية، الغسيل، الشهادة البنكية، وحل المداهمة) سُجّلت فورًا في السجل الأسود. وتذكّر: لإدارة نجوم المطلوبية (0★–5★)، وجمع ملفات Kompromat وتجنيد جواسيس أحياء لمدة 18 يومًا (Mole Network 2.0 بأوامر ميدانية نشطة وإنقاذات حقيقية وإدارة انكشاف الشؤون الداخلية)، افتح قسم «القانون (Law)» في التبويب السابع!',
         bodyEn:
-          'Every move you just made—Front upgrade, laundering, CD, and raid outcome—is audited in your Black Ledger. Remember: to manage institutional Wanted Stars (0★–5★), Kompromat Blackmail, and Direct Threats, open the dedicated 7th tab: Law Enforcement!',
+          'Every move you just made—Front upgrade, laundering, CD, and raid outcome—is audited in your Black Ledger. Remember: to manage Wanted Stars (0★–5★), gather Kompromat, and recruit 18-day living Moles (Mole Network 2.0 with active field favors, verified intercept saves & Internal Affairs exposure control), open the 7th tab: Law Enforcement!',
       },
     ],
   },
@@ -824,12 +824,12 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         mode: 'action',
         target: 'council-rivals',
         requiredTab: 'council',
-        titleAr: '6. حروب الكارتيلات: Smash & Grab وLoot & Burn',
-        titleEn: '6. Cartel War Raids: Smash & Grab vs Loot & Burn',
+        titleAr: '6. حروب الكارتيلات: الغارات والضربة القاضية للمقر',
+        titleEn: '6. Cartel War Raids & Final Stronghold Strike',
         bodyAr:
-          'في نمط حروب الكارتيلات يمكنك نهب مخزون مصنع منافس في مدينتك أو حرقه لتدمير العرض العالمي (مع ميزة +35% لـ RPG-7). جرّب تنفيذ غارة على منشأة «فيتو كاستيلّانو» في هذه المدينة الآن!',
+          'في نمط حروب الكارتيلات يمكنك نهب مخزون مصنع منافس (Smash & Grab) أو حرقه لتدمير العرض العالمي (Loot & Burn بميزة +35% لـ RPG-7) — وعند تصفية كل مصانع الدون يظهر زر «الضربة القاضية للمقر» مع معاينة حية لنسبة النجاح (Win Odds %) وقوتك النارية مقابل حراسة المقر. نفّذ غارة على منشأة «فيتو كاستيلّانو» الآن!',
         bodyEn:
-          'In Cartel War mode you can loot stored goods (Smash & Grab) or loot and burn rival facilities (with +35% RPG-7 bonus) to shock global supply. Launch a raid on Vito Castellano’s local facility now!',
+          'In Cartel War mode you can loot stored goods (Smash & Grab) or loot and burn rival facilities (Loot & Burn with +35% RPG-7 bonus) — and once a Don has 0 active sites, Final Stronghold Hit unlocks with a live Win Odds % & Guard FP preview. Launch a raid on Vito Castellano’s local facility now!',
         actionPromptAr: 'نفّذ عملية Smash & Grab أو Loot & Burn ضد منشأة منافس في مدينتك.',
         actionPromptEn: 'Execute a Smash & Grab or Loot & Burn raid on a local rival site.',
         isCompleted: (state, baseline) =>

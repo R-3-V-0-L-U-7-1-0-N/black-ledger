@@ -74,8 +74,10 @@ import {
   addWantedPoints,
   getAgencySuppression,
   getPlayerWantedStars,
+  isMoleCustomsCorridorActive,
   isWantedNoFlyActive,
   processDailyWantedTick,
+  recordMoleIntercept,
 } from './wanted';
 import { processDailyWarfareTick } from './warfare';
 import { normalizeMapEvents, processGlobalMapEventsTick } from './worldEvents';
@@ -265,6 +267,27 @@ function prepareTravelDeparture(
         targetNameAr: target.nameAr,
         targetNameEn: target.nameEn,
       };
+    } else {
+      // Mole Network 2.0: Mathematically verify if Customs/DEA or Interpol mole saved this cargo!
+      const rawNoMoleRisk = calculateCustomsRisk(current, targetCityId, bribeApplicable, true);
+      if (r.value < rawNoMoleRisk) {
+        const hasDeaCover =
+          getAgencySuppression(current, 'customs_dea') > 0 || isMoleCustomsCorridorActive(current);
+        const savingAgency = hasDeaCover
+          ? 'customs_dea'
+          : getAgencySuppression(current, 'interpol') > 0
+          ? 'interpol'
+          : null;
+        if (savingAgency) {
+          current = recordMoleIntercept(
+            current,
+            savingAgency,
+            'customs',
+            `مرّر شحنتك (${cargoUsed}w) إلى ${target.nameAr} من البوابة الخلفية وتفاديت تفتيشًا محققًا!`,
+            `Waved your ${cargoUsed}w cargo into ${target.nameEn} through the back gate, dodging a confirmed customs bust!`
+          );
+        }
+      }
     }
   }
 
@@ -1088,7 +1111,9 @@ function resolveNightlyRaidStage(
   const deterrenceMult = isFbiThreat
     ? 1
     : 1 - getActiveRaidDeterrence(getActiveFirepower(current));
-  const moleSupp = getAgencySuppression(current, isFbiThreat ? 'fbi' : 'local_pd');
+  const raidAgency = isFbiThreat ? 'fbi' : 'local_pd';
+  const moleSupp = getAgencySuppression(current, raidAgency);
+  const noMoleRawProb = Math.min(hc.raidProbMax, baseRaidProb * diff.raidProbMult * deterrenceMult);
   const rawRaidProb = Math.min(
     hc.raidProbMax,
     baseRaidProb * diff.raidProbMult * deterrenceMult * (1 - moleSupp)
@@ -1096,8 +1121,23 @@ function resolveNightlyRaidStage(
   const hideMult =
     raidHeatRef >= hc.manhuntHeatThreshold ? hc.goDarkManhuntRaidMult : hc.goDarkRaidMult;
   const raidProb = layingLowToday ? rawRaidProb * hideMult : rawRaidProb;
+  const noMoleRaidProb = layingLowToday ? noMoleRawProb * hideMult : noMoleRawProb;
 
   if (rRaid.value >= raidProb) {
+    // Mole Network 2.0: Mathematically verified raid cancellation (roll fell strictly in mole shield band)
+    if (moleSupp > 0 && rRaid.value < noMoleRaidProb) {
+      current = recordMoleIntercept(
+        current,
+        raidAgency,
+        'raid',
+        isFbiThreat
+          ? 'أخفى مذكرة المداهمة الفيدرالية الليلة وحوّل الفرقة لمسار خاطئ!'
+          : 'أوقف مذكرة كبسة الشرطة المحلية الليلة قبل خروج الدوريات!',
+        isFbiThreat
+          ? 'Buried tonight’s Federal FBI raid warrant and misdirected the task force!'
+          : 'Killed tonight’s Local PD raid warrant before patrol cars rolled out!'
+      );
+    }
     return { state: current, triggered: false };
   }
 

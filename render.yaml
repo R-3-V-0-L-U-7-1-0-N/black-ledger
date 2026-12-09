@@ -12,7 +12,7 @@ services:
       - key: TRUST_PROXY
         value: "true"
       - key: TRUST_PROXY_HOPS
-        value: "1\"
+        value: "1"
       - key: ALLOWED_ORIGINS
         sync: false
       - key: DATABASE_URL

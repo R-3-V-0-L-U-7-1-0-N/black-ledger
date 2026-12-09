@@ -92,6 +92,9 @@ const VictoryGoalModal = lazy(() =>
 const CodexModal = lazy(() =>
   import('./components/CodexModal').then((m) => ({ default: m.CodexModal }))
 );
+const UpdatesModal = lazy(() =>
+  import('./components/UpdatesModal').then((m) => ({ default: m.UpdatesModal }))
+);
 const SandboxPanel = lazy(() =>
   import('./components/SandboxPanel').then((m) => ({ default: m.SandboxPanel }))
 );
@@ -119,6 +122,7 @@ export default function App() {
     focusEntityId?: string;
   } | null>(null);
   const [codexOpen, setCodexOpen] = useState(false);
+  const [updatesModalOpen, setUpdatesModalOpen] = useState(false);
   const [repModalOpen, setRepModalOpen] = useState(false);
   const [savesModalOpen, setSavesModalOpen] = useState(false);
   const [cargoModalOpen, setCargoModalOpen] = useState(false);
@@ -250,6 +254,7 @@ export default function App() {
 
   // Stable modal close callbacks
   const closeCodexModal = useCallback(() => setCodexOpen(false), []);
+  const closeUpdatesModal = useCallback(() => setUpdatesModalOpen(false), []);
   const closeRepModal = useCallback(() => setRepModalOpen(false), []);
   const closeSavesModal = useCallback(() => setSavesModalOpen(false), []);
   const closeCargoModal = useCallback(() => setCargoModalOpen(false), []);
@@ -265,6 +270,7 @@ export default function App() {
     setHeatModalOpen(false);
     setCargoModalOpen(false);
     setCodexOpen(false);
+    setUpdatesModalOpen(false);
     setSavesModalOpen(false);
     setRepModalOpen(false);
   }, []);
@@ -681,6 +687,10 @@ export default function App() {
         setCodexOpen(false);
         return true;
       }
+      if (updatesModalOpen) {
+        setUpdatesModalOpen(false);
+        return true;
+      }
       if (sandboxPanelOpen) {
         setSandboxPanelOpen(false);
         return true;
@@ -747,6 +757,7 @@ export default function App() {
     setTutorialHubOpen,
     pendingNewGame,
     codexOpen,
+    updatesModalOpen,
     sandboxPanelOpen,
     ledgerModalOpen,
     heatModalOpen,
@@ -826,6 +837,7 @@ export default function App() {
         tutorialCompletedCount={tutorialProgress.completedChapterIds.length}
         onOpenTutorial={() => setTutorialHubOpen(true)}
         onOpenCodex={() => setCodexOpen(true)}
+        onOpenUpdates={() => setUpdatesModalOpen(true)}
         onOpenReputation={() => setRepModalOpen(true)}
         onOpenSaves={() => setSavesModalOpen(true)}
         onOpenCargo={() => setCargoModalOpen(true)}
@@ -1216,6 +1228,12 @@ export default function App() {
       >
         {codexOpen && <CodexModal open={codexOpen} lang={lang} onClose={closeCodexModal} />}
       </Suspense>
+
+      {updatesModalOpen && (
+        <Suspense fallback={null}>
+          <UpdatesModal open={updatesModalOpen} lang={lang} onClose={closeUpdatesModal} />
+        </Suspense>
+      )}
 
       {showRepModal && (
         <Suspense fallback={null}>

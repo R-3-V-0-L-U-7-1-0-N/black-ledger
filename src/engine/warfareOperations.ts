@@ -672,6 +672,63 @@ export function demandSyndicateCapitulation(
   );
 }
 
+export interface StrongholdStrikePreview {
+  playerFp: number;
+  guardFp: number;
+  winOdds: number;
+  winOddsPct: number;
+  minFreeEnforcers: number;
+  freeEnforcers: number;
+  failLossMax: number;
+  failHeatGain: number;
+  winHeatGain: number;
+  estSpoils: number;
+}
+
+/**
+ * Single Source of Truth for Final Stronghold Hit combat odds & spoils preview.
+ * Shared identically by `executeStrongholdElimination` and `CouncilTab` UI so players
+ * always see exact Firepower vs Guard FP & Win Odds % before pulling the trigger.
+ */
+export function getStrongholdStrikePreview(
+  state: GameState,
+  targetRivalId: string
+): StrongholdStrikePreview | null {
+  const world = normalizeSyndicateWorldState(state.syndicateWorld, state.rivals, state.difficulty);
+  const don = world.dons[targetRivalId];
+  if (!don) return null;
+
+  const c = WARFARE_CONSTANTS;
+  const diff = getDifficultyConfig(state.difficulty);
+  const stDeploy = computeCombatDeployment(state);
+  const playerFp = stDeploy.totalFirepower;
+  const guardFp = Math.max(
+    c.strongholdMinGuardFp,
+    Math.round(safeNonNeg(don.firepower) * c.strongholdGuardFpScale * diff.warAggressionMult)
+  );
+  const winOdds = clamp(
+    playerFp / Math.max(1, playerFp + guardFp * c.strongholdGuardOddsWeight),
+    c.strongholdWinMinOdds,
+    c.strongholdWinMaxOdds
+  );
+  const estSpoils = Math.min(
+    c.strongholdWinSpoilsMax,
+    Math.round(safeNonNeg(don.cash) * c.strongholdWinSpoilsShare)
+  );
+  return {
+    playerFp,
+    guardFp,
+    winOdds,
+    winOddsPct: Math.round(winOdds * 100),
+    minFreeEnforcers: c.strongholdMinFreeEnforcers,
+    freeEnforcers: getAvailableEnforcers(state),
+    failLossMax: c.strongholdFailLossMax,
+    failHeatGain: c.strongholdFailHeatGain,
+    winHeatGain: c.strongholdWinHeatGain,
+    estSpoils,
+  };
+}
+
 /** Elimination Method #3: Final Stronghold Hit on a crippled rival (0 active facilities). */
 export function executeStrongholdElimination(
   state: GameState,
@@ -705,37 +762,45 @@ export function executeStrongholdElimination(
     : wf.sanctionedUntilDay;
 
   const stDeploy = computeCombatDeployment(state);
-  const playerFp = stDeploy.totalFirepower;
   const gangAfterAmmo = applyKineticAmmoWear(state.gang, stDeploy, {
     ammoFraction: c.strongholdAmmoShare,
     conditionWear: c.strongholdWeaponWear,
   });
 
   const diff = getDifficultyConfig(state.difficulty);
-  const guardFp = Math.max(
-    c.strongholdMinGuardFp,
-    Math.round(safeNonNeg(don.firepower) * c.strongholdGuardFpScale * diff.warAggressionMult)
-  );
+  const preview = getStrongholdStrikePreview(state, targetRivalId);
+  const playerFp = preview ? preview.playerFp : stDeploy.totalFirepower;
+  const guardFp = preview
+    ? preview.guardFp
+    : Math.max(
+        c.strongholdMinGuardFp,
+        Math.round(safeNonNeg(don.firepower) * c.strongholdGuardFpScale * diff.warAggressionMult)
+      );
+  const winOdds = preview
+    ? preview.winOdds
+    : clamp(
+        playerFp / Math.max(1, playerFp + guardFp * c.strongholdGuardOddsWeight),
+        c.strongholdWinMinOdds,
+        c.strongholdWinMaxOdds
+      );
+  const winOddsPct = Math.round(winOdds * 100);
   // Preserve exact deterministic PRNG mixing & draw
   let rng = ((state.prngState ^ Math.imul(state.day + 71, 0x85ebca6b)) >>> 0) || 99;
   const roll = nextRand(rng);
   rng = roll.nextState;
-  const winOdds = clamp(
-    playerFp / Math.max(1, playerFp + guardFp * c.strongholdGuardOddsWeight),
-    c.strongholdWinMinOdds,
-    c.strongholdWinMaxOdds
-  );
 
   const nextRaidCd = state.day + WARFARE_CONFIG.raidCooldownDays;
   if (roll.value >= winOdds) {
     const loss = Math.min(freeEnforcers, c.strongholdFailLossMax);
     const gangAfterLoss = deductCombatUnits(normalizeGangState(gangAfterAmmo), loss);
+    const prevHeat = safeNonNeg(state.heat);
+    const nextHeat = clamp(roundTo(prevHeat + c.strongholdFailHeatGain, 1), 0, 100);
     let failState: GameState = {
       ...state,
       prngState: rng,
       gang: gangAfterLoss,
       assets: clampAssetGarrisons(state.assets, gangAfterLoss.enforcers, gangAfterLoss.combatUnits),
-      heat: clamp(roundTo(safeNonNeg(state.heat) + c.strongholdFailHeatGain, 1), 0, 100),
+      heat: nextHeat,
       warfare: { ...wf, raidCooldownUntil: nextRaidCd },
     };
     failState = addWantedPoints(failState, Math.round(65 * diff.wantedGainMult), {
@@ -745,11 +810,26 @@ export function executeStrongholdElimination(
       actorId,
       agency: 'fbi',
     });
+    failState = recordLedger(
+      failState,
+      {
+        category: 'gang',
+        kind: 'war_stronghold_fail',
+        cityId: don.homeCityId,
+        heatDelta: roundTo(nextHeat - prevHeat, 1),
+        titleAr: `فشل الضربة القاضية على مقر ${don.nameAr}`,
+        titleEn: `Stronghold Strike Failed: ${don.nameEn}`,
+        detailAr: `فرصة النجاح كانت ${winOddsPct}% (${playerFp} FP ضد ${guardFp} حراسة) • خسارة ${loss} مقاتلين • تبريد ${WARFARE_CONFIG.raidCooldownDays} يوم`,
+        detailEn: `Odds were ${winOddsPct}% (${playerFp} FP vs ${guardFp} Guard FP) • Lost ${loss} fighter(s) • ${WARFARE_CONFIG.raidCooldownDays}d cooldown`,
+        severity: 'danger',
+      },
+      { totalFightersLost: loss }
+    );
     return appendWarLog(
       failState,
       'danger',
-      `فشلت الضربة القاضية على مقر ${don.nameAr}! خسرت ${loss} مقاتلين وارتفعت الحرارة +${c.strongholdFailHeatGain}%.`,
-      `Stronghold strike on ${don.nameEn} failed! Lost ${loss} enforcers (+${c.strongholdFailHeatGain}% Heat).`
+      `فشلت الضربة القاضية على مقر ${don.nameAr} (فرصة النجاح ${winOddsPct}% — ${playerFp} FP ضد ${guardFp} حراسة)! خسرت ${loss} مقاتلين وارتفعت الحرارة +${c.strongholdFailHeatGain}% (تبريد ${WARFARE_CONFIG.raidCooldownDays} يوم).`,
+      `Stronghold strike on ${don.nameEn} FAILED (${winOddsPct}% odds — ${playerFp} FP vs ${guardFp} Guard FP)! Lost ${loss} fighter(s), +${c.strongholdFailHeatGain}% Heat (${WARFARE_CONFIG.raidCooldownDays}d cooldown).`
     );
   }
 

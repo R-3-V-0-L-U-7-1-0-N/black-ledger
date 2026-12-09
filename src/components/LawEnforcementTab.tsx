@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Eye,
   Flame,
   FolderLock,
   Radio,
@@ -9,11 +10,14 @@ import {
   Siren,
   Skull,
   Star,
+  UserX,
+  Zap,
 } from 'lucide-react';
 import { getHeatOpsStatus } from '../engine/heatOps';
 import {
   LAW_AGENCIES,
   LAW_PERKS,
+  MOLE_NETWORK_CONFIG,
   UNIDENTIFIED_WP_CAP,
   WANTED_CONFIG,
   WANTED_MAX_POINTS,
@@ -22,6 +26,7 @@ import {
   getBlackmailPreview,
   getDirectThreatPreview,
   getGatherIntelCost,
+  getMoleCoverTracksCost,
   getWantedAgencyLabel,
   getWantedProgress,
   normalizeWantedState,
@@ -32,6 +37,7 @@ import {
   Lang,
   LawAgencyId,
   LawPerkId,
+  MoleManageAction,
 } from '../engine/types';
 
 interface Props {
@@ -43,6 +49,8 @@ interface Props {
   onGatherIntel: (agency: LawAgencyId) => void;
   onBlackmail: (fileId: string, mode: BlackmailMode) => void;
   onDirectThreat: (agency: LawAgencyId) => void;
+  onCallMoleFavor?: (agency: LawAgencyId) => void;
+  onManageMole?: (agency: LawAgencyId, action: MoleManageAction) => void;
   navIntent?: { seq: number; subView?: string; focusEntityId?: string };
 }
 
@@ -74,6 +82,36 @@ const MOLE_EFFECT_LABEL: Record<LawAgencyId, { ar: string; en: string }> = {
   },
 };
 
+const MOLE_FAVOR_META: Record<
+  LawAgencyId,
+  { titleAr: string; titleEn: string; descAr: string; descEn: string }
+> = {
+  local_pd: {
+    titleAr: 'تجميد دوريات الحي (2ي)',
+    titleEn: 'Freeze Street Patrols (2d)',
+    descAr: 'مناعة ضد مداهمات الشرطة المحلية ليومين (+26% انكشاف)',
+    descEn: '2d Local PD raid immunity (+26% Exposure)',
+  },
+  customs_dea: {
+    titleAr: 'فتح بوابة الجمارك (3ي)',
+    titleEn: 'Clear Customs Gate (3d)',
+    descAr: '-35% خطر جمارك دولية إضافي لمدة 3 أيام (+28% انكشاف)',
+    descEn: 'Extra -35% intl customs risk for 3d (+28% Exposure)',
+  },
+  fbi: {
+    titleAr: 'إتلاف أدلة فيدرالية',
+    titleEn: 'Shred Federal Evidence',
+    descAr: 'خصم فوري -120 WP و-6% Heat (+32% انكشاف)',
+    descEn: 'Instant -120 WP & -6% Heat (+32% Exposure)',
+  },
+  interpol: {
+    titleAr: 'مسح حرارة المسارات',
+    titleEn: 'Scrub Route Heat',
+    descAr: 'تصفير Route Heat عالميًا و-8% شك مالي (+28% انكشاف)',
+    descEn: 'Resets all Route Heat to 0 & -8% Suspicion (+28% Exposure)',
+  },
+};
+
 export const LawEnforcementTab: React.FC<Props> = React.memo(({
   state,
   lang,
@@ -83,6 +121,8 @@ export const LawEnforcementTab: React.FC<Props> = React.memo(({
   onGatherIntel,
   onBlackmail,
   onDirectThreat,
+  onCallMoleFavor,
+  onManageMole,
   navIntent,
 }) => {
   const isAr = lang === 'ar';
@@ -123,7 +163,22 @@ export const LawEnforcementTab: React.FC<Props> = React.memo(({
       (c) => c.agency === ag.id && c.untilDay > state.day
     );
     if (supp <= 0 || !comp) return [];
-    return [{ agency: ag, suppPct: Math.round(supp * 100), daysLeft: comp.untilDay - state.day }];
+    const exposure = Math.round(comp.exposure ?? MOLE_NETWORK_CONFIG.initialExposure);
+    const savesCount = comp.savesCount ?? 0;
+    const favorCdLeft = Math.max(0, (comp.favorCooldownUntil ?? 1) - state.day);
+    const coverCost = getMoleCoverTracksCost(state, ag.id);
+    return [
+      {
+        agency: ag,
+        comp,
+        suppPct: Math.round(supp * 100),
+        daysLeft: comp.untilDay - state.day,
+        exposure,
+        savesCount,
+        favorCdLeft,
+        coverCost,
+      },
+    ];
   });
   const activeMolesCount = activeMoles.length;
   const latestLawOutcome = state.pagerLog.find(
@@ -390,6 +445,219 @@ export const LawEnforcementTab: React.FC<Props> = React.memo(({
         </div>
       </div>
 
+      {/* Live Law Operation Outcome Banner (immediate feedback on Mole / Expunge success or backfire) */}
+      {latestLawOutcome && (
+        <div
+          data-law-outcome-banner="true"
+          className={`rounded-xl border px-3.5 py-2.5 flex items-center gap-2.5 text-xs ${
+            latestLawOutcome.type === 'danger'
+              ? 'bg-rose-950/50 border-rose-500/45 text-rose-100'
+              : latestLawOutcome.type === 'warn'
+              ? 'bg-amber-950/45 border-amber-500/45 text-amber-100'
+              : 'bg-emerald-950/45 border-emerald-500/45 text-emerald-100'
+          }`}
+        >
+          {latestLawOutcome.type === 'danger' ? (
+            <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+          ) : (
+            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
+          <span className="leading-snug font-semibold">
+            {isAr ? latestLawOutcome.textAr : latestLawOutcome.textEn}
+          </span>
+        </div>
+      )}
+
+      {/* Mole Network 2.0: Living Espionage Command Desk */}
+      {activeMoles.length > 0 && (
+        <div
+          data-active-moles-roster="true"
+          className="rounded-2xl border border-emerald-500/35 bg-emerald-950/20 p-3.5 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-black text-emerald-300 flex items-center gap-1.5 text-xs uppercase tracking-wider">
+              <Eye className="w-4 h-4 shrink-0" />
+              <span>
+                {isAr
+                  ? `شبكة الجواسيس الحية (${activeMoles.length}/${LAW_AGENCIES.length})`
+                  : `Living Mole Network (${activeMoles.length}/${LAW_AGENCIES.length})`}
+              </span>
+            </div>
+            <span className="text-[10px] font-mono text-emerald-300/85">
+              {isAr
+                ? 'إنقاذات حقيقية • أوامر ميدانية • مراقبة الشؤون الداخلية'
+                : 'Live Intercepts • Active Favors • Internal Affairs Exposure'}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {activeMoles.map(
+              ({ agency, comp, suppPct, daysLeft, exposure, savesCount, favorCdLeft, coverCost }) => {
+                const favMeta = MOLE_FAVOR_META[agency.id];
+                const expDanger = exposure >= MOLE_NETWORK_CONFIG.burnRiskThreshold;
+                const expWarn = exposure >= 55 && !expDanger;
+                const canCallFavor = !isBlocked && favorCdLeft === 0 && Boolean(onCallMoleFavor);
+                const canCover =
+                  !isBlocked && exposure > 0 && totalFunds >= coverCost && Boolean(onManageMole);
+                const cutKey = `mole_cut_${agency.id}`;
+                return (
+                  <div
+                    key={agency.id}
+                    data-mole-card={agency.id}
+                    className={`rounded-xl border bg-zinc-950/95 px-3 py-3 space-y-2.5 ${
+                      expDanger
+                        ? 'border-rose-500/60 shadow-[0_0_20px_rgba(244,63,94,0.14)]'
+                        : expWarn
+                        ? 'border-amber-500/45'
+                        : 'border-emerald-500/30'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-black text-zinc-100 text-xs flex flex-wrap items-center gap-1.5">
+                          <span>{isAr ? comp.codenameAr || agency.nameAr : comp.codenameEn || agency.nameEn}</span>
+                          <span className="text-[10px] font-mono font-bold text-sky-300 bg-sky-500/15 border border-sky-400/35 px-1.5 py-0.5 rounded">
+                            {isAr ? `إنقاذات: ${savesCount}` : `Saves: ${savesCount}`}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-zinc-400 mt-0.5">
+                          {isAr ? agency.nameAr : agency.nameEn} •{' '}
+                          {isAr ? comp.roleAr || MOLE_EFFECT_LABEL[agency.id].ar : comp.roleEn || MOLE_EFFECT_LABEL[agency.id].en}
+                        </div>
+                      </div>
+                      <span className="font-mono text-[10px] font-black px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 shrink-0">
+                        -{suppPct}% • {daysLeft}{isAr ? 'ي' : 'd'}
+                      </span>
+                    </div>
+
+                    {/* Internal Affairs Exposure Meter */}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[10px] font-mono">
+                        <span className="text-zinc-400">
+                          {isAr ? 'انكشاف الشؤون الداخلية (Exposure)' : 'Internal Affairs Exposure'}
+                        </span>
+                        <span
+                          className={`font-black ${
+                            expDanger
+                              ? 'text-rose-400'
+                              : expWarn
+                              ? 'text-amber-300'
+                              : 'text-emerald-300'
+                          }`}
+                        >
+                          {exposure}%{expDanger ? (isAr ? ' • خطر سقوط!' : ' • BURN RISK!') : ''}
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-zinc-900 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            expDanger
+                              ? 'bg-rose-500'
+                              : expWarn
+                              ? 'bg-amber-400'
+                              : 'bg-emerald-500'
+                          }`}
+                          style={{ width: `${Math.min(100, exposure)}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Latest Field Wire Report */}
+                    {(comp.lastReportAr || comp.lastReportEn) && (
+                      <div className="rounded-lg bg-zinc-900/80 border border-white/[0.06] px-2.5 py-1.5 text-[10px] text-zinc-300 leading-snug">
+                        <span className="font-mono text-amber-300 font-bold">
+                          {isAr ? `آخر برقية (ي${comp.lastReportDay || state.day}): ` : `Last Wire (D${comp.lastReportDay || state.day}): `}
+                        </span>
+                        {isAr ? comp.lastReportAr : comp.lastReportEn}
+                      </div>
+                    )}
+
+                    <p className="text-[10px] text-zinc-400 leading-snug">
+                      {isAr ? MOLE_EFFECT_LABEL[agency.id].ar : MOLE_EFFECT_LABEL[agency.id].en}
+                    </p>
+
+                    {/* Active Tactical Controls: Call in a Favor + Cover Tracks + Cut Loose */}
+                    {(onCallMoleFavor || onManageMole) && (
+                      <div className="space-y-1.5 pt-1 border-t border-white/[0.06]">
+                        {onCallMoleFavor && (
+                          <button
+                            type="button"
+                            data-mole-favor={agency.id}
+                            disabled={!canCallFavor}
+                            onClick={() => onCallMoleFavor(agency.id)}
+                            title={isAr ? favMeta.descAr : favMeta.descEn}
+                            className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-35 disabled:cursor-not-allowed border border-amber-400/45 text-amber-100 font-bold text-[11px] flex items-center justify-between gap-2 cursor-pointer transition"
+                          >
+                            <span className="inline-flex items-center gap-1.5 truncate">
+                              <Zap className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                              <span className="truncate">
+                                {favorCdLeft > 0
+                                  ? isAr
+                                    ? `${favMeta.titleAr} (تبريد ${favorCdLeft}ي)`
+                                    : `${favMeta.titleEn} (CD ${favorCdLeft}d)`
+                                  : isAr
+                                  ? favMeta.titleAr
+                                  : favMeta.titleEn}
+                              </span>
+                            </span>
+                            <span className="text-[9px] font-mono text-amber-300/90 shrink-0">
+                              +{MOLE_NETWORK_CONFIG.favors[agency.id].exposureGain}% Exp
+                            </span>
+                          </button>
+                        )}
+                        {onManageMole && (
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              data-mole-cover={agency.id}
+                              disabled={!canCover}
+                              onClick={() => onManageMole(agency.id, 'cover_tracks')}
+                              className="min-h-[34px] px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-35 disabled:cursor-not-allowed border border-sky-400/35 text-sky-200 font-bold text-[10px] cursor-pointer transition"
+                            >
+                              {isAr
+                                ? `تغطية الأثر ($${coverCost.toLocaleString()})`
+                                : `Cover Tracks ($${coverCost.toLocaleString()})`}
+                            </button>
+                            <button
+                              type="button"
+                              data-mole-cut={agency.id}
+                              disabled={isBlocked}
+                              onClick={() => {
+                                if (confirmLawKey === cutKey) {
+                                  setConfirmLawKey(null);
+                                  onManageMole(agency.id, 'cut_loose');
+                                } else {
+                                  setConfirmLawKey(cutKey);
+                                }
+                              }}
+                              className={`min-h-[34px] px-2 py-1 rounded-lg border font-bold text-[10px] inline-flex items-center justify-center gap-1 cursor-pointer transition disabled:opacity-35 ${
+                                confirmLawKey === cutKey
+                                  ? 'bg-rose-600 border-rose-400 text-white'
+                                  : 'bg-zinc-900 hover:bg-rose-950/60 border-zinc-700 hover:border-rose-500/45 text-zinc-300 hover:text-rose-200'
+                              }`}
+                            >
+                              <UserX className="w-3 h-3 shrink-0" />
+                              <span>
+                                {confirmLawKey === cutKey
+                                  ? isAr
+                                    ? 'تأكيد الفصل؟'
+                                    : 'Confirm Cut?'
+                                  : isAr
+                                  ? 'حرق القناة بأمان'
+                                  : 'Cut Loose'}
+                              </span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+            )}
+          </div>
+        </div>
+      )}
+
       {/* ================= VIEW 1: AGENCIES & DIRECT THREATS ================= */}
       {view === 'agencies' && (
         <div className="space-y-3">
@@ -459,9 +727,16 @@ export const LawEnforcementTab: React.FC<Props> = React.memo(({
                       </p>
                     </div>
                     {supp > 0 && comp && (
-                      <span className="text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 px-2 py-1 rounded-lg shrink-0">
-                        -{Math.round(supp * 100)}% • {comp.untilDay - state.day}{isAr ? 'ي' : 'd'}
-                      </span>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span className="text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 px-2 py-1 rounded-lg">
+                          -{Math.round(supp * 100)}% • {comp.untilDay - state.day}{isAr ? 'ي' : 'd'}
+                        </span>
+                        <span className="text-[9px] font-mono text-amber-300/90">
+                          {isAr
+                            ? `${comp.codenameAr || 'جاسوس نشط'} • انكشاف ${Math.round(comp.exposure ?? 12)}%`
+                            : `${comp.codenameEn || 'Active Mole'} • Exp ${Math.round(comp.exposure ?? 12)}%`}
+                        </span>
+                      </div>
                     )}
                   </div>
 
@@ -632,69 +907,6 @@ export const LawEnforcementTab: React.FC<Props> = React.memo(({
               })}
             </div>
           </div>
-
-          {/* Live Law Operation Outcome Banner (immediate feedback on Mole / Expunge success or backfire) */}
-          {latestLawOutcome && (
-            <div
-              data-law-outcome-banner="true"
-              className={`rounded-xl border px-3.5 py-2.5 flex items-center gap-2.5 text-xs ${
-                latestLawOutcome.type === 'danger'
-                  ? 'bg-rose-950/50 border-rose-500/45 text-rose-100'
-                  : 'bg-emerald-950/45 border-emerald-500/45 text-emerald-100'
-              }`}
-            >
-              {latestLawOutcome.type === 'danger' ? (
-                <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
-              ) : (
-                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-              )}
-              <span className="leading-snug font-semibold">
-                {isAr ? latestLawOutcome.textAr : latestLawOutcome.textEn}
-              </span>
-            </div>
-          )}
-
-          {/* Active Compromised Moles Roster (Visible right inside Vault so recruited moles never feel "missing"!) */}
-          {activeMoles.length > 0 && (
-            <div
-              data-active-moles-roster="true"
-              className="rounded-2xl border border-emerald-500/35 bg-emerald-950/20 p-3.5 space-y-2.5"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="font-black text-emerald-300 flex items-center gap-1.5 text-xs uppercase tracking-wider">
-                  <ShieldCheck className="w-4 h-4 shrink-0" />
-                  <span>
-                    {isAr
-                      ? `عملاؤك المجنَّدون داخل المؤسسات (${activeMoles.length}/${LAW_AGENCIES.length})`
-                      : `Active Compromised Moles (${activeMoles.length}/${LAW_AGENCIES.length})`}
-                  </span>
-                </div>
-                <span className="text-[10px] font-mono text-emerald-300/80">
-                  {isAr ? 'حماية سلبية نشطة' : 'Passive Protection Active'}
-                </span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                {activeMoles.map(({ agency, suppPct, daysLeft }) => (
-                  <div
-                    key={agency.id}
-                    className="rounded-xl border border-emerald-500/30 bg-zinc-950/90 px-3 py-2.5 space-y-1"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-zinc-100 text-xs">
-                        {isAr ? agency.nameAr : agency.nameEn}
-                      </span>
-                      <span className="font-mono text-[10px] font-black px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 shrink-0">
-                        -{suppPct}% • {daysLeft}{isAr ? 'ي' : 'd'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-zinc-300 leading-snug">
-                      {isAr ? MOLE_EFFECT_LABEL[agency.id].ar : MOLE_EFFECT_LABEL[agency.id].en}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
 
           {/* Collected Kompromat Dossier Vault */}
           <div className="space-y-2.5">

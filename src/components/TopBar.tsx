@@ -21,6 +21,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Skull,
+  Sparkles,
   Star,
   Trophy,
   Wallet,
@@ -37,6 +38,7 @@ import { DURATION_CONFIGS } from '../data/upgrades';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from '../engine/market';
 import { isBankrupt } from '../engine/turnProcessor';
 import { AlertCategory, AlertTargetRoute, computeOperationalAlerts, getHeatAlertTier, isHeatApex } from '../engine/alerts';
+import { LATEST_GAME_UPDATE } from '../data/updates';
 import { getReputationEffects } from '../engine/reputation';
 import { getPlayerWantedStars, normalizeWantedState } from '../engine/wanted';
 import {
@@ -68,6 +70,7 @@ interface Props {
   onOpenTutorial?: () => void;
   onToggleLang: () => void;
   onOpenCodex: () => void;
+  onOpenUpdates?: () => void;
   onOpenReputation: () => void;
   onOpenSaves: () => void;
   onOpenCargo: () => void;
@@ -114,6 +117,7 @@ export const TopBar: React.FC<Props> = React.memo(({
   onOpenTutorial,
   onToggleLang,
   onOpenCodex,
+  onOpenUpdates,
   onOpenReputation,
   onOpenSaves,
   onOpenCargo,
@@ -970,6 +974,26 @@ export const TopBar: React.FC<Props> = React.memo(({
                   </>
                 )}
 
+                {onOpenUpdates && (
+                  <button
+                    type="button"
+                    data-topbar-updates="desktop"
+                    onClick={() => {
+                      setDesktopMenuOpen(false);
+                      onOpenUpdates();
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl border bg-amber-950/35 hover:bg-amber-900/45 text-amber-200 border-amber-500/40 text-xs font-bold cursor-pointer transition"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                      <span>{isAr ? 'تحديثات اللعبة (Updates)' : 'Updates'}</span>
+                    </span>
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200">
+                      {LATEST_GAME_UPDATE.version}
+                    </span>
+                  </button>
+                )}
+
                 {/* Safe Danger Zone: 2-Step Restart + Surrender */}
                 <div className="pt-2 border-t border-zinc-800/90 grid grid-cols-2 gap-2">
                   {!isOnline && (
@@ -1612,6 +1636,24 @@ export const TopBar: React.FC<Props> = React.memo(({
                   <BookOpen className="w-4 h-4" />
                   {isAr ? 'الدليل (Codex)' : 'Codex Guide'}
                 </button>
+
+                {onOpenUpdates && (
+                  <button
+                    type="button"
+                    data-topbar-updates="mobile"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenUpdates();
+                    }}
+                    className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/45 font-bold cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>{isAr ? 'التحديثات' : 'Updates'}</span>
+                    <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200">
+                      {LATEST_GAME_UPDATE.version}
+                    </span>
+                  </button>
+                )}
 
                 <button
                   type="button"

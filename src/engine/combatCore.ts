@@ -46,7 +46,7 @@ import {
   WeaponStock,
 } from './types';
 import { evaluateVictoryGoalStatus } from './victory';
-import { addWantedPoints, getAgencySuppression } from './wanted';
+import { addWantedPoints, getAgencySuppression, recordMoleIntercept } from './wanted';
 
 /** Named combat, escape, raid, attrition & trial constants (zero inline magic numbers). */
 export const COMBAT_CONSTANTS = {
@@ -1216,12 +1216,22 @@ export function initiateLegalCase(
   }
   caseStrength -= safeNonNegInt(state.frontLevel) * tr.caseFrontShieldPerLv;
   if (state.gang.hasLawyer) caseStrength -= tr.caseLawyerBonus;
-  // LAW-01 Fix: Compromised FBI/Interpol/LocalPD moles sabotage prosecution evidence in trials
-  const trialMoleSupp = isFBI
-    ? Math.max(getAgencySuppression(state, 'fbi'), getAgencySuppression(state, 'interpol'))
-    : getAgencySuppression(state, 'local_pd');
-  if (trialMoleSupp > 0) {
-    caseStrength -= Math.round(trialMoleSupp * 28);
+  // LAW-01 + Mole Network 2.0: Compromised FBI/Interpol/LocalPD moles sabotage prosecution evidence in trials
+  const fbiMoleSupp = isFBI ? getAgencySuppression(state, 'fbi') : 0;
+  const interpolMoleSupp = isFBI ? getAgencySuppression(state, 'interpol') : 0;
+  const localPdMoleSupp = !isFBI ? getAgencySuppression(state, 'local_pd') : 0;
+  const trialMoleSupp = isFBI ? Math.max(fbiMoleSupp, interpolMoleSupp) : localPdMoleSupp;
+  const trialSavingAgency =
+    trialMoleSupp > 0
+      ? isFBI
+        ? fbiMoleSupp >= interpolMoleSupp
+          ? ('fbi' as const)
+          : ('interpol' as const)
+        : ('local_pd' as const)
+      : null;
+  const trialMoleCut = trialMoleSupp > 0 ? Math.round(trialMoleSupp * 28) : 0;
+  if (trialMoleCut > 0) {
+    caseStrength -= trialMoleCut;
   }
   caseStrength = clamp(caseStrength, tr.caseMinStrength, tr.caseMaxStrength);
 
@@ -1310,8 +1320,19 @@ export function initiateLegalCase(
     ],
   });
 
+  const finalArrestedState =
+    trialSavingAgency && trialMoleCut > 0
+      ? recordMoleIntercept(
+          arrestedState,
+          trialSavingAgency,
+          'trial',
+          `خرّب أدلة الادعاء داخل المحكمة وأضعف قوة الملف بمقدار -${trialMoleCut}%!`,
+          `Sabotaged prosecution evidence in court, weakening Case Strength by -${trialMoleCut}%!`
+        )
+      : arrestedState;
+
   return {
-    nextState: arrestedState,
+    nextState: finalArrestedState,
     logType: 'danger',
     ar: isFBI
       ? `تم القبض عليك من الـ FBI وإحالتك لمحاكمة فيدرالية! (صودرت البضاعة بقيمة $${formatUsd(seizedCargoValue)} و$${formatUsd(seizedDirtyCash)} كاش قذر).`

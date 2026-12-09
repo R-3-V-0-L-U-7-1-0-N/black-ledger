@@ -17,6 +17,7 @@ import {
   InputContractType,
   LawAgencyId,
   LawPerkId,
+  MoleManageAction,
   ProductionMethod,
   RunnerRankId,
   VictoryGoalId,
@@ -94,6 +95,7 @@ const AUTO_VOTE_MODES = new Set<string>(['manual', 'self', 'random']);
 const LAW_AGENCIES = new Set<string>(['local_pd', 'customs_dea', 'fbi', 'interpol']);
 const LAW_PERKS = new Set<string>(['wiretap', 'fixer', 'iron_nerve']);
 const BLACKMAIL_MODES = new Set<string>(['expunge', 'compromise']);
+const MOLE_MANAGE_ACTIONS = new Set<string>(['cover_tracks', 'cut_loose']);
 const FACILITY_RAID_MODES = new Set<string>(['smash_grab', 'loot_burn']);
 const RAID_CHOICES = new Set<string>(['escape', 'firefight', 'fallguy', 'bribe']);
 const TRIAL_CHOICES = new Set<string>(['bail', 'acquittal', 'detention', 'defense', 'plea', 'flip']);
@@ -205,6 +207,11 @@ export function parseLawPerkId(val: unknown): LawPerkId | null {
 export function parseBlackmailMode(val: unknown): BlackmailMode | null {
   const s = cleanStr(val, 24);
   return BLACKMAIL_MODES.has(s) ? (s as BlackmailMode) : null;
+}
+
+export function parseMoleManageAction(val: unknown): MoleManageAction | null {
+  const s = cleanStr(val, 24);
+  return MOLE_MANAGE_ACTIONS.has(s) ? (s as MoleManageAction) : null;
 }
 
 export function parseFacilityRaidMode(val: unknown): FacilityRaidMode | null {

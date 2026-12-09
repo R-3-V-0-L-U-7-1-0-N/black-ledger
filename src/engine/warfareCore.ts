@@ -305,7 +305,7 @@ export function appendWarLog(
   return {
     ...state,
     logSeq: nextSeq,
-    pagerLog: [{ id: `log-${nextSeq}`, day: state.day, type, textAr, textEn }, ...state.pagerLog].slice(
+    pagerLog: [{ id: `war-${nextSeq}`, day: state.day, type, textAr, textEn }, ...state.pagerLog].slice(
       0,
       WARFARE_CONSTANTS.pagerLogCap
     ),

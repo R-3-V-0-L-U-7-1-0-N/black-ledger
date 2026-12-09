@@ -26,7 +26,7 @@ import {
 } from '../engine/market';
 import { isLayingLow } from '../engine/heatOps';
 import { getCouncilCustomsModifiers } from '../engine/councilDecrees';
-import { isWantedNoFlyActive } from '../engine/wanted';
+import { isMoleCustomsCorridorActive, isWantedNoFlyActive } from '../engine/wanted';
 import {
   estimateCargoPayoutInCity,
   getActiveCityEvent,
@@ -203,6 +203,16 @@ export const TravelTab: React.FC<Props> = React.memo(({
                     }
                     return null;
                   })()}
+                  {isMoleCustomsCorridorActive(state) && (
+                    <span
+                      data-mole-corridor-badge="true"
+                      className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/50 text-emerald-300"
+                    >
+                      {isAr
+                        ? `ممر جاسوس الجمارك (-35% خطر • ${Math.max(1, (state.wanted?.moleCustomsCorridorUntilDay ?? state.day) - state.day)}ي)`
+                        : `DEA Mole Backdoor (-35% Customs • ${Math.max(1, (state.wanted?.moleCustomsCorridorUntilDay ?? state.day) - state.day)}d)`}
+                    </span>
+                  )}
                   {(heatFx.internationalBlocked || isWantedNoFlyActive(state)) &&
                     !state.gang.hasFakePassport && (
                       <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/40 text-rose-300">

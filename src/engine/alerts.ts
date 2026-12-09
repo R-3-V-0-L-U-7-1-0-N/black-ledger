@@ -17,7 +17,7 @@ import { normalizeLoanSharkState } from './loanShark';
 import { getCargoCapacity, getCargoUsed } from './market';
 import { DifficultyLevel, GameState } from './types';
 import { evaluateVictoryGoalStatus } from './victory';
-import { isWantedNoFlyActive, normalizeWantedState } from './wanted';
+import { MOLE_NETWORK_CONFIG, isWantedNoFlyActive, normalizeWantedState } from './wanted';
 import { getActiveCityEvent } from './worldEvents';
 
 export type AlertSeverity = 'danger' | 'warn' | 'info';
@@ -241,6 +241,26 @@ export function computeOperationalAlerts(
 
   for (const mole of wanted.compromisedOfficials) {
     const daysLeft = mole.untilDay - state.day;
+    const exp = mole.exposure ?? 0;
+    if (daysLeft > 0 && exp >= MOLE_NETWORK_CONFIG.exposureAlertThreshold) {
+      const ag = LAW_AGENCY_NAMES[mole.agency] || { ar: mole.agency, en: mole.agency };
+      alerts.push({
+        id: `mole_exposure_high_${mole.agency}`,
+        severity: 'danger',
+        category: 'security',
+        route: 'law',
+        subView: 'vault',
+        titleAr: `خطر انكشاف جاسوس ${ag.ar} (${exp}%)!`,
+        titleEn: `${ag.en} Mole Exposure Critical (${exp}%)!`,
+        detailAr: `الشؤون الداخلية تقترب من ${mole.codenameAr || ag.ar} — غطِّ الأثر أو احرق القناة قبل الارتداد الأمني!`,
+        detailEn: `Internal Affairs is closing in on ${mole.codenameEn || ag.en} — Cover Tracks or Cut Loose before backlash!`,
+        actionAr: 'إدارة الجاسوس',
+        actionEn: 'Manage Mole',
+        channel: 'popup',
+        toneHint: 'red',
+        notifyToast: true,
+      });
+    }
     if (daysLeft > 0 && daysLeft <= 2) {
       const ag = LAW_AGENCY_NAMES[mole.agency] || { ar: mole.agency, en: mole.agency };
       alerts.push({

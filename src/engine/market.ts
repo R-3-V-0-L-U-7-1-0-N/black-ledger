@@ -22,9 +22,11 @@ import {
 import { GameState } from './types';
 import { getPlayerUnderworldAlignment } from './underworld';
 import {
+  MOLE_NETWORK_CONFIG,
   getAgencySuppression,
   getPlayerWantedStars,
   getWantedCustomsBonus,
+  isMoleCustomsCorridorActive,
   isWantedNoFlyActive,
 } from './wanted';
 import { getCityCustomsEventModifiers } from './worldEvents';
@@ -444,7 +446,8 @@ function computeCargoBaseValue(inventory: GameState['inventory']): number {
 export function calculateCustomsRisk(
   state: GameState,
   targetCityId: string,
-  withBribe: boolean
+  withBribe: boolean,
+  ignoreMoles: boolean = false
 ): number {
   if (!isCrossBorderRoute(state.cityId, targetCityId)) return 0;
   const cargoUsed = getCargoUsed(state.inventory);
@@ -473,8 +476,12 @@ export function calculateCustomsRisk(
   const isAirport = Boolean(target.traits?.heavyAirportPenalty || HEAVY_AIRPORT_CITY_IDS.has(targetCityId));
   const airportPenalty = isAirport && cargoUsed > cu.airportWeightThreshold ? cu.airportPenalty : 0;
   const evCustoms = getCityCustomsEventModifiers(state.mapEvents, targetCityId);
-  const deaMoleSupp = getAgencySuppression(state, 'customs_dea');
-  const interpolMoleSupp = getAgencySuppression(state, 'interpol');
+  const deaMoleSupp = ignoreMoles ? 0 : getAgencySuppression(state, 'customs_dea');
+  const interpolMoleSupp = ignoreMoles ? 0 : getAgencySuppression(state, 'interpol');
+  const moleCorridorMult =
+    !ignoreMoles && isMoleCustomsCorridorActive(state)
+      ? 1 - MOLE_NETWORK_CONFIG.customsCorridorRiskReduction
+      : 1;
 
   let risk =
     (baseRisk + weightPenalty + heatPenalty + routePenalty + airportPenalty) *
@@ -482,7 +489,8 @@ export function calculateCustomsRisk(
     diff.customsRiskMult *
     evCustoms.riskMult *
     (1 - deaMoleSupp) *
-    (1 - interpolMoleSupp * 0.45);
+    (1 - interpolMoleSupp * 0.45) *
+    moleCorridorMult;
 
   const frontRed = FRONT_UPGRADES[state.frontLevel]?.customsReduction ?? 0;
   const cargoRed = CARGO_UPGRADES[state.cargoLevel]?.customsReduction ?? 0;

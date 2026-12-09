@@ -24,9 +24,11 @@ export {
 export {
   demandSyndicateCapitulation,
   executeStrongholdElimination,
+  getStrongholdStrikePreview,
   negotiateWarTruce,
   raidRivalFacility,
   respondToUltimatum,
 } from './warfareOperations';
+export type { StrongholdStrikePreview } from './warfareOperations';
 
 export { processDailyWarfareTick } from './warfareTick';

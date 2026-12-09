@@ -48,6 +48,7 @@ import {
   WARFARE_CONFIG,
   WARFARE_CONSTANTS,
   canRaidFacilityLocally,
+  getStrongholdStrikePreview,
   hasValidCasusBelli,
   isAtWar,
   isCommissionSanctioned,
@@ -1122,6 +1123,34 @@ export const CouncilTab: React.FC<Props> = React.memo(({
             </span>
           </div>
 
+          {(() => {
+            const latestWarOutcome = state.pagerLog.find(
+              (m) => m.day === state.day && m.id.startsWith('war-')
+            );
+            if (!latestWarOutcome) return null;
+            return (
+              <div
+                data-warfare-outcome-banner="true"
+                className={`rounded-xl border px-3.5 py-2.5 flex items-center gap-2.5 text-xs ${
+                  latestWarOutcome.type === 'danger'
+                    ? 'bg-rose-950/55 border-rose-500/50 text-rose-100'
+                    : latestWarOutcome.type === 'warn'
+                    ? 'bg-amber-950/45 border-amber-500/45 text-amber-100'
+                    : 'bg-emerald-950/45 border-emerald-500/45 text-emerald-100'
+                }`}
+              >
+                {latestWarOutcome.type === 'danger' ? (
+                  <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+                ) : (
+                  <Swords className="w-4 h-4 text-emerald-400 shrink-0" />
+                )}
+                <span className="leading-snug font-semibold">
+                  {isAr ? latestWarOutcome.textAr : latestWarOutcome.textEn}
+                </span>
+              </div>
+            );
+          })()}
+
           <div data-tour="council-rivals" className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {state.rivals.map((r) => {
               const lobbyCost = getEffectiveLobbyCost(r.netWorth, state, myActorId);
@@ -1553,6 +1582,8 @@ export const CouncilTab: React.FC<Props> = React.memo(({
 
                               {(() => {
                                 const minStrongholdEnf = WARFARE_CONSTANTS.strongholdMinFreeEnforcers;
+                                const strongholdPreview =
+                                  activeSites.length === 0 ? getStrongholdStrikePreview(state, r.id) : null;
                                 const strongholdLocalReach = canRaidFacilityLocally(state, donActor.homeCityId);
                                 const strongholdCityName = isAr
                                   ? CITY_MAP[donActor.homeCityId]?.nameAr || donActor.homeCityId
@@ -1619,6 +1650,49 @@ export const CouncilTab: React.FC<Props> = React.memo(({
 
                                 return (
                                   <div className="space-y-1.5">
+                                    {activeSites.length === 0 && strongholdPreview && onStrongholdEliminate && (
+                                      <div
+                                        data-stronghold-preview={r.id}
+                                        className="rounded-lg bg-zinc-950/90 border border-rose-500/25 px-2.5 py-2 space-y-1"
+                                      >
+                                        <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono">
+                                          <span className="text-zinc-400">
+                                            {isAr ? 'فرصة الضربة القاضية للمقر' : 'Stronghold Hit Win Odds'}
+                                          </span>
+                                          <span
+                                            className={`font-black ${
+                                              strongholdPreview.winOddsPct >= 70
+                                                ? 'text-emerald-400'
+                                                : strongholdPreview.winOddsPct >= 45
+                                                ? 'text-amber-300'
+                                                : 'text-rose-400'
+                                            }`}
+                                          >
+                                            {strongholdPreview.winOddsPct}% ({strongholdPreview.playerFp} FP vs{' '}
+                                            {strongholdPreview.guardFp} {isAr ? 'حراسة' : 'Guard FP'})
+                                          </span>
+                                        </div>
+                                        <div className="h-1.5 rounded-full bg-zinc-900 overflow-hidden">
+                                          <div
+                                            className={`h-full rounded-full ${
+                                              strongholdPreview.winOddsPct >= 70
+                                                ? 'bg-emerald-500'
+                                                : strongholdPreview.winOddsPct >= 45
+                                                ? 'bg-amber-400'
+                                                : 'bg-rose-500'
+                                            }`}
+                                            style={{ width: `${strongholdPreview.winOddsPct}%` }}
+                                          />
+                                        </div>
+                                        {strongholdPreview.winOddsPct < 50 && (
+                                          <div className="text-[10px] text-rose-300/90">
+                                            {isAr
+                                              ? 'تحذير: فرصتك منخفضة — جنّد مقاتلين وسلّحهم من الترسانة قبل الهجوم لتجنّب الفشل وخسارة المقاتلين.'
+                                              : 'Warning: Low win odds — recruit fighters & equip Armory weapons before striking to avoid heavy losses.'}
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
                                     <div className="flex flex-wrap gap-1.5">
                                       {warActive && onNegotiateTruce && (
                                         <button
