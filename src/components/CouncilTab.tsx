@@ -42,8 +42,11 @@ import {
 import { getModeConfig } from '../data/modes';
 import { DON_MEMBERSHIP_REQUIREMENTS, SPONSORSHIP_CONFIG } from '../data/syndicates';
 import { ASSET_BLUEPRINT_MAP } from '../data/assets';
+import { getAvailableEnforcers } from '../engine/assets';
+import { getActiveFirepower } from '../engine/combat';
 import {
   WARFARE_CONFIG,
+  WARFARE_CONSTANTS,
   canRaidFacilityLocally,
   hasValidCasusBelli,
   isAtWar,
@@ -186,6 +189,8 @@ export const CouncilTab: React.FC<Props> = React.memo(({
   const familyCdLeft = Math.max(0, (uwState.familyActionCooldownUntil ?? 1) - state.day);
   const tributeCost = getUnderworldTributeCost(state);
   const enforcersCount = normalizeGangState(state.gang).enforcers;
+  const freeEnforcersCount = getAvailableEnforcers(state);
+  const activePlayerFp = getActiveFirepower(state);
   const layingLow = (state.heatOps?.layingLowDaysLeft ?? 0) > 0;
   const isBlocked = Boolean(
     state.gameOver || state.activeRaid || state.activeTrial || state.council?.electionPending
@@ -1402,7 +1407,16 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                                   <Swords className="w-3 h-3" />
                                   {isAr ? 'عمليات حرب الكارتيلات' : 'Cartel Warfare Ops'}
                                 </span>
-                                <div className="flex items-center gap-1">
+                                <div className="flex items-center gap-1 flex-wrap">
+                                  {raidCdLeft > 0 && (
+                                    <span
+                                      data-warfare-cooldown="true"
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-950/75 border border-amber-500/45 text-amber-200 font-bold"
+                                    >
+                                      <Clock className="w-2.5 h-2.5" />
+                                      {isAr ? `تبريد: ${raidCdLeft}ي` : `Cooldown: ${raidCdLeft}d`}
+                                    </span>
+                                  )}
                                   {warActive && (
                                     <span className="px-1.5 py-0.5 rounded bg-rose-600/35 text-rose-200 font-bold">
                                       {isAr ? 'حرب نشطة' : 'AT WAR'}
@@ -1422,12 +1436,31 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                                     const bp = ASSET_BLUEPRINT_MAP[site.typeId];
                                     const siteCity = CITY_MAP[site.cityId];
                                     const localReach = canRaidFacilityLocally(state, site.cityId);
+                                    const minRaidEnf = WARFARE_CONSTANTS.raidMinFreeEnforcers;
                                     const canRaid =
                                       !isBlocked &&
                                       !layingLow &&
                                       raidCdLeft === 0 &&
                                       localReach &&
-                                      enforcersCount >= 2;
+                                      freeEnforcersCount >= minRaidEnf;
+                                    const raidLockNote =
+                                      raidCdLeft > 0
+                                        ? isAr
+                                          ? `تبريد الغارات: متبقٍ ${raidCdLeft} يوم قبل الهجوم التالي.`
+                                          : `Raid Cooldown: ${raidCdLeft}d remaining before next strike.`
+                                        : layingLow
+                                        ? isAr
+                                          ? 'مقفل أثناء الاختفاء (Go Dark).'
+                                          : 'Locked while Laying Low (Go Dark).'
+                                        : !localReach
+                                        ? isAr
+                                          ? `مقفل: يتطلب التواجد في ${siteCity?.nameAr} أو فتح مخزن سري هناك.`
+                                          : `Locked: Travel to ${siteCity?.nameEn} or open a local Stash House.`
+                                        : freeEnforcersCount < minRaidEnf
+                                        ? isAr
+                                          ? `مقفل: تحتاج ${minRaidEnf}+ مقاتلين أحرار (المتاح: ${freeEnforcersCount}).`
+                                          : `Locked: Need ${minRaidEnf}+ free fighters (${freeEnforcersCount} free).`
+                                        : '';
                                     return (
                                       <div
                                         key={site.id}
@@ -1445,14 +1478,9 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                                           <button
                                             type="button"
                                             disabled={!canRaid}
-                                            title={
-                                              !localReach
-                                                ? isAr
-                                                  ? `يتطلب التواجد في ${siteCity?.nameAr} أو فتح مخزن سري هناك`
-                                                  : `Travel to ${siteCity?.nameEn} or open a local Stash House`
-                                                : ''
-                                            }
+                                            title={raidLockNote}
                                             onClick={() => {
+                                              if (!canRaid) return;
                                               const k = `smash_${site.id}`;
                                               if (confirmWarKey === k) {
                                                 setConfirmWarKey(null);
@@ -1461,13 +1489,17 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                                                 setConfirmWarKey(k);
                                               }
                                             }}
-                                            className={`min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg disabled:opacity-30 border font-bold text-[11px] cursor-pointer transition active:scale-[0.98] ${
+                                            className={`min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg disabled:opacity-35 disabled:cursor-not-allowed border font-bold text-[11px] cursor-pointer transition active:scale-[0.98] ${
                                               confirmWarKey === `smash_${site.id}`
                                                 ? 'bg-amber-500 text-zinc-950 border-amber-300'
                                                 : 'bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border-amber-500/40'
                                             }`}
                                           >
-                                            {confirmWarKey === `smash_${site.id}`
+                                            {raidCdLeft > 0
+                                              ? isAr
+                                                ? `نهب سريع (تبريد ${raidCdLeft}ي)`
+                                                : `Smash (CD ${raidCdLeft}d)`
+                                              : confirmWarKey === `smash_${site.id}`
                                               ? isAr
                                                 ? 'تأكيد النهب؟'
                                                 : 'Confirm Raid?'
@@ -1478,14 +1510,9 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                                           <button
                                             type="button"
                                             disabled={!canRaid}
-                                            title={
-                                              !localReach
-                                                ? isAr
-                                                  ? `يتطلب التواجد في ${siteCity?.nameAr} أو فتح مخزن سري هناك`
-                                                  : `Travel to ${siteCity?.nameEn} or open a local Stash House`
-                                                : ''
-                                            }
+                                            title={raidLockNote}
                                             onClick={() => {
+                                              if (!canRaid) return;
                                               const k = `burn_${site.id}`;
                                               if (confirmWarKey === k) {
                                                 setConfirmWarKey(null);
@@ -1494,13 +1521,17 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                                                 setConfirmWarKey(k);
                                               }
                                             }}
-                                            className={`min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg disabled:opacity-30 border font-bold text-[11px] cursor-pointer transition active:scale-[0.98] ${
+                                            className={`min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg disabled:opacity-35 disabled:cursor-not-allowed border font-bold text-[11px] cursor-pointer transition active:scale-[0.98] ${
                                               confirmWarKey === `burn_${site.id}`
                                                 ? 'bg-rose-600 text-white border-rose-300'
                                                 : 'bg-rose-600/25 hover:bg-rose-600/40 text-rose-200 border-rose-500/45'
                                             }`}
                                           >
-                                            {confirmWarKey === `burn_${site.id}`
+                                            {raidCdLeft > 0
+                                              ? isAr
+                                                ? `نهب وحرق (تبريد ${raidCdLeft}ي)`
+                                                : `Burn (CD ${raidCdLeft}d)`
+                                              : confirmWarKey === `burn_${site.id}`
                                               ? isAr
                                                 ? 'تأكيد الحرق؟'
                                                 : 'Confirm Burn?'
@@ -1509,11 +1540,9 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                                               : 'Loot & Burn'}
                                           </button>
                                         </div>
-                                        {!localReach && (
-                                          <div className="text-[10px] text-amber-300/85 leading-snug">
-                                            {isAr
-                                              ? `مقفل: يتطلب التواجد في ${siteCity?.nameAr} أو فتح مخزن سري هناك.`
-                                              : `Locked: Travel to ${siteCity?.nameEn} or open a local Stash House.`}
+                                        {raidLockNote && (
+                                          <div className="text-[10px] text-amber-300/90 leading-snug">
+                                            {raidLockNote}
                                           </div>
                                         )}
                                       </div>
@@ -1522,86 +1551,184 @@ export const CouncilTab: React.FC<Props> = React.memo(({
                                 </div>
                               )}
 
-                              <div className="flex flex-wrap gap-1.5">
-                                {warActive && onNegotiateTruce && (
-                                  <button
-                                    type="button"
-                                    disabled={isBlocked || totalWithChecking < truceCost}
-                                    onClick={() => onNegotiateTruce(r.id)}
-                                    className="flex-1 min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-200 border border-zinc-600 font-bold text-[11px] cursor-pointer transition"
-                                  >
-                                    {isAr ? `هدنة ($${truceCost.toLocaleString()})` : `Truce ($${truceCost.toLocaleString()})`}
-                                  </button>
-                                )}
-                                {activeSites.length === 0 && onDemandCapitulation && (
-                                  <button
-                                    type="button"
-                                    disabled={isBlocked || raidCdLeft > 0}
-                                    onClick={() => {
-                                      const k = `cap_${r.id}`;
-                                      if (confirmWarKey === k) {
-                                        setConfirmWarKey(null);
-                                        onDemandCapitulation(r.id);
-                                      } else {
-                                        setConfirmWarKey(k);
-                                      }
-                                    }}
-                                    className={`flex-1 min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg disabled:opacity-30 text-white font-bold text-[11px] cursor-pointer transition active:scale-[0.98] ${
-                                      confirmWarKey === `cap_${r.id}`
-                                        ? 'bg-emerald-500 ring-2 ring-emerald-300'
-                                        : 'bg-emerald-600 hover:bg-emerald-500'
-                                    }`}
-                                  >
-                                    {confirmWarKey === `cap_${r.id}`
-                                      ? isAr
-                                        ? 'تأكيد فرض الاستسلام؟'
-                                        : 'Confirm Capitulation?'
-                                      : isAr
-                                      ? 'طلب استسلام وتصفية'
-                                      : 'Demand Capitulation'}
-                                  </button>
-                                )}
-                                {activeSites.length === 0 && onStrongholdEliminate && (
-                                  <button
-                                    type="button"
-                                    disabled={
-                                      isBlocked ||
-                                      layingLow ||
-                                      enforcersCount < 3 ||
-                                      !canRaidFacilityLocally(state, donActor.homeCityId)
-                                    }
-                                    title={
-                                      !canRaidFacilityLocally(state, donActor.homeCityId)
-                                        ? isAr
-                                          ? `يتطلب التواجد في ${CITY_MAP[donActor.homeCityId]?.nameAr || donActor.homeCityId} أو مخزن سري محلي`
-                                          : `Travel to ${CITY_MAP[donActor.homeCityId]?.nameEn || donActor.homeCityId} or own a local Stash House`
-                                        : ''
-                                    }
-                                    onClick={() => {
-                                      const k = `strong_${r.id}`;
-                                      if (confirmWarKey === k) {
-                                        setConfirmWarKey(null);
-                                        onStrongholdEliminate(r.id);
-                                      } else {
-                                        setConfirmWarKey(k);
-                                      }
-                                    }}
-                                    className={`flex-1 min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg disabled:opacity-30 text-white font-bold text-[11px] cursor-pointer transition active:scale-[0.98] ${
-                                      confirmWarKey === `strong_${r.id}`
-                                        ? 'bg-rose-500 ring-2 ring-rose-300'
-                                        : 'bg-rose-700 hover:bg-rose-600'
-                                    }`}
-                                  >
-                                    {confirmWarKey === `strong_${r.id}`
-                                      ? isAr
-                                        ? 'تأكيد تصفية المقر؟'
-                                        : 'Confirm Final Hit?'
-                                      : isAr
-                                      ? 'الضربة القاضية للمقر'
-                                      : 'Final Stronghold Hit'}
-                                  </button>
-                                )}
-                              </div>
+                              {(() => {
+                                const minStrongholdEnf = WARFARE_CONSTANTS.strongholdMinFreeEnforcers;
+                                const strongholdLocalReach = canRaidFacilityLocally(state, donActor.homeCityId);
+                                const strongholdCityName = isAr
+                                  ? CITY_MAP[donActor.homeCityId]?.nameAr || donActor.homeCityId
+                                  : CITY_MAP[donActor.homeCityId]?.nameEn || donActor.homeCityId;
+                                const capRequiredFp = Math.max(
+                                  WARFARE_CONSTANTS.capMinPlayerFp,
+                                  Math.round(Math.max(0, donActor.firepower) * WARFARE_CONSTANTS.capDonFpMult)
+                                );
+                                const canCapitulate =
+                                  !isBlocked &&
+                                  !layingLow &&
+                                  modeCfg.allowSyndicateElimination &&
+                                  raidCdLeft === 0 &&
+                                  activePlayerFp >= capRequiredFp;
+                                const canStrongholdHit =
+                                  !isBlocked &&
+                                  !layingLow &&
+                                  modeCfg.allowSyndicateElimination &&
+                                  raidCdLeft === 0 &&
+                                  strongholdLocalReach &&
+                                  freeEnforcersCount >= minStrongholdEnf;
+
+                                const capLockReason =
+                                  raidCdLeft > 0
+                                    ? isAr
+                                      ? `تبريد العمليات: متبقٍ ${raidCdLeft} يوم`
+                                      : `Cooldown: ${raidCdLeft}d remaining`
+                                    : layingLow
+                                    ? isAr
+                                      ? 'مقفل أثناء الاختفاء (Go Dark)'
+                                      : 'Locked while Laying Low (Go Dark)'
+                                    : !modeCfg.allowSyndicateElimination
+                                    ? isAr
+                                      ? 'متاح فقط في وضع حرب الكارتيلات'
+                                      : 'Available only in Cartel War mode'
+                                    : activePlayerFp < capRequiredFp
+                                    ? isAr
+                                      ? `الاستسلام يتطلب ${capRequiredFp} قوة نارية (لديك ${activePlayerFp})`
+                                      : `Capitulation needs ${capRequiredFp} FP (you have ${activePlayerFp})`
+                                    : '';
+
+                                const strongholdLockReason =
+                                  raidCdLeft > 0
+                                    ? isAr
+                                      ? `تبريد الضربات: متبقٍ ${raidCdLeft} يوم قبل الضربة القاضية`
+                                      : `Cooldown: ${raidCdLeft}d remaining before Final Stronghold Hit`
+                                    : layingLow
+                                    ? isAr
+                                      ? 'مقفل أثناء الاختفاء (Go Dark)'
+                                      : 'Locked while Laying Low (Go Dark)'
+                                    : !modeCfg.allowSyndicateElimination
+                                    ? isAr
+                                      ? 'متاح فقط في وضع حرب الكارتيلات'
+                                      : 'Available only in Cartel War mode'
+                                    : !strongholdLocalReach
+                                    ? isAr
+                                      ? `يتطلب التواجد في ${strongholdCityName} أو فتح مخزن سري هناك`
+                                      : `Travel to ${strongholdCityName} or own a local Stash House`
+                                    : freeEnforcersCount < minStrongholdEnf
+                                    ? isAr
+                                      ? `يتطلب ${minStrongholdEnf}+ مقاتلين أحرار (المتاح حاليًا: ${freeEnforcersCount})`
+                                      : `Requires ${minStrongholdEnf}+ free fighters (${freeEnforcersCount} free)`
+                                    : '';
+
+                                return (
+                                  <div className="space-y-1.5">
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {warActive && onNegotiateTruce && (
+                                        <button
+                                          type="button"
+                                          disabled={isBlocked || totalWithChecking < truceCost}
+                                          onClick={() => onNegotiateTruce(r.id)}
+                                          className="flex-1 min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 disabled:cursor-not-allowed text-zinc-200 border border-zinc-600 font-bold text-[11px] cursor-pointer transition"
+                                        >
+                                          {isAr ? `هدنة ($${truceCost.toLocaleString()})` : `Truce ($${truceCost.toLocaleString()})`}
+                                        </button>
+                                      )}
+                                      {activeSites.length === 0 && onDemandCapitulation && (
+                                        <button
+                                          type="button"
+                                          data-warfare-capitulation={r.id}
+                                          disabled={!canCapitulate}
+                                          title={capLockReason}
+                                          onClick={() => {
+                                            if (!canCapitulate) return;
+                                            const k = `cap_${r.id}`;
+                                            if (confirmWarKey === k) {
+                                              setConfirmWarKey(null);
+                                              onDemandCapitulation(r.id);
+                                            } else {
+                                              setConfirmWarKey(k);
+                                            }
+                                          }}
+                                          className={`flex-1 min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg disabled:opacity-35 disabled:cursor-not-allowed text-white font-bold text-[11px] cursor-pointer transition active:scale-[0.98] ${
+                                            confirmWarKey === `cap_${r.id}`
+                                              ? 'bg-emerald-500 ring-2 ring-emerald-300'
+                                              : 'bg-emerald-600 hover:bg-emerald-500'
+                                          }`}
+                                        >
+                                          {raidCdLeft > 0
+                                            ? isAr
+                                              ? `طلب استسلام (تبريد ${raidCdLeft}ي)`
+                                              : `Demand Capitulation (Cooldown: ${raidCdLeft}d)`
+                                            : confirmWarKey === `cap_${r.id}`
+                                            ? isAr
+                                              ? 'تأكيد فرض الاستسلام؟'
+                                              : 'Confirm Capitulation?'
+                                            : isAr
+                                            ? 'طلب استسلام وتصفية'
+                                            : 'Demand Capitulation'}
+                                        </button>
+                                      )}
+                                      {activeSites.length === 0 && onStrongholdEliminate && (
+                                        <button
+                                          type="button"
+                                          data-warfare-stronghold={r.id}
+                                          disabled={!canStrongholdHit}
+                                          title={strongholdLockReason}
+                                          onClick={() => {
+                                            if (!canStrongholdHit) return;
+                                            const k = `strong_${r.id}`;
+                                            if (confirmWarKey === k) {
+                                              setConfirmWarKey(null);
+                                              onStrongholdEliminate(r.id);
+                                            } else {
+                                              setConfirmWarKey(k);
+                                            }
+                                          }}
+                                          className={`flex-1 min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg disabled:opacity-35 disabled:cursor-not-allowed text-white font-bold text-[11px] cursor-pointer transition active:scale-[0.98] ${
+                                            confirmWarKey === `strong_${r.id}`
+                                              ? 'bg-rose-500 ring-2 ring-rose-300'
+                                              : 'bg-rose-700 hover:bg-rose-600'
+                                          }`}
+                                        >
+                                          {raidCdLeft > 0
+                                            ? isAr
+                                              ? `الضربة القاضية (تبريد ${raidCdLeft}ي)`
+                                              : `Final Stronghold Hit (Cooldown: ${raidCdLeft}d)`
+                                            : confirmWarKey === `strong_${r.id}`
+                                            ? isAr
+                                              ? 'تأكيد تصفية المقر؟'
+                                              : 'Confirm Final Hit?'
+                                            : isAr
+                                            ? 'الضربة القاضية للمقر'
+                                            : 'Final Stronghold Hit'}
+                                        </button>
+                                      )}
+                                    </div>
+                                    {activeSites.length === 0 && (strongholdLockReason || capLockReason) && (
+                                      <div className="text-[10px] text-amber-300/90 leading-snug space-y-0.5">
+                                        {raidCdLeft > 0 ? (
+                                          <div className="inline-flex items-center gap-1 font-mono">
+                                            <Clock className="w-3 h-3 shrink-0" />
+                                            <span>
+                                              {isAr
+                                                ? `فترة تبريد نشطة: متبقٍ ${raidCdLeft} يوم قبل تنفيذ الضربة القاضية أو فرض الاستسلام.`
+                                                : `Cooldown active: ${raidCdLeft}d remaining before Final Stronghold Hit or Capitulation.`}
+                                            </span>
+                                          </div>
+                                        ) : (
+                                          <>
+                                            {strongholdLockReason && onStrongholdEliminate && (
+                                              <div>• {strongholdLockReason}</div>
+                                            )}
+                                            {capLockReason &&
+                                              onDemandCapitulation &&
+                                              capLockReason !== strongholdLockReason && (
+                                                <div>• {capLockReason}</div>
+                                              )}
+                                          </>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </>
                           );
                         })()}
