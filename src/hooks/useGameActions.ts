@@ -13,16 +13,20 @@ import {
   upgradeAsset,
 } from '../engine/assets';
 import {
-  breakCD,
-  buyBond,
   depositChecking,
   depositOffshore,
-  openCD,
-  sellBondEarly,
   unlockOffshore,
   withdrawChecking,
   withdrawOffshore,
 } from '../engine/bank';
+import {
+  issuePlayerLoan,
+  repayBankCreditLoan,
+  repayBankLien,
+  resolveDefaultedLoan,
+  setFrontOperatingMode,
+  takeBankCreditLoan,
+} from '../engine/bankingOverhaul';
 import {
   cancelGlobalBulkListing,
   executeBulkTender,
@@ -89,6 +93,9 @@ import {
   AssetTypeId,
   AutoVoteMode,
   BlackmailMode,
+  BorrowerTierId,
+  DefaultLoanAction,
+  FrontOperatingMode,
   CartelPricingPolicy,
   CombatRankId,
   ExpandedCouncilDecreeKind,
@@ -492,21 +499,40 @@ export function useGameActions({
         if (isOnline) emitMp('bank_withdraw', { amount: amt });
         else setLocalState((s) => withdrawChecking(s, amt));
       },
-      onOpenCD: (amt: number, term: number) => {
-        if (isOnline) emitMp('bank_open_cd', { amount: amt, termDays: term });
-        else setLocalState((s) => openCD(s, amt, term));
+      onSetFrontMode: (mode: FrontOperatingMode) => {
+        if (isOnline) emitMp('bank_set_front_mode', { mode });
+        else setLocalState((s) => setFrontOperatingMode(s, mode));
       },
-      onBreakCD: (id: string) => {
-        if (isOnline) emitMp('bank_break_cd', { id });
-        else setLocalState((s) => breakCD(s, id));
+      onTakeBankCredit: (amount: number, termDays: number) => {
+        SFX.cash();
+        if (isOnline) emitMp('bank_take_credit', { amount, termDays });
+        else setLocalState((s) => takeBankCreditLoan(s, amount, termDays));
       },
-      onBuyBond: (kind: 'gov' | 'corp', amt: number) => {
-        if (isOnline) emitMp('bank_buy_bond', { kind, amount: amt });
-        else setLocalState((s) => buyBond(s, kind, amt));
+      onRepayBankCredit: (id: string, amount: number) => {
+        SFX.cash();
+        if (isOnline) emitMp('bank_repay_credit', { id, amount });
+        else setLocalState((s) => repayBankCreditLoan(s, id, amount));
       },
-      onSellBond: (id: string) => {
-        if (isOnline) emitMp('bank_sell_bond', { id });
-        else setLocalState((s) => sellBondEarly(s, id));
+      onRepayBankLien: (amount: number) => {
+        SFX.cash();
+        if (isOnline) emitMp('bank_repay_lien', { amount });
+        else setLocalState((s) => repayBankLien(s, amount));
+      },
+      onIssuePlayerLoan: (
+        tier: BorrowerTierId,
+        amount: number,
+        termDays: number,
+        interestPct: number
+      ) => {
+        SFX.cash();
+        if (isOnline) emitMp('bank_issue_loan', { tier, amount, termDays, interestPct });
+        else applyLocalWithBankruptcy((s) => issuePlayerLoan(s, tier, amount, termDays, interestPct));
+      },
+      onResolveDefaultedLoan: (id: string, action: DefaultLoanAction) => {
+        if (action === 'enforce') SFX.danger();
+        else SFX.cash();
+        if (isOnline) emitMp('bank_resolve_loan', { id, action });
+        else setLocalState((s) => resolveDefaultedLoan(s, id, action, 'player'));
       },
       onUnlockOffshore: () => {
         if (isOnline) emitMp('bank_unlock_offshore');

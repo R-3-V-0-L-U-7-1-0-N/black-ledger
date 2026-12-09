@@ -2,7 +2,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { CODEX_PAGES } from '../../data/codex';
 import { DON_MEMBERSHIP_REQUIREMENTS } from '../../data/syndicates';
-import { openCD } from '../../engine/bank';
 import { recordLedger } from '../../engine/ledger';
 import { processDailySyndicateWorldTick } from '../../engine/syndicates';
 import { createInitialState } from '../../engine/turnProcessor';
@@ -51,20 +50,17 @@ describe('Exploratory QA Report Fixes (BL-01..BL-04) & Ledger Polish', () => {
     expect(allText).not.toContain('32 live spotlight');
   });
 
-  it('3. BL-03: Bank active 30-day CD displays exact +1.5% rate instead of rounded +2%', () => {
+  it('3. BL-03 / Bank Overhaul: BankFrontTab removes passive CDs/Bonds and renders Custom Credit & Loan Shark Desk', () => {
     const base = createInitialState('90d', 80103, 'medium');
     const funded: GameState = {
       ...base,
+      frontLevel: 2,
       cleanCash: 5_000,
       bank: { ...base.bank, checking: 5_000 },
     };
-    const withCd = openCD(funded, 1_000, 30);
-    expect(withCd.bank.cds.length).toBe(1);
-    expect(withCd.bank.cds[0].rate).toBe(0.015);
-
     const html = renderToStaticMarkup(
       <BankFrontTab
-        state={withCd}
+        state={funded}
         lang="en"
         onLaunder={noop}
         onUpgradeFront={noop}
@@ -73,10 +69,11 @@ describe('Exploratory QA Report Fixes (BL-01..BL-04) & Ledger Polish', () => {
         onDowngradeCargo={noop}
         onDepositChecking={noop}
         onWithdrawChecking={noop}
-        onOpenCD={noop}
-        onBreakCD={noop}
-        onBuyBond={noop}
-        onSellBond={noop}
+        onSetFrontMode={noop}
+        onTakeBankCredit={noop}
+        onRepayBankCredit={noop}
+        onIssuePlayerLoan={noop}
+        onResolveDefaultedLoan={noop}
         onUnlockOffshore={noop}
         onDepositOffshore={noop}
         onWithdrawOffshore={noop}
@@ -84,8 +81,11 @@ describe('Exploratory QA Report Fixes (BL-01..BL-04) & Ledger Polish', () => {
         onStreetHustle={noop}
       />
     );
-    expect(html).toContain('+1.5%');
-    expect(html).not.toContain('(+2%)');
+    expect(html).toContain('data-bank-credit-card="true"');
+    expect(html).toContain('data-lending-desk="true"');
+    expect(html).toContain('data-front-mode-bar="true"');
+    expect(html).not.toContain('Open CD');
+    expect(html).not.toContain('Term CDs');
   });
 
   it('4. BL-04: Expired Commission petition applies 15-day deferral cooldown and does NOT reopen on the same day', () => {

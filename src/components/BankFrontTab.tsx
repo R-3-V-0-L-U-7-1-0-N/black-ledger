@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowDownCircle,
   ArrowLeftRight,
   Building2,
@@ -14,12 +13,27 @@ import {
 import {
   BANK_CONSTANTS,
   CARGO_UPGRADES,
-  CD_OPTIONS,
   FRONT_UPGRADES,
 } from '../data/upgrades';
 import { getIndustrialSynergies } from '../data/assets';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
-import { GameState, Lang } from '../engine/types';
+import {
+  BorrowerTierId,
+  DefaultLoanAction,
+  FrontOperatingMode,
+  GameState,
+  Lang,
+} from '../engine/types';
+import {
+  BANK_CREDIT_CONFIG,
+  BORROWER_TIERS,
+  FRONT_MODE_SPECS,
+  PLAYER_LENDING_CONFIG,
+  getBankCreditPreview,
+  getFrontModeModifiers,
+  getPlayerLendingPreview,
+  getTotalBankCreditOwed,
+} from '../engine/bankingOverhaul';
 import { getLoanSharkStatus } from '../engine/loanShark';
 import { isLayingLow } from '../engine/heatOps';
 import { CITY_MAP } from '../data/cities';
@@ -43,10 +57,17 @@ interface Props {
   onDowngradeCargo: () => void;
   onDepositChecking: (amount: number) => void;
   onWithdrawChecking: (amount: number) => void;
-  onOpenCD: (amount: number, termDays: number) => void;
-  onBreakCD: (id: string) => void;
-  onBuyBond: (kind: 'gov' | 'corp', amount: number) => void;
-  onSellBond: (id: string) => void;
+  onSetFrontMode?: (mode: FrontOperatingMode) => void;
+  onTakeBankCredit?: (amount: number, termDays: number) => void;
+  onRepayBankCredit?: (id: string, amount: number) => void;
+  onRepayBankLien?: (amount: number) => void;
+  onIssuePlayerLoan?: (
+    tier: BorrowerTierId,
+    amount: number,
+    termDays: number,
+    interestPct: number
+  ) => void;
+  onResolveDefaultedLoan?: (id: string, action: DefaultLoanAction) => void;
   onUnlockOffshore: () => void;
   onDepositOffshore: (amount: number) => void;
   onWithdrawOffshore: (amount: number) => void;
@@ -54,8 +75,6 @@ interface Props {
   onStreetHustle: () => void;
 }
 
-const MIN_CD_AMOUNT = 1000;
-const MIN_BOND_AMOUNT = 2500;
 const OFFSHORE_UNLOCK_COST = BANK_CONSTANTS.offshoreUnlockCost;
 
 export const BankFrontTab: React.FC<Props> = React.memo(({
@@ -68,10 +87,12 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
   onDowngradeCargo,
   onDepositChecking,
   onWithdrawChecking,
-  onOpenCD,
-  onBreakCD,
-  onBuyBond,
-  onSellBond,
+  onSetFrontMode,
+  onTakeBankCredit,
+  onRepayBankCredit,
+  onRepayBankLien,
+  onIssuePlayerLoan,
+  onResolveDefaultedLoan,
   onUnlockOffshore,
   onDepositOffshore,
   onWithdrawOffshore,
@@ -80,8 +101,13 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
 }) => {
   const isAr = lang === 'ar';
   const [launderInput, setLaunderInput] = useState<string>('5000');
-  const [investInput, setInvestInput] = useState<string>('2500');
-  const [cdTerm, setCdTerm] = useState<number>(30);
+  const [creditAmtInput, setCreditAmtInput] = useState<string>('10000');
+  const [creditTermInput, setCreditTermInput] = useState<string>('15');
+  const [repayCreditMap, setRepayCreditMap] = useState<Record<string, string>>({});
+  const [lendTier, setLendTier] = useState<BorrowerTierId>('merchant');
+  const [lendAmtInput, setLendAmtInput] = useState<string>('5000');
+  const [lendTermInput, setLendTermInput] = useState<string>('7');
+  const [lendRateInput, setLendRateInput] = useState<string>('18');
 
   // Clean Transfer Modal Trigger (Zero cluttered inline buttons!)
   const [transferModalFrom, setTransferModalFrom] = useState<BankAccountId | null>(null);
@@ -114,15 +140,25 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
     Boolean(state.council?.electionPending);
   const totalAllFunds = state.dirtyCash + state.cleanCash + state.bank.checking;
   const bankInvestable = state.cleanCash + state.bank.checking;
-
+  const frontModeSpec = getFrontModeModifiers(state);
+  const effectivePassiveIncome = Math.round(front.passiveIncome * frontModeSpec.passiveIncomeMult);
   const effectiveDailyCap = getEffectiveDailyLaunderCap(state);
   const launderAmt = Math.max(0, Math.floor(Number(launderInput) || 0));
   const safeRemaining = Math.max(0, effectiveDailyCap - state.launderedToday);
   const safeMaxLaunder = Math.min(state.dirtyCash, safeRemaining);
 
-  const investAmt = Math.max(0, Math.floor(Number(investInput) || 0));
-  const canOpenCD = !isCrisis && investAmt >= MIN_CD_AMOUNT && investAmt <= bankInvestable;
-  const canBuyBond = !isCrisis && investAmt >= MIN_BOND_AMOUNT && investAmt <= bankInvestable;
+  const creditAmt = Math.max(0, Math.floor(Number(creditAmtInput) || 0));
+  const creditTerm = Math.max(0, Math.floor(Number(creditTermInput) || 0));
+  const creditPrev = getBankCreditPreview(state, creditAmt, creditTerm);
+  const activeCreditLoans = state.bank.creditLoans || [];
+  const bankLienAmount = state.bank.bankLienAmount ?? 0;
+  const totalBankCreditOwed = getTotalBankCreditOwed(state);
+
+  const lendAmt = Math.max(0, Math.floor(Number(lendAmtInput) || 0));
+  const lendTerm = Math.max(0, Math.floor(Number(lendTermInput) || 0));
+  const lendRate = Math.max(0, Math.round(Number(lendRateInput) || 0));
+  const lendPrev = getPlayerLendingPreview(state, lendTier, lendAmt, lendTerm, lendRate);
+  const activeLendingContracts = state.bank.lendingContracts || [];
 
   const offshoreWirePct = Math.round(getEffectiveCityOffshoreFeeRate(state) * 100);
   const offshoreRepatPct = Math.round(getEffectiveOffshoreRepatriationRate(state) * 100);
@@ -350,10 +386,10 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
               <span>
                 {isAr ? 'العمولة:' : 'Fee:'} {Math.round(front.feeRate * 100)}%
               </span>
-              {front.passiveIncome > 0 && (
+              {effectivePassiveIncome > 0 && (
                 <span className="text-emerald-400">
-                  {isAr ? 'دخل سلبي:' : 'Passive:'} +$
-                  {front.passiveIncome.toLocaleString()}/d
+                  {isAr ? 'دخل نظيف:' : 'Clean Income:'} +$
+                  {effectivePassiveIncome.toLocaleString()}/d
                 </span>
               )}
               {front.dailyUpkeep > 0 && (
@@ -363,6 +399,48 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
               )}
             </div>
           </div>
+
+          {/* Legal Front 2.0 Operating Posture Selector */}
+          {onSetFrontMode && (
+            <div
+              data-front-mode-bar="true"
+              className="bg-zinc-900/75 border border-white/[0.06] rounded-xl p-2 space-y-1.5"
+            >
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="font-bold text-zinc-300">
+                  {isAr ? 'سياسة تشغيل الواجهة الشرعية' : 'Legal Front Operating Mode'}
+                </span>
+                <span className="text-zinc-400 truncate">
+                  {isAr ? frontModeSpec.descAr : frontModeSpec.descEn}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['legit', 'balanced', 'skim'] as FrontOperatingMode[]).map((m) => {
+                  const spec = FRONT_MODE_SPECS[m];
+                  const active = (state.frontMode || 'balanced') === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      disabled={isCrisis}
+                      onClick={() => onSetFrontMode(m)}
+                      className={`min-h-[34px] px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition disabled:opacity-35 ${
+                        active
+                          ? m === 'skim'
+                            ? 'bg-amber-600/30 border-amber-400 text-amber-100'
+                            : m === 'legit'
+                            ? 'bg-sky-600/30 border-sky-400 text-sky-100'
+                            : 'bg-emerald-600/30 border-emerald-400 text-emerald-100'
+                          : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {isAr ? spec.nameAr : spec.nameEn}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -770,226 +848,417 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
         </div>
       </div>
 
-      {/* ================= INVESTMENTS PANEL (TERM CDs & BONDS) ================= */}
-      <div className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 space-y-4 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="font-bold text-sm text-emerald-400 flex items-center gap-1.5">
-              <Landmark className="w-4 h-4" />
-              {isAr
-                ? 'الاستثمارات البنكية (الشهادات والسندات)'
-                : 'Bank Investments (Term CDs & Bonds)'}
-            </h3>
-            <div className="text-[11px] text-zinc-400 font-mono">
-              {isAr ? 'المتاح للاستثمار (نضيف + جاري):' : 'Investable (Clean + Checking):'}{' '}
-              <strong className="text-sky-300">
-                ${bankInvestable.toLocaleString()}
+      {/* ================= CUSTOM BANK CREDIT LINE & YOUR LOAN SHARK DESK ================= */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Card A: Formal Custom Bank Credit Line */}
+        <div
+          data-tour="bank-credit-card"
+          data-bank-credit-card="true"
+          className="bg-zinc-950/90 border border-sky-500/25 rounded-2xl p-4 space-y-3 shadow-[0_8px_28px_rgba(0,0,0,0.4)]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-sm text-sky-300 flex items-center gap-1.5">
+                <Landmark className="w-4 h-4" />
+                {isAr ? 'خط الائتمان البنكي المخصّص' : 'Custom Bank Credit Line'}
+              </h3>
+              <p className="text-[11px] text-zinc-400 mt-0.5">
+                {isAr
+                  ? 'اقترض كاشًا نظيفًا للحساب الجاري بضمان واجهتك الشرعية — حدّد المبلغ والمدة بنفسك.'
+                  : 'Borrow clean Checking funds backed by your Legal Front — customize amount and repayment term.'}
+              </p>
+            </div>
+            <div className="text-end font-mono text-[10px]">
+              <div className="text-zinc-400">
+                {isAr ? 'الحد المتاح' : 'Available'}
+              </div>
+              <div className="text-sm font-black text-sky-300">
+                ${creditPrev.availableCredit.toLocaleString('en-US')}
+              </div>
+            </div>
+          </div>
+
+          {bankLienAmount > 0 && (
+            <div className="bg-rose-950/50 border border-rose-500/50 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[11px] text-rose-200 space-y-0.5">
+                <div className="font-black">
+                  {isAr
+                    ? `حجز بنكي نشط (تعثر): $${bankLienAmount.toLocaleString('en-US')}`
+                    : `Active Bank Lien (Default): $${bankLienAmount.toLocaleString('en-US')}`}
+                </div>
+                <div className="text-[10px] opacity-85">
+                  {isAr
+                    ? 'يُمنع الاقتراض البنكي والتحويل للأوفشور حتى سداد الحجز.'
+                    : 'New Bank Credit & Offshore wires above lien are blocked until cleared.'}
+                </div>
+              </div>
+              {onRepayBankLien && (
+                <button
+                  type="button"
+                  disabled={isCrisis || state.bank.checking + state.cleanCash <= 0}
+                  onClick={() => onRepayBankLien(bankLienAmount)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-35 text-white font-bold cursor-pointer"
+                >
+                  {isAr ? 'سداد الحجز الآن' : 'Clear Lien'}
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[10px] text-zinc-400">
+                  {isAr ? 'مبلغ القرض ($)' : 'Loan Amount ($)'}
+                </label>
+                {creditPrev.availableCredit >= BANK_CREDIT_CONFIG.minLoanAmount && (
+                  <button
+                    type="button"
+                    onClick={() => setCreditAmtInput(String(creditPrev.availableCredit))}
+                    className="text-[9px] font-mono text-sky-400 hover:text-sky-300 cursor-pointer"
+                  >
+                    {isAr ? 'الحد الأقصى' : 'Max'}
+                  </button>
+                )}
+              </div>
+              <input
+                type="number"
+                inputMode="numeric"
+                aria-label={isAr ? 'مبلغ القرض البنكي' : 'Bank credit loan amount'}
+                min={BANK_CREDIT_CONFIG.minLoanAmount}
+                max={Math.max(BANK_CREDIT_CONFIG.minLoanAmount, creditPrev.availableCredit)}
+                value={creditAmtInput}
+                onChange={(e) => setCreditAmtInput(e.target.value)}
+                className="w-full min-h-[42px] md:min-h-[36px] bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 font-mono text-base md:text-xs text-zinc-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] text-zinc-400 mb-1">
+                {isAr
+                  ? `المدة (${BANK_CREDIT_CONFIG.minTermDays}–${creditPrev.maxAllowedTerm} يوم)`
+                  : `Term (${BANK_CREDIT_CONFIG.minTermDays}–${creditPrev.maxAllowedTerm}d)`}
+              </label>
+              <input
+                type="number"
+                inputMode="numeric"
+                aria-label={isAr ? 'مدة القرض البنكي بالأيام' : 'Bank credit term in days'}
+                min={BANK_CREDIT_CONFIG.minTermDays}
+                max={Math.max(BANK_CREDIT_CONFIG.minTermDays, creditPrev.maxAllowedTerm)}
+                value={creditTermInput}
+                onChange={(e) => setCreditTermInput(e.target.value)}
+                className="w-full min-h-[42px] md:min-h-[36px] bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 font-mono text-base md:text-xs text-zinc-100"
+              />
+            </div>
+          </div>
+
+          <div className="bg-zinc-900/75 border border-zinc-800 rounded-xl p-2.5 grid grid-cols-3 gap-2 font-mono text-[10px]">
+            <div>
+              <span className="text-zinc-500 block font-sans">{isAr ? 'الفائدة/يوم' : 'Daily Rate'}</span>
+              <strong className="text-amber-300">{(creditPrev.dailyRate * 100).toFixed(2)}%</strong>
+            </div>
+            <div>
+              <span className="text-zinc-500 block font-sans">{isAr ? 'إجمالي متوقع' : 'Est. Repay'}</span>
+              <strong className="text-zinc-100">${creditPrev.estTotalRepay.toLocaleString('en-US')}</strong>
+            </div>
+            <div>
+              <span className="text-zinc-500 block font-sans">{isAr ? 'إجمالي المديونية' : 'Bank Owed'}</span>
+              <strong className={totalBankCreditOwed > 0 ? 'text-rose-300' : 'text-emerald-400'}>
+                ${totalBankCreditOwed.toLocaleString('en-US')}
               </strong>
             </div>
           </div>
 
-          <div className="w-full sm:w-auto flex items-center gap-2">
-            <span className="text-zinc-400 shrink-0">{isAr ? 'المبلغ:' : 'Amount:'}</span>
-            <input
-              type="number"
-              inputMode="numeric"
-              min={0}
-              value={investInput}
-              onChange={(e) => setInvestInput(e.target.value)}
-              className="flex-1 sm:w-32 sm:flex-none min-h-[42px] md:min-h-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 font-mono text-base md:text-xs text-zinc-100"
-            />
-            <button
-              type="button"
-              onClick={() => setInvestInput(String(bankInvestable))}
-              className="min-h-[42px] md:min-h-0 px-3 sm:px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold cursor-pointer shrink-0"
-            >
-              {isAr ? 'الأقصى' : 'Max'}
-            </button>
-          </div>
+          <button
+            type="button"
+            disabled={!creditPrev.eligible || !onTakeBankCredit}
+            onClick={() => onTakeBankCredit?.(creditAmt, creditTerm)}
+            className="w-full min-h-[42px] md:min-h-[38px] rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-35 text-white font-black px-3 py-2 cursor-pointer transition"
+          >
+            {creditPrev.eligible
+              ? isAr
+                ? `سحب قرض بنكي (+$${creditAmt.toLocaleString('en-US')} للجاري)`
+                : `Draw Bank Credit (+$${creditAmt.toLocaleString('en-US')} to Checking)`
+              : isAr
+              ? creditPrev.lockReasonAr
+              : creditPrev.lockReasonEn}
+          </button>
+
+          {activeCreditLoans.length > 0 && (
+            <div className="space-y-2 pt-1">
+              <div className="text-[10px] font-bold text-zinc-400">
+                {isAr
+                  ? `قروضك البنكية النشطة (${activeCreditLoans.length}/${BANK_CREDIT_CONFIG.maxActiveCreditLoans})`
+                  : `Active Bank Credit Lines (${activeCreditLoans.length}/${BANK_CREDIT_CONFIG.maxActiveCreditLoans})`}
+              </div>
+              {activeCreditLoans.map((loan) => {
+                const customPayRaw = repayCreditMap[loan.id] ?? String(loan.remainingBalance);
+                const customPayAmt = Math.max(0, Math.floor(Number(customPayRaw) || 0));
+                const canPayNow =
+                  !isCrisis &&
+                  Boolean(onRepayBankCredit) &&
+                  customPayAmt > 0 &&
+                  state.bank.checking + state.cleanCash > 0;
+                return (
+                  <div
+                    key={loan.id}
+                    className="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                      <span className="font-bold text-zinc-100">
+                        ${loan.remainingBalance.toLocaleString('en-US')}{' '}
+                        <span className="text-[10px] text-amber-300">
+                          ({(loan.dailyRate * 100).toFixed(2)}%/d)
+                        </span>
+                      </span>
+                      <span className="text-[10px] text-zinc-400">
+                        {isAr ? `استحقاق ي${loan.dueDay}` : `Due D${loan.dueDay}`}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={loan.remainingBalance}
+                        value={customPayRaw}
+                        onChange={(e) =>
+                          setRepayCreditMap((m) => ({ ...m, [loan.id]: e.target.value }))
+                        }
+                        className="flex-1 min-w-0 min-h-[38px] md:min-h-[32px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 font-mono text-base md:text-xs text-zinc-100"
+                      />
+                      <button
+                        type="button"
+                        disabled={!canPayNow}
+                        onClick={() => onRepayBankCredit?.(loan.id, customPayAmt)}
+                        className="min-h-[38px] md:min-h-[32px] px-3 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 disabled:opacity-35 text-emerald-200 border border-emerald-500/40 font-bold cursor-pointer"
+                      >
+                        {isAr ? 'سداد' : 'Pay'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Term CDs */}
-          <div data-tour="bank-cd-card" className="bg-zinc-950 border border-zinc-800 rounded-lg p-3 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-zinc-200">
+        {/* Card B: Your Loan Shark Desk (Issue Custom Loans & Collect Defaults) */}
+        <div
+          data-tour="bank-lending-desk"
+          data-lending-desk="true"
+          className="bg-zinc-950/90 border border-amber-500/25 rounded-2xl p-4 space-y-3 shadow-[0_8px_28px_rgba(0,0,0,0.4)]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-sm text-amber-300 flex items-center gap-1.5">
+                <Wallet className="w-4 h-4" />
+                {isAr ? 'مكتبك للإقراض (أنت المرابي)' : 'Your Loan Shark Desk (Underworld Lending)'}
+              </h3>
+              <p className="text-[11px] text-zinc-400 mt-0.5">
                 {isAr
-                  ? 'شهادات الادخار — كسر مبكر: -10%'
-                  : 'Term CDs — Early break: -10%'}
-              </span>
-              <span className="text-[10px] font-mono text-amber-300">
-                {isAr
-                  ? `أدنى $${MIN_CD_AMOUNT.toLocaleString()}`
-                  : `Min $${MIN_CD_AMOUNT.toLocaleString()}`}
-              </span>
+                  ? 'أقرض كاشك القذر بفائدة ومدة مخصّصة — وعند التعثر أرسل مقاتليك أو صادر الضمانات.'
+                  : 'Lend Dirty Cash with custom amount, term & rate — enforce defaults or seize collateral.'}
+              </p>
             </div>
-
-            <div className="flex flex-col sm:flex-row gap-2">
-              <select
-                value={cdTerm}
-                onChange={(e) => setCdTerm(Number(e.target.value))}
-                className="w-full sm:flex-1 min-w-0 min-h-[44px] md:min-h-[36px] bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-2 md:py-1.5 text-base md:text-xs text-zinc-100"
-              >
-                {CD_OPTIONS.map((opt) => (
-                  <option key={opt.termDays} value={opt.termDays}>
-                    {isAr ? opt.labelAr : opt.labelEn}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                disabled={!canOpenCD}
-                onClick={() => onOpenCD(investAmt, cdTerm)}
-                className="min-h-[42px] md:min-h-0 bg-sky-600 hover:bg-sky-500 disabled:opacity-30 text-white px-3.5 py-2 md:py-1.5 rounded-lg font-bold cursor-pointer shrink-0"
-              >
-                {isAr ? 'فتح شهادة' : 'Open CD'}
-              </button>
-            </div>
-
-            {investAmt > 0 && investAmt < MIN_CD_AMOUNT && (
-              <div className="text-[10px] text-amber-400 flex items-center gap-1">
-                <AlertTriangle className="w-3 h-3 shrink-0" />
-                {isAr
-                  ? `الحد الأدنى لفتح شهادة ادخار هو $${MIN_CD_AMOUNT.toLocaleString()}.`
-                  : `Minimum amount to open a CD is $${MIN_CD_AMOUNT.toLocaleString()}.`}
-              </div>
-            )}
-
-            {state.bank.cds.length > 0 && (
-              <div className="space-y-1.5 pt-1">
-                {state.bank.cds.map((cd) => (
-                  <div
-                    key={cd.id}
-                    className="flex items-center justify-between gap-2 bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-2 md:py-1 font-mono text-[11px]"
-                  >
-                    <span className="text-zinc-200">
-                      ${cd.principal.toLocaleString()} (+{Number((cd.rate * 100).toFixed(1))}%) •{' '}
-                      {isAr ? `استحقاق ي${cd.maturityDay}` : `Due D${cd.maturityDay}`}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={isCrisis}
-                      onClick={() => {
-                        const key = `cd_${cd.id}`;
-                        if (confirmKey === key) {
-                          setConfirmKey(null);
-                          onBreakCD(cd.id);
-                        } else {
-                          setConfirmKey(key);
-                        }
-                      }}
-                      className={`min-h-[38px] sm:min-h-[30px] px-3 py-1.5 rounded-lg border font-bold cursor-pointer disabled:opacity-35 transition active:scale-95 ${
-                        confirmKey === `cd_${cd.id}`
-                          ? 'bg-rose-600 text-white border-rose-300'
-                          : 'bg-rose-950/35 border-rose-500/35 text-rose-300 hover:bg-rose-950/60'
-                      }`}
-                    >
-                      {confirmKey === `cd_${cd.id}`
-                        ? isAr
-                          ? 'تأكيد الكسر؟'
-                          : 'Confirm Break?'
-                        : isAr
-                        ? 'كسر (-10%)'
-                        : 'Break (-10%)'}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+            <span className="font-mono text-[10px] px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-amber-300">
+              {lendPrev.activeCount}/{lendPrev.maxActive} {isAr ? 'عقود' : 'active'}
+            </span>
           </div>
 
-          {/* Bonds */}
-          <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-3 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-zinc-200">
-                {isAr
-                  ? 'السندات (كوبون شهري • بيع مبكر -12%)'
-                  : 'Bonds (Monthly Coupon • Early -12%)'}
-              </span>
-              <span className="text-[10px] font-mono text-amber-300">
-                {isAr
-                  ? `أدنى $${MIN_BOND_AMOUNT.toLocaleString()}`
-                  : `Min $${MIN_BOND_AMOUNT.toLocaleString()}`}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={!canBuyBond}
-                onClick={() => onBuyBond('gov', investAmt)}
-                className="min-h-[42px] md:min-h-0 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-30 text-white py-1.5 px-2 rounded-lg font-bold cursor-pointer"
-              >
-                {isAr ? 'حكومية (1.2%/ش)' : 'Gov (1.2%/m)'}
-              </button>
-              <button
-                type="button"
-                disabled={!canBuyBond}
-                onClick={() => onBuyBond('corp', investAmt)}
-                className="min-h-[42px] md:min-h-0 bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-zinc-950 py-1.5 px-2 rounded-lg font-bold cursor-pointer"
-              >
-                {isAr ? 'شركات (2.8%/ش)' : 'Corp (2.8%/m)'}
-              </button>
-            </div>
-
-            {investAmt > 0 && investAmt < MIN_BOND_AMOUNT && (
-              <div className="text-[10px] text-amber-400 flex items-center gap-1">
-                <AlertTriangle className="w-3 h-3 shrink-0" />
-                {isAr
-                  ? `الحد الأدنى لشراء السندات هو $${MIN_BOND_AMOUNT.toLocaleString()}.`
-                  : `Minimum amount to buy Bonds is $${MIN_BOND_AMOUNT.toLocaleString()}.`}
-              </div>
-            )}
-
-            {state.bank.bonds.length > 0 && (
-              <div className="space-y-1.5 pt-1">
-                {state.bank.bonds.map((b) => (
-                  <div
-                    key={b.id}
-                    className="flex items-center justify-between gap-2 bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-2 md:py-1 font-mono text-[11px]"
-                  >
-                    <span className="text-zinc-200">
-                      {b.kind === 'gov'
-                        ? isAr
-                          ? 'حكومي'
-                          : 'Gov'
-                        : isAr
-                        ? 'شركات'
-                        : 'Corp'}{' '}
-                      ${b.principal.toLocaleString()} •{' '}
-                      {isAr ? `ي${b.maturityDay}` : `D${b.maturityDay}`}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={isCrisis}
-                      onClick={() => {
-                        const key = `bond_${b.id}`;
-                        if (confirmKey === key) {
-                          setConfirmKey(null);
-                          onSellBond(b.id);
-                        } else {
-                          setConfirmKey(key);
-                        }
-                      }}
-                      className={`min-h-[38px] sm:min-h-[30px] px-3 py-1.5 rounded-lg border font-bold cursor-pointer disabled:opacity-35 transition active:scale-95 ${
-                        confirmKey === `bond_${b.id}`
-                          ? 'bg-rose-600 text-white border-rose-300'
-                          : 'bg-rose-950/35 border-rose-500/35 text-rose-300 hover:bg-rose-950/60'
-                      }`}
-                    >
-                      {confirmKey === `bond_${b.id}`
-                        ? isAr
-                          ? 'تأكيد البيع؟'
-                          : 'Confirm Sell?'
-                        : isAr
-                        ? 'بيع (-12%)'
-                        : 'Sell (-12%)'}
-                    </button>
+          <div className="grid grid-cols-3 gap-1.5">
+            {(['merchant', 'broker', 'crew'] as BorrowerTierId[]).map((tid) => {
+              const tSpec = BORROWER_TIERS[tid];
+              const active = lendTier === tid;
+              return (
+                <button
+                  key={tid}
+                  type="button"
+                  onClick={() => {
+                    setLendTier(tid);
+                    if (lendAmt < tSpec.minAmount) setLendAmtInput(String(tSpec.minAmount));
+                  }}
+                  className={`min-h-[44px] p-2 rounded-xl border text-start cursor-pointer transition ${
+                    active
+                      ? 'bg-amber-500/20 border-amber-400/60 text-amber-100'
+                      : 'bg-zinc-900/70 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <div className="font-bold text-[11px] truncate">
+                    {isAr ? tSpec.nameAr : tSpec.nameEn}
                   </div>
-                ))}
-              </div>
-            )}
+                  <div className="font-mono text-[9px] opacity-80">
+                    ${(tSpec.minAmount / 1000).toFixed(0)}K–${(tSpec.maxAmount / 1000).toFixed(0)}K
+                  </div>
+                </button>
+              );
+            })}
           </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <label className="block text-[10px] text-zinc-400 mb-1">
+                {isAr ? 'المبلغ ($)' : 'Principal ($)'}
+              </label>
+              <input
+                type="number"
+                inputMode="numeric"
+                aria-label={isAr ? 'مبلغ الإقراض' : 'Lending principal'}
+                min={lendPrev.tier.minAmount}
+                max={lendPrev.tier.maxAmount}
+                value={lendAmtInput}
+                onChange={(e) => setLendAmtInput(e.target.value)}
+                className="w-full min-h-[42px] md:min-h-[36px] bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono text-base md:text-xs text-zinc-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] text-zinc-400 mb-1">
+                {isAr
+                  ? `المدة (${PLAYER_LENDING_CONFIG.minTermDays}–${PLAYER_LENDING_CONFIG.maxTermDays}ي)`
+                  : `Term (${PLAYER_LENDING_CONFIG.minTermDays}–${PLAYER_LENDING_CONFIG.maxTermDays}d)`}
+              </label>
+              <input
+                type="number"
+                inputMode="numeric"
+                aria-label={isAr ? 'مدة الإقراض بالأيام' : 'Lending term in days'}
+                min={PLAYER_LENDING_CONFIG.minTermDays}
+                max={PLAYER_LENDING_CONFIG.maxTermDays}
+                value={lendTermInput}
+                onChange={(e) => setLendTermInput(e.target.value)}
+                className="w-full min-h-[42px] md:min-h-[36px] bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono text-base md:text-xs text-zinc-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] text-zinc-400 mb-1">
+                {isAr
+                  ? `الفائدة (أقصى ${lendPrev.maxAcceptablePct}%)`
+                  : `Rate (Max ${lendPrev.maxAcceptablePct}%)`}
+              </label>
+              <input
+                type="number"
+                inputMode="numeric"
+                aria-label={isAr ? 'نسبة فائدة الإقراض' : 'Lending interest percentage'}
+                min={PLAYER_LENDING_CONFIG.minInterestPct}
+                max={lendPrev.maxAcceptablePct}
+                value={lendRateInput}
+                onChange={(e) => setLendRateInput(e.target.value)}
+                className="w-full min-h-[42px] md:min-h-[36px] bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono text-base md:text-xs text-zinc-100"
+              />
+            </div>
+          </div>
+
+          <div className="bg-zinc-900/75 border border-zinc-800 rounded-xl p-2.5 grid grid-cols-3 gap-2 font-mono text-[10px]">
+            <div>
+              <span className="text-zinc-500 block font-sans">{isAr ? 'المستحق' : 'Total Due'}</span>
+              <strong className="text-emerald-400">${lendPrev.totalDue.toLocaleString('en-US')}</strong>
+            </div>
+            <div>
+              <span className="text-zinc-500 block font-sans">{isAr ? 'صافي الربح' : 'Profit'}</span>
+              <strong className="text-amber-300">+${lendPrev.expectedProfit.toLocaleString('en-US')}</strong>
+            </div>
+            <div>
+              <span className="text-zinc-500 block font-sans">{isAr ? 'خطر التعثّر' : 'Default Risk'}</span>
+              <strong
+                className={
+                  lendPrev.defaultRiskPct >= 35
+                    ? 'text-rose-400'
+                    : lendPrev.defaultRiskPct >= 20
+                    ? 'text-amber-300'
+                    : 'text-emerald-400'
+                }
+              >
+                {lendPrev.defaultRiskPct}%
+              </strong>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={!lendPrev.canIssue || !onIssuePlayerLoan}
+            onClick={() => onIssuePlayerLoan?.(lendTier, lendAmt, lendTerm, lendRate)}
+            className="w-full min-h-[42px] md:min-h-[38px] rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-35 text-zinc-950 font-black px-3 py-2 cursor-pointer transition"
+          >
+            {lendPrev.canIssue
+              ? isAr
+                ? `إصدار قرض ($${lendAmt.toLocaleString('en-US')} ← $${lendPrev.totalDue.toLocaleString('en-US')})`
+                : `Issue Loan ($${lendAmt.toLocaleString('en-US')} → $${lendPrev.totalDue.toLocaleString('en-US')})`
+              : isAr
+              ? lendPrev.lockReasonAr
+              : lendPrev.lockReasonEn}
+          </button>
+
+          {activeLendingContracts.length > 0 && (
+            <div className="space-y-2 pt-1">
+              <div className="text-[10px] font-bold text-zinc-400">
+                {isAr
+                  ? `دفتر ديون عملائك (${activeLendingContracts.length})`
+                  : `Active Borrower Ledger (${activeLendingContracts.length})`}
+              </div>
+              {activeLendingContracts.map((c) => {
+                const isDef = c.status === 'defaulted';
+                return (
+                  <div
+                    key={c.id}
+                    className={`rounded-xl border p-2.5 space-y-2 ${
+                      isDef
+                        ? 'bg-rose-950/35 border-rose-500/50'
+                        : 'bg-zinc-900 border-zinc-800'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-bold text-zinc-100 truncate">
+                        {isAr ? c.borrowerNameAr : c.borrowerNameEn}
+                        {isDef && (
+                          <span className="ms-1.5 text-[9px] font-mono bg-rose-600 text-white px-1.5 py-0.5 rounded">
+                            {isAr ? 'متعثّر!' : 'DEFAULTED'}
+                          </span>
+                        )}
+                      </span>
+                      <span className="font-mono text-emerald-300 shrink-0">
+                        ${c.totalDue.toLocaleString('en-US')} •{' '}
+                        {isAr ? `ي${c.dueDay}` : `D${c.dueDay}`}
+                      </span>
+                    </div>
+
+                    {isDef && onResolveDefaultedLoan && (
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isCrisis || isLayingLow(state)}
+                          onClick={() => onResolveDefaultedLoan(c.id, 'enforce')}
+                          className="min-h-[38px] md:min-h-[32px] px-2 py-1 rounded-lg bg-rose-600/30 hover:bg-rose-600/50 disabled:opacity-35 text-rose-100 border border-rose-500/45 font-bold text-[10px] cursor-pointer"
+                        >
+                          {isAr ? 'تحصيل بالقوة' : 'Enforce'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            isCrisis ||
+                            isLayingLow(state) ||
+                            c.extensionsUsed >= PLAYER_LENDING_CONFIG.maxExtensionsPerLoan
+                          }
+                          onClick={() => onResolveDefaultedLoan(c.id, 'extend')}
+                          className="min-h-[38px] md:min-h-[32px] px-2 py-1 rounded-lg bg-amber-600/25 hover:bg-amber-600/40 disabled:opacity-35 text-amber-100 border border-amber-500/40 font-bold text-[10px] cursor-pointer"
+                        >
+                          {isAr ? 'تمديد +20%' : 'Roll +20%'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isCrisis || isLayingLow(state)}
+                          onClick={() => onResolveDefaultedLoan(c.id, 'seize')}
+                          className="min-h-[38px] md:min-h-[32px] px-2 py-1 rounded-lg bg-sky-600/25 hover:bg-sky-600/40 disabled:opacity-35 text-sky-100 border border-sky-500/40 font-bold text-[10px] cursor-pointer"
+                        >
+                          {isAr ? 'مصادرة ضمان' : 'Seize'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 

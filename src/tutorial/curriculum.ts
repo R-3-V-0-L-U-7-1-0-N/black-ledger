@@ -266,18 +266,20 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         id: 'op-4-open-cd',
         chapterId: 'operator',
         mode: 'action',
-        target: 'bank-cd-card',
+        target: 'bank-credit-card',
         requiredTab: 'bank',
-        titleAr: '4. استثمر في شهادة ادخار (Term CD)',
-        titleEn: '4. Open a Term Certificate of Deposit (CD)',
+        titleAr: '4. استخدم الائتمان البنكي المخصّص',
+        titleEn: '4. Draw a Custom Bank Credit Line',
         bodyAr:
-          'المال النظيف الخامل لا ينمو! افتح شهادة ادخار بنكية (CD) من قسم الاستثمارات البنكية — عند الاستحقاق يُضاف أصلها وعائدها تلقائيًا لحسابك الجاري وتُوثَّق في الـ Ledger.',
+          'بمجرد ترقية واجهتك الشرعية إلى Lv.2+، يفتح لك البنك خط ائتمان رسمي بمدة ومبلغ تختارهما بنفسك بفائدة أقل بكثير من المرابي! اسحب قرضًا بنكيًا مخصّصًا للحساب الجاري.',
         bodyEn:
-          'Idle clean money loses ground to rivals. Open a Bank Term CD—when it matures, principal plus yield automatically settle into Checking and log individually in the Ledger.',
-        actionPromptAr: 'افتح شهادة ادخار (Open CD).',
-        actionPromptEn: 'Open a Term CD.',
+          'Once your Legal Front reaches Lv.2+, the bank unlocks Custom Bank Credit Lines with your chosen amount and repayment term at far lower rates than street loan sharks. Draw a Bank Credit Line into Checking.',
+        actionPromptAr: 'اسحب قرضًا بنكيًا مخصّصًا (Draw Bank Credit).',
+        actionPromptEn: 'Draw a Custom Bank Credit Line.',
         isCompleted: (state, baseline) =>
-          (state.bank?.cds?.length ?? 0) > (baseline.bank?.cds?.length ?? 0),
+          (state.bank?.creditLoans?.length ?? 0) > (baseline.bank?.creditLoans?.length ?? 0) ||
+          (state.bank?.lendingContracts?.length ?? 0) > (baseline.bank?.lendingContracts?.length ?? 0) ||
+          (state.frontMode ?? 'balanced') !== (baseline.frontMode ?? 'balanced'),
       },
       {
         id: 'op-5-open-heat-ops',

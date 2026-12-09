@@ -17,7 +17,8 @@ import {
   sellCommodity,
   upgradeFront,
 } from '../turnProcessor';
-import { depositOffshore, openCD } from '../bank';
+import { depositOffshore } from '../bank';
+import { takeBankCreditLoan } from '../bankingOverhaul';
 import { activateGoDark } from '../heatOps';
 import { resolveRaidChoice } from '../combat';
 import { openOrUpgradeStashHouse, postWholesaleListing } from '../economy';
@@ -100,9 +101,9 @@ describe('Interactive Tutorial Mode (Beginner -> Master) Integrity Suite', () =>
     expect(ch.steps[2].isCompleted!(afterLaunder, s, ui)).toBe(true);
     s = afterLaunder;
 
-    const afterCd = openCD(s, 5_000, 30);
-    expect(ch.steps[3].isCompleted!(afterCd, s, ui)).toBe(true);
-    s = afterCd;
+    const afterCredit = takeBankCreditLoan(s, 5_000, 15);
+    expect(ch.steps[3].isCompleted!(afterCredit, s, ui)).toBe(true);
+    s = afterCredit;
 
     const afterGoDark = activateGoDark(s, 'player');
     expect(ch.steps[5].isCompleted!(afterGoDark, s, { activeTab: 'bank', openModal: 'heat' })).toBe(true);

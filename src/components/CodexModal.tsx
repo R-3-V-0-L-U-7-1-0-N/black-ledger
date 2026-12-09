@@ -25,7 +25,6 @@ import {
   ARMORY_UPGRADES,
   BANK_CONSTANTS,
   CARGO_UPGRADES,
-  CD_OPTIONS,
   COMBAT_RANKS,
   DURATION_CONFIGS,
   ENFORCER_TIERS,
@@ -537,74 +536,62 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
   if (id === 'cds_and_bank') {
     return (
       <TableCard
-        title={isAr ? 'الشهادات البنكية والثوابت الاستثمارية' : 'Term CDs & Banking Constants'}
+        title={isAr ? 'أدوات البنك والواجهة ومكتب الإقراض' : 'Legal Front, Bank Credit & Lending Constants'}
       >
         <table className="w-full text-[11px] text-start border-collapse">
           <thead className="bg-zinc-950/70 text-zinc-400">
             <tr>
-              <th className="p-2.5 text-start">{isAr ? 'الأداة المالية' : 'Instrument'}</th>
-              <th className="p-2.5 text-start">{isAr ? 'الحد الأدنى / الفتح' : 'Min / Unlock'}</th>
-              <th className="p-2.5 text-start">{isAr ? 'العائد' : 'Return'}</th>
-              <th className="p-2.5 text-start">{isAr ? 'المخاطر والغرامات' : 'Risk & Penalties'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'النظام المالي' : 'System'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'النطاق / الشرط' : 'Range / Gate'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'العائد / التكلفة' : 'Yield / Rate'}</th>
+              <th className="p-2.5 text-start">{isAr ? 'المخاطر والضوابط' : 'Risk & Controls'}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-800/70 text-zinc-200">
-            {CD_OPTIONS.map((cd) => (
-              <tr key={cd.termDays} className="hover:bg-zinc-800/30">
-                <td className="p-2.5 font-bold">{isAr ? cd.labelAr : cd.labelEn}</td>
-                <td className="p-2.5 font-mono">$1,000</td>
-                <td className="p-2.5 font-mono text-emerald-300">
-                  +{Math.round(cd.rate * 100)}% ({cd.termDays}d)
-                </td>
-                <td className="p-2.5">
-                  {isAr
-                    ? `آمن • كسر مبكر: -${Math.round(BANK_CONSTANTS.cdEarlyPenalty * 100)}% من الأصل`
-                    : `Safe • Early break: -${Math.round(BANK_CONSTANTS.cdEarlyPenalty * 100)}% principal`}
-                </td>
-              </tr>
-            ))}
             <tr className="hover:bg-zinc-800/30">
-              <td className="p-2.5 font-bold text-sky-300">
-                {isAr ? 'سندات حكومية (180 يوم)' : 'Government Bonds (180d)'}
+              <td className="p-2.5 font-bold text-emerald-300">
+                {isAr ? 'أوضاع الواجهة الشرعية' : 'Legal Front Modes'}
               </td>
-              <td className="p-2.5 font-mono">$2,500</td>
+              <td className="p-2.5 font-mono">Legit / Balanced / Skim</td>
               <td className="p-2.5 font-mono text-emerald-300">
-                {(BANK_CONSTANTS.govBondMonthlyCoupon * 100).toFixed(1)}% / 30d
+                {isAr ? '+35% سقف • +60% دخل' : '+35% cap • +60% income'}
               </td>
               <td className="p-2.5">
-                {isAr
-                  ? `آمن • بيع مبكر: -${Math.round(BANK_CONSTANTS.bondEarlyPenalty * 100)}%`
-                  : `Safe • Early sell: -${Math.round(BANK_CONSTANTS.bondEarlyPenalty * 100)}%`}
+                {isAr ? 'Skim يضيف +2.5% شك/يوم • Legit يبرّد 1.75×' : 'Skim adds +2.5% Susp/d • Legit cools 1.75×'}
+              </td>
+            </tr>
+            <tr className="hover:bg-zinc-800/30">
+              <td className="p-2.5 font-bold text-sky-300">
+                {isAr ? 'خط الائتمان البنكي المخصّص' : 'Custom Bank Credit Line'}
+              </td>
+              <td className="p-2.5 font-mono">$2K+ • 5–60d (Front Lv.2+)</td>
+              <td className="p-2.5 font-mono text-amber-300">0.25%–1.10% / d</td>
+              <td className="p-2.5">
+                {isAr ? 'تعثر = حجز Checking + 28% شك + FBI WP' : 'Default = Checking Lien + 28% Susp + FBI WP'}
               </td>
             </tr>
             <tr className="hover:bg-zinc-800/30">
               <td className="p-2.5 font-bold text-amber-300">
-                {isAr ? 'سندات شركات (180 يوم)' : 'Corporate Bonds (180d)'}
+                {isAr ? 'مكتبك للإقراض (Loan Shark)' : 'Your Loan Shark Desk'}
               </td>
-              <td className="p-2.5 font-mono">$2,500</td>
-              <td className="p-2.5 font-mono text-emerald-300">
-                {(BANK_CONSTANTS.corpBondMonthlyCoupon * 100).toFixed(1)}% / 30d
-              </td>
-              <td className="p-2.5 text-rose-300">
-                {isAr
-                  ? `خطر تعثر ${Math.round(BANK_CONSTANTS.corpBondDefaultChance * 100)}%/شهر (استرداد 35%) • بيع مبكر -${Math.round(BANK_CONSTANTS.bondEarlyPenalty * 100)}%`
-                  : `${Math.round(BANK_CONSTANTS.corpBondDefaultChance * 100)}%/mo default (35% recovery) • Early sell -${Math.round(BANK_CONSTANTS.bondEarlyPenalty * 100)}%`}
+              <td className="p-2.5 font-mono">$2K–$300K • 3–30d</td>
+              <td className="p-2.5 font-mono text-emerald-300">+10% – +60%</td>
+              <td className="p-2.5">
+                {isAr ? 'تحصيل بالقوة / تمديد +20% / مصادرة Kompromat' : 'Enforce / Roll Over +20% / Seize Kompromat'}
               </td>
             </tr>
             <tr className="hover:bg-zinc-800/30">
-              <td className="p-2.5 font-bold text-emerald-400">
-                {isAr ? 'حساب الأوفشور (FBI-Proof)' : 'Offshore Account (FBI-Proof)'}
+              <td className="p-2.5 font-bold text-teal-300">
+                {isAr ? 'خزنة الأوفشور (زيورخ)' : 'Offshore Vault (Zurich)'}
               </td>
               <td className="p-2.5 font-mono">
-                ${BANK_CONSTANTS.offshoreUnlockCost.toLocaleString()} / Min $1,000
+                ${BANK_CONSTANTS.offshoreUnlockCost.toLocaleString()} {isAr ? 'فتح' : 'unlock'}
               </td>
               <td className="p-2.5 font-mono text-emerald-300">
-                {(BANK_CONSTANTS.offshoreMonthlyRate * 100).toFixed(1)}% / 30d
+                +{(BANK_CONSTANTS.offshoreMonthlyRate * 100).toFixed(1)}% / 30d
               </td>
               <td className="p-2.5">
-                {isAr
-                  ? `عبر الجاري فقط: إيداع 8%←4% (2% بالملاذات) • استرداد ${Math.round(BANK_CONSTANTS.offshoreWithdrawFee * 100)}% (0% في كايمان) • محصّن من FBI`
-                  : `Via Checking only: 8%→4% wire (2% in Havens) • ${Math.round(BANK_CONSTANTS.offshoreWithdrawFee * 100)}% out (0% Cayman) • FBI immune`}
+                {isAr ? 'درع ضد المحاكمة الفيدرالية ($10K+)' : 'Federal conviction survival shield ($10K+)'}
               </td>
             </tr>
           </tbody>

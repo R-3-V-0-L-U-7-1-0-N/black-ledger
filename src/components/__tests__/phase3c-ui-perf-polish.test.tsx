@@ -84,10 +84,11 @@ describe('Phase 3C — Final UI Performance (React.memo), Bilingual Render & Lif
           onDowngradeCargo={noop}
           onDepositChecking={noop}
           onWithdrawChecking={noop}
-          onOpenCD={noop}
-          onBreakCD={noop}
-          onBuyBond={noop}
-          onSellBond={noop}
+          onSetFrontMode={noop}
+          onTakeBankCredit={noop}
+          onRepayBankCredit={noop}
+          onIssuePlayerLoan={noop}
+          onResolveDefaultedLoan={noop}
           onUnlockOffshore={noop}
           onDepositOffshore={noop}
           onWithdrawOffshore={noop}

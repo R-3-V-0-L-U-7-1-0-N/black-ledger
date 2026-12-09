@@ -9,6 +9,7 @@ import {
   getSyndicateCustomsCover,
   normalizeGangState,
 } from '../data/upgrades';
+import { getTotalBankCreditOwed } from './bankingOverhaul';
 import { getCouncilCustomsModifiers } from './councilDecrees';
 import {
   clamp,
@@ -254,6 +255,10 @@ export function getNetWorth(state: GameState, actorId: string = 'player'): numbe
   const precursorValue = safeNonNeg(state.precursors) * MARKET_CONSTANTS.precursorConservativeValue;
   const cdTotal = (state.bank?.cds || []).reduce((sum, cd) => sum + safeNonNeg(cd.principal), 0);
   const bondTotal = (state.bank?.bonds || []).reduce((sum, b) => sum + safeNonNeg(b.principal), 0);
+  const lendingEquity = Math.round(
+    (state.bank?.lendingContracts || []).reduce((sum, l) => sum + safeNonNeg(l.principal) * 0.65, 0)
+  );
+  const bankCreditOwed = getTotalBankCreditOwed(state);
 
   return Math.round(
     safeFinite(state.dirtyCash) +
@@ -262,12 +267,14 @@ export function getNetWorth(state: GameState, actorId: string = 'player'): numbe
       safeFinite(state.bank?.offshore) +
       cdTotal +
       bondTotal +
+      lendingEquity +
       computeInventoryEquity(state) +
       computeAssetsEquity(state) +
       computeStashEquity(state) +
       computeListingsEquity(state, actorId) +
       precursorValue -
-      safeNonNeg(state.debt)
+      safeNonNeg(state.debt) -
+      bankCreditOwed
   );
 }
 

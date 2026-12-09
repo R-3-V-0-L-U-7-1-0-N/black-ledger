@@ -215,6 +215,14 @@ export function describeFactorNarrative(f: LedgerFactor, lang: Lang): string {
       return isAr
         ? `تمت تصفية عروض جملة منتهية الصلاحية بنسبة 65% بعائد +${absMoney}.`
         : `Expired Wholesale lots liquidated at 65% salvage value for +${absMoney}.`;
+    case 'player_loan_repaid':
+      return isAr
+        ? `تحصيل قروض من مكتبك للإقراض السري أضاف ${absMoney} إلى كاشك القذر.`
+        : `Borrower repayments from your Loan Shark Desk added ${absMoney} to Dirty Cash.`;
+    case 'bank_credit_debit':
+      return isAr
+        ? `خصم تلقائي من الحساب الجاري لتسوية خط الائتمان البنكي (${absMoney}).`
+        : `Automatic Checking debit to settle your Bank Credit Line (${absMoney}).`;
     case 'bank_yield':
       return isAr
         ? `أضافت استثماراتك البنكية والأوفشور أرباح فوائد بقيمة +${absMoney}.`

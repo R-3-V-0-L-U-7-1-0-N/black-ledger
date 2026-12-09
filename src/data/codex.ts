@@ -513,27 +513,29 @@ export const CODEX_PAGES: CodexPage[] = [
     pageNumber: 7,
     categoryAr: 'البنية التحتية',
     categoryEn: 'Infrastructure',
-    titleAr: 'الدليل البنكي، الاستثمارات، ودرع الأوفشور',
-    titleEn: 'Banking, Investments & The Offshore Shield',
-    subtitleAr: 'الودائع لأجل، السندات الحكومية والشركات، والحدود الدنيا، وحماية الأوفشور',
-    subtitleEn: 'Term CDs, Government & Corporate Bonds, exact minimums, and FBI-proof Offshore accounts',
+    titleAr: 'الدليل البنكي، الائتمان، مكتب الإقراض، ودرع الأوفشور',
+    titleEn: 'Banking, Credit Lines, Loan Shark Desk & Offshore',
+    subtitleAr: 'أوضاع الواجهة الشرعية، خط الائتمان البنكي المخصّص، الإقراض السري، وحماية الأوفشور',
+    subtitleEn: 'Legal Front modes, Custom Bank Credit Lines, Underworld Lending Desk, and FBI-proof Offshore accounts',
     sections: [
       {
-        headingAr: '1. التمويل من (Clean + Checking) والحدود الدنيا',
-        headingEn: '1. Investable Pool & Exact Minimums',
+        headingAr: '1. أوضاع الواجهة الشرعية، الائتمان البنكي، ومكتب الإقراض',
+        headingEn: '1. Legal Front 2.0, Custom Credit Lines & Your Loan Shark Desk',
         bodyAr:
-          'الاستثمارات البنكية (الودائع، السندات، ورسوم فتح الأوفشور) تسحب تلقائيًا من الكاش النظيف أولاً ثم تكمل من الحساب الجاري، بينما تحويلات الإيداع للأوفشور تتم من الحساب الجاري فقط. جميع العوائد وأصول الاستحقاق تُودع مباشرةً في الحساب الجاري (Checking).',
+          'أُلغيت الشهادات والسندات البنكية التقليدية واستُبدلت بثلاث أدوات مالية إجرامية مخصّصة: أوضاع تشغيل الواجهة الشرعية، خط الائتمان البنكي المخصّص للحساب الجاري، ومكتبك الخاص لإقراض الكاش القذر.',
         bodyEn:
-          'Bank investments (CDs, Bonds, and Offshore unlock) draw from Clean Cash first and top up from Checking, while Offshore deposit wires originate strictly from Checking. All matured payouts and monthly coupons deposit directly into Checking.',
+          'Passive bank CDs and Bonds have been replaced by three active underworld finance systems: Legal Front operating modes, Custom Bank Credit Lines into Checking, and your own Dirty-Cash Loan Shark Desk.',
         bulletsAr: [
-          'الودائع لأجل (Term CDs): الحد الأدنى $1,000. عائد مضمون 3% إلى 18% حسب المدة (30 / 90 / 180 / 365 يومًا). الكسر المبكر يلغي الفائدة ويخصم 10% من أصل المبلغ.',
-          'السندات (Bonds — مدة 180 يومًا): الحد الأدنى $2,500. تصرف كوبونًا شهريًا كل 30 يومًا ثم ترد الأصل عند الاستحقاق. السندات الحكومية آمنة (1.2% شهريًا)، وسندات الشركات أعلى (2.8% شهريًا) لكنها تحمل خطر تعثر 4% شهريًا (في حال التعثر تسترد 35% فقط من الأصل). البيع المبكر يخصم 12% من الأصل.',
-          'التحويلات المصرفية والأوفشور (Wire Pipeline): تمر الأموال بمسار واقعي (كاش نضيف ↔ الحساب الجاري ↔ الأوفشور). الإيداع والسحب مع الجاري بعمولة 0% (لكن إيداع $25,000+ نقدًا دفعة واحدة يثير تقرير CTR ويرفع الشك المالي +4%). فتح الأوفشور بـ $50,000، والتحويل إليه يتم من الحساب الجاري فقط (بحد أدنى $1,000) برسوم هيكلة تتدرج حسب واجهتك الشرعية: 8% (Lv.1–2) ← 6% (Lv.3–4) ← 4% (Lv.5–6)، وإعادة التوطين إلى الجاري برسوم 2% (أو 0% في جزر كايمان!) مع فائدة شهرية 0.2% تُعوَّض تلقائيًا حتى لو تخطت أيام السجن دورة الـ 30 يومًا. كما يُسجَّل كل استحقاق شهادة أو كوبون سند أو تعثّر أو فائدة أوفشور كقيد مستقل في السجل الأسود.',
+          'أوضاع الواجهة الشرعية (Legal Front 2.0): اختر بين «تغطية شرعية» (-25% سقف غسيل، تبريد شك مالي 1.75×)، أو «دفاتر متوازنة» (قياسي)، أو «تضخيم عدواني» (+35% سقف غسيل، +60% دخل نظيف يومي، لكن +2.5% شك مالي يوميًا).',
+          'خط الائتمان البنكي المخصّص (Custom Bank Credit Line): متاح من Front Lv.2+ (Lv.3+ في الأسطوري) عندما يقل الشك المالي عن 45%. حدّد أي مبلغ من $2,000 حتى سقفك الائتماني وأي مدة من 5 إلى 60 يومًا. يُودع في الجاري بفائدة منخفضة، ويمكن سداده جزئيًا أو كليًا مبكرًا. التعثّر يفرض حجزًا بنكيًا (Bank Lien) و+28% شك مالي وبلاغ FBI، ولا يمكن تهريب أموال القرض للأوفشور.',
+          'مكتبك للإقراض السري (Your Loan Shark Desk): أقرض كاشك القذر لـ 3 فئات (تاجر محلي / سمسار ملهى / عصابة صاعدة) مع تخصيص حر للمبلغ والمدة (3–30 يومًا) والفائدة (10%–60% بسقف متناسب مع المدة). عند التعثّر اختر بين: تحصيل بالقوة بالمقاتلين الأحرار، تمديد +20% لـ 7 أيام، أو مصادرة ضمان (45% كاش + ملف Kompromat للفئات الكبرى).',
+          'التحويلات المصرفية والأوفشور (Wire Pipeline): تمر الأموال عبر (كاش نضيف ↔ الحساب الجاري ↔ الأوفشور). فتح الأوفشور بـ $50,000، والتحويل إليه من الجاري فقط برسوم هيكلة 8% ← 6% ← 4% وفائدة شهرية 0.2%.',
         ],
         bulletsEn: [
-          'Term CDs: Min $1,000. Guaranteed 3%–18% return over 30 / 90 / 180 / 365 days. Early break forfeits interest and deducts 10% of principal.',
-          '180-Day Bonds: Min $2,500. Pays monthly coupons every 30 days and returns principal at maturity. Gov Bonds are risk-free (1.2%/mo); Corp Bonds pay 2.8%/mo with a 4% monthly default chance (35% principal recovery on default). Early sale incurs a 12% principal penalty.',
-          'Realistic Wire Pipeline & Offshore: Funds flow strictly Clean Cash ↔ Checking ↔ Offshore. Checking deposits/withdrawals are 0% fee (cash deposits ≥ $25,000 trigger a +4% CTR Audit Suspicion flag). Offshore unlocks for $50,000; wires originate from Checking only (min $1,000) at Front-scaled fees of 8% (Lv.1–2) → 6% (Lv.3–4) → 4% (Lv.5–6), repatriation costs 2% (or 0% in Cayman Islands!), and balances earn 0.2% monthly interest (automatically caught up even if prison time skips a 30-day tick). Every CD maturity, bond coupon, default, and offshore interest payout is logged individually in the Ledger.',
+          'Legal Front 2.0 Operating Modes: Switch anytime between Legit Cover (-25% cap, 1.75× Suspicion cooling), Balanced Books (standard), or Aggressive Skim (+35% safe launder cap, +60% clean passive income, +2.5%/d Audit Suspicion).',
+          'Custom Bank Credit Line: Unlocks at Front Lv.2+ (Lv.3+ on Legendary) while Audit Suspicion < 45% (25% on Legendary). Customize amount ($2,000 to Credit Limit) and term (5–60 days, bounded by run length). Credits clean Checking funds at low daily rates; partial/full early repayment saves interest. Default triggers a Checking Bank Lien, +28% Suspicion, and FBI Wanted Points; borrowed credit cannot be wired Offshore.',
+          'Your Loan Shark Desk: Lend Dirty Cash across 3 borrower tiers (Local Merchant / Nightlife Broker / Syndicate Crew) with custom Principal, Term (3–30d), and Interest Rate (10%–60%, term-scaled ceiling). On borrower default, choose Enforce (send free fighters), Roll Over (+20% for 7d), or Seize Collateral (45% cash + Kompromat file on Broker/Crew tiers).',
+          'Wire Pipeline & Offshore: Clean Cash ↔ Checking ↔ Offshore. Checking transfers are 0% fee (cash deposits ≥ $25,000 trigger +4% CTR Suspicion). Offshore unlocks for $50,000 with 8% → 6% → 4% wire fees and 0.2% monthly interest.',
         ],
         callout: {
           kind: 'tip',

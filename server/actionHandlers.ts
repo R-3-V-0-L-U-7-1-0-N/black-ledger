@@ -24,6 +24,14 @@ import {
   withdrawOffshore,
 } from '../src/engine/bank';
 import {
+  issuePlayerLoan,
+  repayBankCreditLoan,
+  repayBankLien,
+  resolveDefaultedLoan,
+  setFrontOperatingMode,
+  takeBankCreditLoan,
+} from '../src/engine/bankingOverhaul';
+import {
   buyGlobalBulkListing,
   cancelGlobalBulkListing,
   executeBulkTender,
@@ -985,6 +993,44 @@ function handleAssetsFinanceGangAction(ctx: ActionContext, type: string, p: Unkn
     case 'bank_withdraw_offshore': {
       const amt = posInt(p.amount);
       if (amt) slot.state = withdrawOffshore(slot.state, amt);
+      return true;
+    }
+    case 'bank_set_front_mode': {
+      const mode = p.mode === 'legit' || p.mode === 'balanced' || p.mode === 'skim' ? p.mode : null;
+      if (mode) slot.state = setFrontOperatingMode(slot.state, mode);
+      return true;
+    }
+    case 'bank_take_credit': {
+      const amt = posInt(p.amount);
+      const term = boundedInt(p.termDays, 5, 60);
+      if (amt && term) slot.state = takeBankCreditLoan(slot.state, amt, term);
+      return true;
+    }
+    case 'bank_repay_credit': {
+      const id = cleanStr(p.id, 64);
+      const amt = posInt(p.amount);
+      if (id && amt) slot.state = repayBankCreditLoan(slot.state, id, amt);
+      return true;
+    }
+    case 'bank_repay_lien': {
+      const amt = posInt(p.amount);
+      if (amt) slot.state = repayBankLien(slot.state, amt);
+      return true;
+    }
+    case 'bank_issue_loan': {
+      const tier = p.tier === 'merchant' || p.tier === 'broker' || p.tier === 'crew' ? p.tier : null;
+      const amt = posInt(p.amount);
+      const term = boundedInt(p.termDays, 3, 30);
+      const ratePct = boundedInt(p.interestPct, 10, 60);
+      if (tier && amt && term && ratePct) {
+        slot.state = issuePlayerLoan(slot.state, tier, amt, term, ratePct);
+      }
+      return true;
+    }
+    case 'bank_resolve_loan': {
+      const id = cleanStr(p.id, 64);
+      const act = p.action === 'enforce' || p.action === 'extend' || p.action === 'seize' ? p.action : null;
+      if (id && act) slot.state = resolveDefaultedLoan(slot.state, id, act, slot.playerId);
       return true;
     }
     default:

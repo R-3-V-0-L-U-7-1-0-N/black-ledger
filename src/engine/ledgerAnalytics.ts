@@ -138,6 +138,8 @@ export function buildDailyCashFactors(params: {
   wholesaleRevenue: number;
   wholesaleExpiryLiq: number;
   bankYield: number;
+  playerLoanRepaid?: number;
+  bankCreditAutoDebit?: number;
   bondDefaultLoss: number;
   frontCargoUpkeep: number;
   gangWages: number;
@@ -176,6 +178,12 @@ export function buildDailyCashFactors(params: {
   }
   if (params.bankYield > 0) {
     out.push({ code: 'bank_yield', val: params.bankYield, unit: '$', tone: 'pos' });
+  }
+  if (params.playerLoanRepaid && params.playerLoanRepaid > 0) {
+    out.push({ code: 'player_loan_repaid', val: params.playerLoanRepaid, unit: '$', tone: 'pos' });
+  }
+  if (params.bankCreditAutoDebit && params.bankCreditAutoDebit > 0) {
+    out.push({ code: 'bank_credit_debit', val: -params.bankCreditAutoDebit, unit: '$', tone: 'neg' });
   }
   if (params.actualCoreUpkeepPaid > 0) {
     let remCore = params.actualCoreUpkeepPaid;

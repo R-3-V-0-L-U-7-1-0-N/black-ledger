@@ -1,6 +1,7 @@
 import { getIndustrialSynergies } from '../data/assets';
 import { CITY_MAP } from '../data/cities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
+import { getFrontModeModifiers } from './bankingOverhaul';
 import { COMMODITY_MAP, getCommodityCityPriceMult, getCommodityCityVolumeScale } from '../data/commodities';
 import {
   BANK_CONSTANTS,
@@ -282,7 +283,8 @@ export function getEffectiveDailyLaunderCap(state: GameState): number {
   const eventMult = ev?.kind === 'shadow_amnesty' ? 1.3 : 1.0;
   const pharmaSynergyMult = 1 + getIndustrialSynergies(state.assets).launderCapBonusPct;
   const diffCapMult = DIFFICULTY_CONFIGS[state.difficulty || 'medium'].launderCapMult;
-  return Math.round(baseCap * cityMult * eventMult * pharmaSynergyMult * diffCapMult);
+  const frontModeMult = getFrontModeModifiers(state).launderCapMult;
+  return Math.round(baseCap * cityMult * eventMult * pharmaSynergyMult * diffCapMult * frontModeMult);
 }
 
 /**

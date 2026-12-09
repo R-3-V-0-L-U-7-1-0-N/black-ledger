@@ -13,6 +13,11 @@ import {
 import { clampAssetGarrisons, processDailyAssetsTick } from './assets';
 import { deductCombatUnitsByRank } from './localForce';
 import { processDailyBankTick } from './bank';
+import {
+  getFrontModeModifiers,
+  processDailyBankCreditTick,
+  processDailyPlayerLendingTick,
+} from './bankingOverhaul';
 import { processDailyGlobalBulkTick, refreshBulkTenders } from './bulkMarket';
 import { createRaidEncounter, getActiveFirepower } from './combat';
 import {
@@ -357,7 +362,8 @@ function applyDebtAndCoreUpkeep(
   const totalUpkeep = scaledFrontCargoUpkeep + scaledGangWages + hideoutUpkeep;
 
   let dirtyCash = safeNonNeg(currentIn.dirtyCash);
-  let cleanCash = safeNonNeg(currentIn.cleanCash) + front.passiveIncome;
+  const effectiveFrontPassive = Math.round(front.passiveIncome * getFrontModeModifiers(currentIn).passiveIncomeMult);
+  let cleanCash = safeNonNeg(currentIn.cleanCash) + effectiveFrontPassive;
   let gang = currentIn.gang;
   let actualCoreUpkeepPaid = 0;
   let unpaidCoreUpkeep = 0;
@@ -1228,6 +1234,12 @@ export function advanceDays(
       current = recordLedger(current, ble);
     }
 
+    const bankCreditTick = processDailyBankCreditTick(current, actorId);
+    current = bankCreditTick.nextState;
+
+    const playerLendingTick = processDailyPlayerLendingTick(current, actorId);
+    current = playerLendingTick.nextState;
+
     let collectorCashSeized = 0;
     let collectorHeatGain = 0;
     const collRes = processDebtCollectorTick(current);
@@ -1269,14 +1281,21 @@ export function advanceDays(
     const heatDecay = roundTo(HEAT_OPS_CONFIG.baseDailyCool + bonusCool * diff.heatCoolMult, 1);
     const rawCooledHeat = roundTo(preCoolHeat - heatDecay, 1);
     const clampedByHeatFloor = heatFloor > 0 && rawCooledHeat < heatFloor;
+    const frontModeMod = getFrontModeModifiers(current);
     const suspDecayTotal =
       (DAY_ADVANCER_CONSTANTS.baseSuspicionDailyDecay + (front.suspicionDecayBonus ?? 0)) *
-      suspDecayMult;
+      suspDecayMult *
+      frontModeMod.suspicionDecayMult;
+    const nextSuspAfterMode = clamp(
+      roundTo(safeNonNeg(current.suspicion) + frontModeMod.dailySuspicionAdd - suspDecayTotal, 1),
+      0,
+      100
+    );
 
     current = {
       ...current,
       heat: Math.max(heatFloor, rawCooledHeat),
-      suspicion: Math.max(0, roundTo(safeNonNeg(current.suspicion) - suspDecayTotal, 1)),
+      suspicion: nextSuspAfterMode,
       routeHeat: decayRouteHeat(current.routeHeat, 1, current.gang.hasDriver ? 1 : 0),
     };
 
@@ -1301,7 +1320,7 @@ export function advanceDays(
     const totalUnpaidUpkeep = coreUpkeep.unpaidCoreUpkeep + unpaidEcoUpkeep;
     const dayBankYield = bankTick.bankYieldEarned;
     current = emitDailyPnlLedger(current, {
-      frontPassiveIncome: front.passiveIncome,
+      frontPassiveIncome: Math.round(front.passiveIncome * getFrontModeModifiers(current).passiveIncomeMult),
       godfatherTributeDelta: polRes.godfatherTributeDelta,
       vassalTributeDelta: polRes.vassalTributeDelta,
       monopolySkimDelta: polRes.monopolySkimDelta,
@@ -1349,7 +1368,7 @@ export function advanceDays(
       if (current.activeRaid) flags.push('raid');
 
       const cashFactors = buildDailyCashFactors({
-        frontPassive: front.passiveIncome,
+        frontPassive: Math.round(front.passiveIncome * getFrontModeModifiers(current).passiveIncomeMult),
         councilTribute: polRes.godfatherTributeDelta,
         vassalTribute: polRes.vassalTributeDelta,
         monopolySkim: polRes.monopolySkimDelta,
@@ -1357,6 +1376,8 @@ export function advanceDays(
         wholesaleRevenue: ecoRes.wholesaleRevenueTotal,
         wholesaleExpiryLiq: ecoRes.wholesaleExpiryLiquidationTotal,
         bankYield: dayBankYield,
+        playerLoanRepaid: playerLendingTick.repaidCashTotal,
+        bankCreditAutoDebit: bankCreditTick.autoDebitedCash,
         bondDefaultLoss: bankTick.bondDefaultLoss,
         frontCargoUpkeep: coreUpkeep.scaledFrontCargoUpkeep,
         gangWages: coreUpkeep.scaledGangWages,

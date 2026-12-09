@@ -14,6 +14,7 @@ import {
   getEffectiveCityOffshoreFeeRate,
   getEffectiveOffshoreRepatriationRate,
 } from '../engine/worldEvents';
+import { getTotalBankCreditOwed } from '../engine/bankingOverhaul';
 import { GameState, Lang } from '../engine/types';
 import { Button, ModalShell } from './ui';
 
@@ -183,10 +184,14 @@ export const BankTransferModal: React.FC<Props> = ({
             minAmount: MIN_OFFSHORE_WIRE,
             locked: !state.bank.offshoreUnlocked,
             noteAr: state.bank.offshoreUnlocked
-              ? `حوالة سرية • ${Math.round(offshoreWireRate * 100)}% رسوم (أدنى $1,000)`
+              ? getTotalBankCreditOwed(state) > 0
+                ? `حوالة سرية (${Math.round(offshoreWireRate * 100)}%) • الفائض المتاح فوق دين البنك: $${Math.max(0, state.bank.checking - getTotalBankCreditOwed(state)).toLocaleString('en-US')}`
+                : `حوالة سرية • ${Math.round(offshoreWireRate * 100)}% رسوم (أدنى $1,000)`
               : 'مغلق — افتح الأوفشور أولاً ($50,000)',
             noteEn: state.bank.offshoreUnlocked
-              ? `Shell wire • ${Math.round(offshoreWireRate * 100)}% fee (Min $1,000)`
+              ? getTotalBankCreditOwed(state) > 0
+                ? `Shell wire (${Math.round(offshoreWireRate * 100)}%) • Surplus above Bank Credit: $${Math.max(0, state.bank.checking - getTotalBankCreditOwed(state)).toLocaleString('en-US')}`
+                : `Shell wire • ${Math.round(offshoreWireRate * 100)}% fee (Min $1,000)`
               : 'Locked — unlock Offshore first ($50,000)',
           },
         ];
@@ -200,7 +205,11 @@ export const BankTransferModal: React.FC<Props> = ({
   const toMeta = accountMeta[activeDest.id];
   const FromIcon = fromMeta.icon;
 
-  const sourceBalance = fromMeta.balance;
+  const rawSourceBalance = fromMeta.balance;
+  const sourceBalance =
+    fromAcc === 'checking' && activeDest.id === 'offshore'
+      ? Math.max(0, rawSourceBalance - getTotalBankCreditOwed(state))
+      : rawSourceBalance;
   const rawAmt = Math.max(0, Math.floor(Number(amountInput) || 0));
   const clampedAmt = Math.min(rawAmt, sourceBalance);
   const feeAmt = Math.round(clampedAmt * activeDest.feeRate);

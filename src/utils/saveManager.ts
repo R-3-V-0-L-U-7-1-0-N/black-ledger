@@ -27,9 +27,12 @@ import { normalizeMarketControl } from '../engine/monopoly';
 import { getReputationEffects, normalizeReputationState } from '../engine/reputation';
 import { normalizeSyndicateWorldState } from '../engine/syndicates';
 import {
+  BankCreditLoan,
   BankState,
   BondHolding,
   CDAccount,
+  FrontOperatingMode,
+  PlayerLoanContract,
   CartelPricingPolicy,
   DifficultyLevel,
   DurationMode,
@@ -252,6 +255,65 @@ function sanitizeBankState(raw: unknown, hydratedDay: number): BankState {
     }
   }
 
+  const creditLoans: BankCreditLoan[] = [];
+  if (Array.isArray(src.creditLoans)) {
+    for (const cl of src.creditLoans.slice(0, 6)) {
+      if (!isPlainRecord(cl) || typeof cl.id !== 'string' || !cl.id.trim()) continue;
+      const principal = Math.round(safeNum(cl.principal, 0));
+      const remainingBalance = Math.round(safeNum(cl.remainingBalance, principal));
+      if (principal <= 0 || remainingBalance <= 0) continue;
+      const startDay = clampInt(cl.startDay, 1, 100_000, hydratedDay);
+      const termDays = clampInt(cl.termDays, 5, 60, 15);
+      const dueDay = clampInt(cl.dueDay, startDay + 1, 100_100, startDay + termDays);
+      creditLoans.push({
+        id: cl.id.slice(0, 64),
+        principal,
+        remainingBalance,
+        dailyRate: clamp(safeNum(cl.dailyRate, 0.005), 0.001, 0.05),
+        termDays,
+        startDay,
+        dueDay,
+        defaulted: Boolean(cl.defaulted),
+      });
+    }
+  }
+
+  const lendingContracts: PlayerLoanContract[] = [];
+  if (Array.isArray(src.lendingContracts)) {
+    for (const lc of src.lendingContracts.slice(0, 8)) {
+      if (!isPlainRecord(lc) || typeof lc.id !== 'string' || !lc.id.trim()) continue;
+      const principal = Math.round(safeNum(lc.principal, 0));
+      const totalDue = Math.round(safeNum(lc.totalDue, principal));
+      if (principal <= 0 || totalDue <= 0) continue;
+      const tier =
+        lc.borrowerTier === 'broker' || lc.borrowerTier === 'crew' ? lc.borrowerTier : 'merchant';
+      const startDay = clampInt(lc.startDay, 1, 100_000, hydratedDay);
+      const termDays = clampInt(lc.termDays, 3, 30, 7);
+      const dueDay = clampInt(lc.dueDay, startDay + 1, 100_100, startDay + termDays);
+      lendingContracts.push({
+        id: lc.id.slice(0, 64),
+        borrowerTier: tier,
+        borrowerNameAr:
+          typeof lc.borrowerNameAr === 'string' && lc.borrowerNameAr.trim()
+            ? lc.borrowerNameAr.slice(0, 80)
+            : 'مقترض محلي',
+        borrowerNameEn:
+          typeof lc.borrowerNameEn === 'string' && lc.borrowerNameEn.trim()
+            ? lc.borrowerNameEn.slice(0, 80)
+            : 'Local Borrower',
+        principal,
+        interestRate: clamp(safeNum(lc.interestRate, 0.2), 0.05, 1.0),
+        totalDue,
+        termDays,
+        startDay,
+        dueDay,
+        defaultRiskPct: clamp(Math.round(safeNum(lc.defaultRiskPct, 20)), 5, 95),
+        status: lc.status === 'defaulted' ? 'defaulted' : 'active',
+        extensionsUsed: clampInt(lc.extensionsUsed, 0, 2, 0),
+      });
+    }
+  }
+
   return {
     checking: Math.max(0, Math.round(safeNum(src.checking, 0))),
     offshore: Math.max(0, Math.round(safeNum(src.offshore, 0))),
@@ -259,6 +321,9 @@ function sanitizeBankState(raw: unknown, hydratedDay: number): BankState {
     lastOffshoreInterestDay: Math.max(0, Math.floor(safeNum(src.lastOffshoreInterestDay, 0))),
     cds,
     bonds,
+    creditLoans,
+    bankLienAmount: Math.max(0, Math.round(safeNum(src.bankLienAmount, 0))),
+    lendingContracts,
   };
 }
 
@@ -504,6 +569,9 @@ export function hydrateSavedState(parsed: GameState): GameState {
     offshoreWithdrawnToday: Math.max(0, Math.round(safeNum(parsed.offshoreWithdrawnToday, 0))),
     streetBoughtToday: sanitizeStreetBoughtToday(parsed.streetBoughtToday),
     frontLevel: clamp(Math.floor(safeNum(parsed.frontLevel, 0)), 0, FRONT_UPGRADES.length - 1),
+    frontMode: (
+      parsed.frontMode === 'legit' || parsed.frontMode === 'skim' ? parsed.frontMode : 'balanced'
+    ) as FrontOperatingMode,
     cargoLevel: clamp(Math.floor(safeNum(parsed.cargoLevel, 0)), 0, CARGO_UPGRADES.length - 1),
     hustledToday: Boolean(parsed.hustledToday),
     raidImmunityUntilDay: Math.max(0, Math.floor(safeNum(parsed.raidImmunityUntilDay, 0))),

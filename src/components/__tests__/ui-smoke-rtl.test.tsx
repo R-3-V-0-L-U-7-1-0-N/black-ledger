@@ -347,10 +347,11 @@ describe('Wave 6 — UI Component, RTL, ARIA & Bilingual Render Verification (T5
         onDowngradeCargo={noop}
         onDepositChecking={noop}
         onWithdrawChecking={noop}
-        onOpenCD={noop}
-        onBreakCD={noop}
-        onBuyBond={noop}
-        onSellBond={noop}
+        onSetFrontMode={noop}
+        onTakeBankCredit={noop}
+        onRepayBankCredit={noop}
+        onIssuePlayerLoan={noop}
+        onResolveDefaultedLoan={noop}
         onUnlockOffshore={noop}
         onDepositOffshore={noop}
         onWithdrawOffshore={noop}

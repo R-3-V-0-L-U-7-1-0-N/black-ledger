@@ -1,4 +1,5 @@
 import { BANK_CONSTANTS, CD_OPTIONS } from '../data/upgrades';
+import { getTotalBankCreditOwed } from './bankingOverhaul';
 import { isLayingLow } from './heatOps';
 import { LedgerEntryInput, recordLedger } from './ledger';
 import {
@@ -371,7 +372,10 @@ export function depositOffshore(
   actorId: string = 'player'
 ): GameState {
   if (isActionCrisisLocked(state) || !state.bank.offshoreUnlocked) return state;
-  const amt = safeCappedFloor(amount, state.bank.checking);
+  // Anti-exploit guard: Cannot wire borrowed Bank Credit funds into Offshore sanctuary
+  const bankOwed = getTotalBankCreditOwed(state);
+  const transferableChecking = Math.max(0, safeNonNeg(state.bank.checking) - bankOwed);
+  const amt = safeCappedFloor(amount, transferableChecking);
   if (amt < BANK_ENGINE_RULES.minOffshoreDeposit) return state;
 
   const feeRate = getEffectiveCityOffshoreFeeRate(state);

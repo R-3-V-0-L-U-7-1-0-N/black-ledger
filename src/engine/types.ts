@@ -148,6 +148,38 @@ export interface BondHolding {
   lastCouponDay: number;
 }
 
+export type FrontOperatingMode = 'legit' | 'balanced' | 'skim';
+
+export interface BankCreditLoan {
+  id: string;
+  principal: number;
+  remainingBalance: number;
+  dailyRate: number;
+  termDays: number;
+  startDay: number;
+  dueDay: number;
+  defaulted: boolean;
+}
+
+export type BorrowerTierId = 'merchant' | 'broker' | 'crew';
+export type DefaultLoanAction = 'enforce' | 'extend' | 'seize';
+
+export interface PlayerLoanContract {
+  id: string;
+  borrowerTier: BorrowerTierId;
+  borrowerNameAr: string;
+  borrowerNameEn: string;
+  principal: number;
+  interestRate: number;
+  totalDue: number;
+  termDays: number;
+  startDay: number;
+  dueDay: number;
+  defaultRiskPct: number;
+  status: 'active' | 'defaulted';
+  extensionsUsed: number;
+}
+
 export interface BankState {
   checking: number;
   offshore: number;
@@ -155,6 +187,12 @@ export interface BankState {
   lastOffshoreInterestDay?: number;
   cds: CDAccount[];
   bonds: BondHolding[];
+  /** Custom formal Bank Credit Line loans backed by Legal Front */
+  creditLoans?: BankCreditLoan[];
+  /** Unpaid defaulted bank credit balance (blocks new credit & garnishes Checking) */
+  bankLienAmount?: number;
+  /** Active/defaulted player-issued underworld Loan Shark contracts */
+  lendingContracts?: PlayerLoanContract[];
 }
 
 // === Cartel War Economy: Hierarchical Ranks, Armory & Ammo Depot ===
@@ -912,6 +950,8 @@ export interface GameState {
   policeRaidImmunityUntilDay?: number;
 
   frontLevel: number;
+  /** Legal Front operating posture: legit (safe/cool), balanced, or skim (+35% cap, +60% income, +2.5% susp/d) */
+  frontMode?: FrontOperatingMode;
   cargoLevel: number;
 
   inventory: Record<string, InventoryItem>;
