@@ -21,10 +21,9 @@ import { depositOffshore } from '../bank';
 import { takeBankCreditLoan } from '../bankingOverhaul';
 import { activateGoDark } from '../heatOps';
 import { resolveRaidChoice } from '../combat';
-import { openOrUpgradeStashHouse, postWholesaleListing } from '../economy';
+import { openOrUpgradeStashHouse, postWholesaleListing, setStashItemRules } from '../economy';
 import { buildAsset } from '../assets';
 import { issueExpandedCouncilDecree, lobbyRival } from '../council';
-import { setCityCartelPolicy } from '../monopoly';
 import { voteOnMembershipPetition } from '../syndicates';
 import { raidRivalFacility } from '../warfare';
 
@@ -158,12 +157,12 @@ describe('Interactive Tutorial Mode (Beginner -> Master) Integrity Suite', () =>
     const lobbied = lobbyRival(s4, s4.rivals[0].id, 'player');
     expect(mas.steps[4].isCompleted!(lobbied, s4, { activeTab: 'council', openModal: null })).toBe(true);
 
-    // Chapter 5 (Sovereign 2.0) action predicates: City Policy, Petition Vote, Kinetic Raid & Council 2.0 Decree
+    // Chapter 5 (Sovereign 2.0) action predicates: Stash Smart Order, Petition Vote, Kinetic Raid & Council 2.0 Decree
     const sov = TUTORIAL_CHAPTER_MAP.sovereign;
     let s5 = sov.createPreset();
-    const polChanged = setCityCartelPolicy(s5, s5.cityId, 'undercut');
-    expect(sov.steps[3].isCompleted!(polChanged, s5, { activeTab: 'market', openModal: null })).toBe(true);
-    s5 = polChanged;
+    const smartOrdered = setStashItemRules(s5, 'cocaine', { dripMinPrice: 2_000, autoPeakDumpPrice: 3_200 });
+    expect(sov.steps[3].isCompleted!(smartOrdered, s5, { activeTab: 'market', openModal: null })).toBe(true);
+    s5 = smartOrdered;
 
     const voted = voteOnMembershipPetition(s5, 'approve', 'player');
     expect(sov.steps[4].isCompleted!(voted, s5, { activeTab: 'council', openModal: null })).toBe(true);

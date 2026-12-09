@@ -976,8 +976,6 @@ export default function App() {
               onSetStashItemRules={marketActions.onSetStashItemRules}
               onSetStashHeatBreaker={marketActions.onSetStashHeatBreaker}
               onPeakDump={marketActions.onPeakDump}
-              onSetCartelPolicy={marketActions.onSetCartelPolicy}
-              onSetCityCartelPolicy={marketActions.onSetCityCartelPolicy}
               onBuyPrecursors={marketActions.onBuyPrecursors}
               onSellPrecursors={marketActions.onSellPrecursors}
               onPostWholesale={marketActions.onPostWholesale}

@@ -3,12 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   depositCargoToStash,
   estimateStashUnitPrice,
+  getStashMarketPrice,
   openOrUpgradeStashHouse,
   processLivingEconomyTick,
   setStashHeatBreaker,
   setStashItemRules,
   toggleStashDrip,
 } from '../../engine/economy';
+import { generateCityPrices } from '../../engine/market';
 import { advanceDays, createInitialState } from '../../engine/turnProcessor';
 import { GameState } from '../../engine/types';
 import { hydrateSavedState } from '../../utils/saveManager';
@@ -18,9 +20,12 @@ const noop = () => {};
 
 function buildFundedStashState(cityId: string = 'manhattan'): GameState {
   const base = createInitialState('90d', 99401, 'medium');
+  const pRes = generateCityPrices(cityId, {}, null, base.prngState, 'medium');
   const funded: GameState = {
     ...base,
     cityId,
+    prices: pRes.prices,
+    prngState: pRes.nextPrng,
     dirtyCash: 250_000,
     heat: 15,
     inventory: {
@@ -33,39 +38,47 @@ function buildFundedStashState(cityId: string = 'manhattan'): GameState {
   return depositCargoToStash(dep1, 'weed', 40);
 }
 
-describe('Stash 2.0 Smart Order Desk — Drip Min Price, Auto Peak Dump, Reserve, Heat Breaker & Spoilage Guard', () => {
-  it('1. Drip Min Price blocks Auto-Drip below target and fires automatically once net price meets target', () => {
-    let s = buildFundedStashState('manhattan');
+describe('Stash 2.0 Smart Order Desk — Market-Price Triggers, Remote Live Quotes & Cartel Policy Removal', () => {
+  it('1. Drip Min Price triggers strictly on live Street Market Price (matching London Heroin scenario)', () => {
+    let s = buildFundedStashState('london');
+    // Force exact Street Market price = $4,151 (exact London Heroin shortage scenario)
+    s = {
+      ...s,
+      prices: {
+        ...s.prices,
+        cocaine: { ...s.prices.cocaine, price: 4_151 },
+      },
+    };
     s = toggleStashDrip(s, 'cocaine');
-    const liveNet = estimateStashUnitPrice(s, 'manhattan', 'cocaine', 1.0, 'player');
+    expect(getStashMarketPrice(s, 'london', 'cocaine')).toBe(4_151);
 
-    // Set Drip Min Price way ABOVE current live net -> Auto-Drip must hold stock!
-    const highFloor = setStashItemRules(s, 'cocaine', { dripMinPrice: liveNet + 500 });
-    const tickHeld = processLivingEconomyTick(highFloor, 'player', false, false);
-    expect(tickHeld.stashHouses.manhattan.items.cocaine.qty).toBe(60);
+    // Drip Min Price $4,200 (> $4,151 Market) -> holds stock
+    const heldState = setStashItemRules(s, 'cocaine', { dripMinPrice: 4_200 });
+    const tickHeld = processLivingEconomyTick(heldState, 'player', false, false);
+    expect(tickHeld.stashHouses.london.items.cocaine.qty).toBe(60);
     expect(tickHeld.dripRevenueTotal).toBe(0);
 
-    // Lower Drip Min Price to <= live net -> Auto-Drip fires cleanly!
-    const lowFloor = setStashItemRules(highFloor, 'cocaine', { dripMinPrice: liveNet - 50 });
-    const tickSold = processLivingEconomyTick(lowFloor, 'player', false, false);
-    expect(tickSold.stashHouses.manhattan.items.cocaine.qty).toBeLessThan(60);
+    // Drip Min Price $4,000 (<= $4,151 Market) -> fires immediately even if Broker Tax/Purity lowers Net Payout!
+    const hotTaxState: GameState = { ...setStashItemRules(s, 'cocaine', { dripMinPrice: 4_000 }), heat: 65 };
+    const netPayout = estimateStashUnitPrice(hotTaxState, 'london', 'cocaine', 1.0, 'player');
+    expect(netPayout).toBeLessThan(4_000);
+    const tickSold = processLivingEconomyTick(hotTaxState, 'player', false, false);
+    expect(tickSold.stashHouses.london.items.cocaine.qty).toBeLessThan(60);
     expect(tickSold.dripRevenueTotal).toBeGreaterThan(0);
   });
 
-  it('2. Auto Peak Dump takes priority over Drip, respects city demand cap, drops Thirst, and reconciles Daily Ledger', () => {
+  it('2. Auto Peak Dump triggers on live Market Price before Drip, respects demand cap & reconciles Daily Ledger', () => {
     let s = buildFundedStashState('manhattan');
-    const liveNet = estimateStashUnitPrice(s, 'manhattan', 'cocaine', 1.0, 'player');
+    const mktPrice = getStashMarketPrice(s, 'manhattan', 'cocaine');
 
-    // Arm Auto Peak Dump at <= liveNet (even with dripEnabled=false)
-    s = setStashItemRules(s, 'cocaine', { autoPeakDumpPrice: liveNet });
+    // Arm Auto Peak Dump at <= mktPrice (even with dripEnabled=false)
+    s = setStashItemRules(s, 'cocaine', { autoPeakDumpPrice: mktPrice });
     const afterDay = advanceDays(s, 1);
 
-    // Auto Peak Dump liquidated stock and raised Dirty Cash
     const remQty = afterDay.stashHouses?.manhattan?.items?.cocaine?.qty ?? 0;
     expect(remQty).toBeLessThan(60);
     expect(afterDay.dirtyCash).toBeGreaterThan(s.dirtyCash);
 
-    // Ledger Daily Snapshot cashDelta matches Opening -> Closing with zero drift!
     const snap = afterDay.ledger?.dailySnapshots?.[0];
     expect(snap).toBeDefined();
     expect(Math.abs(snap!.cashEnd - snap!.cashStart - snap!.cashDelta)).toBeLessThanOrEqual(2);
@@ -74,12 +87,10 @@ describe('Stash 2.0 Smart Order Desk — Drip Min Price, Auto Peak Dump, Reserve
   it('3. Reserve Floor protects reserved units from normal Auto-Drip while selling surplus only', () => {
     let s = buildFundedStashState('manhattan');
     s = toggleStashDrip(s, 'cocaine');
-    // 60 units in stash, reserve 58 -> surplus is 2 (<= daily drip demand of 4), so exactly 2 sell & 58 remain
     s = setStashItemRules(s, 'cocaine', { reserveQty: 58 });
     const tick1 = processLivingEconomyTick(s, 'player', false, false);
     expect(tick1.stashHouses.manhattan.items.cocaine.qty).toBe(58);
 
-    // Running another tick with 58 units and reserve 58 sells 0 units!
     const s2: GameState = { ...s, stashHouses: tick1.stashHouses };
     const tick2 = processLivingEconomyTick(s2, 'player', false, false);
     expect(tick2.stashHouses.manhattan.items.cocaine.qty).toBe(58);
@@ -98,7 +109,6 @@ describe('Stash 2.0 Smart Order Desk — Drip Min Price, Auto Peak Dump, Reserve
 
   it('5. Agricultural Spoilage Guard auto-sells Weed when purity drops to <= 0.88x despite high Drip Min Price', () => {
     let s = buildFundedStashState('manhattan');
-    // Weed starts at 0.89x; after 1 day decay (-0.01) it hits 0.88x -> triggers Spoilage Guard!
     s = setStashItemRules(s, 'weed', {
       dripMinPrice: 99_999,
       reserveQty: 35,
@@ -109,7 +119,7 @@ describe('Stash 2.0 Smart Order Desk — Drip Min Price, Auto Peak Dump, Reserve
     expect(tick.dripRevenueTotal).toBeGreaterThan(0);
   });
 
-  it('6. Remote Stash orders, Save/Hydrate round-trip & MarketTab UI render cleanly', () => {
+  it('6. Remote Stash market prices fluctuate across days & Cartel Policy panel is completely removed from MarketTab', () => {
     let s = buildFundedStashState('manhattan');
     s = setStashItemRules(s, 'cocaine', {
       dripMinPrice: 2_200,
@@ -118,9 +128,15 @@ describe('Stash 2.0 Smart Order Desk — Drip Min Price, Auto Peak Dump, Reserve
     });
     s = setStashHeatBreaker(s, 70);
 
-    // Move player to Bronx and update Manhattan stash remotely!
-    const inBronx: GameState = { ...s, cityId: 'bronx' };
-    const remoteToggled = toggleStashDrip(inBronx, 'cocaine', 'manhattan');
+    // Move player to London and check remote Manhattan market quotes across 6 days -> must NOT stay frozen!
+    const inLondon: GameState = { ...s, cityId: 'london' };
+    const remoteQuotes = new Set<number>();
+    for (let d = 1; d <= 6; d++) {
+      remoteQuotes.add(getStashMarketPrice({ ...inLondon, day: d }, 'manhattan', 'cocaine'));
+    }
+    expect(remoteQuotes.size).toBeGreaterThanOrEqual(3);
+
+    const remoteToggled = toggleStashDrip(inLondon, 'cocaine', 'manhattan');
     expect(remoteToggled.stashHouses?.manhattan?.items?.cocaine?.dripEnabled).toBe(true);
 
     // Save/hydrate preserves all Stash 2.0 fields cleanly
@@ -131,7 +147,7 @@ describe('Stash 2.0 Smart Order Desk — Drip Min Price, Auto Peak Dump, Reserve
     expect(hItem?.reserveQty).toBe(20);
     expect(hydrated.stashHouses?.manhattan?.maxHeatPause).toBe(70);
 
-    // MarketTab renders cleanly without errors
+    // MarketTab renders cleanly and contains ZERO Cartel Policy UI menu
     const html = renderToStaticMarkup(
       <MarketTab
         state={hydrated}
@@ -145,5 +161,7 @@ describe('Stash 2.0 Smart Order Desk — Drip Min Price, Auto Peak Dump, Reserve
       />
     );
     expect(html.length).toBeGreaterThan(500);
+    expect(html).not.toContain('market-cartel-policy');
+    expect(html).not.toContain('Cartel Policy in');
   });
 });

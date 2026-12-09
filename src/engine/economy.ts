@@ -49,5 +49,6 @@ export {
 export {
   createInitialMarketMakerListings,
   estimateStashUnitPrice,
+  getStashMarketPrice,
   processLivingEconomyTick,
 } from './economyTick';

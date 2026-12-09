@@ -105,10 +105,88 @@ export function createInitialMarketMakerListings(
   return { listings, nextPrng: rng };
 }
 
+/** Pure deterministic 32-bit FNV-1a hash for stateless remote-city daily market quotes (zero PRNG stream drift). */
+function hashRemoteQuoteKey(key: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
 /**
- * Single Source of Truth for effective net unit sell price from a Stash House
- * (factoring city multiplier, live event, saturation, Drought Thirst, purity, monopoly policy, and broker tax).
- * Shared identically by both `processStashHousesTick` and `MarketTab` UI previews.
+ * Single Source of Truth for the live Market Price used to trigger Stash 2.0 Smart Orders:
+ * - For the player's current city: reads `state.prices[commodityId].price` directly (exact 1:1 parity with Street Market).
+ *   Includes a sanity floor (`>= 0.45x` local reference) so synthetic tests that swap `cityId` without regenerating
+ *   `state.prices` still compute that city's authentic price cleanly.
+ * - For remote cities: computes a daily-fluctuating deterministic market quote from `(seed, day, cityId, commodityId)`
+ *   using the exact same volatility, pressure, status, thirst, saturation & map event mechanics as Street Market.
+ */
+export function getStashMarketPrice(
+  state: GameState,
+  cityId: string,
+  commodityId: string,
+  overrides?: { thirst?: number; saturation?: number }
+): number {
+  const city = CITY_MAP[cityId];
+  const item = COMMODITY_MAP[commodityId];
+  const tk = ECONOMY_CONSTANTS.tick;
+  if (!city || !item) return tk.dripMinUnitPrice;
+
+  const cityMult = getCommodityCityPriceMult(city, commodityId);
+  const evMod = getCityMarketEventModifiers(state.mapEvents, cityId, commodityId);
+  const tVal = safeNonNeg(overrides?.thirst ?? state.thirst?.[cityId]?.[commodityId]);
+  const satVal = overrides?.saturation ?? state.saturation?.[cityId]?.[commodityId] ?? 0;
+  const satFactor = Math.max(tk.dripSatFloor, 1 - satVal);
+  const localRef = item.basePrice * cityMult * evMod.priceMult * satFactor;
+
+  if (cityId === state.cityId) {
+    const liveEntry = state.prices?.[commodityId];
+    if (liveEntry && Number.isFinite(liveEntry.price) && liveEntry.price >= localRef * 0.45) {
+      return Math.max(tk.dripMinUnitPrice, Math.round(liveEntry.price));
+    }
+  }
+
+  // Deterministic daily remote market quote (fluctuates every day with volatility, S/D pressure & market status)
+  const dayNum = safeNonNegInt(state.day, 1);
+  const baseSeed = safeNonNegInt(state.seed, 1);
+  const quoteSeed =
+    (baseSeed ^ Math.imul(dayNum, 2654435761) ^ hashRemoteQuoteKey(`${cityId}:${commodityId}`)) | 0;
+  const r1 = nextRand(quoteSeed);
+  const r2 = nextRand(r1.nextState);
+  const r3 = nextRand(r2.nextState);
+
+  const volMult = city.traits?.volatilityMult ?? 1.0;
+  const swing = (r1.value * 2 - 1) * item.volatility * volMult * 0.72;
+  const pressureMult = 0.88 + r3.value * 0.34; // realistic [0.88, 1.22] equilibrium band
+
+  let statusMult = 1.0;
+  const isSourceSpecialty = cityMult <= 0.72;
+  const canHaveSurplus = cityMult <= 1.25 && tVal < 35;
+  const isHighRisk = item.heatFactor >= 1.3 || item.basePrice >= 900;
+  const crackdownProb = isSourceSpecialty ? 0.06 : isHighRisk ? 0.2 : 0.11;
+  const surplusProb = canHaveSurplus ? (isSourceSpecialty ? 0.2 : 0.14) : 0;
+
+  if (tVal >= 55) {
+    statusMult = 1.05;
+  } else if (r2.value < crackdownProb) {
+    statusMult = 1.12;
+  } else if (r2.value < crackdownProb + 0.15) {
+    statusMult = 1.14;
+  } else if (r2.value < crackdownProb + 0.15 + surplusProb) {
+    statusMult = 0.86;
+  }
+
+  const rawRemote =
+    localRef * getThirstPriceMultiplier(tVal) * pressureMult * statusMult * (1 + swing);
+  return Math.max(tk.dripMinUnitPrice, Math.round(rawRemote));
+}
+
+/**
+ * Single Source of Truth for effective net unit payout from a Stash House
+ * (starts from live Market Price `getStashMarketPrice`, then applies purity, policy multiplier & broker tax).
+ * Matches manual street sell and manual Peak Dump pricing formulas identically.
  */
 export function estimateStashUnitPrice(
   state: GameState,
@@ -116,31 +194,23 @@ export function estimateStashUnitPrice(
   commodityId: string,
   purity: number = 1,
   actorId: string = 'player',
-  overrides?: { thirst?: number; saturation?: number }
+  overrides?: { thirst?: number; saturation?: number; marketPrice?: number }
 ): number {
   const city = CITY_MAP[cityId];
   const item = COMMODITY_MAP[commodityId];
   const tk = ECONOMY_CONSTANTS.tick;
   if (!city || !item) return tk.dripMinUnitPrice;
-  const cityMult = getCommodityCityPriceMult(city, commodityId);
-  const evMod = getCityMarketEventModifiers(state.mapEvents, cityId, commodityId);
   const tVal = safeNonNeg(overrides?.thirst ?? state.thirst?.[cityId]?.[commodityId]);
-  const satVal = overrides?.saturation ?? state.saturation?.[cityId]?.[commodityId] ?? 0;
+  const marketPrice =
+    overrides?.marketPrice !== undefined
+      ? Math.max(tk.dripMinUnitPrice, Math.round(overrides.marketPrice))
+      : getStashMarketPrice(state, cityId, commodityId, overrides);
   const dripMonEval = getMonopolyPolicySellMultiplier(state, cityId, commodityId, tVal, actorId);
   const dripBrokerTax = getEffectiveBrokerTax(state);
   const safePurity = safeNonNeg(purity, 1) || 1;
   return Math.max(
     tk.dripMinUnitPrice,
-    Math.round(
-      item.basePrice *
-        cityMult *
-        evMod.priceMult *
-        Math.max(tk.dripSatFloor, 1 - satVal) *
-        getThirstPriceMultiplier(tVal) *
-        safePurity *
-        dripMonEval.mult *
-        (1 - dripBrokerTax)
-    )
+    Math.round(marketPrice * safePurity * dripMonEval.mult * (1 - dripBrokerTax))
   );
 }
 
@@ -228,13 +298,18 @@ function processStashHousesTick(params: {
         const dripVolScale = getCommodityCityVolumeScale(itemId, city.id, city.type, 'demand');
         const tVal = safeNonNeg(nextThirst[cid]?.[itemId]);
         const satVal = nextSaturation[cid]?.[itemId] ?? 0;
-        const estUnit = estimateStashUnitPrice(state, cid, itemId, stashed.purity, actorId, {
+        const marketPrice = getStashMarketPrice(state, cid, itemId, {
           thirst: tVal,
           saturation: satVal,
         });
+        const estUnit = estimateStashUnitPrice(state, cid, itemId, stashed.purity, actorId, {
+          thirst: tVal,
+          saturation: satVal,
+          marketPrice,
+        });
 
-        // Priority 1: Automated Peak Dump (triggers before normal Drip when net unit price >= target)
-        if (autoDumpTarget > 0 && estUnit >= autoDumpTarget) {
+        // Priority 1: Automated Peak Dump (triggers before normal Drip when live Market Price >= target)
+        if (autoDumpTarget > 0 && marketPrice >= autoDumpTarget) {
           const maxDumpDemand = Math.max(
             tk.dripMinDemand * 2,
             Math.round(city.marketCapacity * dripVolScale)
@@ -284,13 +359,13 @@ function processStashHousesTick(params: {
 
           logs.push({
             type: 'success',
-            ar: `تفريغ ذروة تلقائي (${city.nameAr}): وصل الصافي $${formatUsd(estUnit)} (الهدف $${formatUsd(autoDumpTarget)}) وباع المخزن ${dumpQty} ${item.nameAr} مقابل $${formatUsd(rev)}!`,
-            en: `Auto Peak Dump (${city.nameEn}): Net hit $${formatUsd(estUnit)} (target $${formatUsd(autoDumpTarget)}) — liquidated ${dumpQty}x ${item.nameEn} for $${formatUsd(rev)}!`,
+            ar: `تفريغ ذروة تلقائي (${city.nameAr}): وصل سعر السوق $${formatUsd(marketPrice)} (الهدف $${formatUsd(autoDumpTarget)}) وباع المخزن ${dumpQty} ${item.nameAr} بصافي $${formatUsd(estUnit)}/وحدة (الإجمالي $${formatUsd(rev)})!`,
+            en: `Auto Peak Dump (${city.nameEn}): Market hit $${formatUsd(marketPrice)} (target $${formatUsd(autoDumpTarget)}) — liquidated ${dumpQty}x ${item.nameEn} at $${formatUsd(estUnit)}/u ($${formatUsd(rev)})!`,
           });
         } else {
-          // Priority 2: Controlled Auto-Drip (with Drip Min Price & Reserve Floor) OR Agricultural Spoilage Guard
+          // Priority 2: Controlled Auto-Drip (triggers when live Market Price >= Drip Min Price) OR Agricultural Spoilage Guard
           const minPrice = safeNonNegInt(stashed.dripMinPrice);
-          const priceAllowsDrip = minPrice <= 0 || estUnit >= minPrice;
+          const priceAllowsDrip = minPrice <= 0 || marketPrice >= minPrice;
           if ((stashed.dripEnabled && priceAllowsDrip) || spoilageTriggered) {
             const reserveFloor = spoilageTriggered ? 0 : safeNonNegInt(stashed.reserveQty);
             const availableForDrip = Math.max(0, stashed.qty - reserveFloor);

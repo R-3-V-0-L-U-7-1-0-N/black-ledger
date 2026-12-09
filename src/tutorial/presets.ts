@@ -221,6 +221,18 @@ export function createSovereignV2Preset(): GameState {
     cargoLevel: 4,
     gang,
     marketControl: mc,
+    stashHouses: {
+      [targetCityId]: {
+        cityId: targetCityId,
+        level: 1,
+        capacity: 350,
+        dailyUpkeep: 160,
+        items: {
+          cocaine: { qty: 15, avgCost: 1100, purity: 1.15, dripEnabled: false },
+        },
+        ownerId: 'player',
+      },
+    },
     inventory: {
       cocaine: { qty: 10, avgCost: 1100, purity: 1.15 },
       hashish: { qty: 50, avgCost: 50, purity: 1.0 },

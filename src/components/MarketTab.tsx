@@ -18,7 +18,6 @@ import {
 import { COMMODITIES, COMMODITY_MAP } from '../data/commodities';
 import { CITY_MAP } from '../data/cities';
 import {
-  CartelPricingPolicy,
   CommodityCategory,
   GameState,
   Lang,
@@ -46,9 +45,9 @@ import {
 } from '../engine/bulkMarket';
 import {
   AGRICULTURAL_COMMODITIES,
-  CARTEL_POLICY_CONFIG,
   estimateStashUnitPrice,
   getPrecursorCityPrice,
+  getStashMarketPrice,
   getStashDowngradeInfo,
   getStashOpenOrUpgradeCost,
   getStashUsedWeight,
@@ -59,7 +58,6 @@ import {
   MONOPOLY_CONFIG,
   computeGlobalPhysicalSupply,
   getActorMarketShare,
-  getEffectiveCartelPolicy,
   getLockedCategoriesInCity,
   getMarketController,
   getMonopolyPolicySellMultiplier,
@@ -83,8 +81,6 @@ interface Props {
   onSetStashItemRules?: (id: string, rules: StashItemRules, cityId?: string) => void;
   onSetStashHeatBreaker?: (maxHeatPause: number | undefined, cityId?: string) => void;
   onPeakDump?: (id: string) => void;
-  onSetCartelPolicy?: (policy: CartelPricingPolicy) => void;
-  onSetCityCartelPolicy?: (cityId: string, policy: CartelPricingPolicy) => void;
   onBuyPrecursors?: (drums: number) => void;
   onSellPrecursors?: (drums: number) => void;
   onPostWholesale?: (
@@ -148,8 +144,6 @@ export const MarketTab: React.FC<Props> = React.memo(({
   onSetStashItemRules,
   onSetStashHeatBreaker,
   onPeakDump,
-  onSetCartelPolicy,
-  onSetCityCartelPolicy,
   onBuyPrecursors,
   onSellPrecursors,
   onPostWholesale,
@@ -304,7 +298,6 @@ export const MarketTab: React.FC<Props> = React.memo(({
     [filter]
   );
 
-  const policy = getEffectiveCartelPolicy(state, state.cityId);
   const physicalSupply = useMemo(() => computeGlobalPhysicalSupply(state), [state]);
   const lockedCatsInCity = useMemo(
     () => getLockedCategoriesInCity(state, state.cityId),
@@ -1157,8 +1150,8 @@ export const MarketTab: React.FC<Props> = React.memo(({
                                   <span
                                     title={
                                       isAr
-                                        ? 'احتكار محلي (75%+): يمكنك عصر السعر بـ Squeeze حتى عند عطش 0% وتحصيل إتاوة الشارع!'
-                                        : 'Local Monopoly (75%+): Squeeze works even at 0% Thirst + daily Street Skim!'
+                                        ? 'احتكار محلي (75%+): سيطرة كاملة على السوق وإتاوة شارع يومية!'
+                                        : 'Local Monopoly (75%+): Full local market control + daily Street Skim!'
                                     }
                                     className="text-[10px] font-mono font-bold bg-amber-500/20 border border-amber-500/45 text-amber-200 px-1.5 py-0.5 rounded inline-flex items-center gap-0.5"
                                   >
@@ -1458,62 +1451,6 @@ export const MarketTab: React.FC<Props> = React.memo(({
             )}
           </div>
 
-          {/* Per-City Cartel Pricing Policy & Price War Controls */}
-          {(onSetCityCartelPolicy || onSetCartelPolicy) && (
-            <div data-tour="market-cartel-policy" className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="font-bold text-zinc-200">
-                  {isAr
-                    ? `سياسة تسعير الكارتيل في ${city?.nameAr || state.cityId} (حرب أسعار / احتكار)`
-                    : `Cartel Policy in ${city?.nameEn || state.cityId} (Price War / Monopoly)`}
-                </div>
-                <span className="text-[10px] font-mono text-zinc-400">
-                  {isAr
-                    ? 'مستقلة لكل مدينة • Undercut يضاعف كسب الحصة 1.75×'
-                    : 'Per-city override • Undercut builds Share 1.75× faster'}
-                </span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-                {(['undercut', 'balanced', 'squeeze'] as CartelPricingPolicy[]).map(
-                  (pol) => {
-                    const cfg = CARTEL_POLICY_CONFIG[pol];
-                    return (
-                      <button
-                        key={pol}
-                        onClick={() => {
-                          if (onSetCityCartelPolicy) onSetCityCartelPolicy(state.cityId, pol);
-                          else onSetCartelPolicy?.(pol);
-                        }}
-                        className={`min-h-[44px] p-2.5 rounded-xl sm:rounded-lg border text-start cursor-pointer transition ${
-                          policy === pol
-                            ? 'bg-emerald-600/20 border-emerald-500 text-emerald-200'
-                            : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
-                        }`}
-                      >
-                        <div className="font-bold">
-                          {isAr ? cfg.nameAr : cfg.nameEn}
-                        </div>
-                        <div className="text-[10px] opacity-80 mt-0.5">
-                          {pol === 'undercut'
-                            ? isAr
-                              ? 'حرب أسعار (-10%): كسب حصة سوقية 1.75× أسرع!'
-                              : 'Price War (-10%): Captures Market Share 1.75× faster!'
-                            : pol === 'balanced'
-                            ? isAr
-                              ? 'محتكر هادئ: ربح متوازن بدون استنفار DEA'
-                              : 'Quiet Monopolist: steady margin, zero DEA scrutiny'
-                            : isAr
-                            ? 'عصر احتكاري (+22% / +30% مع قفل البدائل) — يجذب DEA والمنافسين!'
-                            : 'Monopoly Squeeze (+22% / +30% Category Lock) — draws DEA & rivals!'}
-                        </div>
-                      </button>
-                    );
-                  }
-                )}
-              </div>
-            </div>
-          )}
-
           {/* Deposit from Cargo into Local Stash (Custom Amount) */}
           {localStash && Object.keys(state.inventory).length > 0 && onDepositStash && (
             <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3.5 space-y-2.5">
@@ -1707,6 +1644,16 @@ export const MarketTab: React.FC<Props> = React.memo(({
                       st.qty,
                       Math.floor(freeCargo / item.weight + 1e-9)
                     );
+                    const liveMarketPrice = getStashMarketPrice(state, state.cityId, cid);
+                    const liveNetPayout = estimateStashUnitPrice(state, state.cityId, cid, st.purity, myActorId, {
+                      marketPrice: liveMarketPrice,
+                    });
+                    const autoDumpArmed = Boolean(st.autoPeakDumpPrice && st.autoPeakDumpPrice > 0);
+                    const autoDumpReady = Boolean(autoDumpArmed && liveMarketPrice >= (st.autoPeakDumpPrice ?? 0));
+                    const dripFloorSet = Boolean(st.dripMinPrice && st.dripMinPrice > 0);
+                    const dripReady = Boolean(
+                      st.dripEnabled && (!dripFloorSet || liveMarketPrice >= (st.dripMinPrice ?? 0))
+                    );
                     const withdrawOpen = withdrawTargetId === cid;
                     const parsedWithdraw = Math.floor(
                       Math.max(0, Math.min(maxWithdraw, Number(withdrawQtyInput) || 0))
@@ -1757,22 +1704,45 @@ export const MarketTab: React.FC<Props> = React.memo(({
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] text-zinc-400 font-mono mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                            <div className="text-[11px] text-zinc-400 font-mono mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
                               <span>
                                 {isAr ? 'متوسط التكلفة:' : 'Avg Cost:'} ${st.avgCost.toLocaleString('en-US')}
                               </span>
-                              <span className="text-emerald-400">
-                                {isAr ? 'الصافي الآن:' : 'Live Net:'}{' '}
-                                ${estimateStashUnitPrice(state, state.cityId, cid, st.purity, myActorId).toLocaleString('en-US')}
+                              <span className="text-amber-300 font-bold">
+                                {isAr ? 'سعر السوق:' : 'Market:'} ${liveMarketPrice.toLocaleString('en-US')}
                               </span>
-                              {st.dripMinPrice && st.dripMinPrice > 0 && (
+                              <span className="text-emerald-400">
+                                {isAr ? 'صافي القبض:' : 'Net Payout:'} ${liveNetPayout.toLocaleString('en-US')}
+                              </span>
+                              {autoDumpReady ? (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/60 text-amber-200 font-bold">
+                                  {isAr ? '⚡ جاهز للتفريغ غداً' : '⚡ Auto Dump Ready'}
+                                </span>
+                              ) : st.dripEnabled && dripFloorSet ? (
+                                <span
+                                  className={`text-[10px] px-1.5 py-0.5 rounded border font-bold ${
+                                    dripReady
+                                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                                      : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                                  }`}
+                                >
+                                  {dripReady
+                                    ? isAr
+                                      ? '✓ التقطير سيعمل'
+                                      : '✓ Drip Firing'
+                                    : isAr
+                                    ? '⏳ بانتظار السعر'
+                                    : '⏳ Waiting for Market'}
+                                </span>
+                              ) : null}
+                              {dripFloorSet && (
                                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-950/60 border border-sky-500/40 text-sky-200">
-                                  {isAr ? `تقطير ≥ $${st.dripMinPrice.toLocaleString('en-US')}` : `Drip ≥ $${st.dripMinPrice.toLocaleString('en-US')}`}
+                                  {isAr ? `تقطير ≥ $${st.dripMinPrice!.toLocaleString('en-US')}` : `Drip ≥ $${st.dripMinPrice!.toLocaleString('en-US')}`}
                                 </span>
                               )}
-                              {st.autoPeakDumpPrice && st.autoPeakDumpPrice > 0 && (
+                              {autoDumpArmed && (
                                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-500/40 text-amber-200">
-                                  {isAr ? `تفريغ تلقائي ≥ $${st.autoPeakDumpPrice.toLocaleString('en-US')}` : `Auto Dump ≥ $${st.autoPeakDumpPrice.toLocaleString('en-US')}`}
+                                  {isAr ? `تفريغ تلقائي ≥ $${st.autoPeakDumpPrice!.toLocaleString('en-US')}` : `Auto Dump ≥ $${st.autoPeakDumpPrice!.toLocaleString('en-US')}`}
                                 </span>
                               )}
                               {st.reserveQty && st.reserveQty > 0 && (
@@ -1909,12 +1879,20 @@ export const MarketTab: React.FC<Props> = React.memo(({
                                   : `Smart Price Orders — ${item.nameEn}`}
                               </span>
                               <span className="font-mono text-[10px] text-zinc-400">
-                                {isAr ? 'التكلفة' : 'Avg'} ${st.avgCost.toLocaleString('en-US')} •{' '}
-                                {isAr ? 'الصافي الآن' : 'Live Net'}{' '}
+                                {isAr ? 'سعر السوق' : 'Market'}{' '}
+                                <strong className="text-amber-300">
+                                  ${liveMarketPrice.toLocaleString('en-US')}
+                                </strong>{' '}
+                                • {isAr ? 'صافي القبض' : 'Net'}{' '}
                                 <strong className="text-emerald-300">
-                                  ${estimateStashUnitPrice(state, state.cityId, cid, st.purity, myActorId).toLocaleString('en-US')}
+                                  ${liveNetPayout.toLocaleString('en-US')}
                                 </strong>
                               </span>
+                            </div>
+                            <div className="text-[10px] text-zinc-400">
+                              {isAr
+                                ? 'تعمل الأوامر فور وصول سعر السوق الفعلي للهدف المحدد (وصافي القبض يتأثر بالنقاء وضريبة الوسطاء).'
+                                : 'Triggers automatically when live Market Price hits your target (payout adjusts for Purity & Broker Tax).'}
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -1933,15 +1911,15 @@ export const MarketTab: React.FC<Props> = React.memo(({
                                 />
                                 <div className="flex items-center gap-1 font-mono text-[9px]">
                                   {[
-                                    { label: '+20%', mult: 1.2 },
-                                    { label: '+50%', mult: 1.5 },
-                                    { label: '×2', mult: 2.0 },
+                                    { label: isAr ? 'السوق' : 'Mkt', mult: 1.0 },
+                                    { label: '+15%', mult: 1.15 },
+                                    { label: '+35%', mult: 1.35 },
                                   ].map((p) => (
                                     <button
                                       key={p.label}
                                       type="button"
                                       onClick={() =>
-                                        setRuleDripMinInput(String(Math.max(1, Math.round(st.avgCost * p.mult))))
+                                        setRuleDripMinInput(String(Math.max(1, Math.round(liveMarketPrice * p.mult))))
                                       }
                                       className="px-1.5 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-sky-300 cursor-pointer"
                                     >
@@ -1966,15 +1944,15 @@ export const MarketTab: React.FC<Props> = React.memo(({
                                 />
                                 <div className="flex items-center gap-1 font-mono text-[9px]">
                                   {[
+                                    { label: '+25%', mult: 1.25 },
                                     { label: '+50%', mult: 1.5 },
                                     { label: '×2', mult: 2.0 },
-                                    { label: '×2.5', mult: 2.5 },
                                   ].map((p) => (
                                     <button
                                       key={p.label}
                                       type="button"
                                       onClick={() =>
-                                        setRuleAutoDumpInput(String(Math.max(1, Math.round(st.avgCost * p.mult))))
+                                        setRuleAutoDumpInput(String(Math.max(1, Math.round(liveMarketPrice * p.mult))))
                                       }
                                       className="px-1.5 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-amber-300 cursor-pointer"
                                     >
@@ -2019,6 +1997,16 @@ export const MarketTab: React.FC<Props> = React.memo(({
                                 </span>
                               </label>
                             )}
+
+                            {Number(ruleAutoDumpInput) > 0 &&
+                              Number(ruleDripMinInput) > 0 &&
+                              Number(ruleAutoDumpInput) <= Number(ruleDripMinInput) && (
+                                <div className="text-[10px] text-amber-300 bg-amber-950/40 border border-amber-500/40 rounded-lg px-2.5 py-1.5">
+                                  {isAr
+                                    ? 'تنبيه: سعر التفريغ التلقائي أقل من أو يساوي سعر التقطير — التفريغ التلقائي له الأولوية وسيُنفّذ أولاً قبل التقطير!'
+                                    : 'Heads up: Auto Peak Dump target is ≤ Drip Min Price — Auto Peak Dump has priority and will trigger first!'}
+                                </div>
+                              )}
 
                             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                               <button
@@ -2171,7 +2159,10 @@ export const MarketTab: React.FC<Props> = React.memo(({
                           {Object.entries(rHouse.items).map(([commId, st]) => {
                             const rItem = COMMODITY_MAP[commId];
                             if (!rItem || st.qty <= 0) return null;
-                            const liveNet = estimateStashUnitPrice(state, rcid, commId, st.purity, myActorId);
+                            const remoteMarket = getStashMarketPrice(state, rcid, commId);
+                            const liveNet = estimateStashUnitPrice(state, rcid, commId, st.purity, myActorId, {
+                              marketPrice: remoteMarket,
+                            });
                             const rKey = `${rcid}:${commId}`;
                             return (
                               <div
@@ -2184,6 +2175,9 @@ export const MarketTab: React.FC<Props> = React.memo(({
                                       {isAr ? rItem.nameAr : rItem.nameEn}
                                     </span>
                                     <span className="text-sky-300">{st.qty}u</span>
+                                    <span className="text-amber-300 font-bold">
+                                      {isAr ? 'السوق' : 'Mkt'} ${remoteMarket.toLocaleString('en-US')}
+                                    </span>
                                     <span className="text-emerald-400">
                                       {isAr ? 'صافي' : 'Net'} ${liveNet.toLocaleString('en-US')}
                                     </span>

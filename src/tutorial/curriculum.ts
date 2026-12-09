@@ -765,18 +765,35 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         mode: 'action',
         target: 'market-subtab-stash',
         requiredTab: 'market',
-        titleAr: '4. سياسة المدينة والاحتكار وقفل البدائل',
-        titleEn: '4. Per-City Cartel Policy, Monopoly & Category Lock',
+        titleAr: '4. أوامر المخزن الذكية على سعر السوق (Smart Orders)',
+        titleEn: '4. Market-Driven Stash Smart Orders & Heat Breaker',
         bodyAr:
-          'افتح «المخزن السري (Stash)» داخل السوق وجرّب تغيير سياسة التسعير لهذه المدينة (Undercut لسرعة احتكار 1.75×، أو Squeeze لعصر الاحتكار المحلي +22% حتى عند 0% عطش)!',
+          'افتح «المخزن السري (Stash)» داخل السوق واضبط أمر بيع ذكي على سعر السوق (أدنى سعر للتقطير أو تفريغ الذروة التلقائي أو قاطع الحرارة) لبيع مخزونك تلقائيًا فور وصول السوق لهدفك!',
         bodyEn:
-          'Open the Stash sub-tab in Market and switch this city’s Cartel Policy (Undercut builds Market Share 1.75× faster; Squeeze extracts +22% on 75%+ Local Monopolies even at 0% Thirst)!',
-        actionPromptAr: 'افتح المخزن السري (Stash) وغيّر سياسة التسعير لهذه المدينة.',
-        actionPromptEn: 'Open Stash sub-tab and switch this city’s Cartel Policy.',
+          'Open the Stash sub-tab in Market and configure a market-price Smart Order (Drip Min Price, Auto Peak Dump, Auto-Drip, or Heat Circuit Breaker) to liquidate automatically when Market Price hits your target!',
+        actionPromptAr: 'افتح المخزن السري (Stash) واضبط أمر سعر ذكي أو فعّل التقطير / قاطع الحرارة.',
+        actionPromptEn: 'Open Stash sub-tab and set a Smart Order, toggle Auto-Drip, or set a Heat Breaker.',
         isCompleted: (state, baseline) => {
-          const prev = baseline.cityCartelPolicies?.[baseline.cityId] || baseline.cartelPolicy;
-          const now = state.cityCartelPolicies?.[state.cityId] || state.cartelPolicy;
-          return now !== prev;
+          const prevHouse = baseline.stashHouses?.[baseline.cityId];
+          const nowHouse = state.stashHouses?.[state.cityId];
+          if (nowHouse?.maxHeatPause !== prevHouse?.maxHeatPause) return true;
+          const prevItems = prevHouse?.items || {};
+          const nowItems = nowHouse?.items || {};
+          for (const [cid, item] of Object.entries(nowItems)) {
+            const p = prevItems[cid];
+            if (
+              item.dripEnabled !== p?.dripEnabled ||
+              item.dripMinPrice !== p?.dripMinPrice ||
+              item.autoPeakDumpPrice !== p?.autoPeakDumpPrice ||
+              item.reserveQty !== p?.reserveQty ||
+              Boolean(item.spoilageGuard) !== Boolean(p?.spoilageGuard)
+            ) {
+              return true;
+            }
+          }
+          const prevPol = baseline.cityCartelPolicies?.[baseline.cityId] || baseline.cartelPolicy;
+          const nowPol = state.cityCartelPolicies?.[state.cityId] || state.cartelPolicy;
+          return nowPol !== prevPol;
         },
       },
       {
