@@ -39,12 +39,23 @@ export const ELECTION_CYCLE_DAYS = 30;
 export const ELECTION_WINDOW_SECONDS = 10;
 
 export const COUNCIL_CONSTANTS = {
-  maxRivalNetWorth: 100_000_000_000,
+  maxRivalNetWorth: 250_000_000,
+  minIntactRivalNwFloor: 12_000,
   pagerLogCap: 80,
   disruptedThirstAdd: 8,
+  disruptedUpkeepRate: 0.012,
+  disruptedUpkeepMin: 450,
+  zeroAssetsBurnRate: 0.035,
+  zeroAssetsBurnMin: 1_500,
   passiveRollCutoff: 0.44,
-  passiveWealthRate: 0.006,
-  passiveWealthFlat: 200,
+  passiveWealthRate: 0.0075,
+  passiveWealthFlat: 320,
+  passiveOverheadRate: 0.0008,
+  passiveOverheadFlat: 100,
+  passiveBustMinNw: 250_000,
+  passiveBustChance: 0.04,
+  passiveBustBaseRate: 0.018,
+  passiveBustSpanRate: 0.025,
   passiveMultCap: 1.4,
   minUnlockNetWorthFloor: 30_000,
   specialtyPickRollMax: 0.3,
@@ -54,10 +65,20 @@ export const COUNCIL_CONSTANTS = {
   qtySpan: 25,
   dumpThirstDrop: -10,
   buyThirstAdd: 9,
-  whaleGrowthRate: 0.02,
-  sharkGrowthRate: 0.018,
-  stdGrowthRate: 0.014,
-  growthFlatBonus: 450,
+  whaleGrowthRate: 0.022,
+  sharkGrowthRate: 0.019,
+  stdGrowthRate: 0.016,
+  growthFlatBonus: 650,
+  tradeLossNaturalCutoff: 0.07,
+  tradeLossSatCutoff: 0.35,
+  tradeLossCrackdownChance: 0.45,
+  tradeLossBaseRate: 0.014,
+  tradeLossSpanRate: 0.022,
+  tradeLossFlat: 300,
+  majorSetbackLogThreshold: 15_000,
+  taperTier1Nw: 1_000_000,
+  taperTier2Nw: 10_000_000,
+  taperTier3Nw: 50_000_000,
   localLogRollMax: 0.25,
   snitchTipRollMax: 0.08,
   snitchTargetMinNetWorth: 100_000,
@@ -161,6 +182,23 @@ export function spendCouncilCash(
     cleanCash: paid.cleanCash,
     bank: { ...state.bank, checking: paid.checking },
   };
+}
+
+/**
+ * Smooth diminishing-returns taper for Market Maker Dons so they remain strong cartels
+ * early/mid-game while plateauing realistically ($20M–$150M, hard cap $250M) instead of $100B runaway.
+ */
+export function getRivalGrowthTaper(netWorth: number): number {
+  const nw = safeNonNeg(netWorth);
+  const c = COUNCIL_CONSTANTS;
+  if (nw <= c.taperTier1Nw) return 1.0;
+  if (nw <= c.taperTier2Nw) {
+    return 1.0 - ((nw - c.taperTier1Nw) / (c.taperTier2Nw - c.taperTier1Nw)) * 0.58;
+  }
+  if (nw <= c.taperTier3Nw) {
+    return 0.42 - ((nw - c.taperTier2Nw) / (c.taperTier3Nw - c.taperTier2Nw)) * 0.3;
+  }
+  return 0.05;
 }
 
 export function createInitialRivals(
@@ -383,22 +421,32 @@ function tickSingleRival(params: {
   const r3 = nextRand(rng);
   rng = r3.nextState;
 
+  const rivalNw = safeNonNeg(rival.netWorth);
+  const donActor = state.syndicateWorld?.dons?.[rival.id];
+  const hasZeroActiveAssets = Boolean(
+    donActor && (donActor.assets || []).filter((a) => safeNonNeg(a.sealedDaysLeft) <= 0).length === 0
+  );
+  const floorNw = hasZeroActiveAssets ? 0 : Math.min(rivalNw, c.minIntactRivalNwFloor);
+
   if (safeNonNegInt(rival.disruptedDaysLeft) > 0) {
     const nextDis = safeNonNegInt(rival.disruptedDaysLeft, 1) - 1;
+    const burn = Math.round(Math.max(c.disruptedUpkeepMin, rivalNw * c.disruptedUpkeepRate));
+    const burnedNw = Math.max(floorNw, rivalNw - burn);
     for (const cid of rival.specialtyCommodities || []) {
       nextThirst = adjustCityThirst(nextThirst, rival.cityId, cid, c.disruptedThirstAdd);
     }
     return {
       nextRival: {
         ...rival,
+        netWorth: burnedNw,
         disruptedDaysLeft: nextDis,
         lastActionAr:
           nextDis > 0
-            ? `قوافله معطّلة (${nextDis} يوم متبقي) — نقص إمداد في السوق.`
+            ? `قوافله معطّلة (${nextDis} يوم متبقي) وينزف -$${formatUsd(burn)} مصاريف تشغيل.`
             : 'أعاد تشغيل خطوط إمداده للتو.',
         lastActionEn:
           nextDis > 0
-            ? `Supply convoys disrupted (${nextDis}d left) — local drought rising.`
+            ? `Supply convoys disrupted (${nextDis}d left) — bleeding -$${formatUsd(burn)} upkeep.`
             : 'Just restored supply convoys.',
       },
       saturation: nextSaturation,
@@ -409,13 +457,69 @@ function tickSingleRival(params: {
     };
   }
 
-  const rivalNw = safeNonNeg(rival.netWorth);
-  if (r1.value > c.passiveRollCutoff) {
-    const passive = Math.round(
-      (rivalNw * c.passiveWealthRate + c.passiveWealthFlat) * Math.min(c.passiveMultCap, mm)
-    );
+  // Stripped of all active facilities -> genuine operating burn toward bankruptcy (no phantom growth!)
+  if (hasZeroActiveAssets) {
+    const upkeepBurn = Math.round(Math.max(c.zeroAssetsBurnMin, rivalNw * c.zeroAssetsBurnRate));
+    const nextNw = Math.max(0, rivalNw - upkeepBurn);
     return {
-      nextRival: { ...rival, netWorth: Math.min(c.maxRivalNetWorth, rivalNw + passive) },
+      nextRival: {
+        ...rival,
+        netWorth: nextNw,
+        lastActionAr: `بلا منشآت نشطة — ينزف -$${formatUsd(upkeepBurn)} يوميًا نحو الإفلاس.`,
+        lastActionEn: `Zero active facilities — bleeding -$${formatUsd(upkeepBurn)}/day toward bankruptcy.`,
+      },
+      saturation: nextSaturation,
+      thirst: nextThirst,
+      heatDelta: 0,
+      nextPrng: rng,
+      logs,
+    };
+  }
+
+  const taper = getRivalGrowthTaper(rivalNw);
+
+  if (r1.value > c.passiveRollCutoff) {
+    // High-NW Market Makers face occasional customs/law enforcement seizures just like the player
+    if (rivalNw >= c.passiveBustMinNw && r2.value < c.passiveBustChance) {
+      const bustLoss = Math.round(
+        rivalNw * (c.passiveBustBaseRate + r3.value * c.passiveBustSpanRate)
+      );
+      const nextNw = Math.max(floorNw, rivalNw - bustLoss);
+      const cityAr = CITY_MAP[rival.cityId]?.nameAr || rival.cityId;
+      const cityEn = CITY_MAP[rival.cityId]?.nameEn || rival.cityId;
+      const actAr = `تعرّض لمصادرة أمنية (-$${formatUsd(bustLoss)}) في ${cityAr}`;
+      const actEn = `Hit by enforcement seizure (-$${formatUsd(bustLoss)}) in ${cityEn}`;
+      if (bustLoss >= c.majorSetbackLogThreshold && r3.value < 0.45) {
+        logs.push({
+          type: 'rival',
+          ar: `ضربة أمنية لمنافس: ${rival.nameAr} ${actAr}!`,
+          en: `Rival Bust: ${rival.nameEn} ${actEn}!`,
+        });
+      }
+      return {
+        nextRival: {
+          ...rival,
+          netWorth: nextNw,
+          lastActionAr: actAr,
+          lastActionEn: actEn,
+        },
+        saturation: nextSaturation,
+        thirst: nextThirst,
+        heatDelta: 0,
+        nextPrng: rng,
+        logs,
+      };
+    }
+
+    const grossPassive =
+      (rivalNw * c.passiveWealthRate * taper + c.passiveWealthFlat) * Math.min(c.passiveMultCap, mm);
+    const overhead = rivalNw * c.passiveOverheadRate + c.passiveOverheadFlat;
+    const netPassive = Math.round(grossPassive - overhead);
+    return {
+      nextRival: {
+        ...rival,
+        netWorth: Math.min(c.maxRivalNetWorth, Math.max(floorNw, rivalNw + netPassive)),
+      },
       saturation: nextSaturation,
       thirst: nextThirst,
       heatDelta: 0,
@@ -436,6 +540,7 @@ function tickSingleRival(params: {
       : COMMODITIES[Math.floor(r3.value * COMMODITIES.length)];
 
   const isDumping = r3.value > c.dumpRollMin;
+  const preTradeSat = nextSaturation[targetCity.id]?.[targetCommodity.id] ?? 0;
   const baseQty = (rival.archetype === 'whale' ? c.whaleBaseQty : c.stdBaseQty) * mm;
   const qty = Math.round(baseQty + r2.value * c.qtySpan * mm);
   nextSaturation = applyTradeSaturation(nextSaturation, targetCity.id, targetCommodity.id, isDumping ? qty : -qty);
@@ -446,29 +551,70 @@ function tickSingleRival(params: {
     isDumping ? c.dumpThirstDrop : c.buyThirstAdd
   );
 
-  const growthRate =
-    rival.archetype === 'whale'
-      ? c.whaleGrowthRate
-      : rival.archetype === 'shark'
-      ? c.sharkGrowthRate
-      : c.stdGrowthRate;
-  const profit = Math.round((rivalNw * growthRate + c.growthFlatBonus) * (0.7 + r1.value * 0.7));
+  const hasCityCrackdown = (state.mapEvents || []).some(
+    (ev) => ev.cityId === targetCity.id && ev.kind === 'dea_crackdown' && ev.expiresDay >= state.day
+  );
+  const hitCrackdownBust = hasCityCrackdown && r2.value < c.tradeLossCrackdownChance;
+  const hitSaturatedDumpLoss = isDumping && preTradeSat > c.tradeLossSatCutoff;
+  const hitBadTrade = hitCrackdownBust || hitSaturatedDumpLoss || r1.value < c.tradeLossNaturalCutoff;
 
   const cityAr = CITY_MAP[targetCity.id]?.nameAr || targetCity.id;
   const cityEn = CITY_MAP[targetCity.id]?.nameEn || targetCity.id;
-  const lastActionAr = isDumping
-    ? `أغرق سوق ${cityAr} بـ ${targetCommodity.nameAr}`
-    : `سحب كمية من ${targetCommodity.nameAr} في ${cityAr}`;
-  const lastActionEn = isDumping
-    ? `Dumped ${targetCommodity.nameEn} in ${cityEn}`
-    : `Bought out ${targetCommodity.nameEn} in ${cityEn}`;
 
-  if (targetCity.id === state.cityId && r1.value < c.localLogRollMax) {
-    logs.push({
-      type: 'rival',
-      ar: `${rival.nameAr} ${lastActionAr} في مدينتك!`,
-      en: `${rival.nameEn} ${lastActionEn} in your city!`,
-    });
+  let nextNw: number;
+  let lastActionAr: string;
+  let lastActionEn: string;
+
+  if (hitBadTrade) {
+    const lossMult = hitCrackdownBust ? 1.35 : 1.0;
+    const tradeLoss = Math.round(
+      (rivalNw * (c.tradeLossBaseRate + r2.value * c.tradeLossSpanRate) + c.tradeLossFlat) *
+        Math.max(0.3, taper) *
+        lossMult
+    );
+    nextNw = Math.max(floorNw, rivalNw - tradeLoss);
+    lastActionAr = hitCrackdownBust
+      ? `تعرّض لمصادرة DEA في ${cityAr} (-$${formatUsd(tradeLoss)}) أثناء تداول ${targetCommodity.nameAr}`
+      : `تكبّد خسارة تجارية (-$${formatUsd(tradeLoss)}) على ${targetCommodity.nameAr} في ${cityAr}`;
+    lastActionEn = hitCrackdownBust
+      ? `Lost -$${formatUsd(tradeLoss)} to a DEA bust trading ${targetCommodity.nameEn} in ${cityEn}`
+      : `Took a -$${formatUsd(tradeLoss)} trading loss on ${targetCommodity.nameEn} in ${cityEn}`;
+
+    if (
+      (targetCity.id === state.cityId || tradeLoss >= c.majorSetbackLogThreshold) &&
+      r1.value < c.localLogRollMax
+    ) {
+      logs.push({
+        type: 'rival',
+        ar: `${rival.nameAr} ${lastActionAr}!`,
+        en: `${rival.nameEn} ${lastActionEn}!`,
+      });
+    }
+  } else {
+    const growthRate =
+      rival.archetype === 'whale'
+        ? c.whaleGrowthRate
+        : rival.archetype === 'shark'
+        ? c.sharkGrowthRate
+        : c.stdGrowthRate;
+    const profit = Math.round(
+      (rivalNw * growthRate * taper + c.growthFlatBonus) * (0.75 + r1.value * 0.65)
+    );
+    nextNw = Math.min(c.maxRivalNetWorth, rivalNw + profit);
+    lastActionAr = isDumping
+      ? `أغرق سوق ${cityAr} بـ ${targetCommodity.nameAr}`
+      : `سحب كمية من ${targetCommodity.nameAr} في ${cityAr}`;
+    lastActionEn = isDumping
+      ? `Dumped ${targetCommodity.nameEn} in ${cityEn}`
+      : `Bought out ${targetCommodity.nameEn} in ${cityEn}`;
+
+    if (targetCity.id === state.cityId && r1.value < c.localLogRollMax) {
+      logs.push({
+        type: 'rival',
+        ar: `${rival.nameAr} ${lastActionAr} في مدينتك!`,
+        en: `${rival.nameEn} ${lastActionEn} in your city!`,
+      });
+    }
   }
 
   if (
@@ -488,7 +634,7 @@ function tickSingleRival(params: {
     nextRival: {
       ...rival,
       cityId: targetCity.id,
-      netWorth: Math.min(c.maxRivalNetWorth, rivalNw + profit),
+      netWorth: nextNw,
       lastActionAr,
       lastActionEn,
     },

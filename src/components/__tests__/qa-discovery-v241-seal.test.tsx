@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { GAME_UPDATES, LATEST_GAME_UPDATE } from '../../data/updates';
+import { GAME_UPDATES } from '../../data/updates';
 import { computeEmpireAnalytics } from '../../engine/ledgerAnalytics';
 import { analyzeEmpireStrategy } from '../../engine/ledgerAdvisor';
 import { applySandboxAction } from '../../engine/sandbox';
@@ -109,7 +109,7 @@ describe('Exploratory QA v2.4.0 Complete Seal — Android & Desktop Discovery Fi
     expect(inf5!.shortAr).not.toBe('Infamous');
     expect(/[\u0600-\u06FF]/.test(inf5!.shortAr)).toBe(true);
 
-    expect(LATEST_GAME_UPDATE.version).toBe('v2.4.1');
+    expect(GAME_UPDATES.some((u) => u.version === 'v2.4.1')).toBe(true);
     expect(GAME_UPDATES.some((u) => u.highlights.some((h) => h.kind === 'fix'))).toBe(true);
 
     const updEn = renderToStaticMarkup(<UpdatesModal open={true} lang="en" onClose={noop} />);

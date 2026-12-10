@@ -20,10 +20,44 @@ export interface GameUpdateRelease {
 
 export const GAME_UPDATES: readonly GameUpdateRelease[] = [
   {
-    version: 'v2.4.1',
+    version: 'v2.4.2',
     date: '2026-12-10',
     badgeAr: 'أحدث إصدار',
     badgeEn: 'LATEST',
+    titleAr: 'توازن صنّاع السوق الأحياء (Living Market Makers) وإصلاح اقتصاد الحروب',
+    titleEn: 'Living Market Makers & War Spoils Economy Rebalance',
+    summaryAr:
+      'الحفاظ على دور الدونات كصنّاع سوق حقيقيين مع إخضاعهم للمكسب والخسارة الطبيعية، وإنهاء التضخم الأُسّي لـ $100 مليار، وإغلاق ثغرة غرامة التراجع المفتوحة في حروب الكارتيلات.',
+    summaryEn:
+      'Preserves Commission Dons as active Market Makers while introducing real trading losses, DEA/customs setbacks, disruption upkeep burn, tapered growth ($250M cap), and balanced war spoils caps.',
+    highlights: [
+      {
+        kind: 'fix',
+        ar: 'إغلاق ثغرة غرامة التراجع المفتوحة (Concede Cap): وضع سقف صريح لغرامة تراجع الدون في غارات المصانع ($75,000) لمنع قفزات الثروة الوهمية للمليارات، وإعادة توازن تدرّج غنائم الحرب ($75K تراجع ← $150K استسلام ← $250K الضربة القاضية للمقر).',
+        en: 'Closed Uncapped Raid Concede Exploit: Added a hard $75,000 cap on facility-raid Concede payouts (eliminating multi-billion jumps) and rebalanced the war spoils hierarchy ($75K Concede < $150K Capitulation < $250K Final Stronghold Hit).',
+      },
+      {
+        kind: 'fix',
+        ar: 'إنهاء التضخم الأُسّي للدونات ($100B → $250M): إضافة منحنى تباطؤ تدريجي (Diminishing Returns) لثروة الدونات بعد $1M و$10M و$50M مع سقف واقعي $250M، ليبقوا منافسين أقوياء دون تحولهم لبنوك بمئات المليارات.',
+        en: 'Eliminated $100B Exponential Rival Inflation: Replaced runaway compounding with smooth diminishing-returns tapering above $1M / $10M / $50M and a realistic $250M cartel ceiling.',
+      },
+      {
+        kind: 'feature',
+        ar: 'صنّاع سوق أحياء بمكسب وخسارة حقيقية: يحتفظ الدونات بدورهم في تحريك العرض والطلب والعطش، لكنهم يتكبدون الآن خسائر تجارية عند الإغراق في أسواق متشبعة، ومصادرات DEA/جمارك، ونزيف مصاريف تشغيل فعلي عند تعطيل قوافلهم أو تدمير مصانعهم.',
+        en: 'Living Market Makers (Real Wins & Losses): Dons continue driving city supply, saturation, and thirst—while now taking real trading losses on oversaturated dumps, DEA/customs busts, and daily operating burn when disrupted or stripped of facilities.',
+      },
+      {
+        kind: 'improvement',
+        ar: 'تفعيل مسار إفلاس الدونات المحروقة وتحديث الموسوعة: الدون الذي يفقد كل مصانعه ينزف مصاريف تشغيل حقيقية يوميًا نحو الإفلاس بدل النمو السلبي الوهمي، مع تحديث شروحات Codex.',
+        en: 'True Facility-Strip Bankruptcy & Codex Sync: Dons stripped of all active sites now bleed daily operating overhead smoothly toward bankruptcy instead of generating phantom passive income; Codex updated to match.',
+      },
+    ],
+  },
+  {
+    version: 'v2.4.1',
+    date: '2026-12-10',
+    badgeAr: 'تحديث 2.4.1',
+    badgeEn: 'UPDATE 2.4.1',
     titleAr: 'إصلاحات تدقيق QA الشامل للهاتف وسطح المكتب (v2.4.1)',
     titleEn: 'Desktop & Mobile Exploratory QA Polish Seal (v2.4.1)',
     summaryAr:

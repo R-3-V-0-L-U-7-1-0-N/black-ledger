@@ -198,7 +198,11 @@ function resolveRivalRaidResponse(params: {
     responseAr = `ردّ ${targetDon.nameAr} بحرب غير متماثلة وسرّب تحركاتك للشرطة (+${c.asymmetricHeatPenalty}% Heat) بدلاً من المواجهة المباشرة.`;
     responseEn = `${targetDon.nameEn} avoided a frontal clash and leaked your raid to police (+${c.asymmetricHeatPenalty}% Heat).`;
   } else {
-    concedeCash = Math.min(nextDonCash, Math.max(c.concedeMinCash, Math.round(nextDonCash * c.concedeCashShare)));
+    concedeCash = Math.min(
+      nextDonCash,
+      c.concedeMaxCash,
+      Math.max(c.concedeMinCash, Math.round(nextDonCash * c.concedeCashShare))
+    );
     nextDonCash = Math.max(0, nextDonCash - concedeCash);
     nextMarketControl = applySabotageMarketShareHit(
       nextMarketControl,

@@ -813,9 +813,9 @@ export function processDailySyndicateWorldTick(
       ...rawDon,
       cityId: rSync.cityId,
       netWorth: rSync.netWorth,
-      // P2-10 Fix: Preserve depleted Don cash when 0 assets so Bankruptcy elimination path genuinely triggers!
+      // P2-10 + v2.4.2 Fix: Allow 0-asset Dons to bleed cash smoothly to $0 so Bankruptcy triggers naturally!
       cash:
-        rawDon.assets.length === 0 && rawDon.cash < 12_000
+        rawDon.assets.length === 0
           ? Math.max(0, Math.min(rawDon.cash, Math.round(rSync.netWorth * 0.65)))
           : Math.max(2_000, Math.round(rSync.netWorth * 0.65)),
       relation: rSync.relation,

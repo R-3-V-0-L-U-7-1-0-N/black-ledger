@@ -12,6 +12,7 @@ export {
   castElectionVote,
   createInitialCouncil,
   createInitialRivals,
+  getRivalGrowthTaper,
   lobbyRival,
   pickAutoVoteTarget,
   processRivalsAndCouncilTurn,
