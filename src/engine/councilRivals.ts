@@ -674,6 +674,8 @@ export function processRivalsAndCouncilTurn(
         godfatherId: actorId,
         godfatherNameAr: 'أنت (الزعيم)',
         godfatherNameEn: 'You (Boss)',
+        lastElectionSummaryAr: `أنت (الزعيم) تترأس مجلس العرّاب بالتزكية لعدم وجود منافسين.`,
+        lastElectionSummaryEn: `You (Boss) currently chair the Commission unopposed.`,
       };
     } else {
       nextCouncil = {

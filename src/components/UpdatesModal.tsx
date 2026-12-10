@@ -116,14 +116,40 @@ export const UpdatesModal: React.FC<Props> = ({ open, lang, onClose }) => {
 
         {/* Release Cards */}
         <div className="space-y-3.5">
-          {GAME_UPDATES.map((rel, idx) => {
-            const visibleItems =
-              filter === 'all'
-                ? rel.highlights
-                : rel.highlights.filter((h) => h.kind === filter);
-            if (visibleItems.length === 0) return null;
-            const isLatest = idx === 0;
-            return (
+          {(() => {
+            const matchingReleases = GAME_UPDATES.map((rel, idx) => ({
+              rel,
+              isLatest: idx === 0,
+              visibleItems:
+                filter === 'all'
+                  ? rel.highlights
+                  : rel.highlights.filter((h) => h.kind === filter),
+            })).filter((entry) => entry.visibleItems.length > 0);
+
+            if (matchingReleases.length === 0) {
+              return (
+                <div
+                  data-updates-empty="true"
+                  className="rounded-2xl border border-dashed border-white/[0.14] bg-zinc-900/55 px-4 py-7 text-center space-y-2.5"
+                >
+                  <p className="text-xs font-bold text-zinc-200">
+                    {isAr
+                      ? 'لا توجد تغييرات موثّقة ضمن هذا التصنيف حاليًا.'
+                      : 'No changes documented under this filter yet.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setFilter('all')}
+                    className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-bold text-[11px] cursor-pointer transition"
+                  >
+                    {isAr ? 'عرض كل التغييرات' : 'Show All Changes'}
+                  </button>
+                </div>
+              );
+            }
+
+            return matchingReleases.map(({ rel, isLatest, visibleItems }) => {
+              return (
               <article
                 key={rel.version}
                 data-update-version={rel.version}
@@ -182,7 +208,8 @@ export const UpdatesModal: React.FC<Props> = ({ open, lang, onClose }) => {
                 </ul>
               </article>
             );
-          })}
+            });
+          })()}
         </div>
       </div>
     </ModalShell>

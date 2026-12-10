@@ -20,10 +20,59 @@ export interface GameUpdateRelease {
 
 export const GAME_UPDATES: readonly GameUpdateRelease[] = [
   {
-    version: 'v2.4.0',
-    date: '2026-12-09',
+    version: 'v2.4.1',
+    date: '2026-12-10',
     badgeAr: 'أحدث إصدار',
     badgeEn: 'LATEST',
+    titleAr: 'إصلاحات تدقيق QA الشامل للهاتف وسطح المكتب (v2.4.1)',
+    titleEn: 'Desktop & Mobile Exploratory QA Polish Seal (v2.4.1)',
+    summaryAr:
+      'إغلاق جميع الملاحظات الـ 8 من اختبارات الجودة على أندرويد وسطح المكتب: حبس تركيز لوحة المفاتيح داخل النوافذ، مزامنة نص رئيس المجلس، توحيد مدة الجاسوس (18 يومًا)، دقة صافي الثروة السالب، ومنع تداخل الأكاديمية.',
+    summaryEn:
+      'Resolves all 8 findings across both Android and Desktop exploratory QA: modal keyboard focus trapping, synchronized Commission chair copy, 18-day mole preview parity, accurate negative Net Worth, and mobile Academy docking.',
+    highlights: [
+      {
+        kind: 'fix',
+        ar: 'إصلاح عرض صافي الثروة السالب في تقرير المستشار (BL-04): يعرض ملخص CFO & Strategy الآن القيمة الحقيقية (مثل -$1,000 في اليوم الأول) مطابقة تمامًا للعنوان دون تقريبها إلى $0.',
+        en: 'Accurate Negative Net Worth in CFO Brief (BL-04): The Audit Ledger executive summary now displays true signed Net Worth (e.g., -$1,000 on Day 1) matching the modal header instead of clamping to $0.',
+      },
+      {
+        kind: 'fix',
+        ar: 'منع تغطية بطاقة الأكاديمية لشريط التبويبات السفلي على الهاتف (BL-02): تنتقل بطاقة التوجيه تلقائيًا لأعلى الشاشة عند الإشارة إلى تبويب سفلي (Assets / Map) في الوضع الطولي والعرضي.',
+        en: 'Non-Overlapping Mobile Academy Coachmarks (BL-02): Academy cards automatically dock to the top of compact/landscape screens whenever highlighting bottom navigation tabs like Assets or Map.',
+      },
+      {
+        kind: 'fix',
+        ar: 'تطابق شروط أهلية نادية في تدريب Sovereign 2.0 (BL-03): تم تزويد العصابة المرشّحة بكامل الشروط الأربعة ($285K ثروة، 168 FP، مصنع نشط، 31 يوم صمود) لتطابق طلب الانضمام للمجلس.',
+        en: 'Consistent Academy Level 5 Petition Eligibility (BL-03): Nadia’s training crew now genuinely meets all four Commission Don thresholds ($285K NW, 168 FP, 1 active site, 31d survival).',
+      },
+      {
+        kind: 'fix',
+        ar: 'إزالة تكرار خصم الولاء والـ RP في كبش الفداء (BL-01) وتعريب لقب -1,300 UP (BL-05): عُرض خصم «-20 ولاء • -35 RP» مرة واحدة فقط في Heat Ops، وعُرّبت رتبة -1,300 UP إلى «الأسطورة».',
+        en: 'Scapegoat Copy & Arabic Tier Localization (BL-01 & BL-05): Removed duplicate -20 Loyalty / -35 RP text in Heat Ops and localized the -1,300 UP Infamous tile to Arabic («الأسطورة»).',
+      },
+      {
+        kind: 'fix',
+        ar: 'حبس تركيز لوحة المفاتيح داخل النوافذ المنبثقة (ModalShell): نقل التركيز تلقائيًا داخل النافذة فور فتحها ومنع هروب زر Tab إلى العناصر الخلفية خلف نافذة Updates وجميع النوافذ الأخرى.',
+        en: 'Airtight Modal Keyboard Focus Trap (ModalShell): Automatically moves initial focus inside open dialogs and keeps Tab/Shift+Tab strictly inside Updates and all modal panels.',
+      },
+      {
+        kind: 'fix',
+        ar: 'تحديث نص رئيس المجلس وتوحيد مدة الجاسوس (18 يومًا): تحديث ملخص رئاسة مجلس العرّاب فور تنصيبك (عبر المختبر أو الحرب أو التدريب)، وتصحيح زر تجنيد الجاسوس ليعرض 18 يومًا مطابقةً للمحرك.',
+        en: 'Council Chair Sync & 18-Day Mole Button Parity: Updates the Commission chair summary whenever you take office (Sandbox, Cartel War, or Academy) and binds the Mole button duration directly to 18d.',
+      },
+      {
+        kind: 'improvement',
+        ar: 'تحسين نافذة التحديثات والوضع العرضي للهاتف: إضافة رسالة واضحة عند خلو أي فلتر وتقليص ارتفاع الترويسة والتذييل في الوضع العرضي لإتاحة مساحة قراءة أوسع.',
+        en: 'Updates Filter Empty State & Landscape Reading Space: Added an explicit empty-state view for filters with zero matches and compacted modal header/footer chrome on short landscape screens.',
+      },
+    ],
+  },
+  {
+    version: 'v2.4.0',
+    date: '2026-12-09',
+    badgeAr: 'تحديث 2.4',
+    badgeEn: 'UPDATE 2.4',
     titleAr: 'بورصة الكارتيل الموحّدة (Cartel Bulk 2.0): عروض البيع والشراء والتسعير الحر',
     titleEn: 'Unified Cartel Bulk 2.0: Sell & Buy Order Book with Open Dollar Pricing',
     summaryAr:

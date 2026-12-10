@@ -219,6 +219,45 @@ export function createSovereignV2Preset(): GameState {
   );
 
   const firstCrew = Object.values(base.syndicateWorld!.risingCrews)[0];
+  const qualifiedRisingCrews = firstCrew
+    ? {
+        ...base.syndicateWorld!.risingCrews,
+        [firstCrew.id]: {
+          ...firstCrew,
+          foundedDay: 1,
+          cash: Math.max(firstCrew.cash, 115_000),
+          netWorth: Math.max(firstCrew.netWorth, 285_000),
+          firepower: Math.max(firstCrew.firepower, 168),
+          enforcers: Math.max(firstCrew.enforcers, 6),
+          assets:
+            firstCrew.assets.length > 0
+              ? firstCrew.assets
+              : [
+                  {
+                    id: `tut-crew-site-${firstCrew.id}`,
+                    typeId: 'synthetic_lab' as const,
+                    cityId: firstCrew.homeCityId,
+                    commodityId: firstCrew.specialtyCommodities[0] || 'captagon',
+                    tier: 1,
+                    method: 'standard' as const,
+                    methodCooldownUntil: 1,
+                    inputContract: 'standard' as const,
+                    cycleProgress: 0,
+                    retoolDaysLeft: 0,
+                    storedQty: 12,
+                    storedAvgCost: 260,
+                    storedPurity: 1.0,
+                    assetHeat: 10,
+                    garrison: 2,
+                    mothballed: false,
+                    sealedDaysLeft: 0,
+                    investedCapEx: 175_000,
+                    ownerId: firstCrew.id,
+                  },
+                ],
+        },
+      }
+    : base.syndicateWorld!.risingCrews;
   const mc = applyMarketShareGain(base.marketControl, targetCityId, 'cocaine', 'player', 78);
 
   return {
@@ -262,9 +301,12 @@ export function createSovereignV2Preset(): GameState {
       electionPending: false,
       legitimacy: 75,
       activeDecrees: [],
+      lastElectionSummaryAr: 'أنت (الزعيم) تترأس مجلس العرّاب حاليًا في تدريب السيادة المطلقة.',
+      lastElectionSummaryEn: 'You (Boss) currently chair the Commission in this Sovereign 2.0 training session.',
     },
     syndicateWorld: {
       ...base.syndicateWorld!,
+      risingCrews: qualifiedRisingCrews,
       pendingPetition: firstCrew
         ? {
             id: 'pet-tut-sov',

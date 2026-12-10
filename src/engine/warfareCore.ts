@@ -444,6 +444,8 @@ export function eliminateSyndicateDon(
       godfatherId: 'player',
       godfatherNameAr: 'أنت (الزعيم)',
       godfatherNameEn: 'You (Boss)',
+      lastElectionSummaryAr: `أنت (الزعيم) تترأس مجلس العرّاب حاليًا بعد سقوط ${fallenEntry.nameAr}.`,
+      lastElectionSummaryEn: `You (Boss) currently chair the Commission following the fall of ${fallenEntry.nameEn}.`,
     };
   }
 

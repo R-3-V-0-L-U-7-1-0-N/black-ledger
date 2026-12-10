@@ -133,22 +133,52 @@ export const ModalShell: React.FC<ModalShellProps> = ({
       if (dismissible && onClose) onClose();
     };
 
+    const getFocusableElements = (): HTMLElement[] => {
+      if (!panelRef.current) return [];
+      return Array.from(
+        panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+      ).filter((el) => el.offsetParent !== null);
+    };
+
+    // Move keyboard focus inside the modal on open so Tab NEVER escapes behind the overlay (Desktop BL-01)
+    let focusRaf = 0;
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      focusRaf = window.requestAnimationFrame(() => {
+        if (!panelRef.current) return;
+        if (panelRef.current.contains(document.activeElement)) return;
+        const focusables = getFocusableElements();
+        if (focusables.length > 0) {
+          focusables[0].focus();
+        } else {
+          panelRef.current.focus();
+        }
+      });
+    }
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         handleClose();
         return;
       }
       if (e.key === 'Tab' && panelRef.current) {
-        const focusables = Array.from(
-          panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
-        ).filter((el) => el.offsetParent !== null);
-        if (focusables.length === 0) return;
+        const focusables = getFocusableElements();
+        if (focusables.length === 0) {
+          e.preventDefault();
+          panelRef.current.focus();
+          return;
+        }
         const first = focusables[0];
         const last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
+        const active = document.activeElement as HTMLElement | null;
+        if (!active || !panelRef.current.contains(active)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+          return;
+        }
+        if (e.shiftKey && active === first) {
           e.preventDefault();
           last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
+        } else if (!e.shiftKey && active === last) {
           e.preventDefault();
           first.focus();
         }
@@ -161,6 +191,9 @@ export const ModalShell: React.FC<ModalShellProps> = ({
     const unsubBack = dismissible && onClose ? subscribeNestedBack(handleClose) : () => {};
 
     return () => {
+      if (focusRaf && typeof window !== 'undefined') {
+        window.cancelAnimationFrame(focusRaf);
+      }
       if (typeof document !== 'undefined') {
         document.body.style.overflow = prevOverflow;
       }
@@ -198,7 +231,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
       <div
         {...dragHandleProps}
         title="Drag header to move (double-click to recenter)"
-        className="relative z-10 flex items-start justify-between gap-3.5 px-5 py-4 border-b border-white/[0.08] shrink-0 md:cursor-grab md:active:cursor-grabbing md:select-none"
+        className="relative z-10 flex items-start justify-between gap-3 px-4 sm:px-5 py-3 sm:py-4 [@media(max-height:500px)]:py-2 border-b border-white/[0.08] shrink-0 md:cursor-grab md:active:cursor-grabbing md:select-none"
       >
         <div className="flex items-start gap-3.5 min-w-0">
           {icon && (
@@ -220,7 +253,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
               {title}
             </h2>
             {subtitle && (
-              <div className="text-xs sm:text-[13px] text-zinc-400 leading-relaxed">
+              <div className="text-xs sm:text-[13px] text-zinc-400 leading-relaxed [@media(max-height:500px)]:hidden">
                 {subtitle}
               </div>
             )}
@@ -263,7 +296,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
 
       {footer && (
         <div
-          className={`relative z-10 px-5 py-4 border-t border-white/[0.08] bg-black/30 flex flex-wrap items-center justify-end gap-2.5 shrink-0 ${
+          className={`relative z-10 px-4 sm:px-5 py-3 sm:py-4 [@media(max-height:500px)]:py-2 border-t border-white/[0.08] bg-black/30 flex flex-wrap items-center justify-end gap-2.5 shrink-0 ${
             isSheet ? 'pb-safe-modal' : ''
           }`}
         >
@@ -274,7 +307,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   );
 
   const animCls = isDragging || hasMoved ? '' : isSheet ? 'bl-sheet-in' : 'bl-modal-in';
-  const panelClasses = `relative w-full ${SIZE_CLASSES[size]} max-h-[88dvh] sm:max-h-[90dvh] bl-modal-elev ${
+  const panelClasses = `relative w-full ${SIZE_CLASSES[size]} max-h-[88dvh] sm:max-h-[90dvh] [@media(max-height:500px)]:max-h-[94dvh] bl-modal-elev ${
     isSheet
       ? `border-t sm:border ${t.border} rounded-t-3xl sm:rounded-2xl ${animCls}`
       : `border ${t.border} rounded-2xl ${animCls}`
@@ -294,6 +327,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
     >
       <div
         ref={assignPanelRef}
+        tabIndex={-1}
         style={dragStyle}
         role="dialog"
         aria-modal="true"

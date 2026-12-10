@@ -372,9 +372,7 @@ export const HeatModal: React.FC<Props> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-zinc-400 bg-zinc-950 border border-zinc-800/80 rounded-lg px-2.5 py-1.5">
               <span>
-                {isAr
-                  ? `${ops.scapegoatSummaryAr} • -${HEAT_OPS_CONFIG.scapegoatLoyaltyHit} ولاء • -${HEAT_OPS_CONFIG.scapegoatRpPenalty} RP`
-                  : `${ops.scapegoatSummaryEn} • -${HEAT_OPS_CONFIG.scapegoatLoyaltyHit} Loyalty • -${HEAT_OPS_CONFIG.scapegoatRpPenalty} RP`}
+                {isAr ? ops.scapegoatSummaryAr : ops.scapegoatSummaryEn}
               </span>
               <span>
                 {isAr ? `انتظار: ${HEAT_OPS_CONFIG.scapegoatCooldownDays}ي` : `CD: ${HEAT_OPS_CONFIG.scapegoatCooldownDays}d`}

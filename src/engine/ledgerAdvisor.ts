@@ -549,7 +549,7 @@ export function analyzeEmpireStrategy(
   const ledger = normalizeLedgerState(state.ledger);
   const stats = ledger.stats;
   const diff = DIFFICULTY_CONFIGS[state.difficulty || 'medium'];
-  const netWorth = Math.max(0, getNetWorth(state, actorId));
+  const netWorth = getNetWorth(state, actorId);
   const totalLiquidBank = getTotalLiquidAndBank(state);
   const bankTotal = getBankTotal(state);
   const domesticBank = Math.max(0, bankTotal - (state.bank?.offshore || 0));

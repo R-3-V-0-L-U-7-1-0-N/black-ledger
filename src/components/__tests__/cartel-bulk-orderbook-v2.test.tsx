@@ -16,7 +16,7 @@ import { getNetWorth } from '../../engine/market';
 import { createInitialState, isBankrupt } from '../../engine/turnProcessor';
 import { GameState } from '../../engine/types';
 import { hydrateSavedState } from '../../utils/saveManager';
-import { LATEST_GAME_UPDATE } from '../../data/updates';
+import { GAME_UPDATES } from '../../data/updates';
 import { MarketTab } from '../MarketTab';
 import { UpdatesModal } from '../UpdatesModal';
 
@@ -233,7 +233,7 @@ describe('Cartel Bulk 2.0 — Unified Sell & Buy Order Book, Open Custom $ Prici
     expect(htmlEn).not.toContain('Fast Undercut (-10%)');
 
     // Verify UpdatesModal displays v2.4.0 changelog in both EN and AR
-    expect(LATEST_GAME_UPDATE.version).toBe('v2.4.0');
+    expect(GAME_UPDATES.some((u) => u.version === 'v2.4.0')).toBe(true);
     const updEn = renderToStaticMarkup(<UpdatesModal open={true} lang="en" onClose={noop} />);
     expect(updEn).toContain('v2.4.0');
     expect(updEn).toContain('Unified Cartel Bulk 2.0');

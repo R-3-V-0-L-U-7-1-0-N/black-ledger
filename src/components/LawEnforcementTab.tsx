@@ -1029,8 +1029,8 @@ export const LawEnforcementTab: React.FC<Props> = React.memo(({
                               ? 'تأكيد الاختراق؟'
                               : 'Confirm Mole?'
                             : isAr
-                            ? `اختراق 15ي (-${prev.compromiseStrengthPct}%)`
-                            : `Mole 15d (-${prev.compromiseStrengthPct}%)`}
+                            ? `اختراق ${WANTED_CONFIG.compromiseDurationDays}ي (-${prev.compromiseStrengthPct}%)`
+                            : `Mole ${WANTED_CONFIG.compromiseDurationDays}d (-${prev.compromiseStrengthPct}%)`}
                         </button>
                       </div>
                     </div>

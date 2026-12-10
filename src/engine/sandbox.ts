@@ -880,6 +880,8 @@ export function applySandboxAction(
             decreeCooldownUntil: state.day,
             electionPending: false,
             electionDeadlineTs: null,
+            lastElectionSummaryAr: `${nameAr} يترأس مجلس العرّاب حاليًا (تنصيب عبر المختبر).`,
+            lastElectionSummaryEn: `${nameEn} currently chairs the Commission (installed via Sandbox Lab).`,
           },
         },
         'success',

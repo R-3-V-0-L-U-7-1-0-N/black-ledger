@@ -350,24 +350,50 @@ export const TutorialOverlay: React.FC<Props> = ({
   if (!step) return null;
 
   // --- PHASE 2: LIVE INTERACTIVE SPOTLIGHT + FLOATING COACHMARK POPOVER ---
-  const isMobile = viewport.w < 768;
-  // BL-01 Fix: Dock the Academy toolbar at bottom-center on desktop (or whenever target sits in TopBar)
-  // so it NEVER overlaps Ledger, Academy, Codex, Saves, or any TopBar control!
-  const dockToolbarAtBottom = !isMobile || Boolean(activeRect && activeRect.top < 110);
+  const isCompactViewport = viewport.w < 768 || (viewport.w < 1024 && viewport.h < 540);
+  const targetIsLowerBand = Boolean(
+    effectiveTarget.startsWith('nav-') ||
+      effectiveTarget === 'pager-advance-day' ||
+      (activeRect && activeRect.top + activeRect.height / 2 > viewport.h * 0.52)
+  );
+  // BL-01 / BL-02 Fix: Dock Academy toolbar at bottom on desktop (or when compact target is in TopBar),
+  // and flip the compact coachmark card to the TOP whenever targeting bottom nav tabs (Assets/Map/etc.)!
+  const dockToolbarAtBottom =
+    !isCompactViewport || Boolean(!targetIsLowerBand && activeRect && activeRect.top < 110);
   const cardWidth = Math.min(390, viewport.w - 24);
   const estimatedCardHeight = 250;
 
-  // Compute smart non-overlapping floating card position on Desktop
+  let cardDockPos: 'top' | 'bottom' | 'floating' = 'floating';
   let cardStyle: React.CSSProperties = {};
-  if (isMobile || !activeRect) {
-    cardStyle = {
-      position: 'fixed',
-      left: '12px',
-      right: '12px',
-      bottom: '12px',
-      maxWidth: '460px',
-      marginInline: 'auto',
-    };
+  if (isCompactViewport || !activeRect) {
+    if (isCompactViewport && targetIsLowerBand) {
+      cardDockPos = 'top';
+      const bottomClearance = activeRect
+        ? Math.max(96, viewport.h - activeRect.top + 12)
+        : 108;
+      cardStyle = {
+        position: 'fixed',
+        left: '12px',
+        right: '12px',
+        top: dockToolbarAtBottom ? '10px' : '46px',
+        maxWidth: '460px',
+        maxHeight: `calc(100dvh - ${bottomClearance + (dockToolbarAtBottom ? 20 : 56)}px)`,
+        overflowY: 'auto',
+        marginInline: 'auto',
+      };
+    } else {
+      cardDockPos = 'bottom';
+      cardStyle = {
+        position: 'fixed',
+        left: '12px',
+        right: '12px',
+        bottom: dockToolbarAtBottom ? '52px' : '12px',
+        maxWidth: '460px',
+        maxHeight: '54dvh',
+        overflowY: 'auto',
+        marginInline: 'auto',
+      };
+    }
   } else {
     const spaceBelow = viewport.h - (activeRect.top + activeRect.height);
     const spaceAbove = activeRect.top;
@@ -470,13 +496,14 @@ export const TutorialOverlay: React.FC<Props> = ({
         />
       )}
 
-      {/* Interactive Coachmark Popover Card (PC Draggable so it never blocks target UI!) */}
+      {/* Interactive Coachmark Popover Card (PC Draggable + Mobile Anti-Overlap Docking!) */}
       <div
         ref={overlayDrag.setTargetRef}
+        data-academy-card-pos={cardDockPos}
         role="dialog"
         aria-label={isAr ? step.titleAr : step.titleEn}
         style={{ ...cardStyle, ...overlayDrag.dragStyle }}
-        className="pointer-events-auto z-[63] bg-zinc-950/98 border border-teal-500/60 rounded-2xl shadow-2xl p-3.5 sm:p-4 space-y-2.5 text-xs backdrop-blur-md"
+        className="pointer-events-auto z-[63] bg-zinc-950/98 border border-teal-500/60 rounded-2xl shadow-2xl p-3.5 sm:p-4 space-y-2.5 text-xs backdrop-blur-md overscroll-contain"
       >
         <div
           {...overlayDrag.dragHandleProps}

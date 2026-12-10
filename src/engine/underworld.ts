@@ -126,7 +126,7 @@ export const UNDERWORLD_LADDER_INFAMY: readonly UnderworldTierSpec[] = [
     threshold: 1300,
     nameAr: 'الأسطورة الدموية',
     nameEn: 'The Infamous',
-    shortAr: 'Infamous',
+    shortAr: 'الأسطورة',
     shortEn: 'Infamous',
     brokerTaxDelta: 0.13,
     threatBonus: 0.38,
