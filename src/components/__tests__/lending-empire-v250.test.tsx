@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { LATEST_GAME_UPDATE } from '../../data/updates';
+import { GAME_UPDATES } from '../../data/updates';
 import {
   BORROWER_TIERS,
   PLAYER_LENDING_CONFIG,
@@ -164,6 +164,6 @@ describe('v2.5.0 — Empire Loan Shark Desk 2.0 (Multi-Source Funding, Custom Re
     expect(html).toContain('data-lending-dest="clean"');
     expect(html).toContain('data-lending-dest="checking"');
     expect(html).toContain('data-lending-dest="offshore"');
-    expect(LATEST_GAME_UPDATE.version).toBe('v2.5.0');
+    expect(GAME_UPDATES.some((u) => u.version === 'v2.5.0')).toBe(true);
   });
 });

@@ -455,7 +455,7 @@ export const MarketTab: React.FC<Props> = React.memo(({
 
           {/* Precursors Quick Buy in Industrial/Port Hubs */}
           {precursorPrice && onBuyPrecursors && (
-            <div className="flex items-center justify-between md:justify-start gap-2 bg-purple-950/35 border border-purple-500/35 px-2.5 py-1.5 rounded-xl shrink-0">
+            <div data-alert-focus="market-precursors" className="flex items-center justify-between md:justify-start gap-2 bg-purple-950/35 border border-purple-500/35 px-2.5 py-1.5 rounded-xl shrink-0">
               <div className="flex items-center gap-1.5 min-w-0">
                 <FlaskConical className="w-3.5 h-3.5 text-purple-300 shrink-0" />
                 <span className="text-purple-200 font-mono truncate">
@@ -627,7 +627,7 @@ export const MarketTab: React.FC<Props> = React.memo(({
 
       {/* === SUB-VIEW 1: STREET MARKET === */}
       {subView === 'street' && (
-        <div data-tour="market-street-panel" className="space-y-3">
+        <div data-tour="market-street-panel" data-alert-focus="market-street-board" className="space-y-3">
           {/* Filters, View Switcher (Classic | Matrix) & Trade Quantity Bar */}
           <div className="flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-2 bg-zinc-950/90 border border-white/[0.08] p-2.5 md:p-3 rounded-2xl">
             <div className="flex items-center gap-1.5 overflow-x-auto bl-pill-rail md:flex-wrap pb-3 md:pb-0">
@@ -1348,7 +1348,7 @@ export const MarketTab: React.FC<Props> = React.memo(({
 
       {/* === SUB-VIEW 2: STASH HOUSE & CARTEL SQUEEZE === */}
       {subView === 'stash' && (
-        <div className="space-y-3 md:space-y-4 text-xs">
+        <div data-alert-focus="market-stash-panel" className="space-y-3 md:space-y-4 text-xs">
           {/* Stash Header & Cartel Pricing Policy */}
           <div className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
             <div>
@@ -2108,11 +2108,16 @@ export const MarketTab: React.FC<Props> = React.memo(({
                             {isAr ? rCity?.nameAr || rcid : rCity?.nameEn || rcid} (Lv.{rHouse.level})
                           </span>
                           {onSetStashHeatBreaker && (
-                            <div className="flex items-center gap-1 font-mono text-[10px]">
+                            <div className="flex flex-wrap items-center gap-1 font-mono text-[10px]">
                               <span className="text-zinc-500">
                                 {isAr ? 'قاطع الحرارة:' : 'Heat Stop:'}
                               </span>
-                              {[undefined, 60, 75].map((hv) => (
+                              {rHouse.maxHeatPause && state.heat >= rHouse.maxHeatPause && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-rose-600/30 border border-rose-500/50 text-rose-200 font-bold">
+                                  {isAr ? 'مُتوقف' : 'PAUSED'}
+                                </span>
+                              )}
+                              {[undefined, 55, 70, 85].map((hv) => (
                                 <button
                                   key={String(hv ?? 'off')}
                                   type="button"
@@ -2561,6 +2566,7 @@ export const MarketTab: React.FC<Props> = React.memo(({
           {(bulkMarket.globalListings || []).length > 0 && (
             <div
               data-global-bulk-board="true"
+              data-alert-focus="market-bulk-board"
               className="bg-zinc-900/75 border border-fuchsia-500/30 rounded-xl p-3.5 space-y-2.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2601,6 +2607,7 @@ export const MarketTab: React.FC<Props> = React.memo(({
                     <div
                       key={gl.id}
                       data-bulk-order-card={gl.id}
+                      data-alert-focus={`bulk-order-${gl.id}`}
                       className={`bg-zinc-950/95 border rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 ${
                         isBuySide ? 'border-sky-500/35' : 'border-fuchsia-500/30'
                       }`}

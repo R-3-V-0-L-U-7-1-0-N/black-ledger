@@ -31,6 +31,22 @@ export type AlertSeverity = 'danger' | 'warn' | 'info';
  */
 export type AlertPriority = 'critical' | 'high' | 'medium' | 'low';
 
+/** Canonical 4-level visual priority ladder: normal (عادي) -> yellow (أصفر) -> orange (برتقالي) -> red (أحمر + Popup) */
+export type AlertVisualTier = 'red' | 'orange' | 'yellow' | 'normal';
+
+export function getAlertVisualTier(al: Pick<OperationalAlert, 'priority' | 'severity' | 'toneHint'>): AlertVisualTier {
+  if (al.priority === 'critical' || al.priority === 'high' || al.toneHint === 'red' || al.severity === 'danger') {
+    return 'red';
+  }
+  if (al.toneHint === 'orange' || al.priority === 'medium') {
+    return 'orange';
+  }
+  if (al.toneHint === 'yellow' || al.severity === 'warn') {
+    return 'yellow';
+  }
+  return 'normal';
+}
+
 /**
  * 3-Channel Intelligence Delivery:
  * - popup: High-impact live popup banner on appearance/escalation (AND pinned to Syndicate Wire + Bell)
@@ -227,8 +243,13 @@ export function computeOperationalAlerts(
     alerts.push({
       id: 'wanted_nofly',
       severity: 'danger',
+      priority: 'high',
+      channel: 'popup',
+      toneHint: 'red',
       category: 'security',
       route: 'law',
+      subView: 'agencies',
+      focusEntityId: 'law-dossier',
       titleAr: 'حظر سفر دولي نشط (No-Fly 3★+)',
       titleEn: 'International No-Fly Watchlist (3★+)',
       detailAr: 'لا يمكنك السفر دوليًا بدون جواز مزوّر أو رشوة جمارك — اخترق الجهات أو اشترِ جوازًا.',
@@ -247,15 +268,17 @@ export function computeOperationalAlerts(
       alerts.push({
         id: `mole_exposure_high_${mole.agency}`,
         severity: 'danger',
+        priority: 'critical',
         category: 'security',
         route: 'law',
-        subView: 'vault',
+        subView: 'agencies',
+        focusEntityId: `mole-${mole.agency}`,
         titleAr: `خطر انكشاف جاسوس ${ag.ar} (${exp}%)!`,
         titleEn: `${ag.en} Mole Exposure Critical (${exp}%)!`,
         detailAr: `الشؤون الداخلية تقترب من ${mole.codenameAr || ag.ar} — غطِّ الأثر أو احرق القناة قبل الارتداد الأمني!`,
         detailEn: `Internal Affairs is closing in on ${mole.codenameEn || ag.en} — Cover Tracks or Cut Loose before backlash!`,
-        actionAr: 'إدارة الجاسوس',
-        actionEn: 'Manage Mole',
+        actionAr: 'انتقل لبطاقة الجاسوس',
+        actionEn: 'Jump to Mole Card',
         channel: 'popup',
         toneHint: 'red',
         notifyToast: true,
@@ -266,15 +289,17 @@ export function computeOperationalAlerts(
       alerts.push({
         id: `mole_expiring_${mole.agency}`,
         severity: 'warn',
+        priority: 'low',
         category: 'security',
         route: 'law',
-        subView: 'vault',
+        subView: 'agencies',
+        focusEntityId: `mole-${mole.agency}`,
         titleAr: `ينتهي غطاء جاسوس ${ag.ar} خلال ${daysLeft} يوم`,
         titleEn: `${ag.en} Compromised Mole expires in ${daysLeft}d`,
         detailAr: `ستفقد حماية -${Math.round(mole.strength * 100)}% ضد ${ag.ar} قريبًا — جهّز ملف ابتزاز جديد.`,
         detailEn: `Your -${Math.round(mole.strength * 100)}% suppression inside ${ag.en} ends soon — prep fresh Kompromat.`,
-        actionAr: 'تجديد الاختراق',
-        actionEn: 'Renew Mole',
+        actionAr: 'عرض الجاسوس',
+        actionEn: 'Inspect Mole',
         channel: 'wire',
         toneHint: 'yellow',
         notifyToast: false,
@@ -304,8 +329,12 @@ export function computeOperationalAlerts(
     alerts.push({
       id: 'suspicion_severe',
       severity: 'danger',
+      priority: 'high',
+      channel: 'popup',
+      toneHint: 'red',
       category: 'finance',
       route: 'bank',
+      focusEntityId: 'bank-front-launder',
       titleAr: `تفتيش فيدرالي وشيك (${Math.round(state.suspicion)}% شك — عتبة ${severeAudit}%)`,
       titleEn: `Severe Tax Audit Risk (${Math.round(state.suspicion)}% / ≥${severeAudit}%)`,
       detailAr: 'احتمال 45% يوميًا لمصادرة جزء من الكاش النظيف والحساب الجاري (+100 WP).',
@@ -318,8 +347,10 @@ export function computeOperationalAlerts(
     alerts.push({
       id: 'suspicion_warn',
       severity: 'warn',
+      priority: 'low',
       category: 'finance',
       route: 'bank',
+      focusEntityId: 'bank-front-launder',
       titleAr: `خطر تفتيش ضريبي (${Math.round(state.suspicion)}% شك — عتبة ${auditMin}%)`,
       titleEn: `Tax Audit Risk (${Math.round(state.suspicion)}% / ≥${auditMin}%)`,
       detailAr: 'احتمال 25% يوميًا لغرامة من الكاش النظيف والجاري — التزم بالسقف الآمن أو سافر لزيورخ.',
@@ -391,8 +422,11 @@ export function computeOperationalAlerts(
         id: 'collector_due_soon',
         severity: 'danger',
         priority: dueIn <= 0 ? 'critical' : 'high',
+        channel: 'popup',
+        toneHint: 'red',
         category: 'finance',
         route: 'bank',
+        focusEntityId: 'bank-emergency-loan',
         titleAr:
           dueIn <= 0
             ? 'محصّلو المرابي يداهمونك اليوم!'
@@ -408,6 +442,95 @@ export function computeOperationalAlerts(
         notifyToast: true,
       });
     }
+  }
+
+  // Empire Loan Shark Desk 2.0: Defaulted Borrower Contracts (RED POPUP!) & Soon-Due Loans (YELLOW)
+  const lendingContracts = state.bank?.lendingContracts || [];
+  for (const lc of lendingContracts) {
+    if (lc.status === 'defaulted') {
+      alerts.push({
+        id: `loan_defaulted_${lc.id}`,
+        severity: 'danger',
+        priority: 'critical',
+        channel: 'popup',
+        toneHint: 'red',
+        category: 'finance',
+        route: 'bank',
+        focusEntityId: 'bank-lending-desk',
+        titleAr: `تعثّر مقترض: ${lc.borrowerNameAr} ($${lc.totalDue.toLocaleString('en-US')})!`,
+        titleEn: `Borrower Defaulted: ${lc.borrowerNameEn} ($${lc.totalDue.toLocaleString('en-US')})!`,
+        detailAr: `تأخّر السداد منذ اليوم ${lc.dueDay} — افتح مكتب الإقراض الآن للتحصيل بالقوة أو التمديد (+20%) أو مصادرة الضمان.`,
+        detailEn: `Past due since Day ${lc.dueDay} — open your Loan Shark Desk now to Enforce, Roll Over (+20%), or Seize Collateral.`,
+        actionAr: 'انتقل لمكتب الإقراض',
+        actionEn: 'Jump to Loan Desk',
+        notifyToast: true,
+      });
+    } else if (lc.status === 'active' && lc.dueDay - state.day <= 1 && lc.dueDay >= state.day) {
+      alerts.push({
+        id: `loan_due_soon_${lc.id}`,
+        severity: 'warn',
+        priority: 'low',
+        channel: 'wire',
+        toneHint: 'yellow',
+        category: 'finance',
+        route: 'bank',
+        focusEntityId: 'bank-lending-desk',
+        titleAr: `استحقاق قرض إقراض غدًا: ${lc.borrowerNameAr}`,
+        titleEn: `Borrower Repayment Due Soon: ${lc.borrowerNameEn}`,
+        detailAr: `مستحق $${lc.totalDue.toLocaleString('en-US')} في اليوم ${lc.dueDay} (خطر تعثّر ${lc.defaultRiskPct}%).`,
+        detailEn: `$${lc.totalDue.toLocaleString('en-US')} due on Day ${lc.dueDay} (${lc.defaultRiskPct}% default risk).`,
+        actionAr: 'عرض دفتر الإقراض',
+        actionEn: 'View Loan Desk',
+        notifyToast: false,
+      });
+    }
+  }
+
+  // Formal Bank Lien (RED POPUP!) & Bank Credit Line Due Soon (ORANGE)
+  const bankLien = state.bank?.bankLienAmount ?? 0;
+  if (bankLien > 0) {
+    alerts.push({
+      id: 'bank_lien_active',
+      severity: 'danger',
+      priority: 'high',
+      channel: 'popup',
+      toneHint: 'red',
+      category: 'finance',
+      route: 'bank',
+      focusEntityId: 'bank-credit-card',
+      titleAr: `حجز بنكي نشط ($${bankLien.toLocaleString('en-US')})!`,
+      titleEn: `Active Bank Lien ($${bankLien.toLocaleString('en-US')})!`,
+      detailAr: 'الحجز يقتطع من حسابك الجاري ويمنع الائتمان الجديد والتحويل للأوفشور حتى تسويته.',
+      detailEn: 'Bank Lien garnishes Checking and blocks new Credit & Offshore wires until cleared.',
+      actionAr: 'سداد الحجز البنكي',
+      actionEn: 'Clear Bank Lien',
+      notifyToast: true,
+    });
+  }
+
+  const dueCreditLoans = (state.bank?.creditLoans || []).filter(
+    (cl) => !cl.defaulted && cl.dueDay >= state.day && cl.dueDay - state.day <= 2
+  );
+  if (dueCreditLoans.length > 0) {
+    const soonestCredit = Math.min(...dueCreditLoans.map((c) => c.dueDay - state.day));
+    const owedTotal = dueCreditLoans.reduce((s, c) => s + Math.round(Math.max(0, c.remainingBalance)), 0);
+    alerts.push({
+      id: 'bank_credit_due_soon',
+      severity: 'warn',
+      priority: 'medium',
+      channel: 'wire',
+      toneHint: 'orange',
+      category: 'finance',
+      route: 'bank',
+      focusEntityId: 'bank-credit-card',
+      titleAr: `استحقاق ائتمان بنكي خلال ${soonestCredit <= 0 ? 'اليوم' : `${soonestCredit}ي`} ($${owedTotal.toLocaleString('en-US')})`,
+      titleEn: `Bank Credit Due ${soonestCredit <= 0 ? 'Today' : `in ${soonestCredit}d`} ($${owedTotal.toLocaleString('en-US')})`,
+      detailAr: 'سدّده من الحساب الجاري لتفادي الحجز البنكي (+28% شك مالي وبلاغ FBI).',
+      detailEn: 'Repay from Checking before maturity to avoid a Bank Lien (+28% Suspicion & FBI report).',
+      actionAr: 'سداد الائتمان',
+      actionEn: 'Repay Credit',
+      notifyToast: false,
+    });
   }
 
   // Maturing Bank CDs & Bonds (within 2 days)
@@ -546,9 +669,11 @@ export function computeOperationalAlerts(
     alerts.push({
       id: 'precursors_low',
       severity: 'warn',
+      priority: 'low',
       category: 'assets',
       route: 'market',
       subView: 'street',
+      focusEntityId: 'market-precursors',
       titleAr: `نقص السلائف الكيميائية (${state.precursors ?? 0}/${totalChemicalPrecursorsNeeded})`,
       titleEn: `Low Chemical Precursors (${state.precursors ?? 0}/${totalChemicalPrecursorsNeeded})`,
       detailAr: 'اشترِ براميل سلائف من الموانئ لتجنّب عقوبة +35% تكلفة و+6 حرارة موقع.',
@@ -649,9 +774,11 @@ export function computeOperationalAlerts(
     alerts.push({
       id: 'election_pending',
       severity: 'info',
+      priority: 'medium',
       category: 'mafia',
       route: 'council',
       subView: 'council',
+      focusEntityId: 'council-header',
       titleAr: 'انتخابات العرّاب مفتوحة الآن',
       titleEn: 'Godfather Election Open Now',
       detailAr: 'أدلِ بصوتك في مجلس المافيا لحسم قيادة النقابة.',
@@ -669,10 +796,14 @@ export function computeOperationalAlerts(
   ) {
     alerts.push({
       id: 'election_tomorrow',
-      severity: 'info',
+      severity: 'warn',
+      priority: 'low',
+      channel: 'wire',
+      toneHint: 'yellow',
       category: 'mafia',
       route: 'council',
       subView: 'council',
+      focusEntityId: 'council-header',
       titleAr: 'انتخابات مجلس العرّاب غدًا!',
       titleEn: 'Godfather Council Election Tomorrow!',
       detailAr: 'آخر فرصة لشراء أصوات الدونات (Lobby) قبل فتح صناديق الاقتراع غدًا.',
@@ -689,9 +820,12 @@ export function computeOperationalAlerts(
         id: 'council_coup_risk',
         severity: 'danger',
         priority: 'critical',
+        channel: 'popup',
+        toneHint: 'red',
         category: 'mafia',
         route: 'council',
         subView: 'council',
+        focusEntityId: 'council-header',
         titleAr: `تحذير انقلاب في المجلس! (شرعية ${leg}%)`,
         titleEn: `Council Coup Warning! (${leg}% Legitimacy)`,
         detailAr: 'انخفاض الشرعية إلى 20% مع عداء 4 دونات يعزلك فورًا بانتخابات طارئة — أصدر مراسيم بنّاءة أو حسّن العلاقات.',
@@ -709,9 +843,12 @@ export function computeOperationalAlerts(
       id: `ultimatum_${ult.id}`,
       severity: 'danger',
       priority: 'critical',
+      channel: 'popup',
+      toneHint: 'red',
       category: 'mafia',
       route: 'council',
       subView: 'families',
+      focusEntityId: 'council-ultimatum',
       titleAr: `إنذار حرب من ${ult.fromNameAr}!`,
       titleEn: `War Ultimatum from ${ult.fromNameEn}!`,
       detailAr: `يطالب بـ $${ult.demandCash.toLocaleString('en-US')} قبل اليوم ${ult.deadlineDay} — ادفع أو تحدّاه في قسم المافيا.`,
@@ -729,9 +866,13 @@ export function computeOperationalAlerts(
     alerts.push({
       id: 'active_blood_feud',
       severity: 'danger',
+      priority: 'high',
+      channel: 'popup',
+      toneHint: 'red',
       category: 'mafia',
       route: 'council',
       subView: 'families',
+      focusEntityId: 'council-families',
       titleAr: `حرب كارتيلات نشطة (${activePlayerWars.length})`,
       titleEn: `Active Blood Feud (${activePlayerWars.length})`,
       detailAr: 'عائلات معادية تستهدف منشآتك — عزّز حامياتك أو فاوض على هدنة في قسم المافيا.',
@@ -746,18 +887,20 @@ export function computeOperationalAlerts(
   if (pet) {
     alerts.push({
       id: `petition_${pet.id}`,
-      severity: 'info',
+      severity: 'warn',
+      priority: 'medium',
       category: 'mafia',
       route: 'council',
       subView: 'rising',
+      focusEntityId: 'council-petition',
       titleAr: `تصويت انضمام للمجلس: ${pet.crewNameAr}`,
       titleEn: `Commission Admission Vote: ${pet.crewNameEn}`,
-      detailAr: `مطلوب أغلبية صارمة (${pet.requiredVotes}/${pet.totalVoters}) — صوّت بالموافقة أو الرفض في قسم المافيا.`,
-      detailEn: `Strict majority (${pet.requiredVotes}/${pet.totalVoters}) required — cast Approve or Reject in the Mafia Hub.`,
-      actionAr: 'التصويت',
-      actionEn: 'Cast Vote',
+      detailAr: `مطلوب أغلبية صارمة (${pet.requiredVotes}/${pet.totalVoters}) — اضغط للانتقال مباشرةً لأزرار الموافقة أو الرفض.`,
+      detailEn: `Strict majority (${pet.requiredVotes}/${pet.totalVoters}) required — click to jump straight to Approve / Reject.`,
+      actionAr: 'انتقل للتصويت الآن',
+      actionEn: 'Jump to Vote',
       channel: 'wire',
-      toneHint: 'steel',
+      toneHint: 'orange',
       notifyToast: false,
     });
   }
@@ -792,7 +935,91 @@ export function computeOperationalAlerts(
     }
   }
 
-  // Expiring player wholesale listings
+  // Cartel Bulk 2.0: Expiring player Sell/Buy Orders (<= 1 day left -> ORANGE!)
+  const expiringBulk = (state.bulkMarket?.globalListings || []).filter(
+    (gl) =>
+      gl.isHuman &&
+      (gl.sellerId === actorId || (actorId === 'player' && gl.sellerId === 'player')) &&
+      gl.qty > 0 &&
+      gl.expiresDay - state.day <= 1
+  );
+  for (const gl of expiringBulk) {
+    const isBuy = gl.side === 'buy';
+    const originNameAr = CITY_MAP[gl.originCityId]?.nameAr || gl.originCityId;
+    const originNameEn = CITY_MAP[gl.originCityId]?.nameEn || gl.originCityId;
+    alerts.push({
+      id: `bulk_order_expiring_${gl.id}`,
+      severity: 'warn',
+      priority: 'medium',
+      category: 'market',
+      route: 'market',
+      subView: 'bulk',
+      focusEntityId: `bulk-order-${gl.id}`,
+      titleAr: isBuy
+        ? `عرض شراء كارتيل ينتهي غدًا (${gl.qty}×)`
+        : `عرض بيع كارتيل ينتهي غدًا (${gl.qty}× — ${originNameAr})`,
+      titleEn: isBuy
+        ? `Cartel Buy Order Expiring Tomorrow (${gl.qty}u)`
+        : `Cartel Sell Order Expiring Tomorrow (${gl.qty}u — ${originNameEn})`,
+      detailAr: isBuy
+        ? 'إذا لم يُنفّذ يُعاد 100% من الضمان المحجوز لرصيدك.'
+        : `إذا لم يُبع تعود البضاعة تلقائيًا لمخزن ${originNameAr} (أو عدّل السعر/ألغِ الآن).`,
+      detailEn: isBuy
+        ? 'Unfilled Buy Orders refund 100% of locked Escrow automatically.'
+        : `Unsold cargo returns to ${originNameEn} Stash automatically (or cancel/reprice now).`,
+      actionAr: 'انتقل للصفقة',
+      actionEn: 'Jump to Order',
+      channel: 'wire',
+      toneHint: 'orange',
+      notifyToast: false,
+    });
+  }
+
+  // Stash Heat Breaker Paused Notice (checks BOTH local city & remote stashes with active drip!)
+  const pausedStashCities = Object.entries(state.stashHouses || {})
+    .filter(
+      ([, sh]) =>
+        sh &&
+        sh.maxHeatPause !== undefined &&
+        sh.maxHeatPause > 0 &&
+        state.heat >= sh.maxHeatPause &&
+        Object.values(sh.items || {}).some((it) => it && it.qty > 0 && it.dripEnabled)
+    )
+    .map(([cid, sh]) => ({
+      cid,
+      cap: sh.maxHeatPause!,
+      nameAr: CITY_MAP[cid]?.nameAr || cid,
+      nameEn: CITY_MAP[cid]?.nameEn || cid,
+    }));
+  if (pausedStashCities.length > 0) {
+    const firstPaused = pausedStashCities[0];
+    alerts.push({
+      id: 'stash_heat_paused',
+      severity: 'warn',
+      priority: 'medium',
+      category: 'market',
+      route: 'market',
+      subView: 'stash',
+      focusEntityId: 'market-stash-panel',
+      titleAr:
+        pausedStashCities.length === 1
+          ? `توقف التقطير الذكي في ${firstPaused.nameAr} (قاطع الحرارة ${firstPaused.cap}%)`
+          : `توقف التقطير الذكي في ${pausedStashCities.length} مخازن (قاطع الحرارة)`,
+      titleEn:
+        pausedStashCities.length === 1
+          ? `Stash Auto-Drip Paused in ${firstPaused.nameEn} (Heat Stop ${firstPaused.cap}%)`
+          : `Stash Auto-Drip Paused in ${pausedStashCities.length} Cities (Heat Stop)`,
+      detailAr: 'مبيعات المخزن مجمّدة لحماية حرارتك — هدّئ الحرارة أو عدّل قاطع الحرارة في تبويب المخزن.',
+      detailEn: 'Stash auto-sales are paused by your Heat Stop ceiling — cool Heat or adjust the breaker.',
+      actionAr: 'فتح المخزن',
+      actionEn: 'Open Stash',
+      channel: 'wire',
+      toneHint: 'orange',
+      notifyToast: false,
+    });
+  }
+
+  // Expiring legacy wholesale listings (if any remain in older saves)
   const expiringLots = (state.wholesaleListings || []).filter(
     (l) =>
       l.isHuman &&
@@ -804,19 +1031,91 @@ export function computeOperationalAlerts(
     alerts.push({
       id: 'wholesale_expiring',
       severity: 'warn',
+      priority: 'low',
       category: 'market',
       route: 'market',
-      subView: 'wholesale',
+      subView: 'bulk',
+      focusEntityId: 'market-bulk-board',
       titleAr: `${expiringLots.length} عرض جملة ينتهي قريبًا`,
       titleEn: `${expiringLots.length} Wholesale Lot(s) Expiring Soon`,
-      detailAr: 'العروض المنتهية تُعاد للمخزن أو تُصفّى بنسبة 65% فقط — راجع عروضك في السوق.',
-      detailEn: 'Expired listings return to Stash or liquidate at 65% — review your Wholesale Board.',
-      actionAr: 'بورصة الجملة',
-      actionEn: 'Open Market',
+      detailAr: 'العروض المنتهية تُعاد للمخزن أو تُصفّى بنسبة 65% فقط — راجع عروضك في البورصة.',
+      detailEn: 'Expired listings return to Stash or liquidate at 65% — review your Exchange Board.',
+      actionAr: 'فتح البورصة',
+      actionEn: 'Open Exchange',
       channel: 'wire',
       toneHint: 'yellow',
       notifyToast: false,
     });
+  }
+
+  // Recent High-Impact Ledger Events (within last 2 days — prevents missing settlements during +7d skips!)
+  const recentLedgerEntries = (state.ledger?.entries || [])
+    .filter((e) => state.day - e.day <= 2 && state.day - e.day >= 0)
+    .slice(0, 30);
+  let recentBridgeCount = 0;
+  for (const e of recentLedgerEntries) {
+    if (recentBridgeCount >= 3) break;
+    if (e.kind === 'bulk_order_returned' || e.kind === 'bulk_cancel_salvage') {
+      recentBridgeCount++;
+      const isSalvage = e.kind === 'bulk_cancel_salvage';
+      alerts.push({
+        id: `recent_${e.id}`,
+        severity: isSalvage ? 'danger' : 'warn',
+        priority: isSalvage ? 'high' : 'medium',
+        channel: isSalvage ? 'popup' : 'wire',
+        toneHint: isSalvage ? 'red' : 'orange',
+        category: 'market',
+        route: 'market',
+        subView: 'stash',
+        focusEntityId: 'market-stash-panel',
+        titleAr: e.titleAr,
+        titleEn: e.titleEn,
+        detailAr: `اليوم ${e.day} • ${e.detailAr}`,
+        detailEn: `Day ${e.day} • ${e.detailEn}`,
+        actionAr: 'مراجعة المخزن',
+        actionEn: 'Inspect Stash',
+        notifyToast: isSalvage,
+      });
+    } else if (e.kind === 'bulk_contract_sell') {
+      recentBridgeCount++;
+      const ambushed = e.severity === 'warn';
+      alerts.push({
+        id: `recent_${e.id}`,
+        severity: ambushed ? 'warn' : 'info',
+        priority: ambushed ? 'medium' : 'low',
+        channel: ambushed ? 'popup' : 'wire',
+        toneHint: ambushed ? 'orange' : 'emerald',
+        category: 'market',
+        route: 'ledger',
+        titleAr: e.titleAr,
+        titleEn: e.titleEn,
+        detailAr: `اليوم ${e.day} • ${e.detailAr}`,
+        detailEn: `Day ${e.day} • ${e.detailEn}`,
+        actionAr: 'عرض في السجل',
+        actionEn: 'View Ledger',
+        notifyToast: ambushed,
+      });
+    } else if (e.kind === 'law_mole_intercept') {
+      recentBridgeCount++;
+      alerts.push({
+        id: `recent_${e.id}`,
+        severity: 'warn',
+        priority: 'medium',
+        channel: 'wire',
+        toneHint: 'yellow',
+        category: 'security',
+        route: 'law',
+        subView: 'agencies',
+        focusEntityId: 'law-moles',
+        titleAr: e.titleAr,
+        titleEn: e.titleEn,
+        detailAr: `اليوم ${e.day} • ${e.detailAr}`,
+        detailEn: `Day ${e.day} • ${e.detailEn}`,
+        actionAr: 'لوحة الجواسيس',
+        actionEn: 'Mole Command',
+        notifyToast: false,
+      });
+    }
   }
 
   // Public News: Active local city world event (both market booms & police/customs crackdowns on the Syndicate Wire!)
@@ -834,6 +1133,8 @@ export function computeOperationalAlerts(
       toneHint: isPositive ? 'emerald' : 'yellow',
       category: 'market',
       route: localEv.kind === 'shadow_amnesty' ? 'bank' : 'market',
+      subView: localEv.kind === 'shadow_amnesty' ? undefined : 'street',
+      focusEntityId: localEv.kind === 'shadow_amnesty' ? 'bank-front-launder' : 'market-street-board',
       titleAr: `${isPositive ? 'خبر عاجل' : 'تحذير محلي'}: ${localEv.titleAr}`,
       titleEn: `${isPositive ? 'Breaking Wire' : 'City Alert'}: ${localEv.titleEn}`,
       detailAr: `${localEv.effectAr} (متبقي ${localEv.expiresDay - state.day} يوم).`,
@@ -873,8 +1174,6 @@ export function computeOperationalAlerts(
         : al.severity === 'warn'
         ? 'medium'
         : 'low');
-    const channel: AlertDeliveryChannel =
-      al.channel ?? (al.notifyToast ? 'popup' : 'wire');
     const toneHint =
       al.toneHint ??
       (priority === 'critical' || priority === 'high'
@@ -884,6 +1183,10 @@ export function computeOperationalAlerts(
         : al.severity === 'warn'
         ? 'yellow'
         : 'steel');
+    const isRedTier = priority === 'critical' || priority === 'high' || toneHint === 'red';
+    const channel: AlertDeliveryChannel = isRedTier
+      ? 'popup'
+      : al.channel ?? (al.notifyToast ? 'popup' : 'wire');
     return {
       ...al,
       priority,

@@ -190,7 +190,7 @@ export const LawEnforcementTab: React.FC<Props> = React.memo(({
   return (
     <div className="space-y-4 text-xs">
       {/* ================= CLASSIFIED FEDERAL DOSSIER HERO ================= */}
-      <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-zinc-950 shadow-[0_12px_40px_rgba(0,0,0,0.55)]">
+      <div data-alert-focus="law-dossier" className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-zinc-950 shadow-[0_12px_40px_rgba(0,0,0,0.55)]">
         <div
           className={`pointer-events-none absolute inset-0 ${
             stars >= 4
@@ -472,6 +472,7 @@ export const LawEnforcementTab: React.FC<Props> = React.memo(({
       {activeMoles.length > 0 && (
         <div
           data-active-moles-roster="true"
+          data-alert-focus="law-moles"
           className="rounded-2xl border border-emerald-500/35 bg-emerald-950/20 p-3.5 space-y-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -503,6 +504,7 @@ export const LawEnforcementTab: React.FC<Props> = React.memo(({
                   <div
                     key={agency.id}
                     data-mole-card={agency.id}
+                    data-alert-focus={`mole-${agency.id}`}
                     className={`rounded-xl border bg-zinc-950/95 px-3 py-3 space-y-2.5 ${
                       expDanger
                         ? 'border-rose-500/60 shadow-[0_0_20px_rgba(244,63,94,0.14)]'

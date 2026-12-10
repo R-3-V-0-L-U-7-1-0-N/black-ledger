@@ -37,7 +37,7 @@ import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { DURATION_CONFIGS } from '../data/upgrades';
 import { getCargoCapacity, getCargoUsed, getNetWorth } from '../engine/market';
 import { isBankrupt } from '../engine/turnProcessor';
-import { AlertCategory, AlertTargetRoute, computeOperationalAlerts, getHeatAlertTier, isHeatApex } from '../engine/alerts';
+import { AlertCategory, AlertTargetRoute, AlertVisualTier, computeOperationalAlerts, getAlertVisualTier, getHeatAlertTier, isHeatApex } from '../engine/alerts';
 import { LATEST_GAME_UPDATE } from '../data/updates';
 import { getReputationEffects } from '../engine/reputation';
 import { getPlayerWantedStars, normalizeWantedState } from '../engine/wanted';
@@ -166,12 +166,16 @@ export const TopBar: React.FC<Props> = React.memo(({
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [alertCatFilter, setAlertCatFilter] = useState<'all' | AlertCategory>('all');
+  const [alertTierFilter, setAlertTierFilter] = useState<'all' | AlertVisualTier>('all');
   const allAlerts = computeOperationalAlerts(state, myActorId);
   const dismissedSet = new Set(dismissedAlertIds);
   const alerts = allAlerts.filter((a) => !dismissedSet.has(a.id));
   const hiddenAlertsCount = Math.max(0, allAlerts.length - alerts.length);
-  const filteredAlerts =
-    alertCatFilter === 'all' ? alerts : alerts.filter((a) => a.category === alertCatFilter);
+  const filteredAlerts = alerts.filter((a) => {
+    if (alertCatFilter !== 'all' && a.category !== alertCatFilter) return false;
+    if (alertTierFilter !== 'all' && getAlertVisualTier(a) !== alertTierFilter) return false;
+    return true;
+  });
   const goalStatus = evaluateVictoryGoalStatus(state, myActorId);
   const criticalAlertsCount = alerts.filter((a) => a.priority === 'critical').length;
   const dangerAlertsCount = alerts.filter((a) => a.severity === 'danger').length;
@@ -1265,7 +1269,7 @@ export const TopBar: React.FC<Props> = React.memo(({
 
         {/* Upgraded Operational Alert & Notification Center Popover */}
         {alertsOpen && (
-          <div data-alerts-popover="open" className="max-w-7xl mx-auto px-3 sm:px-4 pb-2.5">
+          <div data-alerts-popover="open" className="relative z-50 pointer-events-auto max-w-7xl mx-auto px-3 sm:px-4 pb-2.5">
             <div className="bg-zinc-950/98 border border-white/[0.12] rounded-2xl p-3 shadow-2xl space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.08]">
                 <div className="flex items-center gap-2 text-xs font-bold text-zinc-100">
@@ -1321,6 +1325,40 @@ export const TopBar: React.FC<Props> = React.memo(({
                 </div>
               </div>
 
+              {/* 4-Tier Priority Color Filter Strip (Red • Orange • Yellow • Normal) */}
+              <div data-alert-priority-strip="true" className="flex flex-wrap items-center gap-1">
+                {(
+                  [
+                    { id: 'all', ar: 'كل الأولويات', en: 'All Priorities', activeCls: 'bg-zinc-800 border-zinc-500 text-white' },
+                    { id: 'red', ar: 'أحمر (حرج)', en: 'Red (Critical)', activeCls: 'bg-red-500/25 border-red-400/70 text-red-200' },
+                    { id: 'orange', ar: 'برتقالي (مهم)', en: 'Orange (High)', activeCls: 'bg-orange-500/25 border-orange-400/70 text-orange-200' },
+                    { id: 'yellow', ar: 'أصفر (تنبيه)', en: 'Yellow (Warn)', activeCls: 'bg-yellow-500/20 border-yellow-400/70 text-yellow-200' },
+                    { id: 'normal', ar: 'عادي', en: 'Normal', activeCls: 'bg-sky-500/20 border-sky-400/60 text-sky-200' },
+                  ] as const
+                ).map((tier) => {
+                  const cnt =
+                    tier.id === 'all'
+                      ? alerts.length
+                      : alerts.filter((a) => getAlertVisualTier(a) === tier.id).length;
+                  const active = alertTierFilter === tier.id;
+                  return (
+                    <button
+                      key={tier.id}
+                      type="button"
+                      data-alert-tier-filter={tier.id}
+                      onClick={() => setAlertTierFilter(tier.id)}
+                      className={`text-[10px] font-bold px-2 py-1 rounded-lg border transition cursor-pointer ${
+                        active
+                          ? tier.activeCls
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {isAr ? tier.ar : tier.en} ({cnt})
+                    </button>
+                  );
+                })}
+              </div>
+
               {/* Category Filter Strip */}
               <div className="flex flex-wrap gap-1">
                 {(
@@ -1364,57 +1402,54 @@ export const TopBar: React.FC<Props> = React.memo(({
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-64 overflow-y-auto">
                   {filteredAlerts.map((al) => {
-                    const prio = al.priority ?? (al.severity === 'danger' ? 'high' : al.severity === 'warn' ? 'medium' : 'low');
+                    const vTier = getAlertVisualTier(al);
                     const isPopup = al.channel === 'popup';
                     return (
                     <div
                       key={al.id}
-                      className={`rounded-xl border px-3 py-2.5 text-xs flex items-start justify-between gap-2 ${
-                        prio === 'critical'
+                      data-alert-card={al.id}
+                      data-alert-visual-tier={vTier}
+                      className={`rounded-xl border px-3 py-2.5 text-xs flex items-start justify-between gap-2 transition ${
+                        vTier === 'red'
                           ? 'bg-red-950/75 border-red-400/75 text-red-50 ring-1 ring-red-500/35'
-                          : prio === 'high' || al.toneHint === 'red'
-                          ? 'bg-rose-950/50 border-rose-500/50 text-rose-100'
-                          : al.toneHint === 'orange' || prio === 'medium'
-                          ? 'bg-orange-950/50 border-orange-500/50 text-orange-100'
-                          : al.toneHint === 'yellow'
-                          ? 'bg-yellow-950/45 border-yellow-400/45 text-yellow-100'
-                          : 'bg-sky-950/35 border-sky-500/35 text-sky-100'
+                          : vTier === 'orange'
+                          ? 'bg-orange-950/55 border-orange-500/55 text-orange-100'
+                          : vTier === 'yellow'
+                          ? 'bg-yellow-950/45 border-yellow-400/50 text-yellow-100'
+                          : 'bg-sky-950/35 border-sky-500/40 text-sky-100'
                       }`}
                     >
                       <button
                         type="button"
+                        data-alert-jump={al.id}
                         onClick={() => {
                           setAlertsOpen(false);
                           onNavigateAlert?.(al.route, al.subView, al.focusEntityId);
                         }}
-                        className="text-start flex-1 min-w-0 cursor-pointer hover:opacity-95"
+                        className="text-start flex-1 min-w-0 cursor-pointer hover:opacity-95 active:scale-[0.99] transition"
                       >
                         <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
                           <span
                             className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded border leading-none ${
-                              prio === 'critical'
+                              vTier === 'red'
                                 ? 'bg-red-500 text-white border-red-300/60'
-                                : prio === 'high' || al.toneHint === 'red'
-                                ? 'bg-rose-500/25 text-rose-200 border-rose-400/45'
-                                : al.toneHint === 'orange' || prio === 'medium'
-                                ? 'bg-orange-500/25 text-orange-200 border-orange-400/45'
-                                : al.toneHint === 'yellow'
-                                ? 'bg-yellow-500/20 text-yellow-200 border-yellow-400/45'
+                                : vTier === 'orange'
+                                ? 'bg-orange-500/30 text-orange-100 border-orange-400/55'
+                                : vTier === 'yellow'
+                                ? 'bg-yellow-500/25 text-yellow-100 border-yellow-400/55'
                                 : 'bg-sky-500/20 text-sky-200 border-sky-400/40'
                             }`}
                           >
-                            {prio === 'critical'
-                              ? isAr ? 'P0 حرج' : 'P0 CRIT'
-                              : prio === 'high'
-                              ? isAr ? 'P1 أحمر' : 'P1 RED'
-                              : al.toneHint === 'orange'
-                              ? isAr ? 'P2 برتقالي' : 'P2 ORANGE'
-                              : al.toneHint === 'yellow'
-                              ? isAr ? 'قلق أصفر' : 'YELLOW'
-                              : isAr ? 'نشرة' : 'WIRE'}
+                            {vTier === 'red'
+                              ? isAr ? 'أحمر • حرج' : 'RED • CRIT'
+                              : vTier === 'orange'
+                              ? isAr ? 'برتقالي • مهم' : 'ORANGE'
+                              : vTier === 'yellow'
+                              ? isAr ? 'أصفر • تنبيه' : 'YELLOW'
+                              : isAr ? 'عادي' : 'NORMAL'}
                           </span>
-                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-black/30 border border-white/10 opacity-75">
-                            {isPopup ? (isAr ? 'منبثق' : 'POPUP') : isAr ? 'الشريط' : 'WIRE'}
+                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-black/30 border border-white/10 opacity-80">
+                            {isPopup ? (isAr ? 'منبثق' : 'POPUP') : isAr ? 'شريط' : 'WIRE'}
                           </span>
                           <span className="font-bold leading-snug">
                             {isAr ? al.titleAr : al.titleEn}
@@ -1423,17 +1458,18 @@ export const TopBar: React.FC<Props> = React.memo(({
                         <div className="text-[11px] opacity-85 mt-0.5 leading-snug">
                           {isAr ? al.detailAr : al.detailEn}
                         </div>
-                        {(al.actionAr || al.actionEn) && (
-                          <span className="inline-block mt-1 text-[10px] font-bold underline decoration-white/35 underline-offset-2">
-                            {isAr ? al.actionAr : al.actionEn}
-                          </span>
-                        )}
+                        <span className="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-md bg-black/35 border border-white/15 text-[10px] font-bold">
+                          {isAr ? al.actionAr || 'انتقل للحدث' : al.actionEn || 'Jump to Event'} →
+                        </span>
                       </button>
                       {onDismissAlert && (
                         <button
                           type="button"
                           aria-label={isAr ? 'إخفاء التنبيه' : 'Dismiss alert'}
-                          onClick={() => onDismissAlert(al.id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDismissAlert(al.id);
+                          }}
                           className="w-8 h-8 rounded-lg bg-black/25 hover:bg-black/45 opacity-75 hover:opacity-100 flex items-center justify-center shrink-0 cursor-pointer"
                         >
                           <X className="w-3.5 h-3.5" />

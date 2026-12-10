@@ -1789,7 +1789,8 @@ export function settleGlobalBulkBuyOrderForBuyer(
 export function cancelGlobalBulkListing(
   state: GameState,
   listingId: string,
-  actorId: string = 'player'
+  actorId: string = 'player',
+  reason: 'manual' | 'expired' = 'manual'
 ): GameState {
   if (isActionCrisisLocked(state)) return state;
   const bm = normalizeBulkMarketState(state.bulkMarket);
@@ -1858,15 +1859,42 @@ export function cancelGlobalBulkListing(
         },
       },
     };
+    const originCity = CITY_MAP[listing.originCityId];
+    const cityAr = originCity?.nameAr || listing.originCityId;
+    const cityEn = originCity?.nameEn || listing.originCityId;
+    let nextReturned: GameState = {
+      ...state,
+      stashHouses: nextStashHouses,
+      bulkMarket: { ...bm, globalListings: remaining },
+    };
+    nextReturned = recordLedger(nextReturned, {
+      category: 'trade',
+      kind: 'bulk_order_returned',
+      cityId: listing.originCityId,
+      itemId: listing.commodityId,
+      qty: listing.qty,
+      unitPrice: listing.unitPrice,
+      titleAr:
+        reason === 'expired'
+          ? `انتهت صلاحية عرض بيع: عادت ${listing.qty} ${item.nameAr} إلى مخزن ${cityAr}`
+          : `إلغاء عرض بيع: عادت ${listing.qty} ${item.nameAr} إلى مخزن ${cityAr}`,
+      titleEn:
+        reason === 'expired'
+          ? `Bulk Order Expired: ${listing.qty}x ${item.nameEn} returned to ${cityEn} Stash`
+          : `Bulk Order Cancelled: ${listing.qty}x ${item.nameEn} returned to ${cityEn} Stash`,
+      detailAr: `البضاعة محفوظة بالكامل في المخزن السري داخل ${cityAr} (سعر العرض كان $${formatUsd(listing.unitPrice)}/وحدة)`,
+      detailEn: `Cargo safely returned to ${cityEn} Stash House (was listed @ $${formatUsd(listing.unitPrice)}/u)`,
+      severity: reason === 'expired' ? 'warn' : 'neutral',
+    });
     return pushBulkLog(
-      {
-        ...state,
-        stashHouses: nextStashHouses,
-        bulkMarket: { ...bm, globalListings: remaining },
-      },
-      'info',
-      `تم إلغاء عرض البيع وإعادة ${listing.qty} ${item.nameAr} إلى المخزن السري.`,
-      `Cancelled Cartel Sell Order and returned ${listing.qty}x ${item.nameEn} to origin Stash.`
+      nextReturned,
+      reason === 'expired' ? 'warn' : 'info',
+      reason === 'expired'
+        ? `انتهت صلاحية عرض البيع وعادت ${listing.qty} ${item.nameAr} بالكامل إلى المخزن السري في ${cityAr}.`
+        : `تم إلغاء عرض البيع وإعادة ${listing.qty} ${item.nameAr} إلى المخزن السري في ${cityAr}.`,
+      reason === 'expired'
+        ? `Cartel Sell Order expired — returned ${listing.qty}x ${item.nameEn} safely to your ${cityEn} Stash House.`
+        : `Cancelled Cartel Sell Order and returned ${listing.qty}x ${item.nameEn} to your ${cityEn} Stash House.`
     );
   }
 
@@ -1942,8 +1970,23 @@ export function processDailyGlobalBulkTick(
   for (const listing of listings) {
     if (!listing.isHuman || listing.sellerId !== actorId) continue;
 
-    // 1. Check natural AI buyer/supplier match if not laying low
-    if (!pausePlayerSales && cur.day <= listing.expiresDay) {
+    // 0. Freeze order lifetime while Laying Low (Go Dark) so players never lose days on active Cartel Bulk orders
+    if (pausePlayerSales) {
+      const curBm = normalizeBulkMarketState(cur.bulkMarket);
+      cur = {
+        ...cur,
+        bulkMarket: {
+          ...curBm,
+          globalListings: (curBm.globalListings || []).map((l) =>
+            l.id === listing.id ? { ...l, expiresDay: l.expiresDay + 1 } : l
+          ),
+        },
+      };
+      continue;
+    }
+
+    // 1. Check natural AI buyer/supplier match
+    if (cur.day <= listing.expiresDay) {
       const r = nextRand(cur.prngState);
       cur = { ...cur, prngState: r.nextState };
       const side: GlobalBulkOrderSide = listing.side === 'buy' ? 'buy' : 'sell';
@@ -1966,9 +2009,9 @@ export function processDailyGlobalBulkTick(
       }
     }
 
-    // 2. Check expiry -> auto-cancel (returns Sell stock or refunds 100% Buy Escrow!)
+    // 2. Check expiry -> auto-return (returns Sell stock to origin Stash or refunds 100% Buy Escrow!)
     if (cur.day >= listing.expiresDay) {
-      cur = cancelGlobalBulkListing(cur, listing.id, actorId);
+      cur = cancelGlobalBulkListing(cur, listing.id, actorId, 'expired');
     }
   }
   return cur;

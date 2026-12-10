@@ -76,6 +76,7 @@ interface Props {
   onWithdrawOffshore: (amount: number) => void;
   onEmergencyLoan: () => void;
   onStreetHustle: () => void;
+  navIntent?: { seq: number; subView?: string; focusEntityId?: string };
 }
 
 const OFFSHORE_UNLOCK_COST = BANK_CONSTANTS.offshoreUnlockCost;
@@ -370,7 +371,7 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
       {/* Top Row: Front & Cargo Upgrades */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Money Laundering & Legal Front */}
-        <div data-tour="bank-front-card" className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 space-y-3 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
+        <div data-tour="bank-front-card" data-alert-focus="bank-front-launder" className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 space-y-3 shadow-[0_8px_28px_rgba(0,0,0,0.4)]">
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-sm text-emerald-400 flex items-center gap-1.5">
               <Building2 className="w-4 h-4" />
@@ -643,7 +644,7 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
           )}
 
           {/* Emergency Liquidity Section (Governed Loan Shark + Street Hustle) */}
-          <div className="pt-2 border-t border-zinc-800 space-y-2">
+          <div data-alert-focus="bank-emergency-loan" className="pt-2 border-t border-zinc-800 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
               <span className="text-zinc-400 font-semibold flex items-center gap-1">
                 <Zap className="w-3.5 h-3.5 text-rose-400" />
@@ -862,6 +863,7 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
         <div
           data-tour="bank-credit-card"
           data-bank-credit-card="true"
+          data-alert-focus="bank-credit-card"
           className="bg-zinc-950/90 border border-sky-500/25 rounded-2xl p-4 space-y-3 shadow-[0_8px_28px_rgba(0,0,0,0.4)]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1055,6 +1057,7 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
         <div
           data-tour="bank-lending-desk"
           data-lending-desk="true"
+          data-alert-focus="bank-lending-desk"
           className="bg-zinc-950/90 border border-amber-500/25 rounded-2xl p-4 space-y-3 shadow-[0_8px_28px_rgba(0,0,0,0.4)]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">

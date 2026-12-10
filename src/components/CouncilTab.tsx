@@ -632,7 +632,7 @@ export const CouncilTab: React.FC<Props> = React.memo(({
       {/* ================= INTEGRATED FEATURE: GODFATHER COUNCIL ================= */}
       {showCouncil && (
         <>
-          <div className="bg-amber-950/25 border border-amber-500/35 rounded-2xl p-4 space-y-3">
+          <div data-alert-focus="council-header" className="bg-amber-950/25 border border-amber-500/35 rounded-2xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-1">
                 <h3 className="font-black text-sm text-amber-300 flex items-center gap-1.5">
@@ -1054,7 +1054,7 @@ export const CouncilTab: React.FC<Props> = React.memo(({
       {showFamilies && modeCfg.allowKineticWarfare && (warfare.pendingUltimatum || sanctioned) && (
         <div className="space-y-2.5">
           {warfare.pendingUltimatum && (
-            <div className="rounded-2xl border border-rose-500/60 bg-rose-950/35 p-4 space-y-2.5">
+            <div data-alert-focus="council-ultimatum" className="rounded-2xl border border-rose-500/60 bg-rose-950/35 p-4 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="font-black text-rose-200 text-xs flex items-center gap-1.5">
@@ -1104,7 +1104,7 @@ export const CouncilTab: React.FC<Props> = React.memo(({
 
       {/* ================= THE 7 MAFIA FAMILIES ================= */}
       {showFamilies && (
-        <div className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 space-y-3">
+        <div data-alert-focus="council-families" className="bg-zinc-950/90 border border-white/[0.08] rounded-2xl p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-black text-sm text-zinc-100 flex items-center gap-1.5">
               <Users className="w-4 h-4 text-amber-400" />
@@ -1854,7 +1854,10 @@ export const CouncilTab: React.FC<Props> = React.memo(({
           </div>
 
           {pendingPetition && (
-            <div className="rounded-xl border border-amber-500/50 bg-amber-950/30 p-3.5 space-y-2.5">
+            <div
+              data-alert-focus="council-petition"
+              className="rounded-xl border border-amber-500/50 bg-amber-950/30 p-3.5 space-y-2.5"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="font-black text-amber-200 text-xs flex items-center gap-1.5">

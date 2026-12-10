@@ -20,10 +20,44 @@ export interface GameUpdateRelease {
 
 export const GAME_UPDATES: readonly GameUpdateRelease[] = [
   {
-    version: 'v2.5.0',
+    version: 'v2.6.0',
     date: '2026-12-10',
     badgeAr: 'أحدث إصدار',
     badgeEn: 'LATEST',
+    titleAr: 'نظام الإشعارات الحديدي (Notifications 2.0): أولويات 4 ألوان وتوجيه مباشر للحدث',
+    titleEn: 'Ironclad Notifications 2.0: 4-Color Priorities, Precision Div Deep-Links & Bulk Go-Dark Shield',
+    summaryAr:
+      'إعادة بناء مركز الإشعارات بنظام أولويات واضح (عادي • أصفر • برتقالي • أحمر منبثق)، وإصلاح جميع أزرار التوجيه لتنقلك وتُضيء العنصر الدقيق على الشاشة مباشرةً، مع توحيد قاطع حرارة المخازن وتجميد عدّاد عروض الكارتيل أثناء الاختفاء.',
+    summaryEn:
+      'Upgrades alerts into a strict 4-color priority hierarchy (Normal, Yellow, Orange, Red Popup), fixes every notification button with precision scroll-and-glow div targeting, unifies local/remote Stash Heat Stop presets, and pauses Bulk expiry during Go Dark.',
+    highlights: [
+      {
+        kind: 'feature',
+        ar: 'نظام أولويات لوني صارم (عادي / أصفر / برتقالي / أحمر): كل تنبيه أحمر يُطلق رسالة منبثقة (Popup) إجباريًا، مع شريط فلترة سريع للألوان داخل مركز الإشعارات العلوي.',
+        en: 'Strict 4-Color Priority Ladder (Normal / Yellow / Orange / Red): Every Red alert enforces an immediate Popup Toast, paired with one-tap priority filters in the Notification Center.',
+      },
+      {
+        kind: 'feature',
+        ar: 'توجيه دقيق ومضيء إلى موقع الحدث نفسه (Precision Deep-Link): الضغط على أي إشعار ينقلك للتاب والتبويب الفرعي ويمرّر الشاشة تلقائيًا إلى البطاقة المقصودة مع توهّج ذهبي (مربع تصويت العصابة، بطاقة الجاسوس، مكتب الإقراض المتعثّر، أو صفقة الكارتيل).',
+        en: 'Precision Div Scroll & Glow Deep-Links: Clicking any alert switches tab/sub-view, smoothly scrolls straight to the exact target card (Petition vote box, exposed Mole card, defaulted Loan Desk, or Bulk Order), and highlights it.',
+      },
+      {
+        kind: 'fix',
+        ar: 'إصلاح أزرار التوجيه المعطّلة وتغطية الأنظمة الجديدة: تصحيح توجيه الجواسيس إلى Agencies بدل Vault، ربط تبويب البنك بـ navIntent، وإضافة تنبيهات تعثّر الإقراض، الحجز البنكي، انتهاء عروض Cartel Bulk، والأحداث الحاسمة خلال تخطي +7 أيام.',
+        en: 'Fixed Broken Notification Links & New System Coverage: Routed Mole alerts to Agencies instead of Vault, wired Bank navIntent, and added Loan Default, Bank Lien, Cartel Bulk Expiry, and recent +7d Ledger Event alerts.',
+      },
+      {
+        kind: 'fix',
+        ar: 'تجميد صلاحية عروض Cartel Bulk أثناء Go Dark وتوحيد قاطع حرارة المخازن (Off / 55% / 70% / 85%): تتمدد صلاحية عروضك يومًا إضافيًا لكل يوم اختفاء، وتُسجّل عودة البضاعة بالمدينة في الـ Ledger مع توحيد أزرار Heat Stop بين المخزن المحلي والمخازن البعيدة.',
+        en: 'Cartel Bulk Go-Dark Expiry Freeze & Unified Heat Stop (Off / 55% / 70% / 85%): Active Cartel Bulk listings pause expiration while Laying Low, log city names on return, and remote/local Stash Heat Stop controls share identical thresholds.',
+      },
+    ],
+  },
+  {
+    version: 'v2.5.0',
+    date: '2026-12-10',
+    badgeAr: 'تحديث 2.5.0',
+    badgeEn: 'UPDATE 2.5.0',
     titleAr: 'مكتب الإقراض الإمبراطوري (Loan Shark Desk 2.0): تمويل حر، 4 وجهات سداد، وسقف حتى $5B',
     titleEn: 'Empire Loan Shark Desk 2.0: Multi-Account Funding, Custom Repayment Routing & $5B Scale',
     summaryAr:

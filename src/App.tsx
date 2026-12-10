@@ -397,6 +397,55 @@ export default function App() {
     [handleSelectTab, mpRoom]
   );
 
+  // Universal Precision Deep-Link Scroll & Highlight Engine (works across lazy Suspense tabs & subView switches!)
+  useEffect(() => {
+    const focusId = navIntent?.focusEntityId;
+    if (!focusId || typeof document === 'undefined' || typeof window === 'undefined') return;
+    let rafId = 0;
+    let highlightTimer = 0;
+    let highlightedEl: HTMLElement | null = null;
+    let prevShadow = '';
+    let prevTransition = '';
+    const startedAt = Date.now();
+
+    const tryFocus = () => {
+      const target =
+        document.querySelector<HTMLElement>(`[data-alert-focus="${focusId}"]`) ||
+        document.querySelector<HTMLElement>(`[data-entity-id="${focusId}"]`);
+      if (target) {
+        if (typeof target.scrollIntoView === 'function') {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        highlightedEl = target;
+        prevShadow = target.style.boxShadow;
+        prevTransition = target.style.transition;
+        target.style.transition = 'box-shadow 0.25s ease';
+        target.style.boxShadow =
+          '0 0 0 3px rgba(251, 191, 36, 0.92), 0 0 30px rgba(251, 191, 36, 0.42)';
+        highlightTimer = window.setTimeout(() => {
+          if (highlightedEl) {
+            highlightedEl.style.boxShadow = prevShadow;
+            highlightedEl.style.transition = prevTransition;
+          }
+        }, 2800);
+        return;
+      }
+      if (Date.now() - startedAt < 950) {
+        rafId = window.requestAnimationFrame(tryFocus);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tryFocus);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      if (highlightTimer) window.clearTimeout(highlightTimer);
+      if (highlightedEl) {
+        highlightedEl.style.boxShadow = prevShadow;
+        highlightedEl.style.transition = prevTransition;
+      }
+    };
+  }, [navIntent]);
+
   const {
     onAdvanceDay,
     onAdvanceWeek,
@@ -1029,7 +1078,12 @@ export default function App() {
             )}
 
             {tab === 'bank' && (
-              <BankFrontTab state={state} lang={lang} {...bankActions} />
+              <BankFrontTab
+                state={state}
+                lang={lang}
+                navIntent={navIntent?.tab === 'bank' ? navIntent : undefined}
+                {...bankActions}
+              />
             )}
 
             {tab === 'gang' && (
