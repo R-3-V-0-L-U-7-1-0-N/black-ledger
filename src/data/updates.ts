@@ -20,10 +20,44 @@ export interface GameUpdateRelease {
 
 export const GAME_UPDATES: readonly GameUpdateRelease[] = [
   {
-    version: 'v2.4.2',
+    version: 'v2.5.0',
     date: '2026-12-10',
     badgeAr: 'أحدث إصدار',
     badgeEn: 'LATEST',
+    titleAr: 'مكتب الإقراض الإمبراطوري (Loan Shark Desk 2.0): تمويل حر، 4 وجهات سداد، وسقف حتى $5B',
+    titleEn: 'Empire Loan Shark Desk 2.0: Multi-Account Funding, Custom Repayment Routing & $5B Scale',
+    summaryAr:
+      'تحرير مكتب الإقراض بالكامل من قيد الكاش القذر والحدود الصغيرة: أقرض من كامل سيولتك أو الأوفشور، اختر حساب عودة أموالك بنفسك (قذر / نظيف / جاري / أوفشور)، وتوسّع بعقود تصل إلى $5 مليار ولمدة حتى سنة كاملة.',
+    summaryEn:
+      'Removes the Dirty-Cash-only lock and tiny lending caps: fund from Local Liquidity or Offshore, pick your exact repayment destination (Dirty / Clean / Checking / Offshore), and scale loans up to $5B, 365 days, and 250% interest.',
+    highlights: [
+      {
+        kind: 'feature',
+        ar: 'اختيار وجهة استرداد الفلوس لكل عقد (Dirty / Clean / Checking / Offshore): قرّر بنفسك أين تنزل أموالك عند السداد أو التحصيل القسري مع عرض شفاف لرسوم التوجيه والشك المالي وصافي الربح قبل الإرسال.',
+        en: 'Custom Repayment Routing (Dirty / Clean / Checking / Offshore): Choose which account receives each loan’s payout and collections, with live routing fee, suspicion, and Net Return previews.',
+      },
+      {
+        kind: 'feature',
+        ar: 'تمويل من كل السيولة المحلية أو خزنة الأوفشور: لم يعد الإقراض محصورًا على الكاش القذر فقط؛ يسحب التمويل تلقائيًا من (قذر ← نظيف ← جاري) أو مباشرةً من الأوفشور مع أزرار تعبئة سريعة (10% / 25% / 50% / MAX).',
+        en: 'Multi-Source Funding (Local Liquidity & Offshore Vault): Eliminates the Dirty-Cash-only restriction—draw seamlessly across Dirty → Clean → Checking or fund mega-loans directly from Offshore with quick-fill chips.',
+      },
+      {
+        kind: 'feature',
+        ar: 'توسعة النطاق بالكامل للملايين والمليارات + فئة Mega-Cartel: رفع الحدود إلى $5M للتجار و$50M للسماسرة و$500M للعصابات وإضافة فئة «كارتيل إقليمي» حتى $5B (مع ملف FBI T3 عند مصادرة الضمان)، ومدد من 1 إلى 365 يومًا وفوائد حتى 250% وحتى 12 عقدًا نشطًا.',
+        en: 'Empire-Scale Limits & Mega-Cartel Tier: Expanded caps to $5M (Merchant), $50M (Broker), $500M (Crew), and new Mega-Cartel tier up to $5B (T3 FBI Kompromat on Seize), terms 1–365d, rates up to 250%, and up to 12 concurrent contracts.',
+      },
+      {
+        kind: 'fix',
+        ar: 'حماية عقود الإقراض النشطة من الإفلاس الكاذب على Legendary وتحديث حفظ العقود الموسّعة والموسوعة (Codex).',
+        en: 'Protected active lending contracts from false Legendary bankruptcy, expanded save hydration bounds, and updated Codex documentation.',
+      },
+    ],
+  },
+  {
+    version: 'v2.4.2',
+    date: '2026-12-10',
+    badgeAr: 'تحديث 2.4.2',
+    badgeEn: 'UPDATE 2.4.2',
     titleAr: 'توازن صنّاع السوق الأحياء (Living Market Makers) وإصلاح اقتصاد الحروب',
     titleEn: 'Living Market Makers & War Spoils Economy Rebalance',
     summaryAr:

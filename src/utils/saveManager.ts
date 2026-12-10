@@ -305,16 +305,25 @@ function sanitizeBankState(raw: unknown, hydratedDay: number): BankState {
 
   const lendingContracts: PlayerLoanContract[] = [];
   if (Array.isArray(src.lendingContracts)) {
-    for (const lc of src.lendingContracts.slice(0, 8)) {
+    for (const lc of src.lendingContracts.slice(0, 16)) {
       if (!isPlainRecord(lc) || typeof lc.id !== 'string' || !lc.id.trim()) continue;
       const principal = Math.round(safeNum(lc.principal, 0));
       const totalDue = Math.round(safeNum(lc.totalDue, principal));
       if (principal <= 0 || totalDue <= 0) continue;
       const tier =
-        lc.borrowerTier === 'broker' || lc.borrowerTier === 'crew' ? lc.borrowerTier : 'merchant';
-      const startDay = clampInt(lc.startDay, 1, 100_000, hydratedDay);
-      const termDays = clampInt(lc.termDays, 3, 30, 7);
-      const dueDay = clampInt(lc.dueDay, startDay + 1, 100_100, startDay + termDays);
+        lc.borrowerTier === 'cartel' || lc.borrowerTier === 'broker' || lc.borrowerTier === 'crew'
+          ? lc.borrowerTier
+          : 'merchant';
+      const startDay = clampInt(lc.startDay, 1, 200_000, hydratedDay);
+      const termDays = clampInt(lc.termDays, 1, 365, 7);
+      const dueDay = clampInt(lc.dueDay, startDay + 1, 201_000, startDay + termDays);
+      const repaymentDest =
+        lc.repaymentDest === 'clean' ||
+        lc.repaymentDest === 'checking' ||
+        lc.repaymentDest === 'offshore'
+          ? lc.repaymentDest
+          : 'dirty';
+      const fundingSource = lc.fundingSource === 'offshore' ? 'offshore' : 'local';
       lendingContracts.push({
         id: lc.id.slice(0, 64),
         borrowerTier: tier,
@@ -327,14 +336,16 @@ function sanitizeBankState(raw: unknown, hydratedDay: number): BankState {
             ? lc.borrowerNameEn.slice(0, 80)
             : 'Local Borrower',
         principal,
-        interestRate: clamp(safeNum(lc.interestRate, 0.2), 0.05, 1.0),
+        interestRate: clamp(safeNum(lc.interestRate, 0.2), 0.01, 2.5),
         totalDue,
         termDays,
         startDay,
         dueDay,
         defaultRiskPct: clamp(Math.round(safeNum(lc.defaultRiskPct, 20)), 5, 95),
         status: lc.status === 'defaulted' ? 'defaulted' : 'active',
-        extensionsUsed: clampInt(lc.extensionsUsed, 0, 2, 0),
+        extensionsUsed: clampInt(lc.extensionsUsed, 0, 3, 0),
+        repaymentDest,
+        fundingSource,
       });
     }
   }

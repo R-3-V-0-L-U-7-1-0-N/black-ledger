@@ -23,6 +23,8 @@ import {
   FrontOperatingMode,
   GameState,
   Lang,
+  LendingAccountId,
+  LendingFundingSource,
 } from '../engine/types';
 import {
   BANK_CREDIT_CONFIG,
@@ -65,7 +67,8 @@ interface Props {
     tier: BorrowerTierId,
     amount: number,
     termDays: number,
-    interestPct: number
+    interestPct: number,
+    opts?: { repaymentDest?: LendingAccountId; fundingSource?: LendingFundingSource }
   ) => void;
   onResolveDefaultedLoan?: (id: string, action: DefaultLoanAction) => void;
   onUnlockOffshore: () => void;
@@ -108,6 +111,8 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
   const [lendAmtInput, setLendAmtInput] = useState<string>('5000');
   const [lendTermInput, setLendTermInput] = useState<string>('7');
   const [lendRateInput, setLendRateInput] = useState<string>('18');
+  const [lendFundingSource, setLendFundingSource] = useState<LendingFundingSource>('local');
+  const [lendRepaymentDest, setLendRepaymentDest] = useState<LendingAccountId>('dirty');
 
   // Clean Transfer Modal Trigger (Zero cluttered inline buttons!)
   const [transferModalFrom, setTransferModalFrom] = useState<BankAccountId | null>(null);
@@ -157,7 +162,10 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
   const lendAmt = Math.max(0, Math.floor(Number(lendAmtInput) || 0));
   const lendTerm = Math.max(0, Math.floor(Number(lendTermInput) || 0));
   const lendRate = Math.max(0, Math.round(Number(lendRateInput) || 0));
-  const lendPrev = getPlayerLendingPreview(state, lendTier, lendAmt, lendTerm, lendRate);
+  const lendPrev = getPlayerLendingPreview(state, lendTier, lendAmt, lendTerm, lendRate, {
+    repaymentDest: lendRepaymentDest,
+    fundingSource: lendFundingSource,
+  });
   const activeLendingContracts = state.bank.lendingContracts || [];
 
   const offshoreWirePct = Math.round(getEffectiveCityOffshoreFeeRate(state) * 100);
@@ -1053,12 +1061,12 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
             <div>
               <h3 className="font-bold text-sm text-amber-300 flex items-center gap-1.5">
                 <Wallet className="w-4 h-4" />
-                {isAr ? 'مكتبك للإقراض (أنت المرابي)' : 'Your Loan Shark Desk (Underworld Lending)'}
+                {isAr ? 'مكتبك للإقراض الإمبراطوري (أنت المرابي)' : 'Empire Loan Shark Desk (Underworld Lending)'}
               </h3>
               <p className="text-[11px] text-zinc-400 mt-0.5">
                 {isAr
-                  ? 'أقرض كاشك القذر بفائدة ومدة مخصّصة — وعند التعثر أرسل مقاتليك أو صادر الضمانات.'
-                  : 'Lend Dirty Cash with custom amount, term & rate — enforce defaults or seize collateral.'}
+                  ? 'أقرض من كامل سيولتك أو الأوفشور حتى $5B (1–365 يومًا • حتى 250%) وحدّد وجهة استرداد أموالك بنفسك.'
+                  : 'Lend from local liquidity or Offshore up to $5B (1–365d • up to 250%) and choose exact repayment account.'}
               </p>
             </div>
             <span className="font-mono text-[10px] px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-amber-300">
@@ -1066,36 +1074,127 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
             </span>
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5">
-            {(['merchant', 'broker', 'crew'] as BorrowerTierId[]).map((tid) => {
+          {/* 4 Empire-Scale Borrower Tiers ($1K .. $5B) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            {(['merchant', 'broker', 'crew', 'cartel'] as BorrowerTierId[]).map((tid) => {
               const tSpec = BORROWER_TIERS[tid];
               const active = lendTier === tid;
+              const fmtCap = (v: number) =>
+                v >= 1_000_000_000
+                  ? `$${(v / 1_000_000_000).toFixed(0)}B`
+                  : v >= 1_000_000
+                  ? `$${(v / 1_000_000).toFixed(0)}M`
+                  : `$${(v / 1_000).toFixed(0)}K`;
               return (
                 <button
                   key={tid}
                   type="button"
+                  data-lending-tier={tid}
                   onClick={() => {
                     setLendTier(tid);
                     if (lendAmt < tSpec.minAmount) setLendAmtInput(String(tSpec.minAmount));
                   }}
                   className={`min-h-[44px] p-2 rounded-xl border text-start cursor-pointer transition ${
                     active
-                      ? 'bg-amber-500/20 border-amber-400/60 text-amber-100'
+                      ? tid === 'cartel'
+                        ? 'bg-fuchsia-500/20 border-fuchsia-400/60 text-fuchsia-100'
+                        : 'bg-amber-500/20 border-amber-400/60 text-amber-100'
                       : 'bg-zinc-900/70 border-zinc-800 text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   <div className="font-bold text-[11px] truncate">
                     {isAr ? tSpec.nameAr : tSpec.nameEn}
                   </div>
-                  <div className="font-mono text-[9px] opacity-80">
-                    ${(tSpec.minAmount / 1000).toFixed(0)}K–${(tSpec.maxAmount / 1000).toFixed(0)}K
+                  <div className="font-mono text-[9px] opacity-85">
+                    {fmtCap(tSpec.minAmount)}–{fmtCap(tSpec.maxAmount)}
                   </div>
                 </button>
               );
             })}
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          {/* Funding Source & Repayment Destination Selectors */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="bg-zinc-900/60 border border-zinc-800 rounded-xl p-2 space-y-1.5">
+              <div className="text-[10px] font-bold text-zinc-400">
+                {isAr ? 'مصدر التمويل:' : 'Fund Principal From:'}
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                <button
+                  type="button"
+                  data-lending-source="local"
+                  onClick={() => setLendFundingSource('local')}
+                  className={`min-h-[34px] px-2 py-1 rounded-lg border text-[10px] font-bold cursor-pointer transition ${
+                    lendFundingSource === 'local'
+                      ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                      : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <div>{isAr ? 'كل السيولة المحلية' : 'Local Liquidity'}</div>
+                  <div className="font-mono text-[9px] opacity-80">
+                    ${totalAllFunds.toLocaleString('en-US')}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  data-lending-source="offshore"
+                  disabled={!state.bank.offshoreUnlocked}
+                  onClick={() => setLendFundingSource('offshore')}
+                  className={`min-h-[34px] px-2 py-1 rounded-lg border text-[10px] font-bold cursor-pointer transition disabled:opacity-35 ${
+                    lendFundingSource === 'offshore'
+                      ? 'bg-teal-500/20 border-teal-400/60 text-teal-200'
+                      : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <div>{isAr ? 'خزنة الأوفشور' : 'Offshore Vault'}</div>
+                  <div className="font-mono text-[9px] opacity-80">
+                    {state.bank.offshoreUnlocked
+                      ? `$${state.bank.offshore.toLocaleString('en-US')}`
+                      : isAr
+                      ? 'مغلق'
+                      : 'Locked'}
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-zinc-900/60 border border-zinc-800 rounded-xl p-2 space-y-1.5">
+              <div className="text-[10px] font-bold text-zinc-400">
+                {isAr ? 'وجهة استرداد الفلوس عند السداد:' : 'Repayment Destination:'}
+              </div>
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    { id: 'dirty', ar: 'قذر', en: 'Dirty', cls: 'bg-rose-500/20 border-rose-400/60 text-rose-200' },
+                    { id: 'clean', ar: 'نظيف', en: 'Clean', cls: 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200' },
+                    { id: 'checking', ar: 'جاري', en: 'Bank', cls: 'bg-sky-500/20 border-sky-400/60 text-sky-200' },
+                    { id: 'offshore', ar: 'أوفشور', en: 'Offshore', cls: 'bg-teal-500/20 border-teal-400/60 text-teal-200' },
+                  ] as const
+                ).map((d) => {
+                  const locked = d.id === 'offshore' && !state.bank.offshoreUnlocked;
+                  const active = lendRepaymentDest === d.id;
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      data-lending-dest={d.id}
+                      disabled={locked}
+                      onClick={() => setLendRepaymentDest(d.id)}
+                      className={`min-h-[34px] px-1.5 py-1 rounded-lg border text-[10px] font-bold cursor-pointer transition disabled:opacity-35 ${
+                        active
+                          ? d.cls
+                          : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {isAr ? d.ar : d.en}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div>
               <label className="block text-[10px] text-zinc-400 mb-1">
                 {isAr ? 'المبلغ ($)' : 'Principal ($)'}
@@ -1110,6 +1209,26 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
                 onChange={(e) => setLendAmtInput(e.target.value)}
                 className="w-full min-h-[42px] md:min-h-[36px] bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono text-base md:text-xs text-zinc-100"
               />
+              <div className="flex items-center gap-1 mt-1 font-mono text-[9px]">
+                {[0.1, 0.25, 0.5, 1.0].map((frac) => {
+                  const maxAllowed = Math.min(lendPrev.tier.maxAmount, lendPrev.availableFunds);
+                  const val = Math.max(
+                    lendPrev.tier.minAmount,
+                    Math.min(lendPrev.tier.maxAmount, Math.floor(maxAllowed * frac))
+                  );
+                  return (
+                    <button
+                      key={frac}
+                      type="button"
+                      disabled={lendPrev.availableFunds < lendPrev.tier.minAmount}
+                      onClick={() => setLendAmtInput(String(val))}
+                      className="flex-1 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 disabled:opacity-35 border border-zinc-700 text-amber-300 cursor-pointer"
+                    >
+                      {frac === 1 ? 'MAX' : `${Math.round(frac * 100)}%`}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div>
@@ -1128,13 +1247,25 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
                 onChange={(e) => setLendTermInput(e.target.value)}
                 className="w-full min-h-[42px] md:min-h-[36px] bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono text-base md:text-xs text-zinc-100"
               />
+              <div className="flex items-center gap-1 mt-1 font-mono text-[9px]">
+                {[7, 30, 90, 180].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setLendTermInput(String(d))}
+                    className="flex-1 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 cursor-pointer"
+                  >
+                    {d}{isAr ? 'ي' : 'd'}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div>
               <label className="block text-[10px] text-zinc-400 mb-1">
                 {isAr
-                  ? `الفائدة (أقصى ${lendPrev.maxAcceptablePct}%)`
-                  : `Rate (Max ${lendPrev.maxAcceptablePct}%)`}
+                  ? `الفائدة (${PLAYER_LENDING_CONFIG.minInterestPct}%–${lendPrev.maxAcceptablePct}%)`
+                  : `Rate (${PLAYER_LENDING_CONFIG.minInterestPct}%–${lendPrev.maxAcceptablePct}%)`}
               </label>
               <input
                 type="number"
@@ -1146,17 +1277,44 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
                 onChange={(e) => setLendRateInput(e.target.value)}
                 className="w-full min-h-[42px] md:min-h-[36px] bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono text-base md:text-xs text-zinc-100"
               />
+              <div className="flex items-center gap-1 mt-1 font-mono text-[9px]">
+                {[0.4, 0.7, 1.0].map((f) => {
+                  const rVal = Math.max(
+                    PLAYER_LENDING_CONFIG.minInterestPct,
+                    Math.round(lendPrev.maxAcceptablePct * f)
+                  );
+                  return (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setLendRateInput(String(rVal))}
+                      className="flex-1 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-emerald-300 cursor-pointer"
+                    >
+                      {rVal}%
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          <div className="bg-zinc-900/75 border border-zinc-800 rounded-xl p-2.5 grid grid-cols-3 gap-2 font-mono text-[10px]">
+          <div className="bg-zinc-900/75 border border-zinc-800 rounded-xl p-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[10px]">
             <div>
-              <span className="text-zinc-500 block font-sans">{isAr ? 'المستحق' : 'Total Due'}</span>
-              <strong className="text-emerald-400">${lendPrev.totalDue.toLocaleString('en-US')}</strong>
+              <span className="text-zinc-500 block font-sans">{isAr ? 'الصافي الواصل' : 'Net Return'}</span>
+              <strong className="text-emerald-400">${lendPrev.netReturn.toLocaleString('en-US')}</strong>
             </div>
             <div>
-              <span className="text-zinc-500 block font-sans">{isAr ? 'صافي الربح' : 'Profit'}</span>
-              <strong className="text-amber-300">+${lendPrev.expectedProfit.toLocaleString('en-US')}</strong>
+              <span className="text-zinc-500 block font-sans">{isAr ? 'صافي الربح' : 'Net Profit'}</span>
+              <strong className={lendPrev.expectedProfit >= 0 ? 'text-amber-300' : 'text-rose-400'}>
+                {lendPrev.expectedProfit >= 0 ? '+' : '-'}$
+                {Math.abs(lendPrev.expectedProfit).toLocaleString('en-US')}
+              </strong>
+            </div>
+            <div>
+              <span className="text-zinc-500 block font-sans">{isAr ? 'رسوم التوجيه' : 'Routing Fee'}</span>
+              <strong className="text-sky-300">
+                {lendPrev.routingFeePct}%{lendPrev.suspicionDelta > 0 ? ` (+${lendPrev.suspicionDelta}% Susp)` : ''}
+              </strong>
             </div>
             <div>
               <span className="text-zinc-500 block font-sans">{isAr ? 'خطر التعثّر' : 'Default Risk'}</span>
@@ -1177,13 +1335,18 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
           <button
             type="button"
             disabled={!lendPrev.canIssue || !onIssuePlayerLoan}
-            onClick={() => onIssuePlayerLoan?.(lendTier, lendAmt, lendTerm, lendRate)}
+            onClick={() =>
+              onIssuePlayerLoan?.(lendTier, lendAmt, lendTerm, lendRate, {
+                repaymentDest: lendRepaymentDest,
+                fundingSource: lendFundingSource,
+              })
+            }
             className="w-full min-h-[42px] md:min-h-[38px] rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-35 text-zinc-950 font-black px-3 py-2 cursor-pointer transition"
           >
             {lendPrev.canIssue
               ? isAr
-                ? `إصدار قرض ($${lendAmt.toLocaleString('en-US')} ← $${lendPrev.totalDue.toLocaleString('en-US')})`
-                : `Issue Loan ($${lendAmt.toLocaleString('en-US')} → $${lendPrev.totalDue.toLocaleString('en-US')})`
+                ? `إصدار قرض ($${lendAmt.toLocaleString('en-US')} ← صافي $${lendPrev.netReturn.toLocaleString('en-US')})`
+                : `Issue Loan ($${lendAmt.toLocaleString('en-US')} → Net $${lendPrev.netReturn.toLocaleString('en-US')})`
               : isAr
               ? lendPrev.lockReasonAr
               : lendPrev.lockReasonEn}
@@ -1208,10 +1371,20 @@ export const BankFrontTab: React.FC<Props> = React.memo(({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="font-bold text-zinc-100 truncate">
-                        {isAr ? c.borrowerNameAr : c.borrowerNameEn}
+                      <span className="font-bold text-zinc-100 truncate flex items-center gap-1.5">
+                        <span className="truncate">{isAr ? c.borrowerNameAr : c.borrowerNameEn}</span>
+                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-zinc-300 shrink-0">
+                          →{' '}
+                          {c.repaymentDest === 'clean'
+                            ? isAr ? 'نظيف' : 'Clean'
+                            : c.repaymentDest === 'checking'
+                            ? isAr ? 'جاري' : 'Bank'
+                            : c.repaymentDest === 'offshore'
+                            ? isAr ? 'أوفشور' : 'Offshore'
+                            : isAr ? 'قذر' : 'Dirty'}
+                        </span>
                         {isDef && (
-                          <span className="ms-1.5 text-[9px] font-mono bg-rose-600 text-white px-1.5 py-0.5 rounded">
+                          <span className="text-[9px] font-mono bg-rose-600 text-white px-1.5 py-0.5 rounded shrink-0">
                             {isAr ? 'متعثّر!' : 'DEFAULTED'}
                           </span>
                         )}

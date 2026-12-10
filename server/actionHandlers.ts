@@ -1111,12 +1111,25 @@ function handleAssetsFinanceGangAction(ctx: ActionContext, type: string, p: Unkn
       return true;
     }
     case 'bank_issue_loan': {
-      const tier = p.tier === 'merchant' || p.tier === 'broker' || p.tier === 'crew' ? p.tier : null;
-      const amt = posInt(p.amount);
-      const term = boundedInt(p.termDays, 3, 30);
-      const ratePct = boundedInt(p.interestPct, 10, 60);
+      const tier =
+        p.tier === 'merchant' || p.tier === 'broker' || p.tier === 'crew' || p.tier === 'cartel'
+          ? p.tier
+          : null;
+      const amt = posInt(p.amount, 5_000_000_000);
+      const term = boundedInt(p.termDays, 1, 365);
+      const ratePct = boundedInt(p.interestPct, 1, 250);
+      const repaymentDest =
+        p.repaymentDest === 'clean' ||
+        p.repaymentDest === 'checking' ||
+        p.repaymentDest === 'offshore'
+          ? p.repaymentDest
+          : 'dirty';
+      const fundingSource = p.fundingSource === 'offshore' ? 'offshore' : 'local';
       if (tier && amt && term && ratePct) {
-        slot.state = issuePlayerLoan(slot.state, tier, amt, term, ratePct);
+        slot.state = issuePlayerLoan(slot.state, tier, amt, term, ratePct, {
+          repaymentDest,
+          fundingSource,
+        });
       }
       return true;
     }

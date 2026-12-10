@@ -161,8 +161,10 @@ export interface BankCreditLoan {
   defaulted: boolean;
 }
 
-export type BorrowerTierId = 'merchant' | 'broker' | 'crew';
+export type BorrowerTierId = 'merchant' | 'broker' | 'crew' | 'cartel';
 export type DefaultLoanAction = 'enforce' | 'extend' | 'seize';
+export type LendingAccountId = 'dirty' | 'clean' | 'checking' | 'offshore';
+export type LendingFundingSource = 'local' | 'offshore';
 
 export interface PlayerLoanContract {
   id: string;
@@ -178,6 +180,10 @@ export interface PlayerLoanContract {
   defaultRiskPct: number;
   status: 'active' | 'defaulted';
   extensionsUsed: number;
+  /** Loan Shark Desk 2.0: Player-chosen destination account for loan repayments */
+  repaymentDest?: LendingAccountId;
+  /** Loan Shark Desk 2.0: Funding pool used to issue principal ('local' = Dirty->Clean->Checking, or 'offshore') */
+  fundingSource?: LendingFundingSource;
 }
 
 export interface BankState {

@@ -522,19 +522,19 @@ export const CODEX_PAGES: CodexPage[] = [
         headingAr: '1. أوضاع الواجهة الشرعية، الائتمان البنكي، ومكتب الإقراض',
         headingEn: '1. Legal Front 2.0, Custom Credit Lines & Your Loan Shark Desk',
         bodyAr:
-          'أُلغيت الشهادات والسندات البنكية التقليدية واستُبدلت بثلاث أدوات مالية إجرامية مخصّصة: أوضاع تشغيل الواجهة الشرعية، خط الائتمان البنكي المخصّص للحساب الجاري، ومكتبك الخاص لإقراض الكاش القذر.',
+          'أُلغيت الشهادات والسندات البنكية التقليدية واستُبدلت بثلاث أدوات مالية إجرامية مخصّصة: أوضاع تشغيل الواجهة الشرعية، خط الائتمان البنكي المخصّص للحساب الجاري، ومكتب الإقراض الإمبراطوري الحر (Loan Shark Desk 2.0).',
         bodyEn:
-          'Passive bank CDs and Bonds have been replaced by three active underworld finance systems: Legal Front operating modes, Custom Bank Credit Lines into Checking, and your own Dirty-Cash Loan Shark Desk.',
+          'Passive bank CDs and Bonds have been replaced by three active underworld finance systems: Legal Front operating modes, Custom Bank Credit Lines into Checking, and your Empire-Scale Loan Shark Desk 2.0.',
         bulletsAr: [
           'أوضاع الواجهة الشرعية (Legal Front 2.0): اختر بين «تغطية شرعية» (-25% سقف غسيل، تبريد شك مالي 1.75×)، أو «دفاتر متوازنة» (قياسي)، أو «تضخيم عدواني» (+35% سقف غسيل، +60% دخل نظيف يومي، لكن +2.5% شك مالي يوميًا).',
           'خط الائتمان البنكي المخصّص (Custom Bank Credit Line): متاح من Front Lv.2+ (Lv.3+ في الأسطوري) عندما يقل الشك المالي عن 45%. حدّد أي مبلغ من $2,000 حتى سقفك الائتماني وأي مدة من 5 إلى 60 يومًا. يُودع في الجاري بفائدة منخفضة، ويمكن سداده جزئيًا أو كليًا مبكرًا. التعثّر يفرض حجزًا بنكيًا (Bank Lien) و+28% شك مالي وبلاغ FBI، ولا يمكن تهريب أموال القرض للأوفشور.',
-          'مكتبك للإقراض السري (Your Loan Shark Desk): أقرض كاشك القذر لـ 3 فئات (تاجر محلي / سمسار ملهى / عصابة صاعدة) مع تخصيص حر للمبلغ والمدة (3–30 يومًا) والفائدة (10%–60% بسقف متناسب مع المدة). عند التعثّر اختر بين: تحصيل بالقوة بالمقاتلين الأحرار، تمديد +20% لـ 7 أيام، أو مصادرة ضمان (45% كاش + ملف Kompromat للفئات الكبرى).',
+          'مكتبك للإقراض الإمبراطوري (Loan Shark Desk 2.0): أقرض من كامل سيولتك المحلية (قذر ← نظيف ← جاري) أو مباشرةً من خزنة الأوفشور عبر 4 فئات (تاجر محلي حتى $5M / سمسار حتى $50M / عصابة صاعدة حتى $500M / كارتيل إقليمي حتى $5B)، بمدد من 1 إلى 365 يومًا وفوائد حتى 250% (حتى 12 عقدًا نشطًا)! أنت من يختار وجهة استرداد الفلوس لكل عقد (قذر 0% رسوم / نظيف / جاري / أوفشور). عند التعثّر اختر بين: تحصيل بالقوة، تمديد +20%، أو مصادرة ضمان (45% + ملف Kompromat حتى T3 FBI).',
           'التحويلات المصرفية والأوفشور (Wire Pipeline): تمر الأموال عبر (كاش نضيف ↔ الحساب الجاري ↔ الأوفشور). فتح الأوفشور بـ $50,000، والتحويل إليه من الجاري فقط برسوم هيكلة 8% ← 6% ← 4% وفائدة شهرية 0.2%.',
         ],
         bulletsEn: [
           'Legal Front 2.0 Operating Modes: Switch anytime between Legit Cover (-25% cap, 1.75× Suspicion cooling), Balanced Books (standard), or Aggressive Skim (+35% safe launder cap, +60% clean passive income, +2.5%/d Audit Suspicion).',
           'Custom Bank Credit Line: Unlocks at Front Lv.2+ (Lv.3+ on Legendary) while Audit Suspicion < 45% (25% on Legendary). Customize amount ($2,000 to Credit Limit) and term (5–60 days, bounded by run length). Credits clean Checking funds at low daily rates; partial/full early repayment saves interest. Default triggers a Checking Bank Lien, +28% Suspicion, and FBI Wanted Points; borrowed credit cannot be wired Offshore.',
-          'Your Loan Shark Desk: Lend Dirty Cash across 3 borrower tiers (Local Merchant / Nightlife Broker / Syndicate Crew) with custom Principal, Term (3–30d), and Interest Rate (10%–60%, term-scaled ceiling). On borrower default, choose Enforce (send free fighters), Roll Over (+20% for 7d), or Seize Collateral (45% cash + Kompromat file on Broker/Crew tiers).',
+          'Empire Loan Shark Desk 2.0: Fund loans from full local liquidity (Dirty → Clean → Checking) or directly from Offshore across 4 tiers (Merchant up to $5M / Broker up to $50M / Crew up to $500M / Mega-Cartel up to $5B), custom terms (1–365d), rates up to 250%, and up to 12 active contracts! Choose exact Repayment Destination per loan (Dirty 0% fee / Clean / Checking / Offshore). On default, Enforce, Roll Over (+20%), or Seize Collateral (45% + up to T3 FBI Kompromat).',
           'Wire Pipeline & Offshore: Clean Cash ↔ Checking ↔ Offshore. Checking transfers are 0% fee (cash deposits ≥ $25,000 trigger +4% CTR Suspicion). Offshore unlocks for $50,000 with 8% → 6% → 4% wire fees and 0.2% monthly interest.',
         ],
         callout: {

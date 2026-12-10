@@ -97,6 +97,8 @@ import {
   BlackmailMode,
   BorrowerTierId,
   DefaultLoanAction,
+  LendingAccountId,
+  LendingFundingSource,
   FrontOperatingMode,
   CartelPricingPolicy,
   CombatRankId,
@@ -567,11 +569,24 @@ export function useGameActions({
         tier: BorrowerTierId,
         amount: number,
         termDays: number,
-        interestPct: number
+        interestPct: number,
+        opts?: { repaymentDest?: LendingAccountId; fundingSource?: LendingFundingSource }
       ) => {
         SFX.cash();
-        if (isOnline) emitMp('bank_issue_loan', { tier, amount, termDays, interestPct });
-        else applyLocalWithBankruptcy((s) => issuePlayerLoan(s, tier, amount, termDays, interestPct));
+        if (isOnline) {
+          emitMp('bank_issue_loan', {
+            tier,
+            amount,
+            termDays,
+            interestPct,
+            repaymentDest: opts?.repaymentDest ?? 'dirty',
+            fundingSource: opts?.fundingSource ?? 'local',
+          });
+        } else {
+          applyLocalWithBankruptcy((s) =>
+            issuePlayerLoan(s, tier, amount, termDays, interestPct, opts)
+          );
+        }
       },
       onResolveDefaultedLoan: (id: string, action: DefaultLoanAction) => {
         if (action === 'enforce') SFX.danger();

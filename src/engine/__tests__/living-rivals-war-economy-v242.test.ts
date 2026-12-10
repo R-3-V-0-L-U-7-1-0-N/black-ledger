@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GAME_UPDATES, LATEST_GAME_UPDATE } from '../../data/updates';
+import { GAME_UPDATES } from '../../data/updates';
 import { normalizeGangState } from '../../data/upgrades';
 import {
   COUNCIL_CONSTANTS,
@@ -144,8 +144,7 @@ describe('v2.4.2 — Living Market Makers & War Economy Rebalance Seal', () => {
     expect(marcoZero.netWorth).toBeLessThan(100_000);
   });
 
-  it('5. Updates changelog promotes v2.4.2 as LATEST_GAME_UPDATE', () => {
-    expect(LATEST_GAME_UPDATE.version).toBe('v2.4.2');
+  it('5. Updates changelog documents v2.4.2 Living Market Makers release', () => {
     expect(GAME_UPDATES.some((u) => u.version === 'v2.4.2')).toBe(true);
   });
 });

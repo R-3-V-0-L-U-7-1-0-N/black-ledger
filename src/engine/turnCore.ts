@@ -275,8 +275,12 @@ export function isBankrupt(state: GameState, actorId: string = 'player'): boolea
     return false;
   }
 
-  // 2. Recoverable bank investments
-  if ((state.bank?.cds?.length ?? 0) > 0 || (state.bank?.bonds?.length ?? 0) > 0) {
+  // 2. Recoverable bank investments & active player lending contracts
+  if (
+    (state.bank?.cds?.length ?? 0) > 0 ||
+    (state.bank?.bonds?.length ?? 0) > 0 ||
+    (state.bank?.lendingContracts?.length ?? 0) > 0
+  ) {
     return false;
   }
 
