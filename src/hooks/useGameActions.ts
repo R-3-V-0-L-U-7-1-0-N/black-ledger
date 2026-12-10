@@ -149,6 +149,7 @@ interface UseGameActionsOptions {
   stopAutoEndDay: () => void;
   handleSendChat: (text: string) => void;
   handleLeaveRoom: () => void;
+  onAdvanceWeekAtomic?: () => void;
 }
 
 export function useGameActions({
@@ -160,6 +161,7 @@ export function useGameActions({
   stopAutoEndDay,
   handleSendChat,
   handleLeaveRoom,
+  onAdvanceWeekAtomic,
 }: UseGameActionsOptions) {
   const isOnline = Boolean(mpRoom);
 
@@ -178,8 +180,12 @@ export function useGameActions({
 
   const onAdvanceWeek = useCallback(() => {
     SFX.pager();
+    if (onAdvanceWeekAtomic) {
+      onAdvanceWeekAtomic();
+      return;
+    }
     setLocalState((s) => advanceDays(s, 7));
-  }, [setLocalState]);
+  }, [onAdvanceWeekAtomic, setLocalState]);
 
   const onToggleReady = useCallback(() => {
     SFX.pager();

@@ -1,6 +1,7 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Dispatch, SetStateAction, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp,
+  RotateCcw,
   ShieldAlert,
   Wifi,
 } from 'lucide-react';
@@ -16,7 +17,7 @@ import { SyndicateWire } from './components/SyndicateWire';
 import { TopBar } from './components/TopBar';
 import { DIFFICULTY_CONFIGS } from './data/difficulty';
 import { AlertTargetRoute, getHeatAlertTier, isHeatApex } from './engine/alerts';
-import { createInitialState } from './engine/turnProcessor';
+import { advanceDays, createInitialState } from './engine/turnProcessor';
 import {
   CustomVictoryConfig,
   DifficultyLevel,
@@ -37,6 +38,15 @@ import {
   initNativeChrome,
   registerNativeBackHandler,
 } from './utils/nativeBridge';
+import {
+  advanceMultiDaysWithHistory,
+  clearPersistedRewindHistory,
+  getPreviousRewindDay,
+  popDayRewindSnapshot,
+  pushDayRewindSnapshot,
+  readPersistedRewindHistory,
+  writePersistedRewindHistory,
+} from './utils/dayRewind';
 import { SaveEnvelope, readAutoSave, writeAutoSave } from './utils/saveManager';
 import { SFX } from './utils/sound';
 
@@ -157,11 +167,58 @@ export default function App() {
   const [seenLogId, setSeenLogId] = useState<string | null>(null);
   const [seenChatId, setSeenChatId] = useState<string | null>(null);
 
-  const [localState, setLocalState] = useState<GameState>(() => {
-    const auto = readAutoSave();
-    if (auto?.state) return auto.state;
-    return createInitialState('90d', undefined, 'medium');
-  });
+  const [localRun, setLocalRun] = useState<{ current: GameState; rewindHistory: GameState[] }>(
+    () => {
+      const auto = readAutoSave();
+      const initial = auto?.state ?? createInitialState('90d', undefined, 'medium');
+      return {
+        current: initial,
+        rewindHistory: readPersistedRewindHistory(initial),
+      };
+    }
+  );
+  const localState = localRun.current;
+  const rewindHistory = localRun.rewindHistory;
+  const [rewindToastDay, setRewindToastDay] = useState<number | null>(null);
+  const rewindToastTimerRef = useRef<number | null>(null);
+
+  // Tracked state setter: automatically snapshots end-of-day state whenever time advances to a newer day
+  const setLocalState = useCallback<Dispatch<SetStateAction<GameState>>>((action) => {
+    setLocalRun((prev) => {
+      const next = typeof action === 'function' ? action(prev.current) : action;
+      if (next === prev.current) return prev;
+      if (next.day > prev.current.day) {
+        return {
+          current: next,
+          rewindHistory: pushDayRewindSnapshot(prev.rewindHistory, prev.current),
+        };
+      }
+      return { ...prev, current: next };
+    });
+  }, []);
+
+  // Raw setter for Tutorial Mode so entering/exiting Academy chapters never alters real Rewind history
+  const setLocalStateForTutorial = useCallback<Dispatch<SetStateAction<GameState>>>((action) => {
+    setLocalRun((prev) => {
+      const next = typeof action === 'function' ? action(prev.current) : action;
+      return next === prev.current ? prev : { ...prev, current: next };
+    });
+  }, []);
+
+  // Atomic +7 Days advancer: records every single intermediate day so Rewind always steps back 1 exact day
+  const handleAdvanceWeekAtomic = useCallback(() => {
+    setLocalRun((prev) => {
+      const { nextState, capturedDays } = advanceMultiDaysWithHistory(prev.current, 7, (s) =>
+        advanceDays(s, 1)
+      );
+      if (nextState === prev.current) return prev;
+      let nextHistory = prev.rewindHistory;
+      for (const snap of capturedDays) {
+        nextHistory = pushDayRewindSnapshot(nextHistory, snap);
+      }
+      return { current: nextState, rewindHistory: nextHistory };
+    });
+  }, []);
 
   const {
     autoEndDay,
@@ -314,7 +371,7 @@ export default function App() {
     handleResetTutorialProgress,
   } = useTutorialRunner({
     localState,
-    setLocalState,
+    setLocalState: setLocalStateForTutorial,
     isOnline,
     tab,
     setTab,
@@ -330,11 +387,54 @@ export default function App() {
 
   const closeTutorialHub = useCallback(() => setTutorialHubOpen(false), [setTutorialHubOpen]);
 
-  // Persist Auto-Save for non-tutorial solo runs
+  // Persist Auto-Save & Day Rewind History for non-tutorial solo runs
   useEffect(() => {
     if (tutorialChapterId !== null) return;
     writeAutoSave(localState, sandboxEverUsed);
   }, [localState, sandboxEverUsed, tutorialChapterId]);
+
+  useEffect(() => {
+    if (isOnline || tutorialChapterId !== null) return;
+    writePersistedRewindHistory(rewindHistory, localState);
+  }, [isOnline, localState, rewindHistory, tutorialChapterId]);
+
+  useEffect(() => {
+    return () => {
+      if (rewindToastTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(rewindToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const rewindTargetDay =
+    !isOnline && tutorialChapterId === null
+      ? getPreviousRewindDay(rewindHistory, localState.day)
+      : null;
+
+  const handleRewindDay = useCallback(() => {
+    if (isOnline || tutorialChapterId !== null) return;
+    const targetDay = getPreviousRewindDay(rewindHistory, localState.day);
+    if (targetDay === null) return;
+    stopAutoEndDay();
+    SFX.pager();
+    setLocalRun((prev) => {
+      const { targetState, nextHistory } = popDayRewindSnapshot(
+        prev.rewindHistory,
+        prev.current.day
+      );
+      if (!targetState) return prev;
+      return { current: targetState, rewindHistory: nextHistory };
+    });
+    setRewindToastDay(targetDay);
+    if (typeof window !== 'undefined') {
+      if (rewindToastTimerRef.current !== null) {
+        window.clearTimeout(rewindToastTimerRef.current);
+      }
+      rewindToastTimerRef.current = window.setTimeout(() => {
+        setRewindToastDay(null);
+      }, 2600);
+    }
+  }, [isOnline, localState.day, rewindHistory, stopAutoEndDay, tutorialChapterId]);
 
   const handleSelectTab = useCallback((nextTab: TabId, scrollTop: boolean = false) => {
     setTab(nextTab);
@@ -478,6 +578,7 @@ export default function App() {
     stopAutoEndDay,
     handleSendChat,
     handleLeaveRoom,
+    onAdvanceWeekAtomic: handleAdvanceWeekAtomic,
   });
 
   // Desktop Floating Smart Dock visibility listener
@@ -497,9 +598,27 @@ export default function App() {
     };
   }, []);
 
-  // Desktop Keyboard Shortcuts 1–7 for instant tab switching
+  // Desktop Keyboard Shortcuts: Ctrl/Cmd+Z for 1-Day Time Rewind, and 1–7 for instant tab switching
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping = Boolean(
+        target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+      );
+      if (isTyping) return;
+
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        if (rewindTargetDay !== null) {
+          e.preventDefault();
+          handleRewindDay();
+        }
+        return;
+      }
+
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (
         codexOpen ||
@@ -521,18 +640,7 @@ export default function App() {
       ) {
         return;
       }
-      const target = e.target as HTMLElement | null;
-      if (target) {
-        const tag = target.tagName;
-        if (
-          tag === 'INPUT' ||
-          tag === 'TEXTAREA' ||
-          tag === 'SELECT' ||
-          target.isContentEditable
-        ) {
-          return;
-        }
-      }
+      // Typing guard already verified above
       const idx = Number(e.key) - 1;
       if (idx >= 0 && idx < NAV_TABS.length) {
         e.preventDefault();
@@ -559,6 +667,8 @@ export default function App() {
     state.activeTrial,
     state.council?.electionPending,
     handleSelectTab,
+    handleRewindDay,
+    rewindTargetDay,
   ]);
 
   // Track unread Pager / Chat notifications for phone dock badge
@@ -606,7 +716,12 @@ export default function App() {
       const targetDiff = diff || localState.difficulty || 'medium';
       const targetGameMode = gameMode || localState.gameMode || 'tycoon';
       const targetGoal = victoryGoal || localState.victoryGoal || 'open';
-      setLocalState(createInitialState(mode, undefined, targetDiff, targetGameMode, targetGoal));
+      clearPersistedRewindHistory();
+      setLocalRun({
+        current: createInitialState(mode, undefined, targetDiff, targetGameMode, targetGoal),
+        rewindHistory: [],
+      });
+      setRewindToastDay(null);
       setSandboxEverUsed(localSandbox);
       setPendingNewGame(null);
       stopAutoEndDay();
@@ -697,14 +812,16 @@ export default function App() {
         customVictory: newGoal === 'open' ? undefined : custom,
       }));
     },
-    [mpRoom]
+    [mpRoom, setLocalState]
   );
 
   const handleLoadSave = useCallback(
     (envelope: SaveEnvelope) => {
       SFX.pager();
       stopAutoEndDay();
-      setLocalState(envelope.state);
+      clearPersistedRewindHistory();
+      setLocalRun({ current: envelope.state, rewindHistory: [] });
+      setRewindToastDay(null);
       setSandboxEverUsed(envelope.meta.integrity === 'sandbox');
       if (envelope.meta.integrity !== 'sandbox') {
         setLocalSandbox(false);
@@ -900,6 +1017,9 @@ export default function App() {
         dismissedAlertIds={activeDismissedAlertIds}
         onDismissAlert={dismissAlert}
         onRestoreDismissedAlerts={restoreDismissedAlerts}
+        rewindTargetDay={rewindTargetDay}
+        rewindDepth={rewindHistory.length}
+        onRewindDay={handleRewindDay}
         onNewGame={(mode) => handleNewGame(mode)}
         onPayDebt={handlePayDebt}
         onSurrender={handleSurrender}
@@ -1455,6 +1575,46 @@ export default function App() {
           onNavigateTab={(targetTab) => handleSelectTab(targetTab, true)}
           onDismiss={dismissTacticalToast}
         />
+      )}
+
+      {/* Solo Crisis / Game-Over Time Rewind Rescue Pill (stays accessible above Raid/Trial/GameOver modals!) */}
+      {!isOnline &&
+        tutorialChapterId === null &&
+        rewindTargetDay !== null &&
+        (state.gameOver || Boolean(state.activeRaid) || Boolean(state.activeTrial)) && (
+          <div className="fixed top-3 inset-x-0 z-[75] flex justify-center px-4 pointer-events-none">
+            <button
+              type="button"
+              data-crisis-rewind="true"
+              onClick={handleRewindDay}
+              className="pointer-events-auto inline-flex items-center gap-2 px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-400 active:scale-95 text-zinc-950 font-black text-xs shadow-[0_8px_28px_rgba(245,158,11,0.45)] border border-amber-200/80 cursor-pointer transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {isAr
+                  ? `العودة بالزمن ليوم ${rewindTargetDay} (إلغاء يوم ${state.day})`
+                  : `Rewind Time to Day ${rewindTargetDay} (Undo Day ${state.day})`}
+              </span>
+            </button>
+          </div>
+        )}
+
+      {rewindToastDay !== null && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-rewind-toast="true"
+          className="fixed bottom-28 lg:bottom-8 inset-x-0 z-[80] flex justify-center px-4 pointer-events-none"
+        >
+          <div className="inline-flex items-center gap-2 bg-amber-950/95 border border-amber-400/70 text-amber-100 text-xs font-bold px-4 py-2.5 rounded-full shadow-2xl backdrop-blur-md">
+            <RotateCcw className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span>
+              {isAr
+                ? `عُدت بالزمن إلى اليوم ${rewindToastDay} بكامل حالته السابقة`
+                : `Rewound time to Day ${rewindToastDay} — exact prior state restored`}
+            </span>
+          </div>
+        </div>
       )}
 
       {exitPromptVisible && (

@@ -20,10 +20,39 @@ export interface GameUpdateRelease {
 
 export const GAME_UPDATES: readonly GameUpdateRelease[] = [
   {
-    version: 'v2.6.0',
+    version: 'v2.6.1',
     date: '2026-12-10',
     badgeAr: 'أحدث إصدار',
     badgeEn: 'LATEST',
+    titleAr: 'آلة الزمن (Rewind -1 Day): العودة بالزمن يومًا كاملًا بضغطة واحدة',
+    titleEn: 'Time Rewind (-1 Day): Step Back One Exact Day Instantly',
+    summaryAr:
+      'إضافة زر العودة بالزمن في الشريط العلوي (للهاتف وسطح المكتب مع اختصار Ctrl+Z) للرجوع يومًا كاملًا للوراء بكل تفاصيله من أسعار وكاش وبضاعة وحرارة وأحداث، كأن اليوم التالي لم يحدث أبدًا.',
+    summaryEn:
+      'Adds a 1-Day Time Rewind button in the Top Bar (desktop, mobile & Ctrl+Z) plus a crisis/Game-Over rescue pill that restores the exact prior day snapshot—cash, prices, cargo, heat, and world state—as if the next day never happened.',
+    highlights: [
+      {
+        kind: 'feature',
+        ar: 'عودة كاملة بالزمن يومًا بيوم (حتى 14 يومًا للخلف): يعمل مع +1 يوم، +7 أيام (يحفظ كل يوم على حدة)، السفر، والإنهاء التلقائي، مع حفظ آخر 5 أيام محليًا حتى بعد تحديث المتصفح.',
+        en: 'Exact Day-by-Day Rewind (Up to 14 Days Deep): Automatically captures every day across +1 Day, +7 Days (individual day snapshots), Travel, and Auto-End, persisting the last 5 days across browser refreshes.',
+      },
+      {
+        kind: 'feature',
+        ar: 'إنقاذ فوري حتى أثناء المداهمة أو المحاكمة أو Game Over: يظهر شريط «العودة بالزمن ليوم X» أعلى الشاشة أثناء الأزمات في اللعب الفردي لإلغاء اليوم الكارثي بالكامل والعودة لما قبله.',
+        en: 'Crisis & Game-Over Rescue Pill: Even if a new day hits you with a Raid, Federal Trial, or Game Over in solo mode, a top rescue pill lets you rewind straight back to the previous day cleanly.',
+      },
+      {
+        kind: 'improvement',
+        ar: 'عزل كامل عن الأونلاين والأكاديمية: يتعطّل الزر تلقائيًا في الغرف الجماعية ولا تتأثر ذاكرة التراجع بدخول فصول الأكاديمية، كما تُمسح تلقائيًا عند بدء جولة جديدة أو تحميل حفظ.',
+        en: 'Clean Isolation: Disabled in Multiplayer, untouched when entering/exiting Academy chapters, and automatically reset on New Game or Load Save.',
+      },
+    ],
+  },
+  {
+    version: 'v2.6.0',
+    date: '2026-12-10',
+    badgeAr: 'تحديث 2.6.0',
+    badgeEn: 'UPDATE 2.6.0',
     titleAr: 'نظام الإشعارات الحديدي (Notifications 2.0): أولويات 4 ألوان وتوجيه مباشر للحدث',
     titleEn: 'Ironclad Notifications 2.0: 4-Color Priorities, Precision Div Deep-Links & Bulk Go-Dark Shield',
     summaryAr:

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { LATEST_GAME_UPDATE } from '../../data/updates';
+import { GAME_UPDATES } from '../../data/updates';
 import {
   computeOperationalAlerts,
   getAlertVisualTier,
@@ -219,6 +219,6 @@ describe('v2.6.0 — Ironclad Notifications 2.0 (4-Color Priorities, Precision D
       />
     );
     expect(topHtml).toContain('BLACK LEDGER');
-    expect(LATEST_GAME_UPDATE.version).toBe('v2.6.0');
+    expect(GAME_UPDATES.some((u) => u.version === 'v2.6.0')).toBe(true);
   });
 });

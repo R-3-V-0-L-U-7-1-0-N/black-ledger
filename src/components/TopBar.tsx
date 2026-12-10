@@ -15,6 +15,7 @@ import {
   Menu,
   Package,
   RefreshCw,
+  RotateCcw,
   Save,
   Scale,
   ScrollText,
@@ -84,6 +85,9 @@ interface Props {
   dismissedAlertIds?: string[];
   onDismissAlert?: (id: string) => void;
   onRestoreDismissedAlerts?: () => void;
+  rewindTargetDay?: number | null;
+  rewindDepth?: number;
+  onRewindDay?: () => void;
   onNewGame: (mode: DurationMode) => void;
   onPayDebt: (amount: number) => void;
   onSurrender: () => void;
@@ -131,6 +135,9 @@ export const TopBar: React.FC<Props> = React.memo(({
   dismissedAlertIds = [],
   onDismissAlert,
   onRestoreDismissedAlerts,
+  rewindTargetDay = null,
+  rewindDepth = 0,
+  onRewindDay,
   onNewGame,
   onPayDebt,
   onSurrender,
@@ -343,6 +350,27 @@ export const TopBar: React.FC<Props> = React.memo(({
                   <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse" />
                   {roomCode || 'MP'}
                 </span>
+              )}
+              {!isOnline && !tutorialActive && onRewindDay && rewindTargetDay !== null && (
+                <button
+                  type="button"
+                  data-topbar-rewind="mobile"
+                  onClick={onRewindDay}
+                  title={
+                    isAr
+                      ? `العودة بالزمن إلى اليوم ${rewindTargetDay} (محفوظ ${rewindDepth} أيام)`
+                      : `Rewind time to Day ${rewindTargetDay} (${rewindDepth}d saved)`
+                  }
+                  aria-label={
+                    isAr
+                      ? `العودة بالزمن إلى اليوم ${rewindTargetDay}`
+                      : `Rewind to Day ${rewindTargetDay}`
+                  }
+                  className="inline-flex items-center gap-1 min-h-[36px] text-[10px] font-mono font-black px-2 py-1 rounded-lg bg-amber-500/20 active:bg-amber-500/40 text-amber-200 border border-amber-400/60 shrink-0 cursor-pointer transition active:scale-95"
+                >
+                  <RotateCcw className="w-3 h-3 text-amber-300 shrink-0" />
+                  <span>{isAr ? `ي${rewindTargetDay}` : `D${rewindTargetDay}`}</span>
+                </button>
               )}
               {!isOnline && onOpenVictoryModal && (
                 <button
@@ -719,6 +747,40 @@ export const TopBar: React.FC<Props> = React.memo(({
                   <Save className="w-3.5 h-3.5 text-sky-400" />
                   <span>{isAr ? 'حفظ' : 'Saves'}</span>
                 </button>
+
+                {!isOnline && !tutorialActive && onRewindDay && (
+                  <button
+                    type="button"
+                    data-topbar-rewind="desktop"
+                    disabled={rewindTargetDay === null}
+                    onClick={onRewindDay}
+                    title={
+                      rewindTargetDay !== null
+                        ? isAr
+                          ? `العودة بالزمن إلى اليوم ${rewindTargetDay} كأن اليوم ${state.day} لم يحدث (Ctrl+Z • محفوظ ${rewindDepth} أيام)`
+                          : `Rewind time to Day ${rewindTargetDay} as if Day ${state.day} never happened (Ctrl+Z • ${rewindDepth}d saved)`
+                        : isAr
+                        ? 'تقدم يومًا واحدًا على الأقل لتفعيل العودة بالزمن'
+                        : 'Advance at least 1 day to unlock Time Rewind'
+                    }
+                    className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-bold transition ${
+                      rewindTargetDay !== null
+                        ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-400/45 cursor-pointer active:scale-95'
+                        : 'text-zinc-500 opacity-45 cursor-not-allowed'
+                    }`}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span>
+                      {rewindTargetDay !== null
+                        ? isAr
+                          ? `تراجع ي${rewindTargetDay}`
+                          : `Rewind D${rewindTargetDay}`
+                        : isAr
+                        ? 'تراجع'
+                        : 'Rewind'}
+                    </span>
+                  </button>
+                )}
 
                 {onOpenTutorial && !isOnline && (
                   <button
@@ -1672,6 +1734,31 @@ export const TopBar: React.FC<Props> = React.memo(({
                   <BookOpen className="w-4 h-4" />
                   {isAr ? 'الدليل (Codex)' : 'Codex Guide'}
                 </button>
+
+                {!isOnline && !tutorialActive && onRewindDay && (
+                  <button
+                    type="button"
+                    data-topbar-rewind="mobile-menu"
+                    disabled={rewindTargetDay === null}
+                    onClick={() => {
+                      if (rewindTargetDay === null) return;
+                      setMobileMenuOpen(false);
+                      onRewindDay();
+                    }}
+                    className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-35 text-amber-200 border border-amber-400/50 font-bold cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <RotateCcw className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>
+                      {rewindTargetDay !== null
+                        ? isAr
+                          ? `تراجع ليوم ${rewindTargetDay}`
+                          : `Rewind → D${rewindTargetDay}`
+                        : isAr
+                        ? 'تراجع يوم'
+                        : 'Rewind -1d'}
+                    </span>
+                  </button>
+                )}
 
                 {onOpenUpdates && (
                   <button
