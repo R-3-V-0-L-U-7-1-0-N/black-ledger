@@ -4,17 +4,24 @@ export const THEME_STORAGE_KEY = 'black_ledger_theme_v1';
 const LEGACY_THEME_STORAGE_KEY = 'black_ledger_theme';
 const NEON_FONTS_LINK_ID = 'bl-neon-synthwave-fonts';
 const NEON_FONTS_HREF =
-  'https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800;900&family=Orbitron:wght@600;700;800;900&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap';
+  'https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Orbitron:wght@600;700;800&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap';
 
+/**
+ * Refined Obsidian Neon Palette (v2.7.1):
+ * Inspired by holographic ice-blue wireframes & glowing brick-crimson ember seals on deep obsidian,
+ * paired with crisp matte-slate panels and restrained semantic pill outlines (zero eye strain).
+ */
 export const NEON_THEME_PALETTE = {
-  void: '#080012',
-  voidDeep: '#05000b',
-  glass: 'rgba(18, 0, 34, 0.72)',
-  magenta: '#ff00e5',
-  purple: '#9d00ff',
-  crimson: '#ff003c',
-  cyan: '#00f0ff',
-  acid: '#00ff9d',
+  void: '#09090f',
+  surface: '#13141d',
+  surfaceElevated: '#191b26',
+  crimson: '#e63946',
+  brickRed: '#d9432b',
+  bloodRed: '#b91c2e',
+  holoBlue: '#29b6f6',
+  teal: '#2dd4bf',
+  gold: '#f5b942',
+  violet: '#a855f7',
 } as const;
 
 export function readSavedTheme(): UiTheme {
@@ -55,7 +62,7 @@ export function ensureNeonFontsLoaded(): void {
 
 /**
  * Applies active theme strictly via data-theme on <html> & <body> so every portaled modal,
- * bottom sheet, toast stack, and layout root transforms atomically while leaving Classic untouched.
+ * bottom sheet, toast stack, and layout root transforms cleanly while leaving Classic untouched.
  */
 export function applyUiTheme(theme: UiTheme): void {
   if (typeof document === 'undefined') return;

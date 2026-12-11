@@ -20,10 +20,39 @@ export interface GameUpdateRelease {
 
 export const GAME_UPDATES: readonly GameUpdateRelease[] = [
   {
-    version: 'v2.7.0',
+    version: 'v2.7.1',
     date: '2026-12-11',
     badgeAr: 'أحدث إصدار',
     badgeEn: 'LATEST',
+    titleAr: 'تهدئة وصقل ثيم النيون (Obsidian Crimson & Holo Blue): راحة للعين وأناقة قرمزية',
+    titleEn: 'Refined Obsidian Neon (v2.7.1): Eye-Safe Crimson, Brick Red & Holographic Blue',
+    summaryAr:
+      'إزالة البهرجة المفرطة والوهج المؤذي للعين من ثيم النيون وإعادة ضبطه على توازن راقٍ يجمع خلفية أوبسيديان هادئة مع القرمزي والأحمر الطوبي والأحمر الدموي والأزرق الهولوجرامي وحدود أزرار نظيفة ومريحة للقراءة.',
+    summaryEn:
+      'Replaces the loud magenta glare with a calm, eye-safe Obsidian Neon palette pairing deep charcoal surfaces with Crimson, Brick Ember, Blood Red, and Holographic Blue—plus clean matte cards and crisp semantic neon-outline pill buttons.',
+    highlights: [
+      {
+        kind: 'improvement',
+        ar: 'راحة تامة للعين وإلغاء البهرجة: استبدال الخلفية البنفسجية المتحركة وخطوط المسح والوهج الأبيض الضبابي بخلفية أوبسيديان داكنة هادئة (#09090f) ونصوص واضحة تمامًا بدون تشويش.',
+        en: 'Zero Eye-Strain Clarity: Removed animated magenta grids, CRT scanlines, and blurry multi-layer text shadows in favor of a calm #09090f obsidian canvas and razor-sharp off-white typography.',
+      },
+      {
+        kind: 'feature',
+        ar: 'حضور واضح للقرمزي والأحمر الطوبي والدموي + الأزرق الهولوجرامي: إعادة ضبط هوية النيون حول القرمزي (#e63946) والأحمر الطوبي الدافئ (#d9432b) والأحمر الدموي (#b91c2e) متوازنةً مع الأزرق الهولوجرامي (#29b6f6) والنعناعي والذهبي الهادئ.',
+        en: 'Crimson, Brick Red, Blood Red & Holographic Blue Palette: Re-anchored Neon Mode around Crimson (#e63946), Brick Ember (#d9432b), Blood Red (#b91c2e), and Holographic Ice Blue (#29b6f6), balanced with Mint Teal and Muted Gold.',
+      },
+      {
+        kind: 'improvement',
+        ar: 'تصميم بطاقات وأزرار وأشرطة نظيف (Clean UI/UX): بطاقات داكنة مطفية بحدود 1px هادئة، أزرار بإطارات نيون رفيعة وهالة معتدلة حسب الوظيفة، شريط علوي بخط ليزر قرمزي←أزرق، وتنبيهات حمراء بخطوط تحذير مائلة أنيقة.',
+        en: 'Refined Cards, Pills & Bars: Matte dark-slate cards with subtle 1px borders, clean semantic neon-outline pill buttons with restrained hover halos, a crimson-to-blue dual hairline header, and diagonal-striped critical alert bars.',
+      },
+    ],
+  },
+  {
+    version: 'v2.7.0',
+    date: '2026-12-11',
+    badgeAr: 'تحديث 2.7.0',
+    badgeEn: 'UPDATE 2.7.0',
     titleAr: 'الثورة البصرية لثيم النيون (Synthwave Neon Overhaul) بدون المساس بالثيم الكلاسيكي',
     titleEn: 'Radical Synthwave Neon Theme Overhaul (Dual-Theme PC & Mobile)',
     summaryAr:

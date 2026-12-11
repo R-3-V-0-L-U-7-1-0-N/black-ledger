@@ -18,22 +18,24 @@ import {
 
 const noop = () => {};
 
-describe('v2.7.0 — Radical Synthwave Neon Theme Overhaul (Dual-Theme & Components)', () => {
-  it('1. Theme manager defaults cleanly to Classic, toggles Classic <-> Neon, and exposes balanced Synthwave palette', () => {
+describe('v2.7.1 — Refined Obsidian Neon Theme (Crimson/Brick Red + Holographic Blue, Eye-Safe)', () => {
+  it('1. Theme manager defaults cleanly to Classic, toggles Classic <-> Neon, and exposes Obsidian Crimson/Brick/Blue palette', () => {
     expect(readSavedTheme()).toBe('classic');
     expect(toggleUiTheme('classic')).toBe('neon');
     expect(toggleUiTheme('neon')).toBe('classic');
 
-    // Verify true Synthwave color hierarchy (Void Indigo, Hot Magenta, Electric Purple, Blood Crimson, Cyber Cyan)
-    expect(NEON_THEME_PALETTE.void).toBe('#080012');
-    expect(NEON_THEME_PALETTE.magenta).toBe('#ff00e5');
-    expect(NEON_THEME_PALETTE.purple).toBe('#9d00ff');
-    expect(NEON_THEME_PALETTE.crimson).toBe('#ff003c');
-    expect(NEON_THEME_PALETTE.cyan).toBe('#00f0ff');
+    // Verify balanced Obsidian Neon palette (Crimson, Brick Red, Blood Red & Holographic Blue)
+    expect(NEON_THEME_PALETTE.void).toBe('#09090f');
+    expect(NEON_THEME_PALETTE.crimson).toBe('#e63946');
+    expect(NEON_THEME_PALETTE.brickRed).toBe('#d9432b');
+    expect(NEON_THEME_PALETTE.bloodRed).toBe('#b91c2e');
+    expect(NEON_THEME_PALETTE.holoBlue).toBe('#29b6f6');
+    expect(NEON_THEME_PALETTE.teal).toBe('#2dd4bf');
+    expect(NEON_THEME_PALETTE.gold).toBe('#f5b942');
   });
 
   it('2. TopBar renders one-tap Classic/Neon switchers for Desktop & Mobile in EN and AR', () => {
-    const state = createInitialState('90d', 27002, 'medium');
+    const state = createInitialState('90d', 27102, 'medium');
 
     const neonEn = renderToStaticMarkup(
       <TopBar
@@ -87,7 +89,7 @@ describe('v2.7.0 — Radical Synthwave Neon Theme Overhaul (Dual-Theme & Compone
       <ModalShell
         open={true}
         onClose={noop}
-        title="Synthwave Vault"
+        title="Obsidian Vault"
         tone="crimson"
         variant="dialog"
       >
@@ -102,18 +104,18 @@ describe('v2.7.0 — Radical Synthwave Neon Theme Overhaul (Dual-Theme & Compone
     expect(html).toContain('data-modal-close="true"');
   });
 
-  it('4. NeonPrimitives render CyberButton, CyberPanel, CyberHeading & CyberStat cleanly and Updates shows v2.7.0', () => {
+  it('4. NeonPrimitives render cleanly and Updates shows v2.7.1 as latest', () => {
     const html = renderToStaticMarkup(
-      <CyberPanel tone="magenta">
-        <CyberHeading eyebrow="SYNTHWAVE">BLACK LEDGER</CyberHeading>
+      <CyberPanel tone="crimson">
+        <CyberHeading eyebrow="OBSIDIAN NEON">BLACK LEDGER</CyberHeading>
         <CyberStat label="NET WORTH" value="$2.4M" tone="cyan" />
         <CyberButton variant="danger">Execute</CyberButton>
       </CyberPanel>
     );
-    expect(html).toContain('data-cyber-panel="magenta"');
+    expect(html).toContain('data-cyber-panel="crimson"');
     expect(html).toContain('data-cyber-stat="cyan"');
     expect(html).toContain('data-cyber-btn="danger"');
     expect(html).toContain('BLACK LEDGER');
-    expect(LATEST_GAME_UPDATE.version).toBe('v2.7.0');
+    expect(LATEST_GAME_UPDATE.version).toBe('v2.7.1');
   });
 });

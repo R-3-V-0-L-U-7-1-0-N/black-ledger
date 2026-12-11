@@ -403,13 +403,13 @@ export const TopBar: React.FC<Props> = React.memo(({
                   }
                   className={`inline-flex items-center justify-center min-h-[36px] min-w-[34px] px-1.5 py-1 rounded-lg border shrink-0 cursor-pointer transition active:scale-95 ${
                     uiTheme === 'neon'
-                      ? 'bg-fuchsia-600/30 border-fuchsia-400 text-fuchsia-100'
+                      ? 'bg-rose-950/70 border-rose-500/75 text-rose-200'
                       : 'bg-zinc-900 border-zinc-700 text-zinc-300'
                   }`}
                 >
                   <Zap
                     className={`w-3.5 h-3.5 ${
-                      uiTheme === 'neon' ? 'text-fuchsia-300' : 'text-amber-400'
+                      uiTheme === 'neon' ? 'text-rose-400' : 'text-amber-400'
                     }`}
                   />
                 </button>
@@ -943,13 +943,13 @@ export const TopBar: React.FC<Props> = React.memo(({
                   }
                   className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition ${
                     uiTheme === 'neon'
-                      ? 'bg-fuchsia-600/25 hover:bg-fuchsia-500/35 text-fuchsia-200 border-fuchsia-400/70'
-                      : 'bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 border-zinc-800 hover:border-fuchsia-500/50'
+                      ? 'bg-rose-950/65 hover:bg-rose-900/65 text-rose-200 border-rose-500/70'
+                      : 'bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 border-zinc-800 hover:border-rose-500/50'
                   }`}
                 >
                   <Zap
                     className={`w-3.5 h-3.5 shrink-0 ${
-                      uiTheme === 'neon' ? 'text-fuchsia-300' : 'text-amber-400'
+                      uiTheme === 'neon' ? 'text-rose-400' : 'text-amber-400'
                     }`}
                   />
                   <span>
@@ -1867,13 +1867,13 @@ export const TopBar: React.FC<Props> = React.memo(({
                     }}
                     className={`min-h-[44px] flex items-center justify-center gap-2 rounded-xl border font-bold cursor-pointer transition ${
                       uiTheme === 'neon'
-                        ? 'bg-fuchsia-600/25 hover:bg-fuchsia-500/35 text-fuchsia-100 border-fuchsia-400/65'
+                        ? 'bg-rose-950/65 hover:bg-rose-900/65 text-rose-100 border-rose-500/65'
                         : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-zinc-700'
                     }`}
                   >
                     <Zap
                       className={`w-4 h-4 ${
-                        uiTheme === 'neon' ? 'text-fuchsia-300' : 'text-amber-400'
+                        uiTheme === 'neon' ? 'text-rose-400' : 'text-amber-400'
                       }`}
                     />
                     <span>
