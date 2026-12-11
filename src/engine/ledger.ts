@@ -16,6 +16,7 @@ export function createInitialLifetimeStats(): LedgerLifetimeStats {
     totalTradeCost: 0,
     totalRealizedProfit: 0,
     totalUpkeepPaid: 0,
+    totalTravelFares: 0,
     totalPassiveIncome: 0,
     totalInterestAccrued: 0,
     totalBankYield: 0,
@@ -130,6 +131,7 @@ export function normalizeLedgerState(ledger?: LedgerState | null): LedgerState {
     totalTradeCost: finiteNum(rawStats.totalTradeCost),
     totalRealizedProfit: finiteNum(rawStats.totalRealizedProfit),
     totalUpkeepPaid: finiteNum(rawStats.totalUpkeepPaid),
+    totalTravelFares: finiteNum(rawStats.totalTravelFares),
     totalPassiveIncome: finiteNum(rawStats.totalPassiveIncome),
     totalInterestAccrued: finiteNum(rawStats.totalInterestAccrued),
     totalBankYield: finiteNum(rawStats.totalBankYield),
@@ -188,7 +190,7 @@ export function recordLedger(
     (Object.keys(statDeltas) as (keyof LedgerLifetimeStats)[]).forEach((k) => {
       const delta = statDeltas[k];
       if (typeof delta === 'number' && Number.isFinite(delta) && delta !== 0) {
-        nextStats[k] = Math.round(nextStats[k] + delta);
+        nextStats[k] = Math.round((nextStats[k] ?? 0) + delta);
       }
     });
   }

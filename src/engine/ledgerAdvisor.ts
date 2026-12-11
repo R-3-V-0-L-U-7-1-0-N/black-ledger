@@ -207,6 +207,18 @@ export function describeFactorNarrative(f: LedgerFactor, lang: Lang): string {
       return isAr
         ? `باعت شبكة التقطير التلقائي من مخازنك بضائع بقيمة +${absMoney}.`
         : `Your Stash Auto-Drip network sold +${absMoney} worth of stock quietly.`;
+    case 'peak_dump_sales':
+      return isAr
+        ? `نفّذ أمر التفريغ التلقائي عند الذروة (Auto Peak Dump) بيع بضائع من مخزنك بقيمة +${absMoney}.`
+        : `Auto Peak Dump triggered on your Stash and liquidated +${absMoney} worth of stock.`;
+    case 'bulk_auto_sales':
+      return isAr
+        ? `أتمّت بورصة حاويات الكارتيل (Cartel Bulk) بيع عرضك التلقائي بعائد +${absMoney}.`
+        : `Cartel Bulk Exchange settled your automated Sell Order for +${absMoney}.`;
+    case 'bulk_escrow_refund':
+      return isAr
+        ? `أعادت بورصة الكارتيل ضمان أمر شراء منتهي الصلاحية بالكامل (+${absMoney}).`
+        : `Expired Cartel Bulk Buy Order refunded +${absMoney} of locked Escrow.`;
     case 'wholesale_sales':
       return isAr
         ? `اشترى سماسرة بورصة الجملة من عروضك النشطة بقيمة +${absMoney}.`
@@ -225,8 +237,8 @@ export function describeFactorNarrative(f: LedgerFactor, lang: Lang): string {
         : `Automatic Checking debit to settle your Bank Credit Line (${absMoney}).`;
     case 'bank_yield':
       return isAr
-        ? `أضافت استثماراتك البنكية والأوفشور أرباح فوائد بقيمة +${absMoney}.`
-        : `Bank CDs, Bonds, and Offshore vault credited +${absMoney} in interest yield.`;
+        ? `أضافت خزنة الأوفشور وعوائدك البنكية أرباحًا بقيمة +${absMoney}.`
+        : `Offshore Vault and banking operations credited +${absMoney} in interest yield.`;
     case 'front_cargo_upkeep':
       return isAr
         ? `سُدّدت مصاريف تشغيل الواجهة الشرعية وأسطول الشحن بقيمة ${signedMoney}.`
@@ -579,7 +591,7 @@ export function analyzeEmpireStrategy(
   const rawAllocation: CapitalAllocationSlice[] = [
     { id: 'dirty', labelAr: 'كاش قذر (معرّض للمصادرة)', labelEn: 'Dirty Cash (Raid Risk)', amount: dirtyCash, pct: Math.round((dirtyCash / grossAssets) * 100), colorClass: 'bg-rose-500' },
     { id: 'clean', labelAr: 'كاش نظيف', labelEn: 'Clean Cash', amount: cleanCash, pct: Math.round((cleanCash / grossAssets) * 100), colorClass: 'bg-emerald-500' },
-    { id: 'bank_domestic', labelAr: 'بنك محلي (جاري/شهادات/سندات)', labelEn: 'Domestic Bank (Chk/CDs/Bonds)', amount: domesticBank, pct: Math.round((domesticBank / grossAssets) * 100), colorClass: 'bg-sky-500' },
+    { id: 'bank_domestic', labelAr: 'الحساب الجاري بالبنك', labelEn: 'Domestic Checking Bank', amount: domesticBank, pct: Math.round((domesticBank / grossAssets) * 100), colorClass: 'bg-sky-500' },
     { id: 'offshore', labelAr: 'خزنة أوفشور (محمية 100%)', labelEn: 'Offshore Vault (100% Safe)', amount: offshore, pct: Math.round((offshore / grossAssets) * 100), colorClass: 'bg-teal-400' },
     { id: 'inventory', labelAr: 'بضاعة جارية', labelEn: 'Active Inventory', amount: inventoryValue, pct: Math.round((inventoryValue / grossAssets) * 100), colorClass: 'bg-amber-400' },
     { id: 'assets_stash', labelAr: 'منشآت ومخازن', labelEn: 'Facilities & Stash Equity', amount: assetsAndStashEquity, pct: Math.round((assetsAndStashEquity / grossAssets) * 100), colorClass: 'bg-indigo-400' },
@@ -597,9 +609,20 @@ export function analyzeEmpireStrategy(
     { id: 'loans_in', labelAr: 'قروض المرابي المستلمة', labelEn: 'Loan Shark Borrowings', amount: Math.max(0, stats.totalLoansBorrowed) },
   ].filter((x) => x.amount > 0);
 
+  const legacyTravelFares =
+    (stats.totalTravelFares ?? 0) > 0
+      ? Math.max(0, stats.totalTravelFares ?? 0)
+      : ledger.entries.reduce((sum, e) => {
+          if (e.kind !== 'travel' || typeof e.cashDelta !== 'number' || e.cashDelta >= 0) return sum;
+          const m = /Ticket\s+\$([\d,]+)/i.exec(e.detailEn || '');
+          if (m) return sum + Math.max(0, Number(m[1].replace(/,/g, '')) || 0);
+          return sum + Math.abs(e.cashDelta);
+        }, 0);
+
   const rawOutflows = [
     { id: 'trade_cost', labelAr: 'تكلفة شراء البضائع', labelEn: 'Inventory & Cargo Purchases', amount: Math.max(0, stats.totalTradeCost) },
     { id: 'upkeep_paid', labelAr: 'مصاريف التشغيل والرواتب', labelEn: 'Operating Upkeep & Payroll', amount: Math.max(0, stats.totalUpkeepPaid) },
+    { id: 'travel_fares', labelAr: 'تذاكر السفر والتنقل', labelEn: 'Travel & Transit Fares', amount: legacyTravelFares },
     { id: 'gang_spend', labelAr: 'تسليح العصابة والتجنيد', labelEn: 'Gang Recruitment & Arsenal', amount: Math.max(0, stats.totalGangSpend) },
     { id: 'fines_bribes', labelAr: 'غرامات ورشاوى (تسرّب)', labelEn: 'Fines & Bribes (Leakage)', amount: Math.max(0, stats.totalFinesAndBribes) },
     { id: 'launder_fees', labelAr: 'عمولات غسيل وحوالات (تسرّب)', labelEn: 'Launder & Wire Fees (Leakage)', amount: Math.max(0, stats.totalLaunderFees) },
@@ -918,16 +941,21 @@ export function analyzeEmpireStrategy(
     });
   }
 
-  if (findings.length < 5 && dirtyCash + cleanCash >= 80_000 && (state.assets || []).length === 0 && (state.bank?.cds?.length || 0) === 0) {
+  if (
+    findings.length < 5 &&
+    dirtyCash + cleanCash >= 80_000 &&
+    (state.assets || []).length === 0 &&
+    (state.bank?.lendingContracts?.length || 0) === 0
+  ) {
     findings.push({
       id: 'idle_cash_tip',
       severity: 'tip',
       titleAr: 'فرصة ضائعة: سيولة كبيرة راكدة بدون عائد يومي',
       titleEn: 'Opportunity: Large Idle Cash Earning 0% Yield',
-      summaryAr: `تحمل ${formatMoney(dirtyCash + cleanCash)} نقدًا بدون أي مصانع إنتاجية أو شهادات بنكية (CDs)، مما يبطئ نموك التراكمي مقارنة بقدرتك الحقيقية.`,
-      summaryEn: `You are holding ${formatMoney(dirtyCash + cleanCash)} in idle cash with zero production assets or Bank CDs, leaving compound daily returns on the table.`,
-      actionAr: 'استثمر في أول منشأة إنتاجية عالية الهامش (مزرعة قنب أو معمل كيميائي) أو افتح شهادة ادخار بنكية.',
-      actionEn: 'Build your first high-margin production facility or lock Clean Cash into a Bank Term CD.',
+      summaryAr: `تحمل ${formatMoney(dirtyCash + cleanCash)} نقدًا بدون أي مصانع إنتاجية أو عقود إقراض نشطة، مما يبطئ نموك التراكمي مقارنة بقدرتك الحقيقية.`,
+      summaryEn: `You are holding ${formatMoney(dirtyCash + cleanCash)} in idle cash with zero production assets or active lending contracts, leaving compound returns on the table.`,
+      actionAr: 'ابنِ أول منشأة إنتاجية عالية الهامش، أو شغّل سيولتك في مكتب الإقراض الإمبراطوري (Loan Shark Desk) وخزنة الأوفشور.',
+      actionEn: 'Build your first high-margin production facility, or deploy capital via your Empire Loan Shark Desk and Offshore Vault.',
     });
   }
 

@@ -190,13 +190,15 @@ export default function App() {
   const rewindHistory = localRun.rewindHistory;
   const [rewindToastDay, setRewindToastDay] = useState<number | null>(null);
   const rewindToastTimerRef = useRef<number | null>(null);
+  // BL-08: Guard ref ensuring Academy practice day advances NEVER mutate or overwrite real campaign Rewind history
+  const tutorialActiveRef = useRef(false);
 
-  // Tracked state setter: automatically snapshots end-of-day state whenever time advances to a newer day
+  // Tracked state setter: automatically snapshots end-of-day state whenever time advances in a real campaign
   const setLocalState = useCallback<Dispatch<SetStateAction<GameState>>>((action) => {
     setLocalRun((prev) => {
       const next = typeof action === 'function' ? action(prev.current) : action;
       if (next === prev.current) return prev;
-      if (next.day > prev.current.day) {
+      if (!tutorialActiveRef.current && next.day > prev.current.day) {
         return {
           current: next,
           rewindHistory: pushDayRewindSnapshot(prev.rewindHistory, prev.current),
@@ -214,13 +216,16 @@ export default function App() {
     });
   }, []);
 
-  // Atomic +7 Days advancer: records every single intermediate day so Rewind always steps back 1 exact day
+  // Atomic +7 Days advancer: records every single intermediate day (outside Academy practice)
   const handleAdvanceWeekAtomic = useCallback(() => {
     setLocalRun((prev) => {
       const { nextState, capturedDays } = advanceMultiDaysWithHistory(prev.current, 7, (s) =>
         advanceDays(s, 1)
       );
       if (nextState === prev.current) return prev;
+      if (tutorialActiveRef.current) {
+        return { ...prev, current: nextState };
+      }
       let nextHistory = prev.rewindHistory;
       for (const snap of capturedDays) {
         nextHistory = pushDayRewindSnapshot(nextHistory, snap);
@@ -406,6 +411,11 @@ export default function App() {
     closeAllModalsForTutorial,
     closeHeatModal,
   });
+
+  // Keep Academy isolation guard synced in effect (React Compiler compliant — zero render-phase ref writes)
+  useEffect(() => {
+    tutorialActiveRef.current = tutorialChapterId !== null;
+  }, [tutorialChapterId]);
 
   const closeTutorialHub = useCallback(() => setTutorialHubOpen(false), [setTutorialHubOpen]);
 

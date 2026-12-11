@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { LATEST_GAME_UPDATE } from '../../data/updates';
+import { GAME_UPDATES } from '../../data/updates';
 import { createInitialState } from '../../engine/turnProcessor';
 import {
   NEON_THEME_PALETTE,
@@ -116,6 +116,6 @@ describe('v2.7.1 — Refined Obsidian Neon Theme (Crimson/Brick Red + Holographi
     expect(html).toContain('data-cyber-stat="cyan"');
     expect(html).toContain('data-cyber-btn="danger"');
     expect(html).toContain('BLACK LEDGER');
-    expect(LATEST_GAME_UPDATE.version).toBe('v2.7.1');
+    expect(GAME_UPDATES.some((u) => u.version === 'v2.7.1')).toBe(true);
   });
 });

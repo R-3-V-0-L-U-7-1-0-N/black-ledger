@@ -43,7 +43,7 @@ import { getCityMarketEventModifiers } from './worldEvents';
 export type NormalizedBulkMarketState = Required<BulkMarketState>;
 
 export const BULK_MARKET_CONFIG = {
-  refreshIntervalDays: 3,
+  refreshIntervalDays: 5,
   tenderLifetimeDays: 4,
   manualRefreshFee: 8_000,
   manualRefreshCooldownDays: 2,
@@ -326,10 +326,16 @@ export function estimateConvoyEscortFp(state: GameState): number {
 }
 
 /** Counts total available units of a commodity across Pocket + Local Stash + Local Production Assets. */
-export function getLocalBulkAvailableQty(state: GameState, commodityId: string): number {
+export function getLocalBulkAvailableQty(
+  state: GameState,
+  commodityId: string,
+  opts?: { allowSameDayStreetStock?: boolean }
+): number {
   const pocket = safeNonNegInt(state.inventory?.[commodityId]?.qty);
   const stash = safeNonNegInt(state.stashHouses?.[state.cityId]?.items?.[commodityId]?.qty);
-  const boughtToday = safeNonNegInt(state.streetBoughtToday?.[commodityId]);
+  const boughtToday = opts?.allowSameDayStreetStock
+    ? 0
+    : safeNonNegInt(state.streetBoughtToday?.[commodityId]);
   const eligibleStreetStock = Math.max(0, pocket + stash - boughtToday);
   const assetsQty = (state.assets || [])
     .filter(
@@ -387,6 +393,7 @@ export function refreshBulkTenders(state: GameState, force: boolean = false): Ga
   const active = cur.tenders.filter((t) => t.expiresDay >= state.day);
   const dueForRefresh =
     force ||
+    active.length === 0 ||
     active.length < BULK_MARKET_CONFIG.minActiveTendersBeforeRefresh ||
     state.day - cur.lastRefreshDay >= BULK_MARKET_CONFIG.refreshIntervalDays;
 
@@ -395,6 +402,9 @@ export function refreshBulkTenders(state: GameState, force: boolean = false): Ga
       ? state
       : { ...state, bulkMarket: { ...cur, tenders: active } };
   }
+
+  // BL-15: Never prematurely discard still-valid fixed tenders on automatic ticks — only top up empty slots!
+  const preservedTenders = force ? [] : active;
 
   let rng = state.prngState;
   const generated: BulkTender[] = [];
@@ -515,13 +525,23 @@ export function refreshBulkTenders(state: GameState, force: boolean = false): Ga
     });
   }
 
+  const finalTenders =
+    preservedTenders.length > 0
+      ? [
+          ...preservedTenders,
+          ...generated
+            .filter((g) => !preservedTenders.some((p) => p.cityId === g.cityId && p.commodityId === g.commodityId && p.kind === g.kind))
+            .slice(0, Math.max(0, 4 - preservedTenders.length)),
+        ]
+      : generated;
+
   return {
     ...state,
     prngState: rng,
     bulkMarket: {
       ...cur,
-      tenders: generated,
-      lastRefreshDay: state.day,
+      tenders: finalTenders,
+      lastRefreshDay: preservedTenders.length > 0 ? cur.lastRefreshDay : state.day,
     },
   };
 }
@@ -685,8 +705,15 @@ export function getBulkTenderPreview(
     }
   } else {
     if (localAvailableQty < tender.qty) {
-      lockReasonAr = `الكمية المحلية غير كافية (${localAvailableQty}/${tender.qty} بين المصانع والمخزن والشنطة).`;
-      lockReasonEn = `Insufficient local stock (${localAvailableQty}/${tender.qty} across Assets/Stash/Cargo).`;
+      const boughtToday = safeNonNegInt(state.streetBoughtToday?.[tender.commodityId]);
+      const rawTotal = getLocalBulkAvailableQty(state, tender.commodityId, { allowSameDayStreetStock: true });
+      if (boughtToday > 0 && rawTotal >= tender.qty) {
+        lockReasonAr = `تملك ${rawTotal} وحدة لكن ${boughtToday} منها مشتراة اليوم (تُفتح للعقود الفورية غدًا أو اطرحها كعرض بيع مفتوح).`;
+        lockReasonEn = `You hold ${rawTotal}u, but ${boughtToday}u bought today unlock for Fixed Contracts tomorrow (or post an Open Sell Order now).`;
+      } else {
+        lockReasonAr = `الكمية المحلية غير كافية (${localAvailableQty}/${tender.qty} بين المصانع والمخزن والشنطة).`;
+        lockReasonEn = `Insufficient local stock (${localAvailableQty}/${tender.qty} across Assets/Stash/Cargo).`;
+      }
     } else if (escortFee > 0 && totalLiquid < escortFee) {
       lockReasonAr = `تحتاج $${formatUsd(escortFee)} لتمويل القافلة.`;
       lockReasonEn = `Need $${formatUsd(escortFee)} to fund Convoy Escort.`;
@@ -1282,7 +1309,9 @@ export function getGlobalBulkPostPreview(
   const item = COMMODITY_MAP[commodityId];
   const cfg = BULK_MARKET_CONFIG;
   const gCfg = GLOBAL_BULK_CONFIG;
-  const localAvailableQty = item ? getLocalBulkAvailableQty(state, commodityId) : 0;
+  const localAvailableQty = item
+    ? getLocalBulkAvailableQty(state, commodityId, { allowSameDayStreetStock: true })
+    : 0;
   const qty = Math.max(0, Math.floor(Number.isFinite(requestedQty) ? requestedQty : 0));
   const bounds = getBulkPriceBounds(state, commodityId);
   const refPrice = item ? bounds.refPrice : 0;
@@ -2101,7 +2130,9 @@ export function fillGlobalBulkBuyOrder(
   const item = COMMODITY_MAP[listing.commodityId];
   if (!item) return { nextSellerState: sellerState, filled: false, payout: 0, avgPurity: 1 };
 
-  const localAvail = getLocalBulkAvailableQty(sellerState, listing.commodityId);
+  const localAvail = getLocalBulkAvailableQty(sellerState, listing.commodityId, {
+    allowSameDayStreetStock: true,
+  });
   if (localAvail < listing.qty) {
     return { nextSellerState: sellerState, filled: false, payout: 0, avgPurity: 1 };
   }

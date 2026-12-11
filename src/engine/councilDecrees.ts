@@ -115,7 +115,7 @@ export function sanitizeActiveDecrees(
       typeof d.expiresDay === 'number' && Number.isFinite(d.expiresDay)
         ? Math.floor(d.expiresDay)
         : 0;
-    if (expiresDay < currentDay) continue;
+    if (expiresDay <= currentDay) continue;
     const issuedDay =
       typeof d.issuedDay === 'number' && Number.isFinite(d.issuedDay)
         ? Math.max(1, Math.floor(d.issuedDay))
@@ -148,7 +148,7 @@ export function getActiveCouncilDecrees(
   currentDay: number
 ): ActiveCouncilDecree[] {
   if (!council || !Array.isArray(council.activeDecrees)) return [];
-  return council.activeDecrees.filter((d) => d && d.expiresDay >= currentDay);
+  return council.activeDecrees.filter((d) => d && d.expiresDay > currentDay);
 }
 
 export function getCouncilMarketModifiers(

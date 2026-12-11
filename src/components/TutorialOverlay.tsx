@@ -138,14 +138,16 @@ export const TutorialOverlay: React.FC<Props> = ({
 
   const activeRect = phase === 'active' && Boolean(effectiveTarget) ? rect : null;
 
-  // P4-04 UX: Allow pressing Escape on desktop to exit Tutorial cleanly
+  // P4-04 UX: Allow pressing Escape to exit Tutorial ONLY when no modal (Cargo/Ledger/Heat) is open on top!
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onExitTutorial();
+      if (e.key === 'Escape' && ui.openModal === null) {
+        onExitTutorial();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onExitTutorial]);
+  }, [onExitTutorial, ui.openModal]);
 
   useEffect(() => {
     if (phase !== 'active' || !effectiveTarget) {

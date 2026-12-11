@@ -20,10 +20,44 @@ export interface GameUpdateRelease {
 
 export const GAME_UPDATES: readonly GameUpdateRelease[] = [
   {
-    version: 'v2.7.1',
-    date: '2026-12-11',
+    version: 'v2.8.0',
+    date: '2026-12-12',
     badgeAr: 'أحدث إصدار',
     badgeEn: 'LATEST',
+    titleAr: 'ختم الجودة الشامل (QA Discovery Seal v2.8.0): إغلاق 15 عيبًا + توحيد الثيم وتجربة الاستخدام',
+    titleEn: 'QA Discovery Titanium Seal (v2.8.0): All 15 Verified Defects Closed + UX & Theme Polish',
+    summaryAr:
+      'إصدار صيانة وتدقيق شامل بناءً على فحص ميداني متواصل لأكثر من 300 يوم لعب: إغلاق جميع العيوب الـ 15 في المداهمات وبورصة الكارتيل والمحاسبة والأكاديمية والـ Rewind والقانون والمراسيم، وتنظيف ازدواجية الثيم.',
+    summaryEn:
+      'Comprehensive quality seal closing all 15 defects identified in the 4-hour 300-day discovery audit across Raids, Cartel Bulk, Ledger Analytics & Journal reconciliation, Academy Rewind isolation, Council decrees, Law decay, and Desktop HUD.',
+    highlights: [
+      {
+        kind: 'fix',
+        ar: 'إصلاحات اللعب والاقتصاد الحرجة (BL-01, BL-02, BL-08, BL-10, BL-15): إظهار خسارة الكاش القذر على زر الهروب التكتيكي، تفصيل الضمان + رسوم القافلة في Cartel Bulk، السماح ببيع المخزون الجديد فورًا في Post Sell Order، حفظ العقود الثابتة حتى انتهاء عدادها الفعلي، وعزل ذاكرة Rewind تمامًا عن الأكاديمية.',
+        en: 'Core Economy & Rewind Fixes (BL-01, BL-02, BL-08, BL-10, BL-15): Disclosed Tactical Escape dirty-cash loss, itemized Bulk Escrow + Escort totals, enabled same-day cargo in Open Sell Orders, preserved Fixed Bulk Tenders through their advertised expiry, and isolated Rewind history from Academy practice.',
+      },
+      {
+        kind: 'fix',
+        ar: 'محاسبة 100% متطابقة في السجل الأسود (BL-04, BL-06, BL-09, BL-11, BL-12): إدراج تذاكر السفر في شلال المصروفات، فصل عوائد Auto Peak Dump عن Auto-Drip، إدخال مبيعات واستردادات Cartel Bulk في جسر اليوم لإزالة Drift الكاذب، تحديث توصية الـ CD المحذوف، وإغلاق هروب لوحة المفاتيح (Focus Trap) داخل السجل.',
+        en: '100% Reconciled Forensic Ledger (BL-04, BL-06, BL-09, BL-11, BL-12): Included Travel Fares in Cash Outflows, separated Auto Peak Dump from Auto-Drip, bridged automated Cartel Bulk sales/refunds to eliminate false Drift, replaced stale CD advice, and added full WAI-ARIA focus trapping to LedgerModal.',
+      },
+      {
+        kind: 'fix',
+        ar: 'ضبط القواعد والواجهة (BL-03, BL-05, BL-07, BL-13, BL-14): منع تداخل عداد اليوم وشارة الصعوبة في شريط الكمبيوتر، توحيد مدة Customs Corridor على 5 أيام دقيقة، تحديث جدول مكتب الإقراض في الكوديكس، منع رشوة الشرطة من رفع الحرارة المنخفضة، وتثبيت تبريد Cold-Case على -6 WP/يوم.',
+        en: 'Rules & HUD Accuracy (BL-03, BL-05, BL-07, BL-13, BL-14): Prevented desktop TopBar overlap, enforced exact 5-day Customs Corridor duration, synced Codex lending table to $1K–$5B / 1–365d / 1–250%, stopped accepted police bribes from raising <10% Heat, and fixed Cold-Case decay at -6 WP/day (-12 with Lawyer).',
+      },
+      {
+        kind: 'improvement',
+        ar: 'تحسينات UX وتوحيد الثيم: حماية الأكاديمية من الإغلاق عند ضغط Escape فوق النوافذ، دقة شارات حالة التقطير (متوقف بالحرارة / عند الاحتياطي)، إظهار الكمية على زر Hoard، وإزالة تعارض ملفات الثيم القديمة.',
+        en: 'UX & Theme Cleanup: Escape now closes foreground modals without exiting Academy, Stash badges accurately reflect Heat-Paused & Reserve states, Hoard buttons display exact unit counts, and legacy duplicate ThemeProvider/themes.css imports were removed.',
+      },
+    ],
+  },
+  {
+    version: 'v2.7.1',
+    date: '2026-12-11',
+    badgeAr: 'تحديث 2.7.1',
+    badgeEn: 'UPDATE 2.7.1',
     titleAr: 'تهدئة وصقل ثيم النيون (Obsidian Crimson & Holo Blue): راحة للعين وأناقة قرمزية',
     titleEn: 'Refined Obsidian Neon (v2.7.1): Eye-Safe Crimson, Brick Red & Holographic Blue',
     summaryAr:

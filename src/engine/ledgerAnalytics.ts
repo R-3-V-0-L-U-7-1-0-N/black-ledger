@@ -135,8 +135,11 @@ export function buildDailyCashFactors(params: {
   vassalTribute?: number;
   monopolySkim?: number;
   dripRevenue: number;
+  peakDumpRevenue?: number;
   wholesaleRevenue: number;
   wholesaleExpiryLiq: number;
+  bulkAutoSales?: number;
+  bulkAutoRefunds?: number;
   bankYield: number;
   playerLoanRepaid?: number;
   bankCreditAutoDebit?: number;
@@ -169,6 +172,15 @@ export function buildDailyCashFactors(params: {
   }
   if (params.dripRevenue > 0) {
     out.push({ code: 'drip_sales', val: params.dripRevenue, unit: '$', tone: 'pos' });
+  }
+  if (params.peakDumpRevenue && params.peakDumpRevenue > 0) {
+    out.push({ code: 'peak_dump_sales', val: params.peakDumpRevenue, unit: '$', tone: 'pos' });
+  }
+  if (params.bulkAutoSales && params.bulkAutoSales > 0) {
+    out.push({ code: 'bulk_auto_sales', val: params.bulkAutoSales, unit: '$', tone: 'pos' });
+  }
+  if (params.bulkAutoRefunds && params.bulkAutoRefunds > 0) {
+    out.push({ code: 'bulk_escrow_refund', val: params.bulkAutoRefunds, unit: '$', tone: 'pos' });
   }
   if (params.wholesaleRevenue > 0) {
     out.push({ code: 'wholesale_sales', val: params.wholesaleRevenue, unit: '$', tone: 'pos' });

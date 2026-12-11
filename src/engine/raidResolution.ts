@@ -410,11 +410,22 @@ function resolveRaidBribe(
   if (roll <= raid.bribeChance) {
     const safeHeat = safeNonNeg(state.heat);
     const heatFloorBribe = getPlayerHeatFloor(state, actorId);
-    const nextBribeHeat = Math.max(
-      heatFloorBribe,
-      Math.max(rd.bribeHeatMin, safeHeat - rd.bribeHeatRelief)
-    );
+    // BL-13: An accepted raid bribe cools Heat down to at least bribeHeatMin (10%),
+    // but MUST NEVER increase Heat that was already below 10%!
+    const cooledTarget =
+      safeHeat <= rd.bribeHeatMin
+        ? safeHeat
+        : Math.max(rd.bribeHeatMin, safeHeat - rd.bribeHeatRelief);
+    const nextBribeHeat = roundTo(Math.min(safeHeat, Math.max(heatFloorBribe, cooledTarget)), 1);
     const actualBribeHeatDelta = roundTo(nextBribeHeat - safeHeat, 1);
+    const detailAr =
+      actualBribeHeatDelta < 0
+        ? `تم إغلاق الملف مؤقتًا وتبريد ${actualBribeHeatDelta}% Heat`
+        : `تم إغلاق الملف مؤقتًا (بقيت الحرارة ${nextBribeHeat}% دون زيادة)`;
+    const detailEn =
+      actualBribeHeatDelta < 0
+        ? `File closed & ${actualBribeHeatDelta}% Heat relief`
+        : `File closed (Heat unchanged at ${nextBribeHeat}%)`;
     const bribedState = recordLedger(
       {
         ...state,
@@ -433,14 +444,16 @@ function resolveRaidBribe(
         cashDelta: -raid.bribeCost,
         titleAr: `رشوة طارئة (${raid.agency === 'fbi' ? 'FBI' : 'شرطة'})`,
         titleEn: `Emergency Raid Bribe (${raid.agency === 'fbi' ? 'FBI' : 'Police'})`,
-        detailAr: `تم إغلاق الملف مؤقتًا وتبريد ${actualBribeHeatDelta}% Heat`,
-        detailEn: `File closed & ${actualBribeHeatDelta}% Heat relief`,
+        detailAr,
+        detailEn,
         severity: 'warn',
-        heatDelta: actualBribeHeatDelta,
+        heatDelta: actualBribeHeatDelta !== 0 ? actualBribeHeatDelta : undefined,
         factors: [
           { code: 'bribe_odds', val: Math.round(raid.bribeChance), unit: '%', tone: 'info' },
           { code: 'bribe_paid', val: -raid.bribeCost, unit: '$', tone: 'neg' },
-          { code: 'heat_change', val: actualBribeHeatDelta, unit: '%', tone: 'pos' },
+          ...(actualBribeHeatDelta !== 0
+            ? [{ code: 'heat_change', val: actualBribeHeatDelta, unit: '%' as const, tone: 'pos' as const }]
+            : []),
         ],
       },
       { totalFinesAndBribes: raid.bribeCost }

@@ -774,10 +774,10 @@ export function processDailyWantedTick(
   let nextPoints = w.points;
   if (nextCalmStreak >= WANTED_CONFIG.coldCaseStartDays && nextPoints > 0) {
     const lawyerMult = state.gang.hasLawyer ? WANTED_CONFIG.coldCaseLawyerMult : 1.0;
-    const pacing = safeNonNeg(opts.pacingMult, 1.0) || 1.0;
+    // BL-14: Guarantee exact documented Cold-Case decay (-6 WP/day, -12 WP/day with Corrupt Lawyer) across all modes
     const dailyDecay = Math.max(
       1,
-      Math.round(WANTED_CONFIG.coldCaseBaseDailyDecay * lawyerMult * pacing)
+      Math.round(WANTED_CONFIG.coldCaseBaseDailyDecay * lawyerMult)
     );
     nextPoints = Math.max(0, nextPoints - dailyDecay);
   }

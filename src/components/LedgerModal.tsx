@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -342,15 +342,77 @@ export const LedgerModal: React.FC<Props> = ({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [exportNotice, setExportNotice] = useState<string>('');
   const { setTargetRef, dragHandleProps, dragStyle } = useDraggable({ enabled: open, resetKey: open });
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const assignDialogRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      dialogRef.current = node;
+      setTargetRef(node);
+    },
+    [setTargetRef]
+  );
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
+  // BL-12: WAI-ARIA Modal Focus Trap — moves focus inside Ledger on open, traps Tab/Shift+Tab, restores on close
   useEffect(() => {
-    if (!open) return;
+    if (!open || typeof document === 'undefined') return;
+    const FOCUSABLE =
+      'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const getFocusables = (): HTMLElement[] => {
+      if (!dialogRef.current) return [];
+      return Array.from(dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (el) => el.offsetParent !== null || el.getClientRects().length > 0
+      );
+    };
+
+    let focusRaf = 0;
+    if (typeof window !== 'undefined') {
+      focusRaf = window.requestAnimationFrame(() => {
+        if (!dialogRef.current || dialogRef.current.contains(document.activeElement)) return;
+        const focusables = getFocusables();
+        if (focusables.length > 0) focusables[0].focus();
+        else dialogRef.current.focus();
+      });
+    }
+
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusables = getFocusables();
+        if (focusables.length === 0) {
+          e.preventDefault();
+          dialogRef.current.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (!active || !dialogRef.current.contains(active)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && active === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && active === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      if (focusRaf && typeof window !== 'undefined') window.cancelAnimationFrame(focusRaf);
+      window.removeEventListener('keydown', onKey);
+      if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
+        previouslyFocused.focus();
+      }
+    };
   }, [open, onClose]);
 
   useEffect(() => {
@@ -940,7 +1002,9 @@ export const LedgerModal: React.FC<Props> = ({
       onClick={onClose}
     >
       <div
-        ref={setTargetRef}
+        ref={assignDialogRef}
+        tabIndex={-1}
+        data-ledger-dialog="true"
         style={dragStyle}
         role="dialog"
         aria-modal="true"

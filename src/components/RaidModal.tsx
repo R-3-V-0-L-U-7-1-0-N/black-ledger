@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Crosshair, DollarSign, Footprints, UserMinus } from 'lucide-react';
 import { GameState, Lang } from '../engine/types';
-import { computeCombatDeployment, evaluateFallGuy } from '../engine/combat';
+import { COMBAT_CONSTANTS, computeCombatDeployment, evaluateFallGuy } from '../engine/combat';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
 import { getTotalArsenalWeapons, normalizeGangState } from '../data/upgrades';
 import { getNetWorth } from '../engine/market';
@@ -48,6 +48,16 @@ export const RaidModal: React.FC<Props> = ({
       deployment.hqLockedWeapons
   );
   const canFight = deployment.totalFighters > 0 && raid.firefightChance > 0;
+  const normGang = normalizeGangState(state.gang);
+  const escCfg = COMBAT_CONSTANTS.escape;
+  const escapeCashLossRate =
+    normGang.hasDriver && normGang.hasEscapeVehicle
+      ? escCfg.cashLossFullKit
+      : normGang.hasDriver || normGang.hasEscapeVehicle
+      ? escCfg.cashLossPartialKit
+      : escCfg.cashLossNoKit;
+  const escapeCashLossPct = Math.round(escapeCashLossRate * 100);
+  const escapeDirtyLost = Math.round(Math.max(0, state.dirtyCash) * escapeCashLossRate);
 
   return (
     <ModalShell
@@ -154,14 +164,19 @@ export const RaidModal: React.FC<Props> = ({
                 </div>
                 <div className="text-zinc-400 text-[11px]">
                   {isAr
-                    ? 'تنجو وتحتفظ بالبنك والأوفشور وتخسر بضاعة جيبك. الفشل = اعتقال ومحاكمة.'
-                    : 'Keep Bank & Offshore; lose pocket cargo. Failure = Arrest & Trial.'}
+                    ? `تنجو وتحتفظ بالبنك والأوفشور، لكن تخسر بضاعة جيبك و${escapeCashLossPct}% من الكاش القذر (${formatMoney(escapeDirtyLost)}). الفشل = اعتقال ومحاكمة.`
+                    : `Keep Bank & Offshore; lose pocket cargo & ${escapeCashLossPct}% Dirty Cash (${formatMoney(escapeDirtyLost)}). Failure = Arrest & Trial.`}
                 </div>
               </div>
             </div>
-            <span className="font-mono font-bold text-emerald-400 text-sm shrink-0 ms-2">
-              {raid.escapeChance}%
-            </span>
+            <div className="text-end font-mono shrink-0 ms-2">
+              <div className="font-bold text-emerald-400 text-sm">{raid.escapeChance}%</div>
+              {escapeDirtyLost > 0 && (
+                <div className="text-[10px] font-bold text-amber-300">
+                  -{formatMoney(escapeDirtyLost)} ({escapeCashLossPct}%)
+                </div>
+              )}
+            </div>
           </button>
 
           <button

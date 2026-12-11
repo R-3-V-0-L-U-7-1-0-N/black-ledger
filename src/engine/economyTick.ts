@@ -232,6 +232,7 @@ function processStashHousesTick(params: {
   tradeRpEarned: number;
   stashUpkeepTotal: number;
   dripRevenueTotal: number;
+  peakDumpRevenueTotal: number;
   dripProfitTotal: number;
   logs: EcoLog[];
 } {
@@ -248,6 +249,7 @@ function processStashHousesTick(params: {
   let tradeRpEarned = 0;
   let stashUpkeepTotal = 0;
   let dripRevenueTotal = 0;
+  let peakDumpRevenueTotal = 0;
   let dripProfitTotal = 0;
 
   for (const [cid, rawHouse] of Object.entries(state.stashHouses || {})) {
@@ -317,7 +319,7 @@ function processStashHousesTick(params: {
           const dumpQty = Math.min(stashed.qty, Math.max(1, maxDumpDemand));
           const rev = dumpQty * estUnit;
           dirtyCashDelta += rev;
-          dripRevenueTotal += rev;
+          peakDumpRevenueTotal += rev;
           const dumpProfit = (estUnit - safeNonNeg(stashed.avgCost)) * dumpQty;
           dripProfitTotal += dumpProfit;
           if (dumpProfit > 0) {
@@ -456,6 +458,7 @@ function processStashHousesTick(params: {
     tradeRpEarned,
     stashUpkeepTotal,
     dripRevenueTotal,
+    peakDumpRevenueTotal,
     dripProfitTotal,
     logs,
   };
@@ -834,6 +837,7 @@ export function processLivingEconomyTick(
   tradeRpEarned: number;
   stashUpkeepTotal: number;
   dripRevenueTotal: number;
+  peakDumpRevenueTotal: number;
   dripProfitTotal: number;
   wholesaleRevenueTotal: number;
   wholesaleCarryFeesTotal: number;
@@ -892,6 +896,7 @@ export function processLivingEconomyTick(
     tradeRpEarned: phaseA.tradeRpEarned + phaseB.tradeRpEarned,
     stashUpkeepTotal: phaseA.stashUpkeepTotal,
     dripRevenueTotal: phaseA.dripRevenueTotal,
+    peakDumpRevenueTotal: phaseA.peakDumpRevenueTotal,
     dripProfitTotal: phaseA.dripProfitTotal,
     wholesaleRevenueTotal: phaseB.wholesaleRevenueTotal,
     wholesaleCarryFeesTotal: phaseB.wholesaleCarryFeesTotal,

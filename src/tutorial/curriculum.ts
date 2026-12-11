@@ -353,9 +353,9 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
         titleAr: '8. ممتاز! أتقنت إدارة الخطر والمال النظيف',
         titleEn: '8. Well Done! Risk & Clean Money Mastered',
         bodyAr:
-          'كل خطوة نفّذتها (الترقية، الغسيل، الشهادة البنكية، وحل المداهمة) سُجّلت فورًا في السجل الأسود. وتذكّر: لإدارة نجوم المطلوبية (0★–5★)، وجمع ملفات Kompromat وتجنيد جواسيس أحياء لمدة 18 يومًا (Mole Network 2.0 بأوامر ميدانية نشطة وإنقاذات حقيقية وإدارة انكشاف الشؤون الداخلية)، افتح قسم «القانون (Law)» في التبويب السابع!',
+          'كل خطوة نفّذتها (الترقية، الغسيل، خط الائتمان البنكي، وحل المداهمة) سُجّلت فورًا في السجل الأسود. وتذكّر: لإدارة نجوم المطلوبية (0★–5★)، وجمع ملفات Kompromat وتجنيد جواسيس أحياء لمدة 18 يومًا (Mole Network 2.0 بأوامر ميدانية نشطة وإنقاذات حقيقية وإدارة انكشاف الشؤون الداخلية)، افتح قسم «القانون (Law)» في التبويب السابع!',
         bodyEn:
-          'Every move you just made—Front upgrade, laundering, CD, and raid outcome—is audited in your Black Ledger. Remember: to manage Wanted Stars (0★–5★), gather Kompromat, and recruit 18-day living Moles (Mole Network 2.0 with active field favors, verified intercept saves & Internal Affairs exposure control), open the 7th tab: Law Enforcement!',
+          'Every move you just made—Front upgrade, laundering, Bank Credit Line, and raid outcome—is audited in your Black Ledger. Remember: to manage Wanted Stars (0★–5★), gather Kompromat, and recruit 18-day living Moles (Mole Network 2.0 with active field favors, verified intercept saves & Internal Affairs exposure control), open the 7th tab: Law Enforcement!',
       },
     ],
   },

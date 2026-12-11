@@ -233,7 +233,12 @@ function prepareTravelDeparture(
         detailEn: `Ticket $${formatUsd(target.travelCost)}${bribe > 0 ? ` • Customs bribe $${formatUsd(bribe)}` : ''}`,
         severity: 'neutral',
       },
-      bribe > 0 ? { totalFinesAndBribes: bribe } : undefined
+      target.travelCost > 0 || bribe > 0
+        ? {
+            ...(target.travelCost > 0 ? { totalTravelFares: target.travelCost } : {}),
+            ...(bribe > 0 ? { totalFinesAndBribes: bribe } : {}),
+          }
+        : undefined
     );
   }
 
@@ -797,6 +802,7 @@ function emitDailyPnlLedger(
     monopolySkimDelta: number;
     councilDirtyCashDelta: number;
     dripRevenueTotal: number;
+    peakDumpRevenueTotal: number;
     dripProfitTotal: number;
     wholesaleRevenueTotal: number;
     wholesaleExpiryLiquidationTotal: number;
@@ -826,7 +832,10 @@ function emitDailyPnlLedger(
   const actualDayUpkeepPaid = Math.max(0, dayUpkeepPlanned - totalUnpaidUpkeep);
   const dayPassive = p.frontPassiveIncome + Math.max(0, p.councilDirtyCashDelta);
   const dayAutoSales =
-    p.dripRevenueTotal + p.wholesaleRevenueTotal + p.wholesaleExpiryLiquidationTotal;
+    p.dripRevenueTotal +
+    p.peakDumpRevenueTotal +
+    p.wholesaleRevenueTotal +
+    p.wholesaleExpiryLiquidationTotal;
   const dayNetCash = dayPassive + dayAutoSales + p.dayBankYield - actualDayUpkeepPaid;
 
   if (
@@ -856,6 +865,10 @@ function emitDailyPnlLedger(
   if (p.monopolySkimDelta > 0) {
     detAr.push(`كشط احتكار +$${formatUsd(p.monopolySkimDelta)}`);
     detEn.push(`Monopoly Skim +$${formatUsd(p.monopolySkimDelta)}`);
+  }
+  if (p.peakDumpRevenueTotal > 0) {
+    detAr.push(`تفريغ ذروة +$${formatUsd(p.peakDumpRevenueTotal)}`);
+    detEn.push(`Peak Dump +$${formatUsd(p.peakDumpRevenueTotal)}`);
   }
   const autoRev = p.dripRevenueTotal + p.wholesaleRevenueTotal;
   if (autoRev > 0) {
@@ -915,6 +928,7 @@ function emitDailyPnlLedger(
     vassalTribute: p.vassalTributeDelta,
     monopolySkim: p.monopolySkimDelta,
     dripRevenue: p.dripRevenueTotal,
+    peakDumpRevenue: p.peakDumpRevenueTotal,
     wholesaleRevenue: p.wholesaleRevenueTotal,
     wholesaleExpiryLiq: p.wholesaleExpiryLiquidationTotal,
     bankYield: p.dayBankYield,
@@ -1344,7 +1358,21 @@ export function advanceDays(
       layingLow: layingLowToday,
       pacingMult: durCfg?.pacingMult ?? 1.0,
     });
+    const preBulkSeq = current.ledger?.seq ?? 0;
     current = processDailyGlobalBulkTick(current, actorId, layingLowToday);
+    let bulkAutoSalesTotal = 0;
+    let bulkAutoRefundsTotal = 0;
+    for (const le of current.ledger?.entries || []) {
+      const seqNum = Number(le.id.split('-').pop()) || 0;
+      if (seqNum <= preBulkSeq) break;
+      if (typeof le.cashDelta === 'number' && le.cashDelta > 0) {
+        if (le.kind === 'bulk_buy_order_refund') {
+          bulkAutoRefundsTotal += le.cashDelta;
+        } else if (le.kind === 'bulk_contract_sell' || le.kind === 'bulk_cancel_salvage') {
+          bulkAutoSalesTotal += le.cashDelta;
+        }
+      }
+    }
     current = refreshBulkTenders(current, false);
 
     const pvRes = applyPowerVacuumExtortionStage(current, netWorth, layingLowToday, isInTransitToday);
@@ -1366,6 +1394,7 @@ export function advanceDays(
       monopolySkimDelta: polRes.monopolySkimDelta,
       councilDirtyCashDelta: polRes.councilDirtyCashDelta,
       dripRevenueTotal: ecoRes.dripRevenueTotal,
+      peakDumpRevenueTotal: ecoRes.peakDumpRevenueTotal,
       dripProfitTotal: ecoRes.dripProfitTotal,
       wholesaleRevenueTotal: ecoRes.wholesaleRevenueTotal,
       wholesaleExpiryLiquidationTotal: ecoRes.wholesaleExpiryLiquidationTotal,
@@ -1413,8 +1442,11 @@ export function advanceDays(
         vassalTribute: polRes.vassalTributeDelta,
         monopolySkim: polRes.monopolySkimDelta,
         dripRevenue: ecoRes.dripRevenueTotal,
+        peakDumpRevenue: ecoRes.peakDumpRevenueTotal,
         wholesaleRevenue: ecoRes.wholesaleRevenueTotal,
         wholesaleExpiryLiq: ecoRes.wholesaleExpiryLiquidationTotal,
+        bulkAutoSales: bulkAutoSalesTotal,
+        bulkAutoRefunds: bulkAutoRefundsTotal,
         bankYield: dayBankYield,
         playerLoanRepaid: playerLendingTick.repaidCashTotal,
         bankCreditAutoDebit: bankCreditTick.autoDebitedCash,

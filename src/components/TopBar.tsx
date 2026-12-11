@@ -650,10 +650,10 @@ export const TopBar: React.FC<Props> = React.memo(({
         {/* ================= DESKTOP 2-TIER COMMAND HEADER (>= 1024px) ================= */}
         <div className="hidden lg:block">
           {/* Tier 1: Single-Row Luxury Noir Bar — Identity (Start) | Unified Controls + Run Menu (End) */}
-          <div className="max-w-7xl mx-auto px-4 py-2 flex items-center justify-between gap-3">
-            {/* Start: Brand, Rank Crest, Day/City & Interactive Difficulty Badge */}
-            <div className="flex items-center gap-2 min-w-0">
-              <h1 className="font-display text-sm xl:text-base font-extrabold tracking-[0.2em] bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent shrink-0">
+          <div className="max-w-7xl mx-auto px-3 xl:px-4 py-2 flex items-center justify-between gap-2">
+            {/* Start: Brand, Rank Crest, Persistent Day/City & Unobstructed Difficulty Badge (BL-03) */}
+            <div className="flex items-center gap-1.5 xl:gap-2 min-w-0 shrink">
+              <h1 className="font-display text-sm xl:text-base font-extrabold tracking-[0.16em] bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent shrink-0">
                 BLACK LEDGER
               </h1>
 
@@ -662,10 +662,10 @@ export const TopBar: React.FC<Props> = React.memo(({
                 onClick={onOpenReputation}
                 title={
                   isAr
-                    ? 'عرض تفاصيل السمعة والرتبة'
-                    : 'Inspect Reputation & Rank Progress'
+                    ? `${repFx.rankConfig.nameAr} — عرض تفاصيل السمعة والرتبة`
+                    : `${repFx.rankConfig.nameEn} — Inspect Reputation & Rank Progress`
                 }
-                className={`inline-flex items-center gap-1.5 text-[11px] font-bold ps-1.5 pe-2.5 py-1 rounded-full border cursor-pointer transition hover:brightness-115 shrink-0 ${
+                className={`inline-flex items-center gap-1 text-[11px] font-bold ps-1.5 pe-2 py-1 rounded-full border cursor-pointer transition hover:brightness-115 shrink-0 ${
                   repFx.isSnitch
                     ? 'bg-rose-950/80 text-rose-200 border-rose-500/65'
                     : repFx.rankConfig.badgeColor
@@ -673,7 +673,7 @@ export const TopBar: React.FC<Props> = React.memo(({
               >
                 <RankEmblem rank={repFx.rank} isSnitch={repFx.isSnitch} size={15} />
                 <span className="font-mono font-black">R{repFx.rank}</span>
-                <span className="whitespace-nowrap hidden xl:inline">
+                <span className="whitespace-nowrap hidden 2xl:inline">
                   {isAr ? repFx.rankConfig.nameAr : repFx.rankConfig.nameEn}
                 </span>
                 {repFx.isSnitch && (
@@ -685,13 +685,16 @@ export const TopBar: React.FC<Props> = React.memo(({
 
               <span className="h-4 w-px bg-zinc-800 shrink-0" />
 
-              <p className="text-xs text-zinc-400 truncate">
-                <span className="font-mono text-zinc-200 font-semibold">
+              <p
+                data-desktop-day-city="true"
+                className="flex items-center gap-1 text-xs text-zinc-400 min-w-0"
+              >
+                <span className="font-mono text-zinc-200 font-semibold shrink-0 whitespace-nowrap">
                   {isAr ? `ي${state.day}` : `D${state.day}`}
                   {state.maxDays ? `/${state.maxDays}` : '/∞'}
-                </span>{' '}
-                •{' '}
-                <span className="text-zinc-100 font-semibold">
+                </span>
+                <span className="shrink-0">•</span>
+                <span className="text-zinc-100 font-semibold truncate max-w-[96px] xl:max-w-[130px]">
                   {isAr ? city.nameAr : city.nameEn}
                 </span>
               </p>
@@ -857,7 +860,7 @@ export const TopBar: React.FC<Props> = React.memo(({
                   className="flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-semibold text-zinc-200 hover:bg-zinc-800 cursor-pointer transition"
                 >
                   <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
-                  <span className="hidden xl:inline">{isAr ? 'الدليل' : 'Codex'}</span>
+                  <span className="hidden 2xl:inline">{isAr ? 'الدليل' : 'Codex'}</span>
                 </button>
               </div>
 

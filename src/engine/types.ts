@@ -768,6 +768,7 @@ export interface LedgerLifetimeStats {
   totalTradeCost: number;
   totalRealizedProfit: number;
   totalUpkeepPaid: number;
+  totalTravelFares?: number;
   totalPassiveIncome: number;
   totalInterestAccrued: number;
   totalBankYield: number;

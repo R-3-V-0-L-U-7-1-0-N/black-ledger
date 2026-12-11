@@ -992,9 +992,16 @@ export const MarketTab: React.FC<Props> = React.memo(({
                         <button
                           disabled={maxHoard <= 0}
                           onClick={() => onHoardStash(c.id, maxHoard)}
+                          title={
+                            isAr
+                              ? `شفط ${maxHoard} للمخزن السري ($${(maxHoard * buyUnitPrice).toLocaleString('en-US')})`
+                              : `Hoard ${maxHoard}u to Stash ($${(maxHoard * buyUnitPrice).toLocaleString('en-US')})`
+                          }
                           className="min-h-[40px] px-2 py-1.5 rounded-xl bg-purple-600/25 active:bg-purple-600/45 disabled:opacity-30 disabled:cursor-not-allowed text-purple-200 border border-purple-500/40 font-bold cursor-pointer"
                         >
-                          {isAr ? 'تخزين' : 'Hoard'}
+                          {isAr
+                            ? `تخزين${maxHoard > 0 ? ` (${maxHoard})` : ''}`
+                            : `Hoard${maxHoard > 0 ? ` (${maxHoard})` : ''}`}
                         </button>
                       )}
                     </div>
@@ -1310,12 +1317,14 @@ export const MarketTab: React.FC<Props> = React.memo(({
                               onClick={() => onHoardStash(c.id, maxHoard)}
                               title={
                                 isAr
-                                  ? 'شفط السوق للمخزن السري لتعطيش المدينة!'
-                                  : 'Hoard directly into Stash House to squeeze supply!'
+                                  ? `شفط ${maxHoard} للمخزن السري ($${(maxHoard * buyUnitPrice).toLocaleString('en-US')}) لتعطيش المدينة!`
+                                  : `Hoard ${maxHoard}u directly into Stash ($${(maxHoard * buyUnitPrice).toLocaleString('en-US')}) to squeeze supply!`
                               }
                               className="shrink-0 whitespace-nowrap px-2 py-1 rounded bg-purple-600/25 hover:bg-purple-600/40 disabled:opacity-30 text-purple-200 border border-purple-500/40 font-semibold cursor-pointer"
                             >
-                              {isAr ? 'تخزين' : 'Hoard'}
+                              {isAr
+                                ? `تخزين${maxHoard > 0 ? ` (${maxHoard})` : ''}`
+                                : `Hoard${maxHoard > 0 ? ` (${maxHoard})` : ''}`}
                             </button>
                           )}
                           <button
@@ -1626,8 +1635,19 @@ export const MarketTab: React.FC<Props> = React.memo(({
                     const autoDumpArmed = Boolean(st.autoPeakDumpPrice && st.autoPeakDumpPrice > 0);
                     const autoDumpReady = Boolean(autoDumpArmed && liveMarketPrice >= (st.autoPeakDumpPrice ?? 0));
                     const dripFloorSet = Boolean(st.dripMinPrice && st.dripMinPrice > 0);
+                    const stashHeatPausedNow = Boolean(
+                      localStash.maxHeatPause &&
+                        localStash.maxHeatPause > 0 &&
+                        state.heat >= localStash.maxHeatPause
+                    );
+                    const dripBlockedByReserve = Boolean(
+                      st.reserveQty && st.reserveQty > 0 && st.qty <= st.reserveQty
+                    );
                     const dripReady = Boolean(
-                      st.dripEnabled && (!dripFloorSet || liveMarketPrice >= (st.dripMinPrice ?? 0))
+                      st.dripEnabled &&
+                        !stashHeatPausedNow &&
+                        !dripBlockedByReserve &&
+                        (!dripFloorSet || liveMarketPrice >= (st.dripMinPrice ?? 0))
                     );
                     const withdrawOpen = withdrawTargetId === cid;
                     const parsedWithdraw = Math.floor(
@@ -1689,9 +1709,17 @@ export const MarketTab: React.FC<Props> = React.memo(({
                               <span className="text-emerald-400">
                                 {isAr ? 'صافي القبض:' : 'Net Payout:'} ${liveNetPayout.toLocaleString('en-US')}
                               </span>
-                              {autoDumpReady ? (
+                              {stashHeatPausedNow && (autoDumpArmed || st.dripEnabled) ? (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-950/70 border border-rose-500/55 text-rose-200 font-bold">
+                                  {isAr ? '⏸ متوقف بالحرارة' : '⏸ Paused by Heat'}
+                                </span>
+                              ) : autoDumpReady ? (
                                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/60 text-amber-200 font-bold">
                                   {isAr ? '⚡ جاهز للتفريغ غداً' : '⚡ Auto Dump Ready'}
+                                </span>
+                              ) : st.dripEnabled && dripBlockedByReserve ? (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-950/60 border border-purple-500/45 text-purple-200 font-bold">
+                                  {isAr ? '🛡 عند حد الاحتياطي' : '🛡 Held at Reserve'}
                                 </span>
                               ) : st.dripEnabled && dripFloorSet ? (
                                 <span
@@ -2313,8 +2341,8 @@ export const MarketTab: React.FC<Props> = React.memo(({
                 />
                 <span>
                   {isAr
-                    ? 'تأمين القافلة بالمقاتلين الأحرار (يخفض خطر الكمين حتى -75%)'
-                    : 'Deploy Armed Convoy Escort (cuts interception risk up to -75%)'}
+                    ? `تأمين القافلة بالمقاتلين الأحرار (+$${BULK_MARKET_CONFIG.baseEscortFee.toLocaleString('en-US')} رسوم تأمين • يخفض الكمين حتى -75%)`
+                    : `Deploy Armed Convoy Escort (+$${BULK_MARKET_CONFIG.baseEscortFee.toLocaleString('en-US')} retainer • cuts interception risk up to -75%)`}
                 </span>
               </label>
               <div className="flex items-center gap-2 text-[10px] font-mono">
@@ -2337,7 +2365,9 @@ export const MarketTab: React.FC<Props> = React.memo(({
 
             {/* Cartel Bulk 2.0 Open-Price Order Desk (Sell Order | Buy Order) */}
             {onPostGlobalBulk && (() => {
-              const localAvail = getLocalBulkAvailableQty(state, globalPostItem);
+              const localAvail = getLocalBulkAvailableQty(state, globalPostItem, {
+                allowSameDayStreetStock: true,
+              });
               const bounds = getBulkPriceBounds(state, globalPostItem);
               const parsedCustomPrice = Math.floor(Number(globalCustomPriceInput) || 0);
               const effectivePrice = parsedCustomPrice > 0 ? parsedCustomPrice : bounds.refPrice;
@@ -2416,7 +2446,9 @@ export const MarketTab: React.FC<Props> = React.memo(({
                         className="w-full min-w-0 min-h-[40px] sm:min-h-[36px] bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-base sm:text-xs text-zinc-100"
                       >
                         {COMMODITIES.map((c) => {
-                          const qtyHere = getLocalBulkAvailableQty(state, c.id);
+                          const qtyHere = getLocalBulkAvailableQty(state, c.id, {
+                            allowSameDayStreetStock: true,
+                          });
                           const pHere = getBulkPriceBounds(state, c.id).refPrice;
                           return (
                             <option key={c.id} value={c.id}>
@@ -2523,8 +2555,33 @@ export const MarketTab: React.FC<Props> = React.memo(({
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-zinc-950/90 border border-white/[0.06] px-3 py-2 text-[10px] font-mono">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <span className="text-zinc-300">
-                        {isAr ? 'إجمالي الصفقة:' : 'Order Total:'}{' '}
-                        <strong className="text-zinc-100">${postPrev.grossValue.toLocaleString('en-US')}</strong>
+                        {isBuyOrder && postPrev.escortFee > 0 ? (
+                          <>
+                            {isAr ? 'ضمان:' : 'Escrow:'}{' '}
+                            <strong className="text-zinc-100">${postPrev.escrowRequired.toLocaleString('en-US')}</strong>
+                            {' + '}
+                            {isAr ? 'قافلة:' : 'Escort:'}{' '}
+                            <strong className="text-amber-300">${postPrev.escortFee.toLocaleString('en-US')}</strong>
+                            {' = '}
+                            {isAr ? 'الإجمالي:' : 'Total:'}{' '}
+                            <strong className="text-sky-300">
+                              ${(postPrev.escrowRequired + postPrev.escortFee).toLocaleString('en-US')}
+                            </strong>
+                          </>
+                        ) : !isBuyOrder && postPrev.escortFee > 0 ? (
+                          <>
+                            {isAr ? 'قيمة العرض:' : 'Order Value:'}{' '}
+                            <strong className="text-zinc-100">${postPrev.grossValue.toLocaleString('en-US')}</strong>
+                            {' • '}
+                            {isAr ? 'رسوم قافلة:' : 'Escort:'}{' '}
+                            <strong className="text-amber-300">-${postPrev.escortFee.toLocaleString('en-US')}</strong>
+                          </>
+                        ) : (
+                          <>
+                            {isAr ? 'إجمالي الصفقة:' : 'Order Total:'}{' '}
+                            <strong className="text-zinc-100">${postPrev.grossValue.toLocaleString('en-US')}</strong>
+                          </>
+                        )}
                       </span>
                       <span
                         className={`font-bold ${
@@ -2549,7 +2606,11 @@ export const MarketTab: React.FC<Props> = React.memo(({
                           ? 'سعر خارج نطاق AI — متاح للاعبين الأونلاين فقط أو عدّل السعر'
                           : 'Outside AI range — MP players only unless price adjusted'
                         : isBuyOrder
-                        ? isAr
+                        ? postPrev.escortFee > 0
+                          ? isAr
+                            ? `الضمان ($${postPrev.escrowRequired.toLocaleString('en-US')}) يُسترد 100% عند الإلغاء • رسوم القافلة غير مستردة`
+                            : `Escrow ($${postPrev.escrowRequired.toLocaleString('en-US')}) 100% refundable on Cancel • Escort fee non-refundable`
+                          : isAr
                           ? 'الضمان محجوز ويُسترد 100% عند الإلغاء'
                           : 'Escrow locked — 100% refundable on Cancel'
                         : isAr
@@ -2751,6 +2812,11 @@ export const MarketTab: React.FC<Props> = React.memo(({
                         </div>
                         <div className="text-[10px] text-zinc-400">
                           ${t.unitPrice.toLocaleString()}/u
+                          {prev.escortFee > 0 && (
+                            <span className="text-amber-300 ms-1">
+                              +${prev.escortFee.toLocaleString()} {isAr ? 'قافلة' : 'escort'}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>

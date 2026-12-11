@@ -572,12 +572,14 @@ const LiveCodexTable: React.FC<{ id: CodexLiveTableId; isAr: boolean }> = ({
             </tr>
             <tr className="hover:bg-zinc-800/30">
               <td className="p-2.5 font-bold text-amber-300">
-                {isAr ? 'مكتبك للإقراض (Loan Shark)' : 'Your Loan Shark Desk'}
+                {isAr ? 'مكتب الإقراض الإمبراطوري (Loan Shark 2.0)' : 'Empire Loan Shark Desk 2.0'}
               </td>
-              <td className="p-2.5 font-mono">$2K–$300K • 3–30d</td>
-              <td className="p-2.5 font-mono text-emerald-300">+10% – +60%</td>
+              <td className="p-2.5 font-mono">$1K–$5B • 1–365d</td>
+              <td className="p-2.5 font-mono text-emerald-300">+1% – +250%</td>
               <td className="p-2.5">
-                {isAr ? 'تحصيل بالقوة / تمديد +20% / مصادرة Kompromat' : 'Enforce / Roll Over +20% / Seize Kompromat'}
+                {isAr
+                  ? 'تمويل محلي/أوفشور • 4 وجهات سداد • تحصيل بالقوة / تمديد / مصادرة حتى FBI T3'
+                  : 'Local/Offshore funding • 4 payout accounts • Enforce / Roll +20% / Seize up to T3 FBI'}
               </td>
             </tr>
             <tr className="hover:bg-zinc-800/30">
