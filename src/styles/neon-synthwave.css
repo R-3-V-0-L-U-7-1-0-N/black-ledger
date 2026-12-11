@@ -201,6 +201,40 @@
     0 0 14px rgba(230, 57, 70, 0.14) !important;
 }
 
+/* Center mobile bottom navigation buttons vertically & evenly inside the dock (zero top-pinning) */
+[data-theme="neon"] nav.fixed.bottom-0,
+[data-theme="neon"] .fixed.bottom-0,
+[data-theme="neon"] nav.fixed .pb-safe,
+[data-theme="neon"] .fixed.bottom-0 .pb-safe {
+  padding-bottom: 0 !important;
+}
+
+[data-theme="neon"] nav.fixed .grid-cols-7,
+[data-theme="neon"] .fixed.bottom-0 .grid-cols-7,
+[data-theme="neon"] nav.fixed div:has(> button[data-tour^="nav-"]),
+[data-theme="neon"] .fixed.bottom-0 div:has(> button[data-tour^="nav-"]) {
+  align-items: center !important;
+  align-content: center !important;
+  gap: 4px !important;
+  padding: 8px 6px calc(8px + env(safe-area-inset-bottom, 0px)) 6px !important;
+}
+
+[data-theme="neon"] nav.fixed button[data-tour^="nav-"],
+[data-theme="neon"] .fixed.bottom-0 button[data-tour^="nav-"] {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-height: 48px !important;
+  padding: 6px 2px !important;
+}
+
+/* Hide legacy Classic top amber bar inside mobile Neon nav tabs (replaced by bottom crimson-blue laser) */
+[data-theme="neon"] nav.fixed button[data-tour^="nav-"] > span.absolute,
+[data-theme="neon"] .fixed.bottom-0 button[data-tour^="nav-"] > span.absolute {
+  display: none !important;
+}
+
 /* ================= 4. MATTE SLATE PANELS & CARDS (RESTRAINED CLEAN BORDERS) ================= */
 [data-theme="neon"] .bl-card-elev,
 [data-theme="neon"] [class*="bg-zinc-950"] {
@@ -327,16 +361,16 @@
 }
 
 /* Crimson / Brick Red buttons (Danger, War, Heat, Sell Risk, Pay Debt) */
-[data-theme="neon"] button[class*="rose-"]:not(:disabled),
-[data-theme="neon"] button[class*="red-"]:not(:disabled) {
+[data-theme="neon"] button[class*="rose-"]:not(:disabled):not([data-tour^="nav-"]),
+[data-theme="neon"] button[class*="red-"]:not(:disabled):not([data-tour^="nav-"]) {
   background: rgba(42, 14, 20, 0.88) !important;
   border-color: rgba(230, 57, 70, 0.72) !important;
   color: #ff8089 !important;
   box-shadow: 0 0 9px rgba(230, 57, 70, 0.22), inset 0 0 6px rgba(217, 67, 43, 0.1) !important;
 }
 
-[data-theme="neon"] button[class*="rose-"]:not(:disabled):hover,
-[data-theme="neon"] button[class*="red-"]:not(:disabled):hover {
+[data-theme="neon"] button[class*="rose-"]:not(:disabled):not([data-tour^="nav-"]):hover,
+[data-theme="neon"] button[class*="red-"]:not(:disabled):not([data-tour^="nav-"]):hover {
   background: rgba(230, 57, 70, 0.22) !important;
   border-color: #ff4d5a !important;
   color: #ffffff !important;
@@ -344,16 +378,16 @@
 }
 
 /* Teal / Mint buttons (Buy, Approve, +1 Day, Positive Actions) */
-[data-theme="neon"] button[class*="emerald-"]:not(:disabled),
-[data-theme="neon"] button[class*="teal-"]:not(:disabled) {
+[data-theme="neon"] button[class*="emerald-"]:not(:disabled):not([data-tour^="nav-"]),
+[data-theme="neon"] button[class*="teal-"]:not(:disabled):not([data-tour^="nav-"]) {
   background: rgba(12, 34, 34, 0.88) !important;
   border-color: rgba(45, 212, 191, 0.68) !important;
   color: #5eead4 !important;
   box-shadow: 0 0 9px rgba(45, 212, 191, 0.2), inset 0 0 6px rgba(45, 212, 191, 0.08) !important;
 }
 
-[data-theme="neon"] button[class*="emerald-"]:not(:disabled):hover,
-[data-theme="neon"] button[class*="teal-"]:not(:disabled):hover {
+[data-theme="neon"] button[class*="emerald-"]:not(:disabled):not([data-tour^="nav-"]):hover,
+[data-theme="neon"] button[class*="teal-"]:not(:disabled):not([data-tour^="nav-"]):hover {
   background: rgba(45, 212, 191, 0.2) !important;
   border-color: #2dd4bf !important;
   color: #ffffff !important;
@@ -361,14 +395,14 @@
 }
 
 /* Warm Gold / Ember buttons (Ledger, Rewind, Loans, Follow/Highlight) */
-[data-theme="neon"] button[class*="amber-"]:not(:disabled) {
+[data-theme="neon"] button[class*="amber-"]:not(:disabled):not([data-tour^="nav-"]) {
   background: rgba(38, 28, 14, 0.88) !important;
   border-color: rgba(245, 185, 66, 0.65) !important;
   color: #fcd34d !important;
   box-shadow: 0 0 9px rgba(245, 185, 66, 0.18), inset 0 0 6px rgba(245, 185, 66, 0.08) !important;
 }
 
-[data-theme="neon"] button[class*="amber-"]:not(:disabled):hover {
+[data-theme="neon"] button[class*="amber-"]:not(:disabled):not([data-tour^="nav-"]):hover {
   background: rgba(245, 185, 66, 0.18) !important;
   border-color: #f5b942 !important;
   color: #ffffff !important;
@@ -376,14 +410,14 @@
 }
 
 /* Holographic Blue buttons (Bank, Saves, Info, Drip) */
-[data-theme="neon"] button[class*="sky-"]:not(:disabled) {
+[data-theme="neon"] button[class*="sky-"]:not(:disabled):not([data-tour^="nav-"]) {
   background: rgba(12, 28, 44, 0.88) !important;
   border-color: rgba(41, 182, 246, 0.68) !important;
   color: #7dd3fc !important;
   box-shadow: 0 0 9px rgba(41, 182, 246, 0.2), inset 0 0 6px rgba(41, 182, 246, 0.08) !important;
 }
 
-[data-theme="neon"] button[class*="sky-"]:not(:disabled):hover {
+[data-theme="neon"] button[class*="sky-"]:not(:disabled):not([data-tour^="nav-"]):hover {
   background: rgba(41, 182, 246, 0.2) !important;
   border-color: #38bdf8 !important;
   color: #ffffff !important;
@@ -391,16 +425,16 @@
 }
 
 /* Subtle Violet buttons (Bulk / Hoard / Theme / Lab) */
-[data-theme="neon"] button[class*="purple-"]:not(:disabled),
-[data-theme="neon"] button[class*="fuchsia-"]:not(:disabled) {
+[data-theme="neon"] button[class*="purple-"]:not(:disabled):not([data-tour^="nav-"]),
+[data-theme="neon"] button[class*="fuchsia-"]:not(:disabled):not([data-tour^="nav-"]) {
   background: rgba(30, 16, 44, 0.88) !important;
   border-color: rgba(168, 85, 247, 0.62) !important;
   color: #d8b4fe !important;
   box-shadow: 0 0 9px rgba(168, 85, 247, 0.2), inset 0 0 6px rgba(168, 85, 247, 0.08) !important;
 }
 
-[data-theme="neon"] button[class*="purple-"]:not(:disabled):hover,
-[data-theme="neon"] button[class*="fuchsia-"]:not(:disabled):hover {
+[data-theme="neon"] button[class*="purple-"]:not(:disabled):not([data-tour^="nav-"]):hover,
+[data-theme="neon"] button[class*="fuchsia-"]:not(:disabled):not([data-tour^="nav-"]):hover {
   background: rgba(168, 85, 247, 0.2) !important;
   border-color: #c084fc !important;
   color: #ffffff !important;
