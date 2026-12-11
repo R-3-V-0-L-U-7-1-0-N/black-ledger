@@ -49,6 +49,14 @@ import {
 } from './utils/dayRewind';
 import { SaveEnvelope, readAutoSave, writeAutoSave } from './utils/saveManager';
 import { SFX } from './utils/sound';
+import {
+  UiTheme,
+  applyUiTheme,
+  readSavedTheme,
+  toggleUiTheme,
+  writeSavedTheme,
+} from './utils/themeManager';
+import './styles/neon-synthwave.css';
 
 // Code-split secondary tabs & modals for fast web & mobile PWA first paint
 const TravelTab = lazy(() =>
@@ -116,6 +124,7 @@ const TutorialOverlay = lazy(() =>
 );
 
 export default function App() {
+  const [uiTheme, setUiTheme] = useState<UiTheme>(() => readSavedTheme());
   const [lang, setLang] = useState<Lang>(() => {
     try {
       const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('black_ledger_lang_v1') : null;
@@ -271,13 +280,26 @@ export default function App() {
     updateAutoDaysRemaining,
   });
 
-  // Keep root <html> dir & lang synced so portaled modals/sheets always inherit RTL/LTR & Arabic fonts
+  // Keep root <html> dir, lang & data-theme synced so portaled modals/sheets always inherit RTL/LTR & Neon Synthwave
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
       document.documentElement.lang = lang;
     }
   }, [lang]);
+
+  useEffect(() => {
+    applyUiTheme(uiTheme);
+  }, [uiTheme]);
+
+  const handleToggleTheme = useCallback(() => {
+    SFX.pager();
+    setUiTheme((prev) => {
+      const next = toggleUiTheme(prev);
+      writeSavedTheme(next);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     void initNativeChrome();
@@ -988,6 +1010,8 @@ export default function App() {
         onChangeDifficulty={handleChangeDifficulty}
         onChangeGameMode={handleChangeGameMode}
         onOpenVictoryModal={() => setVictoryModalOpen(true)}
+        uiTheme={uiTheme}
+        onToggleTheme={handleToggleTheme}
         onToggleLang={() =>
           setLang((l) => {
             const next: Lang = l === 'ar' ? 'en' : 'ar';

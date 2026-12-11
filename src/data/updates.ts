@@ -20,10 +20,44 @@ export interface GameUpdateRelease {
 
 export const GAME_UPDATES: readonly GameUpdateRelease[] = [
   {
-    version: 'v2.6.1',
-    date: '2026-12-10',
+    version: 'v2.7.0',
+    date: '2026-12-11',
     badgeAr: 'أحدث إصدار',
     badgeEn: 'LATEST',
+    titleAr: 'الثورة البصرية لثيم النيون (Synthwave Neon Overhaul) بدون المساس بالثيم الكلاسيكي',
+    titleEn: 'Radical Synthwave Neon Theme Overhaul (Dual-Theme PC & Mobile)',
+    summaryAr:
+      'إعادة بناء جذرية كاملة لثيم النيون بروح Synthwave الأصلية: هيمنة الأرجواني والماجنتا والقرمزي الدموي مع سيان رقمي للبيانات، زجاج داكن معتم، خطوط Orbitron/Rajdhani/Share Tech Mono، توهّج نيون حقيقي لكل الحدود والنصوص، وزوايا سيبرانية مقصوصة للنوافذ.',
+    summaryEn:
+      'Full thematic overhaul for Neon Mode scoped strictly to [data-theme="neon"] while preserving Classic Mafia Noir 100%: Magenta/Purple & Blood Crimson Synthwave palette, Cyber Cyan telemetry accents, animated grid + scanlines, universal dark glassmorphism, multi-layer text/border neon bloom, chamfered modals, and pulsing crimson circuit-node close buttons.',
+    highlights: [
+      {
+        kind: 'feature',
+        ar: 'إعادة توازن ألوان Synthwave الأصيلة: الأرجواني الكهربائي (#9d00ff) والماجنتا الساخنة (#ff00e5) والقرمزي الدموي (#ff003c) أصبحت قلب المشهد البصري، بينما يعمل السيان (#00f0ff) كلون تليميتري وبيانات حاد.',
+        en: 'True Synthwave Color Rebalance: Electric Purple (#9d00ff), Hot Magenta (#ff00e5), and Blood Crimson (#ff003c) lead the visual identity, with Cyber Cyan (#00f0ff) reserved as a razor-sharp telemetry accent.',
+      },
+      {
+        kind: 'feature',
+        ar: 'تحويل شامل لكل عنصر + Glassmorphism وخطوط مستقبلية: شبكة Synthwave متحركة وخلفية #080012 مع مسح ضوئي خفيف، تحميل تلقائي لخطوط Orbitron وRajdhani وShare Tech Mono، وزجاج أرجواني معتم لكل البطاقات والجداول والأشرطة.',
+        en: 'Full UI/UX Transformation & Glassmorphism: Animated #080012 Synthwave grid with subtle CRT scanlines, auto-loaded Orbitron / Rajdhani / Share Tech Mono typography, and translucent violet glass across every panel, table, dock, and modal.',
+      },
+      {
+        kind: 'feature',
+        ar: 'توهّج نيون حي لكل النصوص والحدود والأزرار + نوافذ سيبرانية مقصوصة: توهّج متعدد الطبقات للعناوين والأرقام، حدود مضيئة كأنابيب نيون، تبويبات بليزر سفلي وجانبي، نوافذ بزوايا مقصوصة (clip-path) وهالة خارجية، وزر إغلاق رقمي ينبض بالقرمزي عند التمرير.',
+        en: 'True Neon Bloom & Cyberpunk Components: Multi-layered text/border glow tubes, idle/hover-bloom/click-flash button physics, laser-underlined active navigation tabs, chamfered polygon modals with unclipped halo glow, and pulsing crimson circuit-node close buttons.',
+      },
+      {
+        kind: 'improvement',
+        ar: 'مبدّل فوري (كلاسيك ↔ نيون) للكمبيوتر والهاتف مع حفظ تلقائي وعزل 100% للثيم الكلاسيكي.',
+        en: 'One-tap Classic ↔ Neon switcher on Desktop & Mobile with automatic persistence and 100% isolation of Classic Mafia Noir.',
+      },
+    ],
+  },
+  {
+    version: 'v2.6.1',
+    date: '2026-12-10',
+    badgeAr: 'تحديث 2.6.1',
+    badgeEn: 'UPDATE 2.6.1',
     titleAr: 'آلة الزمن (Rewind -1 Day): العودة بالزمن يومًا كاملًا بضغطة واحدة',
     titleEn: 'Time Rewind (-1 Day): Step Back One Exact Day Instantly',
     summaryAr:

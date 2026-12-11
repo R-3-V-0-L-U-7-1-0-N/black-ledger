@@ -1,0 +1,577 @@
+/* ============================================================================
+   BLACK LEDGER — RADICAL SYNTHWAVE / CYBERPUNK NEON OVERHAUL (v2.7.0)
+   Strictly scoped to [data-theme="neon"]. Classic Mafia Noir is 100% untouched.
+
+   Color Hierarchy (Rebalanced Synthwave):
+     - Atmosphere / Base  : Deep Void Indigo (#080012) + Electric Purple (#9d00ff)
+     - Primary Neon Soul  : Hot Synthwave Magenta (#ff00e5)
+     - Danger / Warfare   : Blood Crimson Neon (#ff003c)
+     - Data / HUD Accent  : Cyber Cyan (#00f0ff)
+     - Profit / Execution : Hyper Acid Mint (#00ff9d)
+   ============================================================================ */
+
+:root[data-theme="neon"],
+[data-theme="neon"] {
+  --bl-surface-0: #080012;
+  --neon-void: #080012;
+  --neon-void-deep: #05000b;
+  --neon-glass: rgba(18, 0, 34, 0.72);
+  --neon-glass-strong: rgba(12, 0, 24, 0.86);
+  --neon-glass-elev: rgba(28, 2, 52, 0.78);
+
+  --neon-magenta: #ff00e5;
+  --neon-purple: #9d00ff;
+  --neon-violet-soft: #d99bff;
+  --neon-crimson: #ff003c;
+  --neon-cyan: #00f0ff;
+  --neon-acid: #00ff9d;
+
+  --neon-font-display: 'Orbitron', 'Cairo', sans-serif;
+  --neon-font-ui: 'Rajdhani', 'Cairo', sans-serif;
+  --neon-font-mono: 'Share Tech Mono', 'Cairo', monospace;
+
+  --neon-glow-magenta:
+    0 0 10px rgba(255, 0, 229, 0.58),
+    0 0 26px rgba(157, 0, 255, 0.34),
+    inset 0 0 9px rgba(255, 0, 229, 0.24);
+  --neon-glow-purple:
+    0 0 12px rgba(157, 0, 255, 0.42),
+    0 0 24px rgba(255, 0, 229, 0.16),
+    inset 0 0 9px rgba(157, 0, 255, 0.2);
+  --neon-glow-cyan:
+    0 0 10px rgba(0, 240, 255, 0.54),
+    0 0 22px rgba(0, 240, 255, 0.24),
+    inset 0 0 8px rgba(0, 240, 255, 0.2);
+  --neon-glow-crimson:
+    0 0 12px rgba(255, 0, 60, 0.78),
+    0 0 30px rgba(255, 0, 60, 0.42),
+    inset 0 0 10px rgba(255, 0, 60, 0.3);
+
+  color-scheme: dark;
+  font-family: var(--neon-font-ui);
+}
+
+/* ================= 1. SYNTHWAVE MOTION KEYFRAMES ================= */
+@keyframes blNeonGridDrift {
+  0% {
+    background-position: 0 0, 0 0, center top;
+  }
+  100% {
+    background-position: 0 44px, 44px 0, center top;
+  }
+}
+
+@keyframes blNeonBrandFlicker {
+  0%, 19%, 21%, 23%, 25%, 54%, 56%, 100% {
+    opacity: 1;
+    filter: drop-shadow(0 0 8px rgba(255, 0, 229, 0.85)) drop-shadow(0 0 18px rgba(157, 0, 255, 0.6));
+  }
+  20%, 24%, 55% {
+    opacity: 0.88;
+    filter: drop-shadow(0 0 4px rgba(255, 0, 229, 0.5));
+  }
+}
+
+@keyframes blNeonCrimsonPulse {
+  0%, 100% {
+    border-color: #ff003c;
+    box-shadow:
+      0 0 10px rgba(255, 0, 60, 0.8),
+      0 0 24px rgba(255, 0, 60, 0.45),
+      inset 0 0 10px rgba(255, 0, 60, 0.35);
+  }
+  50% {
+    border-color: #ff6b93;
+    box-shadow:
+      0 0 18px #ff003c,
+      0 0 42px rgba(255, 0, 60, 0.82),
+      inset 0 0 16px rgba(255, 0, 60, 0.6);
+  }
+}
+
+@keyframes blNeonScanSweep {
+  0% {
+    transform: translateY(-100%);
+  }
+  100% {
+    transform: translateY(100vh);
+  }
+}
+
+/* ================= 2. GLOBAL CANVAS: ANIMATED SYNTHWAVE GRID + CRT SCANLINES ================= */
+[data-theme="neon"] body,
+[data-theme="neon"].bl-noir-grain,
+[data-theme="neon"] .bl-noir-grain {
+  background-color: var(--neon-void) !important;
+  background-image:
+    linear-gradient(to right, rgba(157, 0, 255, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 0, 229, 0.12) 1px, transparent 1px),
+    radial-gradient(ellipse 90% 52% at 50% 0%, rgba(157, 0, 255, 0.34) 0%, rgba(255, 0, 60, 0.14) 44%, rgba(8, 0, 18, 0.98) 100%) !important;
+  background-size: 44px 44px, 44px 44px, 100% 100% !important;
+  background-attachment: fixed !important;
+  animation: blNeonGridDrift 14s linear infinite;
+  color: #f5eaff !important;
+  font-family: var(--neon-font-ui) !important;
+}
+
+/* CRT Scanlines + Magenta/Crimson Synthwave Horizon Bleed */
+[data-theme="neon"] .bl-noir-grain::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9998;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.16) 0px,
+      rgba(0, 0, 0, 0.16) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    radial-gradient(circle at 10% 90%, rgba(255, 0, 229, 0.13), transparent 44%),
+    radial-gradient(circle at 90% 88%, rgba(255, 0, 60, 0.11), transparent 40%),
+    radial-gradient(circle at 50% 100%, rgba(157, 0, 255, 0.16), transparent 50%);
+  mix-blend-mode: screen;
+}
+
+[data-theme="neon"] ::selection {
+  background: rgba(255, 0, 229, 0.48);
+  color: #ffffff;
+  text-shadow: 0 0 8px #ff00e5;
+}
+
+/* ================= 3. TYPOGRAPHY & MULTI-LAYER NEON BLOOM ================= */
+[data-theme="neon"] h1,
+[data-theme="neon"] h2,
+[data-theme="neon"] h3,
+[data-theme="neon"] .font-display {
+  font-family: var(--neon-font-display) !important;
+  letter-spacing: 0.06em;
+  color: #fff0ff !important;
+  text-shadow:
+    0 0 4px rgba(255, 255, 255, 0.85),
+    0 0 12px rgba(255, 0, 229, 0.85),
+    0 0 28px rgba(157, 0, 255, 0.65) !important;
+}
+
+[data-theme="neon"] header .font-display {
+  background: linear-gradient(90deg, #ffffff 0%, #ff4df0 45%, #ff003c 78%, #00f0ff 100%) !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+  text-shadow: none !important;
+  animation: blNeonBrandFlicker 6.5s ease-in-out infinite;
+}
+
+[data-theme="neon"] .font-mono,
+[data-theme="neon"] kbd {
+  font-family: var(--neon-font-mono) !important;
+  letter-spacing: 0.03em;
+}
+
+/* Purge classic Mafia gold (amber) -> Hot Synthwave Magenta/Purple Glow */
+[data-theme="neon"] [class*="text-amber-"] {
+  color: #ff66f0 !important;
+  text-shadow:
+    0 0 5px rgba(255, 0, 229, 0.78),
+    0 0 16px rgba(157, 0, 255, 0.48);
+}
+
+/* Cyber Cyan as crisp secondary telemetry accent */
+[data-theme="neon"] [class*="text-sky-"],
+[data-theme="neon"] [class*="text-teal-"] {
+  color: var(--neon-cyan) !important;
+  text-shadow:
+    0 0 6px rgba(0, 240, 255, 0.72),
+    0 0 16px rgba(0, 240, 255, 0.34);
+}
+
+/* Hyper Acid Mint for profits & positive metrics */
+[data-theme="neon"] [class*="text-emerald-"] {
+  color: var(--neon-acid) !important;
+  text-shadow:
+    0 0 6px rgba(0, 255, 157, 0.68),
+    0 0 18px rgba(0, 255, 157, 0.28);
+}
+
+/* Blood Crimson Neon for Heat, Warfare, Red Alerts & Danger */
+[data-theme="neon"] [class*="text-rose-"],
+[data-theme="neon"] [class*="text-red-"] {
+  color: #ff2a6d !important;
+  text-shadow:
+    0 0 6px rgba(255, 0, 60, 0.88),
+    0 0 20px rgba(255, 0, 60, 0.5);
+}
+
+[data-theme="neon"] [class*="text-purple-"],
+[data-theme="neon"] [class*="text-fuchsia-"] {
+  color: #f066ff !important;
+  text-shadow: 0 0 8px rgba(255, 0, 229, 0.68);
+}
+
+/* Replace dull zinc text with luminous synthwave lavender */
+[data-theme="neon"] .text-zinc-50,
+[data-theme="neon"] .text-zinc-100,
+[data-theme="neon"] .text-zinc-200,
+[data-theme="neon"] .text-zinc-300 {
+  color: #f5eaff !important;
+}
+[data-theme="neon"] .text-zinc-400,
+[data-theme="neon"] .text-zinc-500 {
+  color: #be94e6 !important;
+}
+
+/* ================= 4. HEADER, TOPBAR & MOBILE BOTTOM DOCK ================= */
+[data-theme="neon"] header {
+  background: linear-gradient(180deg, rgba(16, 0, 32, 0.9), rgba(10, 0, 22, 0.84)) !important;
+  backdrop-filter: blur(18px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
+  border-bottom: 1.5px solid var(--neon-magenta) !important;
+  box-shadow:
+    0 4px 28px rgba(255, 0, 229, 0.32),
+    0 1px 0 rgba(0, 240, 255, 0.35),
+    inset 0 -1px 14px rgba(157, 0, 255, 0.35) !important;
+}
+
+/* Mobile bottom nav & fixed floating docks */
+[data-theme="neon"] nav.fixed,
+[data-theme="neon"] .fixed.bottom-0,
+[data-theme="neon"] .fixed.bottom-5 {
+  background: rgba(14, 0, 28, 0.88) !important;
+  backdrop-filter: blur(18px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
+  border-color: rgba(255, 0, 229, 0.65) !important;
+  box-shadow:
+    0 -4px 24px rgba(157, 0, 255, 0.38),
+    0 0 22px rgba(255, 0, 229, 0.28),
+    inset 0 1px 10px rgba(0, 240, 255, 0.18) !important;
+}
+
+/* ================= 5. UNIVERSAL GLASSMORPHISM & GLOWING NEON TUBE BORDERS ================= */
+[data-theme="neon"] .bl-card-elev,
+[data-theme="neon"] [class*="bg-zinc-950"],
+[data-theme="neon"] [class*="bg-zinc-900"],
+[data-theme="neon"] [class*="bg-[#0a0a0e]"] {
+  background: var(--neon-glass) !important;
+  backdrop-filter: blur(12px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(145%) !important;
+}
+
+/* Remap classic warm amber tints -> Electric Magenta/Purple glass */
+[data-theme="neon"] [class*="bg-amber-950"],
+[data-theme="neon"] [class*="from-amber-950"],
+[data-theme="neon"] [class*="bg-amber-500/1"],
+[data-theme="neon"] [class*="bg-amber-500/2"] {
+  background-color: rgba(58, 0, 82, 0.52) !important;
+  background-image: linear-gradient(135deg, rgba(255, 0, 229, 0.18), rgba(157, 0, 255, 0.14)) !important;
+}
+
+/* Remap crimson/rose backgrounds -> Deep Blood Crimson glass */
+[data-theme="neon"] [class*="bg-rose-950"],
+[data-theme="neon"] [class*="bg-red-950"] {
+  background-color: rgba(62, 0, 22, 0.68) !important;
+  background-image: linear-gradient(135deg, rgba(255, 0, 60, 0.24), rgba(45, 0, 32, 0.72)) !important;
+}
+
+/* Every Panel, Card & Box Border becomes a live glowing neon tube */
+[data-theme="neon"] .rounded-2xl[class*="border"],
+[data-theme="neon"] .rounded-xl[class*="border"],
+[data-theme="neon"] .rounded-lg[class*="border"] {
+  border-color: rgba(157, 0, 255, 0.52) !important;
+  box-shadow: var(--neon-glow-purple) !important;
+}
+
+[data-theme="neon"] [class*="border-amber-"],
+[data-theme="neon"] [class*="border-fuchsia-"],
+[data-theme="neon"] [class*="border-purple-"] {
+  border-color: rgba(255, 0, 229, 0.74) !important;
+  box-shadow: var(--neon-glow-magenta) !important;
+}
+
+[data-theme="neon"] [class*="border-rose-"],
+[data-theme="neon"] [class*="border-red-"] {
+  border-color: rgba(255, 0, 60, 0.85) !important;
+  box-shadow: var(--neon-glow-crimson) !important;
+}
+
+[data-theme="neon"] [class*="border-sky-"],
+[data-theme="neon"] [class*="border-teal-"] {
+  border-color: rgba(0, 240, 255, 0.68) !important;
+  box-shadow: var(--neon-glow-cyan) !important;
+}
+
+[data-theme="neon"] [class*="border-emerald-"] {
+  border-color: rgba(0, 255, 157, 0.62) !important;
+  box-shadow:
+    0 0 11px rgba(0, 255, 157, 0.34),
+    inset 0 0 8px rgba(0, 255, 157, 0.16) !important;
+}
+
+/* ================= 6. DIGITAL NAVIGATION TABS (UNDERLINE + SIDEBAR GLOW) ================= */
+[data-theme="neon"] button[data-tour^="nav-"] {
+  position: relative;
+  border-radius: 6px !important;
+  border: 1px solid rgba(157, 0, 255, 0.36) !important;
+  background: rgba(16, 0, 32, 0.74) !important;
+  color: #cfa9f5 !important;
+  font-family: var(--neon-font-display) !important;
+  letter-spacing: 0.05em;
+  overflow: hidden;
+  transition: all 170ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+[data-theme="neon"] button[data-tour^="nav-"]:hover {
+  border-color: var(--neon-magenta) !important;
+  color: #ffffff !important;
+  background: linear-gradient(135deg, rgba(255, 0, 229, 0.2), rgba(157, 0, 255, 0.22)) !important;
+  box-shadow: var(--neon-glow-magenta) !important;
+}
+
+[data-theme="neon"] button[data-tour^="nav-"][aria-current="page"] {
+  background: linear-gradient(135deg, rgba(255, 0, 229, 0.28), rgba(157, 0, 255, 0.24), rgba(255, 0, 60, 0.16)) !important;
+  border-color: var(--neon-magenta) !important;
+  color: #ffffff !important;
+  text-shadow: 0 0 6px #ffffff, 0 0 16px var(--neon-magenta) !important;
+  box-shadow:
+    0 0 18px rgba(255, 0, 229, 0.62),
+    0 0 34px rgba(157, 0, 255, 0.36),
+    inset 0 0 14px rgba(255, 0, 229, 0.3) !important;
+}
+
+/* Burning Neon Bottom Laser Underline */
+[data-theme="neon"] button[data-tour^="nav-"][aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  bottom: 0;
+  height: 2.5px;
+  background: linear-gradient(90deg, var(--neon-crimson), var(--neon-magenta), var(--neon-cyan));
+  box-shadow: 0 0 10px var(--neon-magenta), 0 0 18px var(--neon-cyan);
+}
+
+/* Glowing Side Accent Tube */
+[data-theme="neon"] button[data-tour^="nav-"][aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: 16%;
+  bottom: 16%;
+  inset-inline-start: 0;
+  width: 3px;
+  background: linear-gradient(180deg, var(--neon-cyan), var(--neon-magenta));
+  box-shadow: 0 0 10px var(--neon-cyan), 0 0 18px var(--neon-magenta);
+}
+
+/* ================= 7. BUTTON STATES (IDLE GLOW / HOVER BLOOM / CLICK FLASH) ================= */
+[data-theme="neon"] button:not(:disabled) {
+  transition:
+    transform 110ms ease,
+    box-shadow 180ms ease,
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease !important;
+}
+
+/* Idle: dark translucent glass with glowing purple/magenta border */
+[data-theme="neon"] button:not(:disabled):not([data-tour^="nav-"]):not([data-modal-close="true"]):not([aria-label="Close"]):not([aria-label="إغلاق"]) {
+  box-shadow: 0 0 8px rgba(157, 0, 255, 0.28), inset 0 0 6px rgba(255, 0, 229, 0.12);
+}
+
+/* Hover: plasma fill + brightened text + intense bloom */
+[data-theme="neon"] button:not(:disabled):not([data-modal-close="true"]):not([aria-label="Close"]):not([aria-label="إغلاق"]):hover {
+  color: #ffffff !important;
+  border-color: var(--neon-magenta) !important;
+  background-image: linear-gradient(135deg, rgba(255, 0, 229, 0.28), rgba(157, 0, 255, 0.28)) !important;
+  text-shadow: 0 0 7px rgba(255, 255, 255, 0.9), 0 0 16px var(--neon-magenta);
+  box-shadow:
+    0 0 16px rgba(255, 0, 229, 0.72),
+    0 0 34px rgba(157, 0, 255, 0.44),
+    inset 0 0 12px rgba(255, 0, 229, 0.34) !important;
+}
+
+/* Danger/Crimson buttons hover -> Intense Blood Crimson Bloom */
+[data-theme="neon"] button[class*="rose-"]:not(:disabled):hover,
+[data-theme="neon"] button[class*="red-"]:not(:disabled):hover {
+  border-color: var(--neon-crimson) !important;
+  background-image: linear-gradient(135deg, rgba(255, 0, 60, 0.38), rgba(157, 0, 255, 0.22)) !important;
+  text-shadow: 0 0 8px #ffffff, 0 0 18px var(--neon-crimson);
+  box-shadow: var(--neon-glow-crimson) !important;
+}
+
+/* Active/Click: Instant Electric White-Magenta-Cyan Flash */
+[data-theme="neon"] button:not(:disabled):active {
+  transform: scale(0.97) !important;
+  background-color: rgba(255, 0, 229, 0.5) !important;
+  border-color: #ffffff !important;
+  color: #ffffff !important;
+  box-shadow:
+    0 0 14px #ffffff,
+    0 0 30px var(--neon-magenta),
+    0 0 52px var(--neon-cyan) !important;
+}
+
+/* ================= 8. CYBERPUNK MODALS (CLIP-PATH CHAMFER + UNCLIPPED HALO) ================= */
+[data-theme="neon"] [data-modal-backdrop] {
+  background: rgba(5, 0, 14, 0.84) !important;
+  backdrop-filter: blur(14px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(165%) !important;
+  filter:
+    drop-shadow(0 0 18px rgba(255, 0, 229, 0.5))
+    drop-shadow(0 0 42px rgba(157, 0, 255, 0.38));
+}
+
+[data-theme="neon"] [data-modal-backdrop="crimson"] {
+  filter:
+    drop-shadow(0 0 22px rgba(255, 0, 60, 0.68))
+    drop-shadow(0 0 48px rgba(255, 0, 60, 0.35));
+}
+
+[data-theme="neon"] [data-modal-backdrop="steel"] {
+  filter:
+    drop-shadow(0 0 18px rgba(0, 240, 255, 0.52))
+    drop-shadow(0 0 40px rgba(157, 0, 255, 0.35));
+}
+
+[data-theme="neon"] [role="dialog"].bl-modal-elev,
+[data-theme="neon"] [role="dialog"][aria-modal="true"] {
+  background: linear-gradient(165deg, rgba(24, 0, 46, 0.92), rgba(10, 0, 20, 0.95)) !important;
+  border: 1.5px solid var(--neon-magenta) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(
+    18px 0,
+    100% 0,
+    100% calc(100% - 22px),
+    calc(100% - 22px) 100%,
+    0 100%,
+    0 18px
+  ) !important;
+  box-shadow:
+    inset 0 0 30px rgba(157, 0, 255, 0.32),
+    inset 0 0 10px rgba(255, 0, 229, 0.24) !important;
+}
+
+[data-theme="neon"] [role="dialog"][data-modal-tone="crimson"] {
+  border-color: var(--neon-crimson) !important;
+  box-shadow:
+    inset 0 0 34px rgba(255, 0, 60, 0.35),
+    inset 0 0 10px rgba(255, 0, 60, 0.28) !important;
+}
+
+[data-theme="neon"] [role="dialog"][data-modal-variant="sheet"] {
+  clip-path: polygon(
+    16px 0,
+    calc(100% - 16px) 0,
+    100% 16px,
+    100% 100%,
+    0 100%,
+    0 16px
+  ) !important;
+}
+
+/* ================= 9. CLOSE 'X' BUTTON: DIGITAL CIRCUIT NODE + PULSING RED ================= */
+[data-theme="neon"] button[data-modal-close="true"],
+[data-theme="neon"] button[aria-label="Close"],
+[data-theme="neon"] button[aria-label="إغلاق"] {
+  position: relative;
+  border-radius: 0 !important;
+  clip-path: polygon(
+    6px 0,
+    calc(100% - 6px) 0,
+    100% 6px,
+    100% calc(100% - 6px),
+    calc(100% - 6px) 100%,
+    6px 100%,
+    0 calc(100% - 6px),
+    0 6px
+  );
+  background: rgba(24, 0, 42, 0.92) !important;
+  border: 1.5px solid var(--neon-cyan) !important;
+  color: var(--neon-cyan) !important;
+  box-shadow:
+    0 0 10px rgba(0, 240, 255, 0.52),
+    inset 0 0 8px rgba(0, 240, 255, 0.28) !important;
+}
+
+[data-theme="neon"] button[data-modal-close="true"]:hover,
+[data-theme="neon"] button[aria-label="Close"]:hover,
+[data-theme="neon"] button[aria-label="إغلاق"]:hover {
+  background: rgba(255, 0, 60, 0.3) !important;
+  color: #ffffff !important;
+  border-color: var(--neon-crimson) !important;
+  animation: blNeonCrimsonPulse 0.9s ease-in-out infinite !important;
+}
+
+/* ================= 10. TABLES, INPUTS, SELECTS, PROGRESS BARS & SCROLLBARS ================= */
+[data-theme="neon"] thead th {
+  background: rgba(34, 0, 62, 0.88) !important;
+  color: var(--neon-cyan) !important;
+  font-family: var(--neon-font-display) !important;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  border-bottom: 1.5px solid rgba(255, 0, 229, 0.6) !important;
+  text-shadow: 0 0 8px rgba(0, 240, 255, 0.65);
+}
+
+[data-theme="neon"] tbody tr {
+  border-bottom: 1px solid rgba(157, 0, 255, 0.24) !important;
+}
+
+[data-theme="neon"] tbody tr:hover {
+  background: linear-gradient(90deg, rgba(255, 0, 229, 0.13), rgba(157, 0, 255, 0.12), rgba(0, 240, 255, 0.08)) !important;
+}
+
+[data-theme="neon"] input,
+[data-theme="neon"] select,
+[data-theme="neon"] textarea {
+  background: rgba(10, 0, 24, 0.9) !important;
+  border: 1px solid rgba(157, 0, 255, 0.58) !important;
+  color: var(--neon-cyan) !important;
+  font-family: var(--neon-font-mono) !important;
+  box-shadow: inset 0 0 8px rgba(157, 0, 255, 0.25) !important;
+}
+
+[data-theme="neon"] input:focus,
+[data-theme="neon"] select:focus,
+[data-theme="neon"] textarea:focus {
+  outline: none !important;
+  border-color: var(--neon-magenta) !important;
+  color: #ffffff !important;
+  box-shadow:
+    0 0 14px rgba(255, 0, 229, 0.68),
+    inset 0 0 10px rgba(0, 240, 255, 0.28) !important;
+}
+
+/* Progress bars glow like plasma laser gauges */
+[data-theme="neon"] .bg-emerald-500,
+[data-theme="neon"] .bg-amber-400,
+[data-theme="neon"] .bg-rose-500,
+[data-theme="neon"] .bg-sky-500,
+[data-theme="neon"] .bg-teal-400 {
+  box-shadow: 0 0 10px currentColor;
+}
+
+[data-theme="neon"] ::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+[data-theme="neon"] ::-webkit-scrollbar-track {
+  background: #080012;
+}
+
+[data-theme="neon"] ::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, var(--neon-magenta), var(--neon-purple), var(--neon-crimson));
+  border-radius: 999px;
+  box-shadow: 0 0 10px var(--neon-magenta);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme="neon"] body,
+  [data-theme="neon"].bl-noir-grain,
+  [data-theme="neon"] .bl-noir-grain,
+  [data-theme="neon"] header .font-display,
+  [data-theme="neon"] button[data-modal-close="true"]:hover {
+    animation: none !important;
+  }
+}

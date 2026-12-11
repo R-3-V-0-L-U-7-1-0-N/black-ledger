@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { LATEST_GAME_UPDATE } from '../../data/updates';
+import { GAME_UPDATES } from '../../data/updates';
 import { advanceDays, createInitialState } from '../../engine/turnProcessor';
 import { GameState } from '../../engine/types';
 import {
@@ -164,6 +164,6 @@ describe('v2.6.1 — 1-Day Time Rewind System (Exact Prior-Day Rollback & UI)', 
       />
     );
     expect(mpHtml).not.toContain('data-topbar-rewind=');
-    expect(LATEST_GAME_UPDATE.version).toBe('v2.6.1');
+    expect(GAME_UPDATES.some((u) => u.version === 'v2.6.1')).toBe(true);
   });
 });
