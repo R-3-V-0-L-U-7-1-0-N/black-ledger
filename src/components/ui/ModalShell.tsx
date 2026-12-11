@@ -231,7 +231,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
       <div
         {...dragHandleProps}
         title="Drag header to move (double-click to recenter)"
-        className="relative z-10 flex items-start justify-between gap-3 px-4 sm:px-5 py-3 sm:py-4 [@media(max-height:500px)]:py-2 border-b border-white/[0.08] shrink-0 md:cursor-grab md:active:cursor-grabbing md:select-none"
+        className="bl-modal-header relative z-10 flex items-start justify-between gap-3 px-4 sm:px-5 py-3 sm:py-4 [@media(max-height:500px)]:py-2 border-b border-white/[0.08] shrink-0 md:cursor-grab md:active:cursor-grabbing md:select-none"
       >
         <div className="flex items-start gap-3.5 min-w-0">
           {icon && (
@@ -272,7 +272,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
             type="button"
             onClick={onClose}
             aria-label={closeLabel}
-            className="w-11 h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] active:scale-95 border border-white/[0.1] text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition"
+            className="bl-modal-close-btn w-11 h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] active:scale-95 border border-white/[0.1] text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition"
           >
             <X className="w-4 h-4" />
           </button>
@@ -287,7 +287,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
       )}
 
       <div
-        className={`relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4 ${
+        className={`bl-modal-body relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4 ${
           !footer && isSheet ? 'pb-safe-modal' : ''
         } ${bodyClassName || ''}`}
       >
@@ -296,7 +296,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
 
       {footer && (
         <div
-          className={`relative z-10 px-4 sm:px-5 py-3 sm:py-4 [@media(max-height:500px)]:py-2 border-t border-white/[0.08] bg-black/30 flex flex-wrap items-center justify-end gap-2.5 shrink-0 ${
+          className={`bl-modal-footer relative z-10 px-4 sm:px-5 py-3 sm:py-4 [@media(max-height:500px)]:py-2 border-t border-white/[0.08] bg-black/30 flex flex-wrap items-center justify-end gap-2.5 shrink-0 ${
             isSheet ? 'pb-safe-modal' : ''
           }`}
         >
@@ -332,6 +332,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        data-modal-theme-surface="true"
         onClick={(e) => e.stopPropagation()}
         className={panelClasses}
       >

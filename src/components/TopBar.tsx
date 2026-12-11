@@ -48,6 +48,7 @@ import {
 } from '../engine/underworld';
 import { RankEmblem } from './RankEmblem';
 import { OverlayPortal } from './ui/OverlayPortal';
+import { ThemeToggle } from './ui/ThemeToggle';
 import { formatMoney } from '../utils/format';
 import { useDraggable } from '../hooks/useDraggable';
 import { subscribeNestedBack } from '../utils/nativeBridge';
@@ -297,7 +298,10 @@ export const TopBar: React.FC<Props> = React.memo(({
 
   return (
     <>
-      <header className="bg-[#0a0a0e]/92 backdrop-blur-xl border-b border-amber-500/15 sticky top-0 z-30 pt-safe shadow-[0_8px_32px_rgba(0,0,0,0.55)]">
+      <header
+        data-topbar-surface="true"
+        className="bg-[#0a0a0e]/92 backdrop-blur-xl border-b border-amber-500/15 sticky top-0 z-30 pt-safe shadow-[0_8px_32px_rgba(0,0,0,0.55)]"
+      >
         {/* ================= PHONE SLIM HUD (< 1024px) ================= */}
         <div className="lg:hidden px-2.5 py-2 space-y-1.5">
           {/* Row 1: Brand, Rank, Day, Full City Name, Live Badges & Menu */}
@@ -883,6 +887,9 @@ export const TopBar: React.FC<Props> = React.memo(({
                   )}
                 </div>
               )}
+
+              {/* Dual-Theme Switcher (Classic Noir / Neon Cyberpunk) */}
+              <ThemeToggle lang={lang} />
 
               {/* Language Toggle */}
               <button
@@ -1777,6 +1784,10 @@ export const TopBar: React.FC<Props> = React.memo(({
                     </span>
                   </button>
                 )}
+
+                <div className="col-span-2">
+                  <ThemeToggle lang={lang} fullWidth />
+                </div>
 
                 <button
                   type="button"

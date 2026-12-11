@@ -9,3 +9,5 @@ export type { BadgeProps, BadgeTone } from './Badge';
 export { NoirCard } from './Card';
 export type { NoirCardProps } from './Card';
 export { OverlayPortal } from './OverlayPortal';
+export { ThemeToggle } from './ThemeToggle';
+export type { ThemeToggleProps } from './ThemeToggle';

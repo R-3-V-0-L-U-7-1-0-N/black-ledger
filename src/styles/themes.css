@@ -1,0 +1,303 @@
+/* ==========================================================================
+   BLACK LEDGER — DUAL-THEME DESIGN TOKEN LAYER
+   Baseline: [data-theme="classic"] preserves existing Mafia Noir 100% untouched.
+   Override: [data-theme="neon"] activates Cyberpunk Underworld across PC & Mobile.
+   ========================================================================== */
+
+:root,
+[data-theme='classic'] {
+  --bl-focus-ring: #f59e0b;
+  --bl-neon-glow-cyan: none;
+  --bl-neon-glow-crimson: none;
+  --bl-neon-glow-ember: none;
+  --bl-motion-fast: 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  --bl-motion-base: 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ==========================================================================
+   THEME 2: THE NEON (CYBERPUNK UNDERWORLD)
+   Obsidian violet void, glowing circuit grid, cyber-cyan & crimson/ember accents
+   ========================================================================== */
+[data-theme='neon'] {
+  --bl-surface-0: #07050d;
+  --bl-surface-1: rgba(16, 12, 30, 0.84);
+  --bl-surface-2: rgba(21, 15, 40, 0.94);
+  --bl-surface-3: rgba(31, 22, 58, 0.96);
+
+  --bl-gold: #00d4ff;
+  --bl-gold-bright: #47e3ff;
+  --bl-caution: #ffc847;
+  --bl-danger: #ff7a2f;
+  --bl-crimson: #ff3b5c;
+  --bl-emerald: #00e5a0;
+  --bl-steel: #38bdf8;
+
+  --bl-border-subtle: rgba(0, 212, 255, 0.24);
+  --bl-border-strong: rgba(0, 212, 255, 0.58);
+
+  --bl-elev-card:
+    0 10px 32px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(0, 212, 255, 0.16),
+    inset 0 1px 0 rgba(0, 212, 255, 0.14);
+  --bl-elev-modal:
+    0 24px 72px rgba(0, 0, 0, 0.92),
+    0 0 34px rgba(0, 212, 255, 0.24),
+    inset 0 1px 0 rgba(0, 212, 255, 0.24);
+
+  --bl-font-display: 'Orbitron', 'Rajdhani', 'IBM Plex Sans Arabic', sans-serif;
+  --bl-font-sans: 'Rajdhani', 'IBM Plex Sans', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  --bl-font-mono: 'IBM Plex Mono', 'IBM Plex Sans Arabic', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --bl-focus-ring: #00d4ff;
+  --bl-neon-glow-cyan: 0 0 18px rgba(0, 212, 255, 0.45), 0 0 34px rgba(0, 212, 255, 0.18);
+  --bl-neon-glow-crimson: 0 0 20px rgba(255, 59, 92, 0.48), 0 0 36px rgba(255, 59, 92, 0.18);
+  --bl-neon-glow-ember: 0 0 18px rgba(255, 122, 47, 0.45), 0 0 32px rgba(255, 200, 71, 0.18);
+  --bl-motion-fast: 110ms cubic-bezier(0.16, 1, 0.3, 1);
+  --bl-motion-base: 190ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Neon Accessible Keyboard Focus Rings */
+[data-theme='neon'] button:focus-visible,
+[data-theme='neon'] a:focus-visible,
+[data-theme='neon'] input:focus-visible,
+[data-theme='neon'] select:focus-visible,
+[data-theme='neon'] textarea:focus-visible,
+[data-theme='neon'] [tabindex]:focus-visible {
+  outline: 2px solid var(--bl-focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(0, 212, 255, 0.24);
+}
+
+/* Neon Scrollbars */
+[data-theme='neon'] * {
+  scrollbar-color: rgba(0, 212, 255, 0.42) transparent;
+}
+[data-theme='neon'] *::-webkit-scrollbar-thumb {
+  background-color: rgba(0, 212, 255, 0.38);
+}
+[data-theme='neon'] *::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(0, 212, 255, 0.7);
+}
+
+/* Neon Atmospheric Backdrop: Cyber Circuit Grid + Glow Halos + Subtle Scanlines */
+[data-theme='neon'] .bl-noir-grain {
+  background-color: var(--bl-surface-0);
+  background-image:
+    radial-gradient(circle at 12% 10%, rgba(0, 212, 255, 0.15), transparent 36%),
+    radial-gradient(circle at 88% 16%, rgba(255, 59, 92, 0.14), transparent 34%),
+    radial-gradient(circle at 76% 88%, rgba(185, 77, 255, 0.13), transparent 42%),
+    linear-gradient(rgba(0, 212, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 212, 255, 0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+}
+
+[data-theme='neon'] .bl-noir-grain::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  opacity: 0.045;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.45) 0px,
+    rgba(255, 255, 255, 0.45) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+}
+
+/* Neon Header, Glass Cards, Modals & Mobile Thumb Dock */
+[data-theme='neon'] [data-topbar-surface='true'] {
+  background-color: rgba(11, 8, 22, 0.88);
+  border-bottom-color: rgba(0, 212, 255, 0.34);
+  box-shadow: 0 8px 34px rgba(0, 0, 0, 0.68), 0 1px 0 rgba(0, 212, 255, 0.22);
+}
+
+[data-theme='neon'] [data-mobile-dock='true'] {
+  background-color: rgba(11, 8, 22, 0.94);
+  border-top-color: rgba(0, 212, 255, 0.42);
+  box-shadow: 0 -10px 36px rgba(0, 212, 255, 0.16);
+}
+
+[data-theme='neon'] .bl-card-elev {
+  background-color: var(--bl-surface-1);
+  border-color: var(--bl-border-subtle);
+  box-shadow: var(--bl-elev-card);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+[data-theme='neon'] .bl-modal-elev {
+  background: linear-gradient(180deg, rgba(24, 17, 46, 0.96) 0%, rgba(10, 7, 20, 0.98) 100%);
+  border-color: var(--bl-border-strong);
+  box-shadow: var(--bl-elev-modal);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+/* Neon Modal Breathing Room & 48px Close Target Inset */
+[data-theme='neon'] .bl-modal-header {
+  padding: 20px 24px;
+  border-bottom-color: rgba(0, 212, 255, 0.22);
+}
+[data-theme='neon'] .bl-modal-body {
+  padding: 24px;
+}
+[data-theme='neon'] .bl-modal-footer {
+  padding: 16px 24px 20px;
+  border-top-color: rgba(0, 212, 255, 0.22);
+}
+@media (min-width: 640px) {
+  [data-theme='neon'] .bl-modal-header {
+    padding: 24px 32px 20px;
+  }
+  [data-theme='neon'] .bl-modal-body {
+    padding: 32px;
+  }
+  [data-theme='neon'] .bl-modal-footer {
+    padding: 20px 32px 24px;
+  }
+}
+
+[data-theme='neon'] .bl-modal-close-btn {
+  min-width: 48px;
+  min-height: 48px;
+  border-color: rgba(0, 212, 255, 0.35);
+  background: rgba(0, 212, 255, 0.08);
+  color: #dff8ff;
+}
+[data-theme='neon'] .bl-modal-close-btn:hover {
+  border-color: rgba(255, 59, 92, 0.85);
+  background: rgba(255, 59, 92, 0.22);
+  color: #ffffff;
+  box-shadow: var(--bl-neon-glow-crimson);
+}
+
+/* Neon Alert Toasts */
+[data-theme='neon'] [data-toast-stack='true'] > div {
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.85), 0 0 22px rgba(0, 212, 255, 0.2);
+}
+
+/* Neon Interactive Buttons (48px mobile hit target + glowing hover/active) */
+[data-theme='neon'] .bl-btn-base {
+  border-radius: 9999px;
+  letter-spacing: 0.04em;
+}
+@media (max-width: 639px) {
+  [data-theme='neon'] .bl-btn-base {
+    min-height: 48px;
+    min-width: 48px;
+  }
+}
+
+[data-theme='neon'] .bl-btn-primary {
+  background: rgba(0, 212, 255, 0.16);
+  color: #eafcff;
+  border-color: rgba(0, 212, 255, 0.85);
+  box-shadow: 0 0 16px rgba(0, 212, 255, 0.34), inset 0 0 12px rgba(0, 212, 255, 0.16);
+}
+[data-theme='neon'] .bl-btn-primary:hover:not(:disabled) {
+  background: rgba(0, 212, 255, 0.3);
+  color: #ffffff;
+  box-shadow: var(--bl-neon-glow-cyan);
+}
+
+[data-theme='neon'] .bl-btn-warning {
+  background: rgba(255, 122, 47, 0.18);
+  color: #ffe4b5;
+  border-color: rgba(255, 200, 71, 0.85);
+  box-shadow: 0 0 14px rgba(255, 122, 47, 0.32);
+}
+[data-theme='neon'] .bl-btn-warning:hover:not(:disabled) {
+  background: rgba(255, 122, 47, 0.32);
+  color: #ffffff;
+  box-shadow: var(--bl-neon-glow-ember);
+}
+
+[data-theme='neon'] .bl-btn-danger {
+  background: rgba(255, 59, 92, 0.18);
+  color: #ffe2e8;
+  border-color: rgba(255, 59, 92, 0.88);
+  box-shadow: 0 0 16px rgba(255, 59, 92, 0.38);
+}
+[data-theme='neon'] .bl-btn-danger:hover:not(:disabled) {
+  background: rgba(255, 59, 92, 0.34);
+  color: #ffffff;
+  box-shadow: var(--bl-neon-glow-crimson);
+}
+
+[data-theme='neon'] .bl-btn-emerald {
+  background: rgba(0, 229, 160, 0.16);
+  color: #d9fff2;
+  border-color: rgba(0, 229, 160, 0.84);
+  box-shadow: 0 0 16px rgba(0, 229, 160, 0.3);
+}
+[data-theme='neon'] .bl-btn-emerald:hover:not(:disabled) {
+  background: rgba(0, 229, 160, 0.3);
+  color: #ffffff;
+  box-shadow: 0 0 22px rgba(0, 229, 160, 0.48);
+}
+
+[data-theme='neon'] .bl-btn-secondary {
+  background: rgba(185, 77, 255, 0.14);
+  color: #f3e8ff;
+  border-color: rgba(185, 77, 255, 0.55);
+}
+[data-theme='neon'] .bl-btn-secondary:hover:not(:disabled) {
+  background: rgba(185, 77, 255, 0.26);
+  border-color: rgba(185, 77, 255, 0.88);
+  box-shadow: 0 0 16px rgba(185, 77, 255, 0.36);
+}
+
+/* Action Feedback Micro-Interactions */
+@keyframes bl-gold-shimmer {
+  0% { filter: brightness(1); }
+  50% { filter: brightness(1.22); box-shadow: 0 0 24px rgba(245, 158, 11, 0.55); }
+  100% { filter: brightness(1); }
+}
+
+@keyframes bl-neon-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(0, 212, 255, 0.72); }
+  70% { box-shadow: 0 0 0 14px rgba(0, 212, 255, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(0, 212, 255, 0); }
+}
+
+[data-theme='classic'] .bl-btn-feedback-pulse {
+  animation: bl-gold-shimmer 550ms ease-out;
+}
+
+[data-theme='neon'] .bl-btn-feedback-pulse {
+  animation: bl-neon-pulse 550ms ease-out;
+}
+
+/* Neon Surface Accent Overrides for Dark Zinc Containers */
+[data-theme='neon'] .bg-zinc-950,
+[data-theme='neon'] .bg-zinc-950\/95,
+[data-theme='neon'] .bg-zinc-950\/98,
+[data-theme='neon'] .bg-zinc-950\/92 {
+  background-color: rgba(11, 8, 22, 0.92);
+}
+
+[data-theme='neon'] .bg-zinc-900,
+[data-theme='neon'] .bg-zinc-900\/90,
+[data-theme='neon'] .bg-zinc-900\/80,
+[data-theme='neon'] .bg-zinc-900\/70 {
+  background-color: rgba(18, 13, 35, 0.84);
+}
+
+[data-theme='neon'] .border-zinc-800,
+[data-theme='neon'] .border-zinc-700,
+[data-theme='neon'] .border-zinc-700\/80 {
+  border-color: rgba(0, 212, 255, 0.24);
+}
+
+/* Reduced Motion Accessibility */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
