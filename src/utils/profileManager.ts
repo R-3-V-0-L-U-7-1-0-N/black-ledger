@@ -157,8 +157,14 @@ export function createDefaultProfile(now: number = Date.now()): PlayerProfileSta
 }
 
 export function sanitizeCharacterName(raw: string): string {
-  const cleaned = raw
-    .replace(/[<>"'`\\/\u0000-\u001F\u007F]/g, '')
+  const printable = Array.from(raw)
+    .filter((ch) => {
+      const code = ch.charCodeAt(0);
+      return code >= 32 && code !== 127;
+    })
+    .join('');
+  const cleaned = printable
+    .replace(/[<>"'`\\/]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 24);
