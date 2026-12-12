@@ -145,6 +145,8 @@ describe('v3.0.0 — Main Menu & Persistent Boss Profile (PC & Android Foundatio
     expect(enHtml).toContain('Don Corleone');
     expect(enHtml).toContain('RECOMMENDED');
     expect(enHtml).toContain('2/5');
+    expect(enHtml).toContain('data-menu-online="true"');
+    expect(enHtml).toContain('Soon');
 
     const arHtml = renderToStaticMarkup(
       <MainMenu
@@ -169,6 +171,7 @@ describe('v3.0.0 — Main Menu & Persistent Boss Profile (PC & Android Foundatio
     );
     expect(arHtml).toContain('ابدأ اللعب الآن');
     expect(arHtml).toContain('ملف الزعيم (Profile)');
+    expect(arHtml).toContain('قريبًا');
   });
 
   it('4. Renders ProfileModal (Identity/Account), TopBar, MultiplayerModal & GameOverModal cleanly with v3.0.0 Updates', () => {

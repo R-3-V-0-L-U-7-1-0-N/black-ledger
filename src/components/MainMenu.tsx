@@ -6,6 +6,7 @@ import {
   FolderOpen,
   Globe,
   GraduationCap,
+  Lock,
   Play,
   Plus,
   Sparkles,
@@ -74,7 +75,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onContinueRun,
   onStartNewEmpire,
   onOpenSaves,
-  onOpenMultiplayer,
   onOpenAcademy,
   onOpenProfile,
   onOpenCodex,
@@ -424,21 +424,31 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
             <button
               type="button"
+              disabled
+              aria-disabled="true"
               data-menu-online="true"
-              onClick={onOpenMultiplayer}
-              className="min-h-[54px] flex items-center gap-3 px-4 py-3 rounded-2xl border border-white/[0.09] bl-card-elev hover:border-purple-500/45 text-start cursor-pointer transition"
+              title={isAr ? 'طور الأونلاين قادم قريبًا' : 'Online Syndicate — Coming Soon'}
+              className="min-h-[54px] flex items-center justify-between gap-2.5 px-4 py-3 rounded-2xl border border-white/[0.07] bg-zinc-950/75 text-start opacity-60 cursor-not-allowed"
             >
-              <div className="w-9 h-9 rounded-xl bg-purple-500/15 border border-purple-500/35 text-purple-300 flex items-center justify-center shrink-0">
-                <Users className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="font-bold text-sm text-zinc-100">
-                  {isAr ? 'نقابة الأونلاين' : 'Online Syndicate'}
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-500 flex items-center justify-center shrink-0">
+                  <Users className="w-4 h-4" />
                 </div>
-                <div className="text-[11px] text-zinc-400 truncate">
-                  {isAr ? 'غرف جماعية وتحديات حية' : 'Multiplayer Rooms & Trade'}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-bold text-sm text-zinc-300 truncate">
+                      {isAr ? 'نقابة الأونلاين' : 'Online Syndicate'}
+                    </span>
+                    <span className="text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-400/35 text-purple-300 shrink-0">
+                      {isAr ? 'قريبًا' : 'Soon'}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-zinc-500 truncate">
+                    {isAr ? 'غرف جماعية وتحديات حية' : 'Multiplayer Rooms & Trade'}
+                  </div>
                 </div>
               </div>
+              <Lock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
             </button>
           </div>
 

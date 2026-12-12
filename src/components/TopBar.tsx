@@ -13,6 +13,7 @@ import {
   Home,
   GraduationCap,
   GripHorizontal,
+  Lock,
   Menu,
   Package,
   RefreshCw,
@@ -1855,14 +1856,18 @@ export const TopBar: React.FC<Props> = React.memo(({
                 {!isOnline && onOpenMultiplayer && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      onOpenMultiplayer();
-                    }}
-                    className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 font-bold cursor-pointer"
+                    disabled
+                    aria-disabled="true"
+                    data-topbar-online="mobile"
+                    title={isAr ? 'طور الأونلاين قادم قريبًا' : 'Online Multiplayer — Coming Soon'}
+                    className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-zinc-900/80 text-zinc-400 border border-zinc-800 font-bold opacity-60 cursor-not-allowed"
                   >
-                    <Wifi className="w-4 h-4" />
-                    {isAr ? 'لعب أونلاين' : 'Online MP'}
+                    <Wifi className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                    <span>{isAr ? 'أونلاين' : 'Online'}</span>
+                    <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-400/35 text-purple-300">
+                      {isAr ? 'قريبًا' : 'Soon'}
+                    </span>
+                    <Lock className="w-3 h-3 text-zinc-500 shrink-0" />
                   </button>
                 )}
 
