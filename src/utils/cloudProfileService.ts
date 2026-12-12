@@ -27,6 +27,7 @@ export interface CloudUsernameCheckResult {
     | 'offline'
     | 'error';
   tier?: PremiumVaultTier | null;
+  errorDetail?: string;
 }
 
 export interface CloudUsernameClaimResult {
@@ -242,7 +243,12 @@ export async function checkUsernameAvailabilityCloud(
   try {
     const { data, error } = await supabase.rpc('check_username_available', { candidate });
     if (error || !data || typeof data !== 'object') {
-      return { available: false, normalized: localCheck.normalized, code: 'error' };
+      return {
+        available: false,
+        normalized: localCheck.normalized,
+        code: 'error',
+        errorDetail: error?.message || 'RPC check_username_available failed',
+      };
     }
     const payload = data as {
       available?: boolean;
@@ -500,8 +506,8 @@ export async function signInWithUsernamePassword(
       return {
         ok: false,
         code: 'resolve_error',
-        messageAr: 'تعذر التحقق من المعرّف حاليًا.',
-        messageEn: 'Could not verify username right now.',
+        messageAr: `تعذر التحقق من المعرّف: ${error?.message || 'تحقق من إعدادات Supabase أو الاتصال'}`,
+        messageEn: `Could not verify username: ${error?.message || 'check Supabase config or network'}`,
       };
     }
 

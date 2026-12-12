@@ -20,6 +20,40 @@ export interface GameUpdateRelease {
 
 export const GAME_UPDATES: readonly GameUpdateRelease[] = [
   {
+    version: 'v3.1.0',
+    date: '2026-12-12',
+    badgeAr: 'أحدث إصدار',
+    badgeEn: 'LATEST',
+    titleAr: 'المصادقة السحابية عبر Supabase وحجز @Username وحذف الحساب الآمن',
+    titleEn: 'Supabase Cloud Auth, Hybrid Sign-In, @Username Vault & Safe Account Deletion',
+    summaryAr:
+      'ربط سحابي كامل عبر Supabase يدعم وضع Guest مع ترقية فورية، الدخول بـ Google وDiscord، إنشاء الحساب والدخول بـ @Username وكلمة مرور بدون إيميل، فحص وحجز @Username مع خزنة Premium Vault، ونافذة تأكيد حذف الحساب بكتابة delete.',
+    summaryEn:
+      'Full Supabase cloud sync supporting zero-friction Guest mode with seamless upgrade, Google & Discord OAuth, @Username & Password auth without email, live @Username checker with Premium Vault tiers, and a typed "delete" confirmation modal for permanent account deletion.',
+    highlights: [
+      {
+        kind: 'feature',
+        ar: 'دخول سحابي هجين ومزامنة عبر الأجهزة: اربط أو سجل دخولك عبر Google أو Discord أو @Username وكلمة مرور (بدون إيميل ولا SMTP) مع دمج غير مدمّر للإنجازات والسجل المهني وقاعة المشاهير.',
+        en: 'Hybrid Cloud Auth & Cross-Device Sync: Link or sign in with Google, Discord, or @Username & Password (no email or SMTP required) with non-destructive merging of career stats, achievements, and Hall of Fame.',
+      },
+      {
+        kind: 'feature',
+        ar: 'فحص وحجز @Username مع خزنة Premium Vault: تحقق فوري من توفر المعرّفات غير الحساسة لحالة الأحرف (تهدئة 30 يومًا) وتمييز معرّفات Mythic وLegendary وRare المحجوزة.',
+        en: 'Live @Username Checker & Premium Vault: Case-insensitive handle availability & claiming with a 30-day cooldown plus Mythic, Legendary, and Rare vault detection.',
+      },
+      {
+        kind: 'feature',
+        ar: 'حذف الحساب النهائي بتأكيد كتابة delete: نافذة تحذير مستقلة تشترط كتابة كلمة delete لتفعيل زر التأكيد قبل مسح الحساب والبيانات نهائيًا.',
+        en: 'Safe Permanent Account Deletion: Dedicated warning dialog requiring typed "delete" confirmation before permanently erasing the account and data.',
+      },
+      {
+        kind: 'improvement',
+        ar: 'توضيح رسائل الحالة والأخطاء وتحديث تبويب الهوية: تسمية التبويب الرئيسي بوضوح (Identity / الهوية) وإظهار رسائل خطأ واضحة ومباشرة عند فشل الاتصال أو تسجيل الدخول.',
+        en: 'Clearer status/error feedback & Identity tab naming: Renamed the primary profile tab to Identity and surfaced explicit error details for auth and handle checks.',
+      },
+    ],
+  },
+  {
     version: 'v3.0.0',
     date: '2026-12-12',
     badgeAr: 'أحدث إصدار',

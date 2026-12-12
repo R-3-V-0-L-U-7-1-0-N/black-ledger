@@ -344,7 +344,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         >
           {(
             [
-              { id: 'identity', ar: 'الهوية والمظهر', en: 'Identity & Cosmetics' },
+              { id: 'identity', ar: 'الهوية', en: 'Identity' },
               { id: 'career', ar: 'المسيرة والمشاهير', en: 'Career & Hall of Fame' },
               {
                 id: 'achievements',
@@ -439,7 +439,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-xs uppercase tracking-wider text-zinc-300">
-                {isAr ? 'صور البروفايل (Free • Earned • Premium)' : 'Profile Portraits (Free • Earned • Premium)'}
+                {isAr ? 'صور الزعيم (Free • Earned • Premium)' : 'Boss Portraits (Free • Earned • Premium)'}
               </h3>
               <span className="text-[10px] font-mono text-zinc-400">
                 {PROFILE_AVATARS.length} {isAr ? 'صورة' : 'portraits'}
@@ -1111,9 +1111,21 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     ? isAr
                       ? `المعرّف @${cloudCheckResult.normalized} محجوز بالفعل للاعب آخر.`
                       : `@${cloudCheckResult.normalized} is already taken by another player.`
+                    : cloudCheckResult.code === 'reserved'
+                    ? isAr
+                      ? `المعرّف @${cloudCheckResult.normalized} محجوز للنظام.`
+                      : `@${cloudCheckResult.normalized} is reserved by the system.`
+                    : cloudCheckResult.code === 'offline'
+                    ? isAr
+                      ? 'وضع الأوفلاين نشط: تعذر الوصول لـ Supabase (تأكد من VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY وإعادة البناء).'
+                      : 'Offline mode: cannot reach Supabase (check VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY and rebuild).'
+                    : cloudCheckResult.code === 'error'
+                    ? isAr
+                      ? `خطأ في فحص المعرّف من السحابة: ${cloudCheckResult.errorDetail || 'تحقق من الاتصال'}`
+                      : `Cloud handle check error: ${cloudCheckResult.errorDetail || 'check connection'}`
                     : isAr
-                    ? 'هذا المعرّف غير متاح أو محجوز للنظام.'
-                    : 'This handle is unavailable or reserved by the system.'}
+                    ? (usernameCheck.reasonAr || 'صيغة المعرّف غير صالحة.')
+                    : (usernameCheck.reasonEn || 'Invalid handle format.')}
                 </div>
               )}
             </div>

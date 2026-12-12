@@ -71,5 +71,7 @@ describe('v3.1.0 — Supabase Cloud Auth, Hybrid Login & Safe Delete Confirmatio
     expect(html).toContain('data-auth-password-input="true"');
     expect(html).toContain('data-profile-username-input="true"');
     expect(html).toContain('data-delete-profile-btn="true"');
+    expect(html).toContain('Identity');
+    expect(html).not.toContain('Identity &amp; Cosmetics');
   });
 });
