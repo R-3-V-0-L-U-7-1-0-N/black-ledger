@@ -202,7 +202,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-display font-black text-base sm:text-lg text-white">
-                    {hasActiveCampaign
+                    {localState.gameOver && !localState.victory
+                      ? isAr
+                        ? 'ابدأ جولة جديدة'
+                        : 'START NEW RUN'
+                      : localState.gameOver && localState.victory
+                      ? isAr
+                        ? 'عرض ملخص النصر'
+                        : 'VIEW VICTORY SUMMARY'
+                      : hasActiveCampaign
                       ? isAr
                         ? 'متابعة الجولة'
                         : 'CONTINUE RUN'

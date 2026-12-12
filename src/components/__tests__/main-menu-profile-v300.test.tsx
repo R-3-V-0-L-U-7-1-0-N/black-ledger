@@ -172,6 +172,29 @@ describe('v3.0.0 — Main Menu & Persistent Boss Profile (PC & Android Foundatio
     expect(arHtml).toContain('ابدأ اللعب الآن');
     expect(arHtml).toContain('ملف الزعيم (Profile)');
     expect(arHtml).toContain('قريبًا');
+
+    const endedHtml = renderToStaticMarkup(
+      <MainMenu
+        localState={{ ...state, gameOver: true, victory: false }}
+        lang="en"
+        uiTheme="classic"
+        profile={profile}
+        tutorialCompletedCount={0}
+        hasActiveCampaign={false}
+        onContinueRun={noop}
+        onStartNewEmpire={noop}
+        onOpenSaves={noop}
+        onOpenMultiplayer={noop}
+        onOpenAcademy={noop}
+        onOpenProfile={noop}
+        onOpenCodex={noop}
+        onOpenUpdates={noop}
+        onToggleTheme={noop}
+        onToggleLang={noop}
+        onToggleAutoResume={noop}
+      />
+    );
+    expect(endedHtml).toContain('START NEW RUN');
   });
 
   it('4. Renders ProfileModal (Identity/Account), TopBar, MultiplayerModal & GameOverModal cleanly with v3.0.0 Updates', () => {

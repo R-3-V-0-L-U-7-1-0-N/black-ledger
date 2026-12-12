@@ -382,7 +382,6 @@ export default function App() {
   const showHeatModal = heatModalOpen && !hasActiveCrisisModal;
   const showCargoModal = cargoModalOpen && !hasActiveCrisisModal;
   const showRepModal = repModalOpen && !hasActiveCrisisModal;
-  const showSavesModal = savesModalOpen && !hasActiveCrisisModal;
 
   const activeOpenModal: TutorialModalId = state.activeRaid
     ? 'raid'
@@ -430,6 +429,9 @@ export default function App() {
     closeAllModalsForTutorial,
     closeHeatModal,
   });
+
+  const showMainMenu = inMainMenu && !isOnline && tutorialChapterId === null;
+  const showSavesModal = savesModalOpen && (showMainMenu || !hasActiveCrisisModal);
 
   // Keep Academy isolation guard synced in effect (React Compiler compliant — zero render-phase ref writes)
   useEffect(() => {
@@ -1119,15 +1121,29 @@ export default function App() {
         aria-hidden="true"
         className={`pointer-events-none fixed inset-x-0 top-0 h-56 z-0 bg-gradient-to-b ${ambientGlowClass} transition-opacity duration-500`}
       />
-      {inMainMenu && !isOnline && tutorialChapterId === null ? (
+      {showMainMenu ? (
         <MainMenu
           localState={localState}
           lang={lang}
           uiTheme={uiTheme}
           profile={effectiveProfile}
           tutorialCompletedCount={tutorialProgress.completedChapterIds.length}
-          hasActiveCampaign={localState.day > 1 || Object.keys(localState.inventory).length > 0}
-          onContinueRun={() => setInMainMenu(false)}
+          hasActiveCampaign={
+            !localState.gameOver &&
+            (localState.day > 1 || Object.keys(localState.inventory).length > 0)
+          }
+          onContinueRun={() => {
+            if (localState.gameOver && !localState.victory) {
+              startFreshRun(
+                localState.durationMode,
+                localState.difficulty,
+                localState.gameMode,
+                localState.victoryGoal
+              );
+              return;
+            }
+            setInMainMenu(false);
+          }}
           onStartNewEmpire={(mode, diff, gm, charName) => {
             if (charName && charName.trim()) {
               const clean = sanitizeCharacterName(charName);
@@ -1588,24 +1604,6 @@ export default function App() {
         </Suspense>
       )}
 
-      <Suspense
-        fallback={
-          codexOpen ? (
-            <div className="fixed inset-0 z-[70] bg-black/75 flex items-center justify-center text-xs font-mono text-emerald-300">
-              {isAr ? 'جاري تحميل الموسوعة...' : 'Loading Codex...'}
-            </div>
-          ) : null
-        }
-      >
-        {codexOpen && <CodexModal open={codexOpen} lang={lang} onClose={closeCodexModal} />}
-      </Suspense>
-
-      {updatesModalOpen && (
-        <Suspense fallback={null}>
-          <UpdatesModal open={updatesModalOpen} lang={lang} onClose={closeUpdatesModal} />
-        </Suspense>
-      )}
-
       {showRepModal && (
         <Suspense fallback={null}>
           <ReputationModal
@@ -1614,20 +1612,6 @@ export default function App() {
             lang={lang}
             myActorId={myActorId}
             onClose={closeRepModal}
-          />
-        </Suspense>
-      )}
-
-      {showSavesModal && (
-        <Suspense fallback={null}>
-          <SaveLoadModal
-            open={showSavesModal}
-            state={state}
-            lang={lang}
-            isOnline={isOnline}
-            sandboxUsed={sandboxEverUsed}
-            onClose={closeSavesModal}
-            onLoadSave={handleLoadSave}
           />
         </Suspense>
       )}
@@ -1687,6 +1671,38 @@ export default function App() {
       )}
 
         </>
+      )}
+
+      <Suspense
+        fallback={
+          codexOpen ? (
+            <div className="fixed inset-0 z-[70] bg-black/75 flex items-center justify-center text-xs font-mono text-emerald-300">
+              {isAr ? 'جاري تحميل الموسوعة...' : 'Loading Codex...'}
+            </div>
+          ) : null
+        }
+      >
+        {codexOpen && <CodexModal open={codexOpen} lang={lang} onClose={closeCodexModal} />}
+      </Suspense>
+
+      {updatesModalOpen && (
+        <Suspense fallback={null}>
+          <UpdatesModal open={updatesModalOpen} lang={lang} onClose={closeUpdatesModal} />
+        </Suspense>
+      )}
+
+      {showSavesModal && (
+        <Suspense fallback={null}>
+          <SaveLoadModal
+            open={showSavesModal}
+            state={state}
+            lang={lang}
+            isOnline={isOnline}
+            sandboxUsed={sandboxEverUsed}
+            onClose={closeSavesModal}
+            onLoadSave={handleLoadSave}
+          />
+        </Suspense>
       )}
 
       {profileModalOpen && (
@@ -1781,7 +1797,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {!state.gameOver && (
+      {!showMainMenu && !state.gameOver && (
         <AlertToastStack
           toasts={alertToasts}
           lang={lang}
@@ -1792,7 +1808,7 @@ export default function App() {
         />
       )}
 
-      {!state.gameOver && (
+      {!showMainMenu && !state.gameOver && (
         <TacticalMilestoneBanner
           toast={tacticalToast}
           lang={lang}
@@ -1801,8 +1817,9 @@ export default function App() {
         />
       )}
 
-      {/* Solo Crisis / Game-Over Time Rewind Rescue Pill (stays accessible above Raid/Trial/GameOver modals!) */}
-      {!isOnline &&
+      {/* Solo Crisis / Game-Over Time Rewind Rescue Pill (stays accessible above Raid/Trial/GameOver modals, hidden on Main Menu!) */}
+      {!showMainMenu &&
+        !isOnline &&
         tutorialChapterId === null &&
         rewindTargetDay !== null &&
         (state.gameOver || Boolean(state.activeRaid) || Boolean(state.activeTrial)) && (
@@ -1855,22 +1872,24 @@ export default function App() {
         </div>
       )}
 
-      <GameOverModal
-        state={state}
-        lang={lang}
-        myActorId={myActorId}
-        isOnline={isOnline}
-        profile={effectiveProfile}
-        pureIronman={!sandboxEverUsed && !rewindUsedInRun}
-        onContinueEndless={onContinueEndless}
-        onRestartOrLeave={() => {
-          if (mpRoom) handleLeaveRoom();
-          else handleNewGame(state.durationMode);
-        }}
-        onReturnToMainMenu={() => {
-          setInMainMenu(true);
-        }}
-      />
+      {!showMainMenu && (
+        <GameOverModal
+          state={state}
+          lang={lang}
+          myActorId={myActorId}
+          isOnline={isOnline}
+          profile={effectiveProfile}
+          pureIronman={!sandboxEverUsed && !rewindUsedInRun}
+          onContinueEndless={onContinueEndless}
+          onRestartOrLeave={() => {
+            if (mpRoom) handleLeaveRoom();
+            else handleNewGame(state.durationMode);
+          }}
+          onReturnToMainMenu={() => {
+            setInMainMenu(true);
+          }}
+        />
+      )}
     </div>
   );
 }
