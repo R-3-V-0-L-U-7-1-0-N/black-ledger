@@ -1,16 +1,25 @@
 import React, { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Award,
   Check,
   Crown,
   Download,
+  Eye,
+  EyeOff,
+  Globe,
+  Loader2,
   Lock,
-  Mail,
+  RefreshCw,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Trophy,
   Upload,
   User,
+  Wifi,
+  WifiOff,
+  X,
 } from 'lucide-react';
 import { CITY_MAP } from '../data/cities';
 import { DIFFICULTY_CONFIGS } from '../data/difficulty';
@@ -24,6 +33,11 @@ import {
   isCosmeticUnlocked,
 } from '../data/profileCatalog';
 import { Lang } from '../engine/types';
+import type { CloudProfileController } from '../hooks/useCloudProfile';
+import {
+  CloudUsernameCheckResult,
+  isDeleteConfirmationValid,
+} from '../utils/cloudProfileService';
 import { formatMoney } from '../utils/format';
 import {
   PlayerProfileState,
@@ -44,6 +58,7 @@ interface ProfileModalProps {
   lang: Lang;
   profile: PlayerProfileState;
   initialTab?: ProfileModalTab;
+  cloudAuth?: CloudProfileController;
   onClose: () => void;
   onUpdateProfile: (updater: (prev: PlayerProfileState) => PlayerProfileState) => void;
   onDeleteLocalProfile: () => void;
@@ -54,6 +69,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   lang,
   profile,
   initialTab = 'identity',
+  cloudAuth,
   onClose,
   onUpdateProfile,
   onDeleteLocalProfile,
@@ -67,7 +83,23 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [achFilter, setAchFilter] = useState<'all' | AchievementCategory>('all');
   const [usernameInput, setUsernameInput] = useState(profile.username || '');
   const [accountNotice, setAccountNotice] = useState('');
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [accountNoticeTone, setAccountNoticeTone] = useState<'info' | 'success' | 'error'>('info');
+
+  // Cloud Auth & @Username Live Check state
+  const [authMode, setAuthMode] = useState<'signup' | 'signin'>('signup');
+  const [authUsername, setAuthUsername] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [cloudCheckBusy, setCloudCheckBusy] = useState(false);
+  const [cloudCheckResult, setCloudCheckResult] = useState<CloudUsernameCheckResult | null>(null);
+  const [claimBusy, setClaimBusy] = useState(false);
+
+  // Mandatory "delete" typed confirmation modal state
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!open) return null;
@@ -79,6 +111,24 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   const displayedAvatarId = previewAvatarId || profile.avatarId;
   const displayedFrameId = previewFrameId || profile.frameId;
+
+  const isCloudConfigured = Boolean(cloudAuth?.configured);
+  const isLinkedAccount = Boolean(cloudAuth?.isLinked || profile.accountMode === 'linked');
+  const activeProviderLabel =
+    cloudAuth?.provider === 'google'
+      ? 'Google'
+      : cloudAuth?.provider === 'discord'
+      ? 'Discord'
+      : cloudAuth?.provider === 'username'
+      ? '@Username'
+      : isAr
+      ? 'ضيف (Guest)'
+      : 'Guest';
+
+  const setNotice = (msg: string, tone: 'info' | 'success' | 'error' = 'info') => {
+    setAccountNotice(msg);
+    setAccountNoticeTone(tone);
+  };
 
   const handleSaveCharacterName = () => {
     const clean = sanitizeCharacterName(charNameInput);
@@ -105,13 +155,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setAccountNotice(
+      setNotice(
         isAr
           ? 'تم تصدير ملف البروفايل (.blprofile.json) بنجاح.'
-          : 'Exported portable profile (.blprofile.json) cleanly.'
+          : 'Exported portable profile (.blprofile.json) cleanly.',
+        'success'
       );
     } catch {
-      setAccountNotice(isAr ? 'تعذر التصدير في هذا المتصفح.' : 'Export unavailable in this context.');
+      setNotice(isAr ? 'تعذر التصدير في هذا المتصفح.' : 'Export unavailable in this context.', 'error');
     }
   };
 
@@ -122,26 +173,155 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     reader.onload = () => {
       const imported = importProfileJson(String(reader.result || ''));
       if (!imported) {
-        setAccountNotice(
-          isAr ? 'ملف البروفايل غير صالح أو تالف.' : 'Invalid or corrupted .blprofile file.'
+        setNotice(
+          isAr ? 'ملف البروفايل غير صالح أو تالف.' : 'Invalid or corrupted .blprofile file.',
+          'error'
         );
         return;
       }
       onUpdateProfile(() => imported);
       setCharNameInput(imported.characterName);
       setUsernameInput(imported.username || '');
-      setAccountNotice(
-        isAr ? 'تم استيراد البروفايل بنجاح!' : 'Profile imported & restored successfully!'
+      setNotice(
+        isAr ? 'تم استيراد البروفايل بنجاح!' : 'Profile imported & restored successfully!',
+        'success'
       );
     };
     reader.readAsText(file);
     e.target.value = '';
   };
 
+  const handleCheckCloudUsername = async () => {
+    if (!cloudAuth || !isCloudConfigured) {
+      setNotice(
+        isAr ? 'الفحص السحابي غير مفعّل في هذه البيئة.' : 'Cloud check is not configured in this environment.',
+        'info'
+      );
+      return;
+    }
+    setCloudCheckBusy(true);
+    const res = await cloudAuth.checkUsername(usernameInput);
+    setCloudCheckResult(res);
+    setCloudCheckBusy(false);
+  };
+
+  const handleClaimCloudUsername = async () => {
+    if (!cloudAuth || !isCloudConfigured) return;
+    setClaimBusy(true);
+    const res = await cloudAuth.claimUsername(usernameInput);
+    setClaimBusy(false);
+    if (res.ok && res.username) {
+      setUsernameInput(res.username);
+      setCloudCheckResult({ available: true, normalized: res.username, code: 'ok' });
+      setNotice(
+        isAr
+          ? `تم حجز المعرّف الفريد @${res.username} لحسابك بنجاح!`
+          : `Successfully claimed unique handle @${res.username}!`,
+        'success'
+      );
+      return;
+    }
+    if (res.code === 'premium_vault') {
+      const tier = (res.tier || 'rare').toUpperCase();
+      setNotice(
+        isAr
+          ? `هذا المعرّف ضمن خزنة المعرّفات النادرة (${tier} Premium Vault) — سيتاح في المتجر لاحقًا.`
+          : `This handle is locked in the ${tier} Premium Vault — coming to the Store later.`,
+        'info'
+      );
+    } else if (res.code === 'cooldown_active') {
+      setNotice(
+        isAr
+          ? 'يمكن تغيير @Username مرة واحدة فقط كل 30 يومًا.'
+          : 'You can change your @Username once every 30 days.',
+        'error'
+      );
+    } else if (res.code === 'guest_not_allowed' || res.code === 'unauthenticated') {
+      setNotice(
+        isAr
+          ? 'اربط حسابك أولًا بـ Google أو Discord أو @Username & Password لحجز معرّف فريد.'
+          : 'Link your account via Google, Discord, or @Username & Password first to claim a handle.',
+        'info'
+      );
+    } else if (res.code === 'taken') {
+      setNotice(
+        isAr ? 'هذا المعرّف محجوز بالفعل للاعب آخر.' : 'This @Username is already taken by another boss.',
+        'error'
+      );
+    } else {
+      setNotice(
+        isAr ? 'تعذر حجز المعرّف — تأكد من الصيغة وحاول مجددًا.' : 'Could not claim handle — check format and retry.',
+        'error'
+      );
+    }
+  };
+
+  const handleOAuth = async (provider: 'google' | 'discord') => {
+    if (!cloudAuth || !isCloudConfigured) return;
+    setAuthBusy(true);
+    const res =
+      provider === 'google'
+        ? await cloudAuth.signInWithGoogle()
+        : await cloudAuth.signInWithDiscord();
+    setAuthBusy(false);
+    setNotice(isAr ? res.messageAr : res.messageEn, res.ok ? 'success' : 'error');
+  };
+
+  const handleUsernameAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cloudAuth || !isCloudConfigured) return;
+    setAuthBusy(true);
+    const res =
+      authMode === 'signup'
+        ? await cloudAuth.signUpWithUsername(authUsername, authPassword)
+        : await cloudAuth.signInWithUsername(authUsername, authPassword);
+    setAuthBusy(false);
+    setNotice(isAr ? res.messageAr : res.messageEn, res.ok ? 'success' : 'error');
+    if (res.ok) {
+      setAuthPassword('');
+      if (res.username) setUsernameInput(res.username);
+    }
+  };
+
+  const handleConfirmAccountDelete = async () => {
+    if (!isDeleteConfirmationValid(deleteConfirmText) || deleteBusy) return;
+    setDeleteBusy(true);
+    if (cloudAuth && isCloudConfigured) {
+      const res = await cloudAuth.deleteAccount();
+      setDeleteBusy(false);
+      if (!res.ok) {
+        setNotice(
+          isAr
+            ? `تعذر حذف الحساب السحابي: ${res.error || 'خطأ غير معروف'}`
+            : `Failed to delete cloud account: ${res.error || 'Unknown error'}`,
+          'error'
+        );
+        return;
+      }
+    } else {
+      onDeleteLocalProfile();
+      setDeleteBusy(false);
+    }
+
+    setDeleteModalOpen(false);
+    setDeleteConfirmText('');
+    setCharNameInput('The Boss');
+    setUsernameInput('');
+    setCloudCheckResult(null);
+    setNotice(
+      isAr
+        ? 'تم حذف الحساب وجميع بياناته نهائيًا وإعادة التعيين.'
+        : 'Account and all associated data permanently deleted.',
+      'success'
+    );
+  };
+
   const filteredAchievements =
     achFilter === 'all'
       ? PROFILE_ACHIEVEMENTS
       : PROFILE_ACHIEVEMENTS.filter((a) => a.category === achFilter);
+
+  const deleteConfirmMatched = isDeleteConfirmationValid(deleteConfirmText);
 
   return (
     <ModalShell
@@ -166,7 +346,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             [
               { id: 'identity', ar: 'الهوية والمظهر', en: 'Identity & Cosmetics' },
               { id: 'career', ar: 'المسيرة والمشاهير', en: 'Career & Hall of Fame' },
-              { id: 'achievements', ar: `الإنجازات (${unlockedCount}/${PROFILE_ACHIEVEMENTS.length})`, en: `Achievements (${unlockedCount}/${PROFILE_ACHIEVEMENTS.length})` },
+              {
+                id: 'achievements',
+                ar: `الإنجازات (${unlockedCount}/${PROFILE_ACHIEVEMENTS.length})`,
+                en: `Achievements (${unlockedCount}/${PROFILE_ACHIEVEMENTS.length})`,
+              },
               { id: 'account', ar: 'الحساب و @Username', en: 'Account & @Username' },
             ] as const
           ).map((t) => (
@@ -609,56 +793,290 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         </div>
       )}
 
-      {/* ==================== TAB 4: ACCOUNT, GUEST & UNIQUE @USERNAME ==================== */}
+      {/* ==================== TAB 4: CLOUD ACCOUNT, HYBRID AUTH & @USERNAME ==================== */}
       {activeTab === 'account' && (
         <div data-profile-panel="account" className="space-y-4">
-          <div className="rounded-2xl border border-sky-500/35 bg-sky-950/20 p-4 space-y-2">
+          {/* Cloud Status Header */}
+          <div className="rounded-2xl border border-sky-500/35 bg-sky-950/20 p-4 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="font-bold text-sm text-zinc-100 flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-sky-400" />
                 <span>
-                  {profile.accountMode === 'linked'
+                  {isLinkedAccount
                     ? isAr
-                      ? `حساب مربوط (${getDisplayHandle(profile)})`
-                      : `Linked Account (${getDisplayHandle(profile)})`
+                      ? `حساب سحابي مربوط (${getDisplayHandle(profile)})`
+                      : `Linked Cloud Account (${getDisplayHandle(profile)})`
                     : isAr
                     ? `وضع الضيف النشط (${getDisplayHandle(profile)})`
                     : `Active Guest Mode (${getDisplayHandle(profile)})`}
                 </span>
               </div>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-black/40 border border-sky-500/35 text-sky-200">
-                {profile.profileId}
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded bg-black/40 border border-sky-500/35 text-sky-200">
+                  {isCloudConfigured ? (
+                    <Wifi className="w-3 h-3 text-emerald-400" />
+                  ) : (
+                    <WifiOff className="w-3 h-3 text-zinc-500" />
+                  )}
+                  <span>{activeProviderLabel}</span>
+                </span>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-black/40 border border-white/10 text-zinc-300">
+                  {profile.profileId}
+                </span>
+              </div>
             </div>
             <p className="text-[11px] text-zinc-300 leading-relaxed">
-              {isAr
-                ? 'يمكنك اللعب فورًا كضيف (Guest) بكل المزايا الأساسية. عند تفعيل الربط السحابي بـ Google أو Email، يُرقّى نفس ملف الضيف مع حجز @Username فريد لحفظ إنجازاتك ومشترياتك عبر PC وAndroid.'
-                : 'Play immediately as a Guest with zero signup wall. Upgrading via Google or Email promotes this exact Guest profile, reserves your globally unique @Username, and syncs career & purchases across PC and Android.'}
+              {isLinkedAccount
+                ? isAr
+                  ? 'ملفك وإنجازاتك وقاعة المشاهير متزامنة سحابيًا عبر Supabase. يمكنك الدخول من أي جهاز بنفس الحساب.'
+                  : 'Your Boss profile, achievements & Hall of Fame are cloud-synced via Supabase across all your devices.'
+                : isAr
+                ? 'يمكنك اللعب فورًا كضيف (Guest). عند ربط حسابك بـ Google أو Discord أو @Username & Password (بدون إيميل)، يُرقّى نفس ملفك ويُحفظ سحابيًا عبر PC وAndroid.'
+                : 'Play immediately as a Guest. Link via Google, Discord, or @Username & Password (no email needed) to upgrade this exact profile and sync across PC & Android.'}
             </p>
+            {isLinkedAccount && cloudAuth && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await cloudAuth.syncNow();
+                    setNotice(
+                      ok
+                        ? isAr
+                          ? 'تمت المزامنة السحابية بنجاح.'
+                          : 'Cloud profile synced cleanly.'
+                        : isAr
+                        ? 'تعذرت المزامنة حاليًا — حاول لاحقًا.'
+                        : 'Cloud sync failed — please retry.',
+                      ok ? 'success' : 'error'
+                    );
+                  }}
+                  className="min-h-[34px] px-3 rounded-xl bg-sky-600/25 hover:bg-sky-600/40 border border-sky-500/45 text-sky-200 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${cloudAuth.syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+                  <span>{isAr ? 'مزامنة الآن' : 'Sync Now'}</span>
+                </button>
+                <button
+                  type="button"
+                  data-cloud-signout-btn="true"
+                  onClick={async () => {
+                    await cloudAuth.signOut();
+                    setNotice(
+                      isAr ? 'تم تسجيل الخروج والعودة لوضع الضيف.' : 'Signed out and returned to Guest mode.',
+                      'info'
+                    );
+                  }}
+                  className="min-h-[34px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-bold text-xs cursor-pointer transition"
+                >
+                  {isAr ? 'تسجيل الخروج' : 'Sign Out'}
+                </button>
+              </div>
+            )}
           </div>
 
+          {/* Hybrid Cloud Sign-In / Upgrade (Google + Discord + @Username & Password) */}
+          {!isLinkedAccount && (
+            <div
+              data-cloud-auth-box="true"
+              className="rounded-2xl border border-white/[0.08] bg-zinc-900/65 p-4 space-y-3.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-bold text-xs text-zinc-100 flex items-center gap-1.5">
+                  <Globe className="w-4 h-4 text-amber-400" />
+                  <span>
+                    {isAr
+                      ? 'ربط أو تسجيل الدخول السحابي (حفظ بين الأجهزة)'
+                      : 'Cloud Sign-In & Guest Upgrade (Cross-Device Sync)'}
+                  </span>
+                </div>
+                {!isCloudConfigured && (
+                  <span className="text-[10px] font-mono text-zinc-400">
+                    {isAr ? 'وضع أوفلاين' : 'Offline Mode'}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-oauth-google-btn="true"
+                  disabled={!isCloudConfigured || authBusy}
+                  onClick={() => void handleOAuth('google')}
+                  className={`min-h-[42px] flex items-center justify-center gap-2 rounded-xl border font-bold text-xs transition ${
+                    isCloudConfigured && !authBusy
+                      ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/55 text-amber-100 cursor-pointer'
+                      : 'bg-zinc-950 border-zinc-800 text-zinc-500 cursor-not-allowed'
+                  }`}
+                >
+                  <Crown className="w-4 h-4 text-amber-400" />
+                  <span>{isAr ? 'المتابعة بحساب Google' : 'Continue with Google'}</span>
+                </button>
+                <button
+                  type="button"
+                  data-oauth-discord-btn="true"
+                  disabled={!isCloudConfigured || authBusy}
+                  onClick={() => void handleOAuth('discord')}
+                  className={`min-h-[42px] flex items-center justify-center gap-2 rounded-xl border font-bold text-xs transition ${
+                    isCloudConfigured && !authBusy
+                      ? 'bg-indigo-500/20 hover:bg-indigo-500/30 border-indigo-400/55 text-indigo-100 cursor-pointer'
+                      : 'bg-zinc-950 border-zinc-800 text-zinc-500 cursor-not-allowed'
+                  }`}
+                >
+                  <Sparkles className="w-4 h-4 text-indigo-300" />
+                  <span>{isAr ? 'المتابعة بحساب Discord' : 'Continue with Discord'}</span>
+                </button>
+              </div>
+
+              {/* @Username + Password (No Email / No SMTP) */}
+              <div className="border-t border-white/[0.07] pt-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-zinc-300">
+                    {isAr
+                      ? 'أو الدخول بـ @Username وكلمة مرور (بدون إيميل)'
+                      : 'Or use @Username & Password (No Email Needed)'}
+                  </span>
+                  <div className="inline-flex rounded-lg bg-zinc-950 border border-zinc-800 p-0.5 text-[10px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setAuthMode('signup')}
+                      className={`px-2 py-1 rounded-md cursor-pointer transition ${
+                        authMode === 'signup' ? 'bg-amber-500/25 text-amber-200' : 'text-zinc-400'
+                      }`}
+                    >
+                      {isAr ? 'حساب جديد' : 'Create'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAuthMode('signin')}
+                      className={`px-2 py-1 rounded-md cursor-pointer transition ${
+                        authMode === 'signin' ? 'bg-sky-500/25 text-sky-200' : 'text-zinc-400'
+                      }`}
+                    >
+                      {isAr ? 'تسجيل دخول' : 'Sign In'}
+                    </button>
+                  </div>
+                </div>
+
+                <form onSubmit={(e) => void handleUsernameAuthSubmit(e)} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="flex items-center rounded-xl bg-zinc-950 border border-zinc-700 px-2.5">
+                    <span className="font-mono font-bold text-amber-300 text-xs">@</span>
+                    <input
+                      data-auth-username-input="true"
+                      type="text"
+                      maxLength={20}
+                      value={authUsername}
+                      onChange={(e) => setAuthUsername(e.target.value)}
+                      placeholder="el_patron_99"
+                      className="w-full min-h-[38px] bg-transparent px-1.5 text-xs font-mono text-zinc-100 outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center rounded-xl bg-zinc-950 border border-zinc-700 px-2.5">
+                    <input
+                      data-auth-password-input="true"
+                      type={showPassword ? 'text' : 'password'}
+                      minLength={8}
+                      value={authPassword}
+                      onChange={(e) => setAuthPassword(e.target.value)}
+                      placeholder={isAr ? 'كلمة المرور (8+ أحرف)' : 'Password (8+ chars)'}
+                      className="w-full min-h-[38px] bg-transparent text-xs text-zinc-100 outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="text-zinc-400 hover:text-zinc-200 cursor-pointer p-1"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                  <button
+                    type="submit"
+                    data-auth-username-submit="true"
+                    disabled={!isCloudConfigured || authBusy}
+                    className={`min-h-[38px] rounded-xl font-bold text-xs inline-flex items-center justify-center gap-1.5 transition ${
+                      isCloudConfigured && !authBusy
+                        ? 'bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/55 text-emerald-100 cursor-pointer'
+                        : 'bg-zinc-950 border border-zinc-800 text-zinc-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {authBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>
+                      {authMode === 'signup'
+                        ? isAr
+                          ? 'إنشاء وحفظ الحساب'
+                          : 'Create & Sync'
+                        : isAr
+                        ? 'دخول بالحساب'
+                        : 'Sign In'}
+                    </span>
+                  </button>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* Unique @Username Live Checker & Claimer */}
           <div className="rounded-2xl border border-white/[0.08] bg-zinc-900/65 p-4 space-y-3">
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <label
                 htmlFor="bl-unique-username-input"
                 className="block text-xs font-bold text-zinc-200"
               >
-                {isAr ? 'فحص وتجهيز المعرّف الفريد (@Username)' : 'Unique Handle Validator (@Username)'}
+                {isAr
+                  ? 'فحص وحجز المعرّف الفريد (@Username) — تهدئة 30 يومًا'
+                  : 'Unique Handle Checker & Claim (@Username) — 30-Day Cooldown'}
               </label>
-              <div className="flex items-center gap-2">
-                <span className="font-mono font-bold text-amber-300">@</span>
-                <input
-                  id="bl-unique-username-input"
-                  data-profile-username-input="true"
-                  type="text"
-                  maxLength={20}
-                  value={usernameInput}
-                  onChange={(e) => setUsernameInput(e.target.value)}
-                  placeholder="el_patron_99"
-                  className="flex-1 min-h-[38px] rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-xs font-mono text-zinc-100"
-                />
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex-1 min-w-[180px] flex items-center rounded-xl bg-zinc-950 border border-zinc-700 px-3">
+                  <span className="font-mono font-bold text-amber-300">@</span>
+                  <input
+                    id="bl-unique-username-input"
+                    data-profile-username-input="true"
+                    type="text"
+                    maxLength={20}
+                    value={usernameInput}
+                    onChange={(e) => {
+                      setUsernameInput(e.target.value);
+                      setCloudCheckResult(null);
+                    }}
+                    placeholder="el_patron_99"
+                    className="flex-1 min-h-[38px] bg-transparent px-2 py-1.5 text-xs font-mono text-zinc-100 outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={!isCloudConfigured || cloudCheckBusy || !usernameInput.trim()}
+                  onClick={() => void handleCheckCloudUsername()}
+                  className="min-h-[38px] px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 border border-zinc-600 text-zinc-100 font-bold text-xs cursor-pointer transition"
+                >
+                  {cloudCheckBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : isAr ? (
+                    'فحص التوفر'
+                  ) : (
+                    'Check'
+                  )}
+                </button>
+                {isLinkedAccount && (
+                  <button
+                    type="button"
+                    data-claim-username-btn="true"
+                    disabled={!isCloudConfigured || claimBusy || !usernameCheck.valid}
+                    onClick={() => void handleClaimCloudUsername()}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 disabled:opacity-50 border border-amber-400/55 text-amber-200 font-bold text-xs cursor-pointer transition"
+                  >
+                    {claimBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : isAr ? (
+                      'حجز المعرّف'
+                    ) : (
+                      'Claim Handle'
+                    )}
+                  </button>
+                )}
               </div>
-              {usernameInput.trim().length > 0 && (
+
+              {usernameInput.trim().length > 0 && !cloudCheckResult && (
                 <div
                   data-username-validation={usernameCheck.valid ? 'valid' : 'invalid'}
                   className={`text-[11px] font-mono ${
@@ -669,32 +1087,39 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   {usernameCheck.valid ? ` (@${usernameCheck.normalized})` : ''}
                 </div>
               )}
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-              <button
-                type="button"
-                disabled
-                className="min-h-[42px] flex items-center justify-center gap-2 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-400 font-bold text-xs opacity-75 cursor-not-allowed"
-              >
-                <Crown className="w-4 h-4 text-amber-400" />
-                <span>
-                  {isAr ? 'ربط بحساب Google (السحابة v3.1)' : 'Continue with Google (Cloud v3.1)'}
-                </span>
-              </button>
-              <button
-                type="button"
-                disabled
-                className="min-h-[42px] flex items-center justify-center gap-2 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-400 font-bold text-xs opacity-75 cursor-not-allowed"
-              >
-                <Mail className="w-4 h-4 text-sky-400" />
-                <span>
-                  {isAr ? 'تسجيل بـ Email OTP (السحابة v3.1)' : 'Sign in with Email OTP (Cloud v3.1)'}
-                </span>
-              </button>
+              {cloudCheckResult && (
+                <div
+                  data-cloud-username-status={cloudCheckResult.code}
+                  className={`rounded-xl border px-3 py-2 text-[11px] font-semibold ${
+                    cloudCheckResult.code === 'ok'
+                      ? 'bg-emerald-950/40 border-emerald-500/45 text-emerald-300'
+                      : cloudCheckResult.code === 'premium_vault'
+                      ? 'bg-amber-950/40 border-amber-400/55 text-amber-200'
+                      : 'bg-rose-950/40 border-rose-500/45 text-rose-300'
+                  }`}
+                >
+                  {cloudCheckResult.code === 'ok'
+                    ? isAr
+                      ? `متاح للحجز الفوري! (@${cloudCheckResult.normalized})`
+                      : `Available to claim now! (@${cloudCheckResult.normalized})`
+                    : cloudCheckResult.code === 'premium_vault'
+                    ? isAr
+                      ? `خزنة المعرّفات النادرة (${(cloudCheckResult.tier || 'rare').toUpperCase()} VAULT): @${cloudCheckResult.normalized} محجوز لمتجر المعرّفات المميزة قريبًا!`
+                      : `PREMIUM VAULT (${(cloudCheckResult.tier || 'rare').toUpperCase()}): @${cloudCheckResult.normalized} is reserved for the upcoming Rare Handles Store!`
+                    : cloudCheckResult.code === 'taken'
+                    ? isAr
+                      ? `المعرّف @${cloudCheckResult.normalized} محجوز بالفعل للاعب آخر.`
+                      : `@${cloudCheckResult.normalized} is already taken by another player.`
+                    : isAr
+                    ? 'هذا المعرّف غير متاح أو محجوز للنظام.'
+                    : 'This handle is unavailable or reserved by the system.'}
+                </div>
+              )}
             </div>
           </div>
 
+          {/* Portable Backup + Google Play Compliant Delete Account */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="rounded-2xl border border-white/[0.08] bg-zinc-900/65 p-3.5 space-y-2">
               <div className="font-bold text-xs text-zinc-200">
@@ -702,8 +1127,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               </div>
               <p className="text-[11px] text-zinc-400">
                 {isAr
-                  ? 'انقل هويتك وإنجازاتك وقاعة المشاهير يدويًا بين الكمبيوتر والأندرويد الآن.'
-                  : 'Transfer your Boss identity, Achievements & Hall of Fame between PC and Android today.'}
+                  ? 'انقل هويتك وإنجازاتك وقاعة المشاهير يدويًا بين الكمبيوتر والأندرويد في أي وقت.'
+                  : 'Transfer your Boss identity, Achievements & Hall of Fame manually between PC & Android anytime.'}
               </p>
               <div className="flex gap-2">
                 <button
@@ -735,57 +1160,138 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             <div className="rounded-2xl border border-rose-500/35 bg-rose-950/20 p-3.5 space-y-2">
               <div className="font-bold text-xs text-rose-200 flex items-center gap-1.5">
                 <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-                <span>{isAr ? 'حذف بيانات الحساب المحلي' : 'Delete Local Account Data'}</span>
+                <span>{isAr ? 'حذف الحساب والبيانات نهائيًا' : 'Permanently Delete Account'}</span>
               </div>
               <p className="text-[11px] text-zinc-400">
                 {isAr
-                  ? 'يمسح البروفايل المحلي والإنجازات وقاعة المشاهير فورًا (متوافق مع سياسة Google Play).'
-                  : 'Permanently erases your local profile, achievements & Hall of Fame (Google Play compliant).'}
+                  ? 'يمسح حسابك السحابي والمحلي ويحرر @Username نهائيًا (متوافق مع سياسة Google Play).'
+                  : 'Permanently erases your cloud & local account and releases your @Username (Google Play compliant).'}
               </p>
-              {confirmDelete ? (
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    data-confirm-delete-profile="true"
-                    onClick={() => {
-                      setConfirmDelete(false);
-                      onDeleteLocalProfile();
-                      setCharNameInput('The Boss');
-                      setUsernameInput('');
-                      setAccountNotice(
-                        isAr ? 'تم حذف بيانات البروفايل المحلي وإعادة تعيينه.' : 'Local profile data permanently deleted.'
-                      );
-                    }}
-                    className="flex-1 min-h-[38px] rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs cursor-pointer"
-                  >
-                    {isAr ? 'تأكيد الحذف النهائي' : 'Confirm Delete'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(false)}
-                    className="px-3 min-h-[38px] rounded-xl bg-zinc-800 text-zinc-200 font-bold text-xs cursor-pointer"
-                  >
-                    {isAr ? 'إلغاء' : 'Cancel'}
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  data-delete-profile-btn="true"
-                  onClick={() => setConfirmDelete(true)}
-                  className="w-full min-h-[38px] rounded-xl bg-rose-950/70 hover:bg-rose-900/70 border border-rose-500/50 text-rose-200 font-bold text-xs cursor-pointer transition"
-                >
-                  {isAr ? 'حذف الحساب والبيانات' : 'Delete Account & Data'}
-                </button>
-              )}
+              <button
+                type="button"
+                data-delete-profile-btn="true"
+                onClick={() => {
+                  setDeleteConfirmText('');
+                  setDeleteModalOpen(true);
+                }}
+                className="w-full min-h-[38px] rounded-xl bg-rose-950/70 hover:bg-rose-900/70 border border-rose-500/50 text-rose-200 font-bold text-xs cursor-pointer transition"
+              >
+                {isAr ? 'حذف الحساب والبيانات' : 'Delete Account & Data'}
+              </button>
             </div>
           </div>
 
           {accountNotice && (
-            <div className="rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-amber-200 font-semibold">
+            <div
+              className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
+                accountNoticeTone === 'success'
+                  ? 'bg-emerald-950/40 border-emerald-500/45 text-emerald-200'
+                  : accountNoticeTone === 'error'
+                  ? 'bg-rose-950/40 border-rose-500/45 text-rose-200'
+                  : 'bg-zinc-900 border-zinc-700 text-amber-200'
+              }`}
+            >
               {accountNotice}
             </div>
           )}
+        </div>
+      )}
+
+      {/* ==================== MANDATORY "delete" CONFIRMATION MODAL ==================== */}
+      {deleteModalOpen && (
+        <div
+          data-delete-confirm-modal="true"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-rose-500/55 bg-zinc-950 p-5 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-rose-300">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/20 border border-rose-500/50 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5 text-rose-400" />
+                </div>
+                <div>
+                  <h4 className="font-display font-black text-sm text-rose-200">
+                    {isAr ? 'تحذير: حذف الحساب نهائيًا' : 'Warning: Permanent Account Deletion'}
+                  </h4>
+                  <p className="text-[11px] text-zinc-400">
+                    {isAr ? 'لا يمكن التراجع عن هذا الإجراء مطلقًا.' : 'This action cannot be undone.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteModalOpen(false);
+                  setDeleteConfirmText('');
+                }}
+                className="text-zinc-400 hover:text-zinc-200 cursor-pointer p-1"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-rose-950/30 border border-rose-500/30 p-3 text-[11px] text-zinc-300 space-y-1 leading-relaxed">
+              <div>• {isAr ? 'مسح البروفايل السحابي والمحلي بالكامل.' : 'Erases both your Cloud and Local Boss Profile.'}</div>
+              <div>• {isAr ? 'تحرير معرّفك الفريد (@Username) فورًا.' : 'Immediately releases your unique @Username.'}</div>
+              <div>• {isAr ? 'حذف الإنجازات، قاعة المشاهير، والحفظ السحابي.' : 'Deletes Achievements, Hall of Fame & Cloud Saves.'}</div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="bl-delete-confirm-input"
+                className="block text-xs font-bold text-zinc-200"
+              >
+                {isAr ? (
+                  <>
+                    للتأكيد، اكتب كلمة <span className="font-mono text-rose-400">delete</span> في الخانة التالية:
+                  </>
+                ) : (
+                  <>
+                    Type <span className="font-mono text-rose-400">delete</span> below to unlock confirmation:
+                  </>
+                )}
+              </label>
+              <input
+                id="bl-delete-confirm-input"
+                data-delete-confirm-input="true"
+                type="text"
+                autoComplete="off"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder="delete"
+                className="w-full min-h-[40px] rounded-xl bg-zinc-900 border border-rose-500/45 px-3 text-sm font-mono text-zinc-100 outline-none focus:border-rose-400"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                data-cancel-delete-profile="true"
+                onClick={() => {
+                  setDeleteModalOpen(false);
+                  setDeleteConfirmText('');
+                }}
+                className="flex-1 min-h-[40px] rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-xs cursor-pointer transition"
+              >
+                {isAr ? 'إلغاء (Cancel)' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                data-confirm-delete-profile="true"
+                disabled={!deleteConfirmMatched || deleteBusy}
+                onClick={() => void handleConfirmAccountDelete()}
+                className={`flex-1 min-h-[40px] rounded-xl font-black text-xs inline-flex items-center justify-center gap-1.5 transition ${
+                  deleteConfirmMatched && !deleteBusy
+                    ? 'bg-rose-600 hover:bg-rose-500 text-white cursor-pointer'
+                    : 'bg-rose-950/50 border border-rose-900/60 text-rose-400/50 cursor-not-allowed'
+                }`}
+              >
+                {deleteBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{isAr ? 'تأكيد الحذف (Confirm)' : 'Confirm Delete'}</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </ModalShell>

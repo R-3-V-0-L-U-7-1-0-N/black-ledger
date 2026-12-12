@@ -17,6 +17,7 @@
     "qa:daily": "npm run lint && npm test && npm run qa:balance && npm run qa:hunter && npm run qa:mp"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "@tailwindcss/vite": "^4.3.5",
     "cors": "^2.8.6",
     "express": "^5.3.0",

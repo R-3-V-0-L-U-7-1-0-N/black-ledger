@@ -33,6 +33,7 @@ import { useAlertNotifications } from './hooks/useAlertNotifications';
 import { useAutoAdvanceState, useSoloAutoAdvanceEffect } from './hooks/useAutoAdvance';
 import { useGameActions } from './hooks/useGameActions';
 import { useMultiplayer } from './hooks/useMultiplayer';
+import { useCloudProfile } from './hooks/useCloudProfile';
 import { useTutorialRunner } from './hooks/useTutorialRunner';
 import { TutorialModalId } from './tutorial/types';
 import {
@@ -492,6 +493,12 @@ export default function App() {
     const fresh = deleteSavedProfile();
     setProfile(fresh);
   }, []);
+
+  const cloudAuth = useCloudProfile({
+    profile: effectiveProfile,
+    onUpdateProfile: handleUpdateProfile,
+    onDeleteLocalProfile: handleDeleteLocalProfile,
+  });
 
   const handleOpenProfile = useCallback((initialTab: ProfileModalTab = 'identity') => {
     setProfileModalTab(initialTab);
@@ -1713,6 +1720,7 @@ export default function App() {
             lang={lang}
             profile={effectiveProfile}
             initialTab={profileModalTab}
+            cloudAuth={cloudAuth}
             onClose={() => setProfileModalOpen(false)}
             onUpdateProfile={handleUpdateProfile}
             onDeleteLocalProfile={handleDeleteLocalProfile}
