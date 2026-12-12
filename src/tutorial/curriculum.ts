@@ -41,11 +41,13 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
       'اشترِ دائمًا من الأحياء الرخيصة (البرونكس) وبِع في الأحياء الفاخرة (مانهاتن)، لكن راقب ارتفاع الـ Heat في مانهاتن.',
       'راقب وزن الشنطة (Cargo) والتشبّع (Saturation)؛ بيع كميات ضخمة من نفس السلعة يكسر سعرها مؤقتًا.',
       'افتح السجل الأسود (Ledger) بانتظام لتعرف بالضبط لماذا تغيّر رصيدك وحرارتك في كل يوم.',
+      'يمكنك العودة للقائمة الرئيسية أو تخصيص اسم شخصيتك وصورتك ولقبك وإنجازاتك الدائمة في أي وقت من «ملف الزعيم (Boss Profile)» (كما يُمنح وسام خريج الأكاديمية عند إتمام 5/5 فصول).',
     ],
     masteryTakeawaysEn: [
       'Buy cheap in The Bronx and flip in Manhattan—but watch Manhattan’s aggressive police Heat multiplier.',
       'Watch Cargo weight and market Saturation; dumping huge volumes crashes local prices temporarily.',
       'Open the Black Ledger regularly to see the exact Opening → Closing bridge for both Cash and Heat.',
+      'Return to the Main Menu or customize your Dealer Name, Portrait, Title & Achievements anytime inside Boss Profile (completing all 5 Academy chapters unlocks the Academy Graduate achievement).',
     ],
     accentColor: 'emerald',
     createPreset: createBeginnerPreset,

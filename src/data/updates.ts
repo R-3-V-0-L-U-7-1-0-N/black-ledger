@@ -20,10 +20,44 @@ export interface GameUpdateRelease {
 
 export const GAME_UPDATES: readonly GameUpdateRelease[] = [
   {
-    version: 'v2.8.0',
+    version: 'v3.0.0',
     date: '2026-12-12',
     badgeAr: 'أحدث إصدار',
     badgeEn: 'LATEST',
+    titleAr: 'القائمة الرئيسية (Main Menu) وبروفايل الزعيم الدائم (Boss Profile) — تأسيس PC وAndroid',
+    titleEn: 'Main Menu & Persistent Boss Profile (v3.0.0) — PC & Android Foundation',
+    summaryAr:
+      'نقلة معمارية شاملة تفصل بين «الجولة» و«ملف الزعيم الدائم»: قائمة رئيسية احترافية بمتابعة فورية ومعالج إمبراطورية جديدة، ملف زعيم قابل للتخصيص بخانة Character Name وفحص @Username الفريد، 12 وسام إنجاز، قاعة مشاهير Top 10، ومعرض صور وألقاب جاهز للـ IAP والمزامنة السحابية.',
+    summaryEn:
+      'Foundational PC & Android architecture separating campaigns from a persistent Boss Profile: full Main Menu with 1-tap Continue Run & New Empire wizard, customizable Dealer/Drug Lord Character Name, unique @Username validator, 12 platform-ready Achievements, Top-10 Hall of Fame, Pure Ironman certification, and Premium Cosmetics catalog.',
+    highlights: [
+      {
+        kind: 'feature',
+        ar: 'القائمة الرئيسية الشاملة (Main Menu): عودة فورية لحملتك بضغطة واحدة (Continue Run / Enter)، معالج إنشاء إمبراطورية جديدة (النمط، الصعوبة، المدة، اسم الشخصية)، خزنة الحفظ، الأونلاين، وأكاديمية التدريب بوسم «موصى به»، مع خيار Auto-Resume وتوافق كامل مع ثيمي Classic وObsidian Neon.',
+        en: 'Command Main Menu: One-tap Continue Run (Enter shortcut), inline New Empire wizard (Mode, Difficulty, Duration & Character Name), Save Vault, Online Syndicate, highlighted Command Academy, Auto-Resume toggle, and full Classic & Obsidian Neon styling.',
+      },
+      {
+        kind: 'feature',
+        ar: 'ملف الزعيم الدائم (Boss Profile) وخانة Character Name: خصّص اسمك كـ Dealer / Drug Lord بحرية ليظهر في القائمة والأونلاين وبطاقة نهاية الجولة، مع معرض صور (10 بورتريهات)، 10 ألقاب، و6 إطارات مقسّمة بين المجاني والمكتسب بالإنجاز والـ Premium الجاهز للمتجر.',
+        en: 'Persistent Boss Profile & Character Name: Customize your Dealer/Drug Lord name freely across Menu, Multiplayer rooms & Run Summary, backed by 10 portraits, 10 titles, and 6 frames across Free, Achievement-Earned, and Store-Ready Premium tiers.',
+      },
+      {
+        kind: 'feature',
+        ar: 'السجل المهني، قاعة المشاهير، و12 وسام إنجاز: تتبّع أعلى ثروة وأعلى رتبة وخبرة المسيرة (Career XP) وأفضل 10 جولات نظيفة مع عزل تام لجولات Sandbox، وختم Pure Ironman Certified للجولات النظيفة بدون Rewind.',
+        en: 'Lifetime Career, Hall of Fame & 12 Achievements: Track all-time peak Net Worth, highest Rank, Career XP levels, and Top-10 clean runs with strict Sandbox isolation and Pure Ironman Certification (zero Sandbox & zero Rewind).',
+      },
+      {
+        kind: 'improvement',
+        ar: 'جاهزية الحسابات وAndroid: وضع Guest فوري بلا جدار تسجيل، مدقّق المعرّف الفريد (@Username) المحمي من انتحال الأسماء، نسخ احتياطي محمول (.blprofile.json)، وزر حذف بيانات الحساب المحلي المطابق لسياسة Google Play.',
+        en: 'Account & Android Store Readiness: Zero-wall Guest mode, reserved-name-protected @Username validator ready for Google/Email cloud linking, portable .blprofile backups, Android Back-to-Menu navigation, and Google Play compliant local data deletion.',
+      },
+    ],
+  },
+  {
+    version: 'v2.8.0',
+    date: '2026-12-12',
+    badgeAr: 'تحديث 2.8.0',
+    badgeEn: 'UPDATE 2.8.0',
     titleAr: 'ختم الجودة الشامل (QA Discovery Seal v2.8.0): إغلاق 15 عيبًا + توحيد الثيم وتجربة الاستخدام',
     titleEn: 'QA Discovery Titanium Seal (v2.8.0): All 15 Verified Defects Closed + UX & Theme Polish',
     summaryAr:

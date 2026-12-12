@@ -10,6 +10,7 @@ import {
   Flame,
   FlaskConical,
   Globe,
+  Home,
   GraduationCap,
   GripHorizontal,
   Menu,
@@ -25,6 +26,7 @@ import {
   Sparkles,
   Star,
   Trophy,
+  User,
   Wallet,
   Wifi,
   X,
@@ -76,6 +78,9 @@ interface Props {
   onToggleLang: () => void;
   onOpenCodex: () => void;
   onOpenUpdates?: () => void;
+  onOpenProfile?: () => void;
+  onOpenMainMenu?: () => void;
+  characterName?: string;
   onOpenReputation: () => void;
   onOpenSaves: () => void;
   onOpenCargo: () => void;
@@ -128,6 +133,9 @@ export const TopBar: React.FC<Props> = React.memo(({
   onToggleLang,
   onOpenCodex,
   onOpenUpdates,
+  onOpenProfile,
+  onOpenMainMenu,
+  characterName,
   onOpenReputation,
   onOpenSaves,
   onOpenCargo,
@@ -1016,8 +1024,14 @@ export const TopBar: React.FC<Props> = React.memo(({
               />
               <div className="absolute end-4 top-1 z-40 w-[340px] bg-zinc-950/98 backdrop-blur-xl border border-zinc-700/80 rounded-2xl p-3.5 shadow-[0_20px_50px_rgba(0,0,0,0.85)] space-y-3 text-xs">
                 <div className="flex items-center justify-between pb-2 border-b border-zinc-800/90">
-                  <span className="font-black text-zinc-100">
-                    {isAr ? 'إعدادات الجولة والتحكم' : 'Run Settings & Controls'}
+                  <span className="font-black text-zinc-100 truncate">
+                    {characterName
+                      ? isAr
+                        ? `${characterName} • إعدادات الجولة`
+                        : `${characterName} • Run Controls`
+                      : isAr
+                      ? 'إعدادات الجولة والتحكم'
+                      : 'Run Settings & Controls'}
                   </span>
                   <button
                     type="button"
@@ -1030,6 +1044,39 @@ export const TopBar: React.FC<Props> = React.memo(({
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
+
+                {(onOpenProfile || onOpenMainMenu) && (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {onOpenProfile && (
+                      <button
+                        type="button"
+                        data-topbar-profile="desktop"
+                        onClick={() => {
+                          setDesktopMenuOpen(false);
+                          onOpenProfile();
+                        }}
+                        className="min-h-[36px] flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-amber-200 font-bold cursor-pointer transition"
+                      >
+                        <User className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                        <span className="truncate">{isAr ? 'ملف الزعيم' : 'Boss Profile'}</span>
+                      </button>
+                    )}
+                    {onOpenMainMenu && !isOnline && (
+                      <button
+                        type="button"
+                        data-topbar-main-menu="desktop"
+                        onClick={() => {
+                          setDesktopMenuOpen(false);
+                          onOpenMainMenu();
+                        }}
+                        className="min-h-[36px] flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-bold cursor-pointer transition"
+                      >
+                        <Home className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                        <span className="truncate">{isAr ? 'القائمة الرئيسية' : 'Main Menu'}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {!isOnline && (
                   <>
@@ -1793,6 +1840,44 @@ export const TopBar: React.FC<Props> = React.memo(({
                   <ScrollText className="w-4 h-4" />
                   {isAr ? 'السجل والمحاسبة' : 'Audit Ledger'}
                 </button>
+
+                {onOpenProfile && (
+                  <button
+                    type="button"
+                    data-topbar-profile="mobile"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenProfile();
+                    }}
+                    className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/50 font-bold cursor-pointer"
+                  >
+                    <User className="w-4 h-4 text-amber-300" />
+                    <span className="truncate">
+                      {characterName
+                        ? isAr
+                          ? `البروفايل (${characterName})`
+                          : `Profile (${characterName})`
+                        : isAr
+                        ? 'ملف الزعيم'
+                        : 'Boss Profile'}
+                    </span>
+                  </button>
+                )}
+
+                {onOpenMainMenu && !isOnline && (
+                  <button
+                    type="button"
+                    data-topbar-main-menu="mobile"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenMainMenu();
+                    }}
+                    className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-100 border border-zinc-700 font-bold cursor-pointer"
+                  >
+                    <Home className="w-4 h-4 text-sky-400" />
+                    <span>{isAr ? 'القائمة الرئيسية' : 'Main Menu'}</span>
+                  </button>
+                )}
 
                 <button
                   type="button"

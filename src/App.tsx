@@ -9,7 +9,9 @@ import { AlertToastStack } from './components/AlertToastStack';
 import { GameOverModal, NewGameConfirmModal } from './components/GameOverModal';
 import { GlobalNewsCard } from './components/GlobalNewsCard';
 import { TacticalMilestoneBanner } from './components/TacticalMilestoneBanner';
+import { MainMenu } from './components/MainMenu';
 import { MarketTab } from './components/MarketTab';
+import { ProfileModalTab } from './components/ProfileModal';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { NAV_TABS, TabId } from './components/navTabs';
 import { PagerPanel } from './components/PagerPanel';
@@ -48,6 +50,15 @@ import {
   writePersistedRewindHistory,
 } from './utils/dayRewind';
 import { SaveEnvelope, readAutoSave, writeAutoSave } from './utils/saveManager';
+import {
+  PlayerProfileState,
+  deleteSavedProfile,
+  evaluateLiveProfileProgress,
+  getMultiplayerDefaultName,
+  readSavedProfile,
+  sanitizeCharacterName,
+  writeSavedProfile,
+} from './utils/profileManager';
 import { SFX } from './utils/sound';
 import {
   UiTheme,
@@ -122,8 +133,16 @@ const TutorialHubModal = lazy(() =>
 const TutorialOverlay = lazy(() =>
   import('./components/TutorialOverlay').then((m) => ({ default: m.TutorialOverlay }))
 );
+const ProfileModal = lazy(() =>
+  import('./components/ProfileModal').then((m) => ({ default: m.ProfileModal }))
+);
 
 export default function App() {
+  const [profile, setProfile] = useState<PlayerProfileState>(() => readSavedProfile());
+  const [inMainMenu, setInMainMenu] = useState<boolean>(() => !readSavedProfile().preferences.autoResumeLastRun);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [profileModalTab, setProfileModalTab] = useState<ProfileModalTab>('identity');
+  const [rewindUsedInRun, setRewindUsedInRun] = useState(false);
   const [uiTheme, setUiTheme] = useState<UiTheme>(() => readSavedTheme());
   const [lang, setLang] = useState<Lang>(() => {
     try {
@@ -419,6 +438,83 @@ export default function App() {
 
   const closeTutorialHub = useCallback(() => setTutorialHubOpen(false), [setTutorialHubOpen]);
 
+  // Derived, 100% pure live Boss Profile evaluation (Sandbox isolated; zero setState-in-effect!)
+  const effectiveProfile = useMemo(
+    () =>
+      evaluateLiveProfileProgress(profile, localState, {
+        myActorId: 'player',
+        sandboxUsed: sandboxEverUsed,
+        rewindUsed: rewindUsedInRun,
+        academyCompletedCount: tutorialProgress.completedChapterIds.length,
+        isOnline,
+      }),
+    [
+      isOnline,
+      localState,
+      profile,
+      rewindUsedInRun,
+      sandboxEverUsed,
+      tutorialProgress.completedChapterIds.length,
+    ]
+  );
+
+  useEffect(() => {
+    writeSavedProfile(effectiveProfile);
+  }, [effectiveProfile]);
+
+  const handleUpdateProfile = useCallback(
+    (updater: (prev: PlayerProfileState) => PlayerProfileState) => {
+      setProfile((prev) => {
+        const synced = evaluateLiveProfileProgress(prev, localState, {
+          myActorId: 'player',
+          sandboxUsed: sandboxEverUsed,
+          rewindUsed: rewindUsedInRun,
+          academyCompletedCount: tutorialProgress.completedChapterIds.length,
+          isOnline,
+        });
+        const next = updater(synced);
+        writeSavedProfile(next);
+        return next;
+      });
+    },
+    [
+      isOnline,
+      localState,
+      rewindUsedInRun,
+      sandboxEverUsed,
+      tutorialProgress.completedChapterIds.length,
+    ]
+  );
+
+  const handleDeleteLocalProfile = useCallback(() => {
+    const fresh = deleteSavedProfile();
+    setProfile(fresh);
+  }, []);
+
+  const handleOpenProfile = useCallback((initialTab: ProfileModalTab = 'identity') => {
+    setProfileModalTab(initialTab);
+    setProfileModalOpen(true);
+  }, []);
+
+  const handleToggleAutoResume = useCallback(() => {
+    handleUpdateProfile((prev) => ({
+      ...prev,
+      preferences: {
+        ...prev.preferences,
+        autoResumeLastRun: !prev.preferences.autoResumeLastRun,
+      },
+      updatedAt: Date.now(),
+    }));
+  }, [handleUpdateProfile]);
+
+  const handleStartTutorialChapter = useCallback(
+    (chapterId: Parameters<typeof startTutorialChapter>[0]) => {
+      setInMainMenu(false);
+      startTutorialChapter(chapterId);
+    },
+    [startTutorialChapter]
+  );
+
   // Persist Auto-Save & Day Rewind History for non-tutorial solo runs
   useEffect(() => {
     if (tutorialChapterId !== null) return;
@@ -457,6 +553,7 @@ export default function App() {
       if (!targetState) return prev;
       return { current: targetState, rewindHistory: nextHistory };
     });
+    setRewindUsedInRun(true);
     setRewindToastDay(targetDay);
     if (typeof window !== 'undefined') {
       if (rewindToastTimerRef.current !== null) {
@@ -754,8 +851,10 @@ export default function App() {
         rewindHistory: [],
       });
       setRewindToastDay(null);
+      setRewindUsedInRun(false);
       setSandboxEverUsed(localSandbox);
       setPendingNewGame(null);
+      setInMainMenu(false);
       stopAutoEndDay();
       setTab('market');
     },
@@ -854,11 +953,13 @@ export default function App() {
       clearPersistedRewindHistory();
       setLocalRun({ current: envelope.state, rewindHistory: [] });
       setRewindToastDay(null);
+      setRewindUsedInRun(false);
       setSandboxEverUsed(envelope.meta.integrity === 'sandbox');
       if (envelope.meta.integrity !== 'sandbox') {
         setLocalSandbox(false);
         setSandboxPanelOpen(false);
       }
+      setInMainMenu(false);
       setTab('market');
     },
     [stopAutoEndDay]
@@ -869,6 +970,10 @@ export default function App() {
     nativeBackHandlerRef.current = () => {
       if (dispatchNestedBackEvent()) return true;
 
+      if (profileModalOpen) {
+        setProfileModalOpen(false);
+        return true;
+      }
       if (victoryModalOpen) {
         setVictoryModalOpen(false);
         return true;
@@ -926,6 +1031,15 @@ export default function App() {
         return true;
       }
 
+      if (!inMainMenu && !isOnline && tutorialChapterId === null) {
+        if (tab !== 'market') {
+          setTab('market');
+          return true;
+        }
+        setInMainMenu(true);
+        return true;
+      }
+
       if (tab !== 'market') {
         setTab('market');
         return true;
@@ -950,6 +1064,10 @@ export default function App() {
       return true;
     };
   }, [
+    profileModalOpen,
+    inMainMenu,
+    isOnline,
+    tutorialChapterId,
     victoryModalOpen,
     tutorialHubOpen,
     setTutorialHubOpen,
@@ -1001,10 +1119,55 @@ export default function App() {
         aria-hidden="true"
         className={`pointer-events-none fixed inset-x-0 top-0 h-56 z-0 bg-gradient-to-b ${ambientGlowClass} transition-opacity duration-500`}
       />
+      {inMainMenu && !isOnline && tutorialChapterId === null ? (
+        <MainMenu
+          localState={localState}
+          lang={lang}
+          uiTheme={uiTheme}
+          profile={effectiveProfile}
+          tutorialCompletedCount={tutorialProgress.completedChapterIds.length}
+          hasActiveCampaign={localState.day > 1 || Object.keys(localState.inventory).length > 0}
+          onContinueRun={() => setInMainMenu(false)}
+          onStartNewEmpire={(mode, diff, gm, charName) => {
+            if (charName && charName.trim()) {
+              const clean = sanitizeCharacterName(charName);
+              handleUpdateProfile((prev) => ({
+                ...prev,
+                characterName: clean,
+                updatedAt: Date.now(),
+              }));
+            }
+            handleNewGame(mode, diff, gm);
+          }}
+          onOpenSaves={() => setSavesModalOpen(true)}
+          onOpenMultiplayer={() => setMpModalOpen(true)}
+          onOpenAcademy={() => setTutorialHubOpen(true)}
+          onOpenProfile={handleOpenProfile}
+          onOpenCodex={() => setCodexOpen(true)}
+          onOpenUpdates={() => setUpdatesModalOpen(true)}
+          onToggleTheme={handleToggleTheme}
+          onToggleLang={() =>
+            setLang((l) => {
+              const next: Lang = l === 'ar' ? 'en' : 'ar';
+              try {
+                if (typeof localStorage !== 'undefined') localStorage.setItem('black_ledger_lang_v1', next);
+              } catch {
+                // ignore storage restriction
+              }
+              return next;
+            })
+          }
+          onToggleAutoResume={handleToggleAutoResume}
+        />
+      ) : (
+        <>
       <TopBar
         state={state}
         lang={lang}
         myActorId={myActorId}
+        characterName={effectiveProfile.characterName}
+        onOpenProfile={() => handleOpenProfile('identity')}
+        onOpenMainMenu={() => setInMainMenu(true)}
         sandboxEnabled={sandboxEnabled}
         sandboxPolicy={mpRoom?.sandboxPolicy ?? 'open'}
         isOnline={isOnline}
@@ -1521,6 +1684,24 @@ export default function App() {
         </Suspense>
       )}
 
+        </>
+      )}
+
+      {profileModalOpen && (
+        <Suspense fallback={null}>
+          <ProfileModal
+            key={`${profileModalTab}-${profileModalOpen}`}
+            open={profileModalOpen}
+            lang={lang}
+            profile={effectiveProfile}
+            initialTab={profileModalTab}
+            onClose={() => setProfileModalOpen(false)}
+            onUpdateProfile={handleUpdateProfile}
+            onDeleteLocalProfile={handleDeleteLocalProfile}
+          />
+        </Suspense>
+      )}
+
       <NewGameConfirmModal
         open={Boolean(pendingNewGame)}
         localState={localState}
@@ -1550,7 +1731,7 @@ export default function App() {
             activeChapterId={tutorialChapterId}
             progress={tutorialProgress}
             onClose={closeTutorialHub}
-            onStartChapter={startTutorialChapter}
+            onStartChapter={handleStartTutorialChapter}
             onExitTutorial={exitTutorialMode}
             onResetProgress={handleResetTutorialProgress}
           />
@@ -1570,8 +1751,8 @@ export default function App() {
             onNextStep={handleTutorialNextStep}
             onPrevStep={handleTutorialPrevStep}
             onSkipStep={handleTutorialSkipStep}
-            onResetChapter={() => startTutorialChapter(activeTutorialChapter.id)}
-            onStartNextChapter={startTutorialChapter}
+            onResetChapter={() => handleStartTutorialChapter(activeTutorialChapter.id)}
+            onStartNextChapter={handleStartTutorialChapter}
             onOpenHub={() => setTutorialHubOpen(true)}
             onExitTutorial={exitTutorialMode}
           />
@@ -1584,9 +1765,16 @@ export default function App() {
             open={mpModalOpen}
             lang={lang}
             error={mpError}
+            defaultPlayerName={getMultiplayerDefaultName(effectiveProfile)}
             onClose={closeMpModal}
-            onCreateRoom={handleCreateRoom}
-            onJoinRoom={handleJoinRoom}
+            onCreateRoom={(...args) => {
+              setInMainMenu(false);
+              handleCreateRoom(...args);
+            }}
+            onJoinRoom={(...args) => {
+              setInMainMenu(false);
+              handleJoinRoom(...args);
+            }}
           />
         </Suspense>
       )}
@@ -1670,10 +1858,15 @@ export default function App() {
         lang={lang}
         myActorId={myActorId}
         isOnline={isOnline}
+        profile={effectiveProfile}
+        pureIronman={!sandboxEverUsed && !rewindUsedInRun}
         onContinueEndless={onContinueEndless}
         onRestartOrLeave={() => {
           if (mpRoom) handleLeaveRoom();
           else handleNewGame(state.durationMode);
+        }}
+        onReturnToMainMenu={() => {
+          setInMainMenu(true);
         }}
       />
     </div>

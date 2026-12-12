@@ -561,3 +561,20 @@
   background: linear-gradient(180deg, rgba(230, 57, 70, 0.72), rgba(217, 67, 43, 0.65), rgba(41, 182, 246, 0.72));
   border-radius: 999px;
 }
+
+/* ================= 11. MAIN MENU & BOSS PROFILE (OBSIDIAN NEON) ================= */
+[data-theme="neon"] [data-main-menu="true"] h1 {
+  background: linear-gradient(90deg, #ff6b6b 0%, #e63946 34%, #f5b942 64%, #38bdf8 100%) !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+  filter: drop-shadow(0 0 12px rgba(230, 57, 70, 0.28));
+}
+
+[data-theme="neon"] [data-menu-profile-card="true"] {
+  border-color: rgba(230, 57, 70, 0.36) !important;
+  box-shadow:
+    0 14px 40px rgba(0, 0, 0, 0.65),
+    0 0 22px rgba(230, 57, 70, 0.14),
+    0 0 20px rgba(41, 182, 246, 0.1) !important;
+}

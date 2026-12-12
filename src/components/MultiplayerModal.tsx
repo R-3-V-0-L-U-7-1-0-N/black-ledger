@@ -10,6 +10,7 @@ interface Props {
   open: boolean;
   lang: Lang;
   error: string;
+  defaultPlayerName?: string;
   onClose: () => void;
   onCreateRoom: (
     playerName: string,
@@ -37,13 +38,14 @@ export const MultiplayerModal: React.FC<Props> = ({
   open,
   lang,
   error,
+  defaultPlayerName = '',
   onClose,
   onCreateRoom,
   onJoinRoom,
 }) => {
   const isAr = lang === 'ar';
   const [mode, setMode] = useState<'create' | 'join'>('create');
-  const [playerName, setPlayerName] = useState('');
+  const [playerName, setPlayerName] = useState(defaultPlayerName);
   const [durationMode, setDurationMode] = useState<DurationMode>('90d');
   const [difficulty, setDifficulty] = useState<DifficultyLevel>('medium');
   const [gameMode, setGameMode] = useState<GameMode>('tycoon');

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { LATEST_GAME_UPDATE } from '../../data/updates';
+import { GAME_UPDATES } from '../../data/updates';
 import {
   getGlobalBulkPostPreview,
   getLocalBulkAvailableQty,
@@ -213,6 +213,6 @@ describe('v2.8.0 — QA Discovery Titanium Seal (All 15 Confirmed Defects BL-01.
     expect(ledgerHtml).toContain('data-ledger-dialog="true"');
     expect(ledgerHtml).toContain('tabindex="-1"');
 
-    expect(LATEST_GAME_UPDATE.version).toBe('v2.8.0');
+    expect(GAME_UPDATES.some((u) => u.version === 'v2.8.0')).toBe(true);
   });
 });

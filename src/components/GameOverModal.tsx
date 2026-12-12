@@ -4,6 +4,9 @@ import { getReputationEffects } from '../engine/reputation';
 import { GameState, Lang } from '../engine/types';
 import { useDraggable } from '../hooks/useDraggable';
 import { formatMoney } from '../utils/format';
+import { TITLE_MAP } from '../data/profileCatalog';
+import { PlayerProfileState } from '../utils/profileManager';
+import { ProfileAvatar } from './ProfileAvatar';
 import { RankEmblem } from './RankEmblem';
 import { OverlayPortal } from './ui/OverlayPortal';
 
@@ -12,8 +15,11 @@ interface GameOverModalProps {
   lang: Lang;
   myActorId: string;
   isOnline: boolean;
+  profile?: PlayerProfileState;
+  pureIronman?: boolean;
   onContinueEndless: () => void;
   onRestartOrLeave: () => void;
+  onReturnToMainMenu?: () => void;
 }
 
 export function GameOverModal({
@@ -21,8 +27,11 @@ export function GameOverModal({
   lang,
   myActorId,
   isOnline,
+  profile,
+  pureIronman = false,
   onContinueEndless,
   onRestartOrLeave,
+  onReturnToMainMenu,
 }: GameOverModalProps) {
   const { setTargetRef, dragHandleProps, dragStyle } = useDraggable({
     enabled: Boolean(state.gameOver),
@@ -73,6 +82,28 @@ export function GameOverModal({
           <p className="text-sm text-zinc-300">
             {isAr ? state.endReasonAr : state.endReasonEn}
           </p>
+          {profile && (
+            <div className="flex items-center justify-center gap-3 rounded-xl bg-zinc-900/80 border border-amber-500/25 px-3 py-2.5">
+              <ProfileAvatar avatarId={profile.avatarId} frameId={profile.frameId} size="sm" />
+              <div className="text-start min-w-0">
+                <div className="font-display font-bold text-sm text-zinc-100 truncate">
+                  {profile.characterName}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <span className="text-amber-300 font-semibold">
+                    {isAr
+                      ? (TITLE_MAP[profile.titleId] || TITLE_MAP.street_dealer).labelAr
+                      : (TITLE_MAP[profile.titleId] || TITLE_MAP.street_dealer).labelEn}
+                  </span>
+                  {!isOnline && pureIronman && state.victory && (
+                    <span className="font-mono px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-500/50 text-emerald-300 font-bold">
+                      PURE IRONMAN
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
           <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-1">
             <div className="font-mono text-lg text-sky-300 font-bold">
               {isAr ? 'صافي الثروة النهائي:' : 'Final Net Worth:'}{' '}
@@ -111,6 +142,15 @@ export function GameOverModal({
               ? 'ابدأ جولة جديدة'
               : 'Start New Run'}
           </button>
+          {!isOnline && onReturnToMainMenu && (
+            <button
+              type="button"
+              onClick={onReturnToMainMenu}
+              className="w-full min-h-[42px] bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-700 py-2 rounded-xl font-bold cursor-pointer"
+            >
+              {isAr ? 'العودة إلى القائمة الرئيسية' : 'Return to Main Menu'}
+            </button>
+          )}
         </div>
       </div>
     </div>

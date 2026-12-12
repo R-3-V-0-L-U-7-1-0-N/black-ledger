@@ -150,6 +150,24 @@ export const CODEX_PAGES: CodexPage[] = [
           'Desktop Shortcuts & Smart Dock: Press keys 1–7 to jump instantly across all 7 tabs (Market, Map, Assets, Bank, Gang, Mafia, Law), and use the Floating Smart Dock that appears on scroll for quick tab switches and scroll-to-top.',
         ],
       },
+      {
+        headingAr: '5. القائمة الرئيسية (Main Menu) وملف الزعيم الدائم (Boss Profile)',
+        headingEn: '5. Main Menu & Persistent Boss Profile (PC & Android Ready)',
+        bodyAr:
+          'تفصل Black Ledger الآن بين «الجولة الواحدة» و«ملف الزعيم الدائم»؛ فتظل هويتك وإنجازاتك وقاعة المشاهير محفوظة عبر جميع جولاتك:',
+        bodyEn:
+          'Black Ledger separates individual campaigns from your permanent Boss Profile so your identity, career records, and Hall of Fame endure across every run:',
+        bulletsAr: [
+          'القائمة الرئيسية (Main Menu): تمنحك عودة فورية لجولتك بضغطة واحدة (Continue Run أو زر Enter)، معالج «إمبراطورية جديدة» لضبط النمط والصعوبة والمدة، خزنة الحفظ، نقابة الأونلاين، وأكاديمية التدريب.',
+          'اسم الشخصية الحر مقابل @Username الفريد: يمكنك تخصيص «اسم شخصيتك (Dealer / Drug Lord)» بالعربية أو الإنجليزية بحرية في أي وقت ليظهر في القائمة والأونلاين وبطاقة نهاية الجولة، بينما يُحجز المعرّف الفريد (@Username) للحسابات المربوطة سحابيًا بـ Google أو Email (مع بقاء وضع الضيف Guest متاحًا بالكامل).',
+          'الإنجازات، قاعة المشاهير، وختم Pure Ironman: جولات Sandbox معزولة تمامًا ولا تفتح إنجازات؛ بينما تمنحك الجولات النظيفة بدون Sandbox وبدون Rewind ختم «أيرون مان صافي (Pure Ironman Certified)» مع 12 وسام إنجاز وصور وألقاب وإطارات قابلة للتصدير (.blprofile.json).',
+        ],
+        bulletsEn: [
+          'Main Menu Hub: One-tap Continue Run (or Enter on PC), inline New Empire setup wizard (Mode, Difficulty, Duration & Character Name), Save Vault, Online Syndicate, and Command Academy with optional Auto-Resume.',
+          'Free Character Name vs. Unique @Username: Customize your Dealer / Drug Lord display name anytime (Arabic or English) across Menu, Multiplayer, and Run Summary, while globally unique @Username handles are reserved for linked Google/Email accounts alongside instant zero-wall Guest play.',
+          'Achievements, Hall of Fame & Pure Ironman: Sandbox runs are strictly isolated; clean campaigns unlock 12 platform-ready Achievements, Career XP levels, Top-10 Hall of Fame records, and Pure Ironman Certification (zero Sandbox & zero Rewind), plus portable .blprofile backups.',
+        ],
+      },
     ],
   },
   {
