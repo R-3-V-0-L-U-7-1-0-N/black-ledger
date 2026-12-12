@@ -571,10 +571,9 @@
   filter: drop-shadow(0 0 12px rgba(230, 57, 70, 0.28));
 }
 
-[data-theme="neon"] [data-menu-profile-card="true"] {
-  border-color: rgba(230, 57, 70, 0.36) !important;
+[data-theme="neon"] [data-hud-profile-card] {
+  border-color: rgba(230, 57, 70, 0.45) !important;
   box-shadow:
-    0 14px 40px rgba(0, 0, 0, 0.65),
-    0 0 22px rgba(230, 57, 70, 0.14),
-    0 0 20px rgba(41, 182, 246, 0.1) !important;
+    0 0 14px rgba(230, 57, 70, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
 }

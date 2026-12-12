@@ -49,6 +49,7 @@ import {
   getPlayerUnderworldAlignment,
   normalizeUnderworldRepState,
 } from '../engine/underworld';
+import { ProfileAvatar } from './ProfileAvatar';
 import { RankEmblem } from './RankEmblem';
 import { OverlayPortal } from './ui/OverlayPortal';
 import { formatMoney } from '../utils/format';
@@ -81,6 +82,8 @@ interface Props {
   onOpenProfile?: () => void;
   onOpenMainMenu?: () => void;
   characterName?: string;
+  profileAvatarId?: string;
+  profileFrameId?: string;
   onOpenReputation: () => void;
   onOpenSaves: () => void;
   onOpenCargo: () => void;
@@ -136,6 +139,8 @@ export const TopBar: React.FC<Props> = React.memo(({
   onOpenProfile,
   onOpenMainMenu,
   characterName,
+  profileAvatarId = 'noir_fedora',
+  profileFrameId = 'obsidian_matte',
   onOpenReputation,
   onOpenSaves,
   onOpenCargo,
@@ -313,13 +318,36 @@ export const TopBar: React.FC<Props> = React.memo(({
     <>
       <header className="bg-[#0a0a0e]/92 backdrop-blur-xl border-b border-amber-500/15 sticky top-0 z-30 pt-safe shadow-[0_8px_32px_rgba(0,0,0,0.55)]">
         {/* ================= PHONE SLIM HUD (< 1024px) ================= */}
-        <div className="lg:hidden px-2.5 py-2 space-y-1.5">
-          {/* Row 1: Brand, Rank, Day, Full City Name, Live Badges & Menu */}
-          <div className="flex items-center justify-between gap-2">
+        <div className="lg:hidden px-2.5 pt-2.5 pb-2 space-y-1.5">
+          {/* Top Block: Clickable Boss Portrait Square (Avatar + Name) beside Status & Tactical Rows */}
+          <div className="flex items-stretch gap-2">
+            {onOpenProfile && (
+              <button
+                type="button"
+                data-hud-profile-card="mobile"
+                onClick={onOpenProfile}
+                title={
+                  isAr
+                    ? `ملف الزعيم: ${characterName || 'The Boss'}`
+                    : `Boss Profile: ${characterName || 'The Boss'}`
+                }
+                className="w-[56px] shrink-0 flex flex-col items-center justify-center gap-0.5 p-1 rounded-xl bg-zinc-900/95 hover:bg-zinc-800/95 active:scale-95 border border-amber-500/35 hover:border-amber-400/70 cursor-pointer transition"
+              >
+                <ProfileAvatar avatarId={profileAvatarId} frameId={profileFrameId} size="xs" />
+                <span className="text-[9px] font-bold text-zinc-100 max-w-[48px] truncate leading-tight">
+                  {characterName || 'The Boss'}
+                </span>
+              </button>
+            )}
+            <div className="flex-1 min-w-0 space-y-1.5">
+          {/* Row 1: Rank, Day, Full City Name, Live Badges & Menu */}
+          <div className="flex items-center justify-between gap-1.5">
             <div className="flex items-center gap-1.5 min-w-0">
-              <span className="font-display font-extrabold text-xs tracking-[0.16em] bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent shrink-0">
-                BL
-              </span>
+              {!onOpenProfile && (
+                <span className="font-display font-extrabold text-xs tracking-[0.16em] bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent shrink-0">
+                  BL
+                </span>
+              )}
               <button
                 type="button"
                 onClick={onOpenReputation}
@@ -586,6 +614,9 @@ export const TopBar: React.FC<Props> = React.memo(({
             </button>
           </div>
 
+            </div>
+          </div>
+
           {/* Row 2: 3-Column Financial Ticker (Dirty | Clean | Debt/NetWorth) */}
           <div data-tour="topbar-telemetry" className="grid grid-cols-3 gap-1.5 text-[11px]">
             <button
@@ -657,11 +688,31 @@ export const TopBar: React.FC<Props> = React.memo(({
 
         {/* ================= DESKTOP 2-TIER COMMAND HEADER (>= 1024px) ================= */}
         <div className="hidden lg:block">
+          <div className="max-w-7xl mx-auto px-3 xl:px-4 flex items-stretch gap-2.5">
+            {onOpenProfile && (
+              <button
+                type="button"
+                data-hud-profile-card="desktop"
+                onClick={onOpenProfile}
+                title={
+                  isAr
+                    ? `ملف الزعيم: ${characterName || 'The Boss'} — اضغط للتخصيص والإنجازات`
+                    : `Boss Profile: ${characterName || 'The Boss'} — Click to customize & view career`
+                }
+                className="my-1.5 w-[70px] shrink-0 flex flex-col items-center justify-center gap-1 px-1.5 py-1.5 rounded-xl bg-zinc-900/95 hover:bg-zinc-800/90 active:scale-95 border border-amber-500/35 hover:border-amber-400/75 shadow-sm cursor-pointer transition"
+              >
+                <ProfileAvatar avatarId={profileAvatarId} frameId={profileFrameId} size="sm" />
+                <span className="text-[10px] font-bold text-zinc-100 max-w-[60px] truncate leading-none">
+                  {characterName || 'The Boss'}
+                </span>
+              </button>
+            )}
+            <div className="flex-1 min-w-0">
           {/* Tier 1: Single-Row Luxury Noir Bar — Identity (Start) | Unified Controls + Run Menu (End) */}
-          <div className="max-w-7xl mx-auto px-3 xl:px-4 py-2 flex items-center justify-between gap-2">
+          <div className="py-2 flex items-center justify-between gap-2">
             {/* Start: Brand, Rank Crest, Persistent Day/City & Unobstructed Difficulty Badge (BL-03) */}
             <div className="flex items-center gap-1.5 xl:gap-2 min-w-0 shrink">
-              <h1 className="font-display text-sm xl:text-base font-extrabold tracking-[0.16em] bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent shrink-0">
+              <h1 className="font-display text-sm xl:text-base font-extrabold tracking-[0.12em] bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent shrink-0">
                 BLACK LEDGER
               </h1>
 
@@ -1245,8 +1296,8 @@ export const TopBar: React.FC<Props> = React.memo(({
           )}
 
           {/* Tier 2: Slim Live Financial & Risk Telemetry Strip (Balanced Full-Width Single Row) */}
-          <div data-tour="topbar-telemetry" className="border-t border-white/[0.06] bg-black/35">
-            <div className="max-w-7xl mx-auto px-4 py-1.5 flex items-center justify-between gap-2 text-xs">
+          <div data-tour="topbar-telemetry" className="border-t border-white/[0.06] bg-black/25 rounded-b-lg">
+            <div className="py-1.5 flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="bg-zinc-900/90 border border-zinc-800 rounded-lg px-2.5 py-1 flex items-center gap-2">
                   <Wallet className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -1455,6 +1506,8 @@ export const TopBar: React.FC<Props> = React.memo(({
                   <span className="font-mono font-bold text-[11px]">{alerts.length}</span>
                 </button>
               </div>
+            </div>
+          </div>
             </div>
           </div>
         </div>

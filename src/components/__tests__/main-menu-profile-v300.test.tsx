@@ -138,6 +138,9 @@ describe('v3.0.0 — Main Menu & Persistent Boss Profile (PC & Android Foundatio
       />
     );
     expect(enHtml).toContain('data-main-menu="true"');
+    expect(enHtml).toContain('data-menu-open-profile="true"');
+    expect(enHtml).not.toContain('data-menu-profile-card="true"');
+    expect(enHtml).toContain('calc(1.25rem+env(safe-area-inset-top,0px))');
     expect(enHtml).toContain('CONTINUE RUN');
     expect(enHtml).toContain('Don Corleone');
     expect(enHtml).toContain('RECOMMENDED');
@@ -165,7 +168,7 @@ describe('v3.0.0 — Main Menu & Persistent Boss Profile (PC & Android Foundatio
       />
     );
     expect(arHtml).toContain('ابدأ اللعب الآن');
-    expect(arHtml).toContain('ملف الزعيم الدائم');
+    expect(arHtml).toContain('ملف الزعيم (Profile)');
   });
 
   it('4. Renders ProfileModal (Identity/Account), TopBar, MultiplayerModal & GameOverModal cleanly with v3.0.0 Updates', () => {
@@ -214,6 +217,8 @@ describe('v3.0.0 — Main Menu & Persistent Boss Profile (PC & Android Foundatio
         lang="en"
         myActorId="player"
         characterName="Scarface"
+        profileAvatarId="noir_fedora"
+        profileFrameId="noir_brass"
         onOpenProfile={noop}
         onOpenMainMenu={noop}
         onToggleTheme={noop}
@@ -231,6 +236,9 @@ describe('v3.0.0 — Main Menu & Persistent Boss Profile (PC & Android Foundatio
       />
     );
     expect(topHtml).toContain('BLACK LEDGER');
+    expect(topHtml).toContain('data-hud-profile-card="desktop"');
+    expect(topHtml).toContain('data-hud-profile-card="mobile"');
+    expect(topHtml).toContain('Scarface');
 
     const mpHtml = renderToStaticMarkup(
       <MultiplayerModal
